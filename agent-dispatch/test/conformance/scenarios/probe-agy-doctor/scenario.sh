@@ -4,7 +4,7 @@ mkdir -p "$SCN_TMP/bin"
 cat > "$SCN_TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
 case "$MODE" in
- healthy) printf 'gemini-3.8-flash-medium\tCoding\ngemini-4-argon-high\tReview\n' ;;
+ healthy) printf 'gemini-4-neon-medium\tCoding\ngemini-4-neon-high\tReview\n' ;;
  missing) printf 'custom-id\tCustom\n' ;;
  unparseable) echo 'format drift' ;;
  dead) echo 'Please sign in' >&2; exit 1 ;;

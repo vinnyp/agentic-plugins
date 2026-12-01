@@ -7,7 +7,7 @@ done
 cat > "$SCN_TMP/tools/agy" <<'STUB'
 #!/usr/bin/env bash
 [ "${1:-}" = models ] || exit 98
-printf 'gemini-3.8-flash-medium\tCoding\ngemini-4-argon-high\tReview\n'
+printf 'gemini-4-neon-medium\tCoding\ngemini-4-neon-high\tReview\n'
 STUB
 chmod +x "$SCN_TMP/tools/agy"
 rc=0

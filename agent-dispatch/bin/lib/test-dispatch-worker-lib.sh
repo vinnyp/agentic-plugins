@@ -48,7 +48,7 @@ case "${1:-}" in
     if [ "${AGY_MISSING_REVIEW:-0}" = 1 ]; then
       printf 'custom-id\tCustom Display\ngpt-oss\tGPT-OSS 120B (Medium)\n'
     else
-      printf '%s\tGemini 3.8 Flash (Medium)\n%s\tGemini 4 Argon (High)\ncustom-id\tCustom Display\ngpt-oss\tGPT-OSS 120B (Medium)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"
+      printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (High)\ncustom-id\tCustom Display\ngpt-oss\tGPT-OSS 120B (Medium)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"
     fi
     exit 0 ;;
   agent)
@@ -59,7 +59,7 @@ case "${1:-}" in
     ;;
 esac
 printf '%s\n' "$*" >> "$AGY_ARGS_FILE"
-case "${1:-}" in models) printf '%s\tGemini 3.8 Flash (Medium)\n%s\tGemini 4 Argon (High)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0 ;; esac
+case "${1:-}" in models) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (High)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0 ;; esac
 cat
 STUB
 cat > "$TMP/bin/codex" <<'STUB'
@@ -150,7 +150,7 @@ case "${1:-}" in
     ;;
 esac
 printf '%s\n' "$*" >> "$AGY_ARGS_FILE"
-case "${1:-}" in models) printf '%s\tGemini 3.8 Flash (Medium)\n%s\tGemini 4 Argon (High)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0 ;; esac
+case "${1:-}" in models) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (High)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0 ;; esac
 cat
 STUB
   chmod +x "$TMP/bin/agy"
@@ -167,7 +167,7 @@ case "${1:-}" in
     if [ "${AGY_MISSING_REVIEW:-0}" = 1 ]; then
       printf 'custom-id\tCustom Display\ngpt-oss\tGPT-OSS 120B (Medium)\n'
     else
-      printf '%s\tGemini 3.8 Flash (Medium)\n%s\tGemini 4 Argon (High)\ncustom-id\tCustom Display\ngpt-oss\tGPT-OSS 120B (Medium)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"
+      printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (High)\ncustom-id\tCustom Display\ngpt-oss\tGPT-OSS 120B (Medium)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"
     fi
     exit 0 ;;
   agent)

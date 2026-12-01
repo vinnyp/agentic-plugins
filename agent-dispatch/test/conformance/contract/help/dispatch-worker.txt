@@ -31,8 +31,8 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      the preferred parent for isolated review workspaces.
   --model M          Model to pass to agy (--model M). Multi-word names with spaces/parens
                      are kept intact as a single argument. Role defaults are defined in
-                     bin/lib/agy-models.sh: review "gemini-4-argon-high";
-                     edit/coding "gemini-3.8-flash-medium".
+                     bin/lib/agy-models.sh: review "gemini-4-neon-high";
+                     edit/coding "gemini-4-neon-medium".
                      An explicit --model always overrides the default. For codex, threaded
                      as 'codex exec -m M'; unset lets codex pick its config model.
   --agent NAME       Installed agy persona to dispatch as. agy-only; the name is
