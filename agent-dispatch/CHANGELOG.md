@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.9.6](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.5...agent-dispatch-v1.9.6) (2026-12-02)
+
+
+### Bug Fixes
+
+* **agent-dispatch:** default agy models to gemini-4-neon ([#98](https://github.com/vinnyp/agentic-plugins/issues/98)) ([889e31a](https://github.com/vinnyp/agentic-plugins/commit/889e31ae6badfd53689d1efc0d1a8e46f8b7fb20))
+* **agent-dispatch:** keep review briefs in a per-run directory ([#99](https://github.com/vinnyp/agentic-plugins/issues/99)) ([e273189](https://github.com/vinnyp/agentic-plugins/commit/e273189a6bfc0b99dd3ae2986ca86c87c0589572))
+* **agent-dispatch:** let preflight own the codex probe so a PID signal stops it ([#103](https://github.com/vinnyp/agentic-plugins/issues/103)) ([6d75750](https://github.com/vinnyp/agentic-plugins/commit/6d75750324dcb6699cf85a453e201a46b1228fd1))
+* **agent-dispatch:** name the cause when repo-state-check gets a relative path ([#100](https://github.com/vinnyp/agentic-plugins/issues/100)) ([de1da19](https://github.com/vinnyp/agentic-plugins/commit/de1da1940a854ae454893aed9d1ec7b6d7e0c7aa))
+
 ## [1.9.5](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.4...agent-dispatch-v1.9.5) (2026-11-01)
 
 
