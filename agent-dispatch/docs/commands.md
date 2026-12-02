@@ -47,6 +47,8 @@ human notes on stderr. Run it once when you opt into a runtime, before delegatin
 
 Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready
 (`PREFLIGHT=error: <reason>` on stdout), `2` unknown agent.
+During the codex probe, TERM/INT/HUP to the preflight PID stops the codex child
+and removes the probe directory. Preflight exits `143`/`130`/`129`, respectively.
 
 Env: `AGY_FORM_PROBE_TIMEOUT` (default `30s`) bounds the live prompt-form probe.
 `CODEX_EXEC_PROBE_TIMEOUT` (default `75s`, with a `10s` kill grace) bounds the codex probe.

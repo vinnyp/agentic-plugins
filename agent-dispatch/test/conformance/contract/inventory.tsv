@@ -266,6 +266,12 @@ coding-preflight.sh	env	CODING_PREFLIGHT_CODEX_PROBE	| `CODING_PREFLIGHT_CODEX_P
 coding-preflight.sh	exit	0	Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready	docs/commands.md
 coding-preflight.sh	exit	1	Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready	docs/commands.md
 coding-preflight.sh	exit	1	literal exit 1	bin/coding-preflight.sh
+coding-preflight.sh	exit	129	and removes the probe directory. Preflight exits `143`/`130`/`129`, respectively.	docs/commands.md
+coding-preflight.sh	exit	129	literal exit 129	bin/coding-preflight.sh
+coding-preflight.sh	exit	130	and removes the probe directory. Preflight exits `143`/`130`/`129`, respectively.	docs/commands.md
+coding-preflight.sh	exit	130	literal exit 130	bin/coding-preflight.sh
+coding-preflight.sh	exit	143	and removes the probe directory. Preflight exits `143`/`130`/`129`, respectively.	docs/commands.md
+coding-preflight.sh	exit	143	literal exit 143	bin/coding-preflight.sh
 coding-preflight.sh	exit	2	literal exit 2	bin/coding-preflight.sh
 coding-preflight.sh	flag	--help	If the probe reports a code-mode host error, run `codex-code-mode-host --help` once	docs/commands.md
 coding-preflight.sh	line	text	  `AGY_SESSION_ID`); a live auth probe; and a *prompt-form* probe that sends a sentinel prompt	docs/commands.md
@@ -280,6 +286,7 @@ coding-preflight.sh	line	text	(`PREFLIGHT=error: <reason>` on stdout), `2` unkno
 coding-preflight.sh	line	text	* **agy**: binary present; not already inside an agy session (`ANTIGRAVITY_SESSION` /	docs/commands.md
 coding-preflight.sh	line	text	* **codex**: binary present; not already inside a codex sandbox (`CODEX_SANDBOX` /	docs/commands.md
 coding-preflight.sh	line	text	Deterministic readiness check for one runtime. Emits `KEY=VALUE` contract lines on stdout and	docs/commands.md
+coding-preflight.sh	line	text	During the codex probe, TERM/INT/HUP to the preflight PID stops the codex child	docs/commands.md
 coding-preflight.sh	line	text	Env: `AGY_FORM_PROBE_TIMEOUT` (default `30s`) bounds the live prompt-form probe.	docs/commands.md
 coding-preflight.sh	line	text	If the probe reports a code-mode host error, run `codex-code-mode-host --help` once	docs/commands.md
 coding-preflight.sh	line	text	Only `CODING_PREFLIGHT_CODEX_PROBE=0` skips it, for repeated scripted preflights.	docs/commands.md
@@ -290,6 +297,7 @@ coding-preflight.sh	line	text	`CODEX_EXEC_PROBE=ok|inconclusive|skipped`.	docs/c
 coding-preflight.sh	line	text	`CODEX_EXEC_PROBE_TIMEOUT` (default `75s`, with a `10s` kill grace) bounds the codex probe.	docs/commands.md
 coding-preflight.sh	line	text	```	docs/commands.md
 coding-preflight.sh	line	text	and check macOS quarantine/Gatekeeper on the codex cask binaries.	docs/commands.md
+coding-preflight.sh	line	text	and removes the probe directory. Preflight exits `143`/`130`/`129`, respectively.	docs/commands.md
 coding-preflight.sh	line	text	coding-preflight.sh <codex|agy>	docs/commands.md
 coding-preflight.sh	line	text	fall back to 75s with a stderr note. Stdout reports	docs/commands.md
 coding-preflight.sh	line	text	human notes on stderr. Run it once when you opt into a runtime, before delegating anything.	docs/commands.md

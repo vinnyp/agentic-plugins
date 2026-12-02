@@ -13,6 +13,9 @@ coding-dispatch.sh	exit	3	literal exit 3	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	4	literal exit 4	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	9	literal exit 9	bin/coding-dispatch.sh
 coding-preflight.sh	exit	1	literal exit 1	bin/coding-preflight.sh
+coding-preflight.sh	exit	129	literal exit 129	bin/coding-preflight.sh
+coding-preflight.sh	exit	130	literal exit 130	bin/coding-preflight.sh
+coding-preflight.sh	exit	143	literal exit 143	bin/coding-preflight.sh
 coding-preflight.sh	exit	2	literal exit 2	bin/coding-preflight.sh
 dispatch-worker	exit	0	literal exit 0	bin/dispatch-worker
 dispatch-worker	exit	1	literal exit 1	bin/dispatch-worker

@@ -1,1 +1,1 @@
-PASS: TERM and HUP to the preflight PID leave codex running until the probe timer (vinnyp/foundry#277)
+PASS: INT, TERM and HUP to the preflight PID alone stop the codex child and remove the probe directory (vinnyp/foundry#277)
