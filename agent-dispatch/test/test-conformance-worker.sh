@@ -46,7 +46,7 @@ if ! bash "$c/run.sh" --impl "${IMPL_BIN:-$here/../bin}" --out "$work/actual" --
   exit 1
 fi
 python3 "$c/worker-coverage.py" "$c" "$work/actual"
-sed -E "s/ budget=[0-9]+//; s/elapsed=//" "$TIMING_LOG" | sort -k3 -n | tail -9 | sed "s/^/T /" ; awk "{sub(/elapsed=/,\"\",\$3); s+=\$3; n++} END{print \"T n=\" n \" sum=\" s}" "$TIMING_LOG"; echo "FAIL: diag timing dump"; exit 1
+sed -E "s/ budget=[0-9]+//; s/elapsed=//" "$TIMING_LOG" | sort -k3 -n | tail -9 | sed "s/^/T /" ; awk "{sub(/elapsed=/,\"\",\$4); s+=\$4; n++} END{print \"T n=\" n \" sum=\" s}" "$TIMING_LOG"; echo "FAIL: diag timing dump"; exit 1
 mkdir "$work/expected"
 for dir in "$c"/goldens/worker-*; do ln -s "$dir" "$work/expected/${dir##*/}"; done
 if ! bash "$c/compare.sh" "$work/expected" "$work/actual" > "$work/comparison"; then
