@@ -290,7 +290,8 @@ binary errors replace the private probes' advisory return codes. Empty model
 parser inputs, cached shell variables, and caller traps are explicitly dropped
 with reasons. Public INT, TERM and HUP cancellation is retained in
 `probe-codex-cancellation` by signalling the process group.
-`probe-codex-pid-signal` pins parent-only cancellation as vinnyp/foundry#277. The default form timeout is observed at the timer
+`probe-codex-pid-signal` preserves parent-only cancellation (vinnyp/foundry#277).
+The default form timeout is observed at the timer
 boundary and with a real eleven-second synthetic reply. Codex bounds include
 invalid inputs and all accepted integer units. No real agent or long gate runs.
 
@@ -372,12 +373,10 @@ exist before signalling. It proves process-group cancellation runs probe cleanup
 but does not prove that signalling only the preflight PID reaches the probe's
 cancellation traps. Its launcher restores default INT, TERM and HUP handling.
 
-`probe-codex-pid-signal` pins vinnyp/foundry#277 by signalling only the preflight
-PID. It requires exits 143/129 and the child still alive when wait returns, then
-observes the child disappear within ten seconds under the three-second probe
-timer. Its 30-second stub cannot exit naturally within that window. The launcher
-restores default TERM and HUP handling, including when HUP is ignored on entry,
-without creating a process group. This proves parent-only cancellation leaves the
-child running until the timer; it does not prove probe directory cleanup, which
-varies with how the orphaned subshell dies across Bash versions. Both scenarios
-use the stub's published PID only for liveness checks, never for signalling.
+`probe-codex-pid-signal` signals only the preflight PID with INT, TERM and HUP
+(vinnyp/foundry#277). It requires exits 130/143/129, child disappearance and probe
+directory removal within five seconds, and no remaining probe output file.
+The probe timeout is twenty seconds, so it cannot mask failed cancellation.
+The launcher restores default INT, TERM and HUP handling without creating a
+process group. Both scenarios use the stub's published PID only for liveness
+checks, never for signalling.

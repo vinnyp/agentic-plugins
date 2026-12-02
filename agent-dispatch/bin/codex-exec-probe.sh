@@ -7,19 +7,21 @@ case "$_probe_source" in */*) _probe_dir=${_probe_source%/*} ;; *) _probe_dir=. 
 . "$_probe_dir/lib/timeout-bin.sh"
 unset _probe_source _probe_dir
 
-codex_exec_probe() (
+_codex_exec_probe_run() {
   local codex_bin="${CODEX_BIN:-codex}"
   local probe_timeout="${CODEX_EXEC_PROBE_TIMEOUT-75s}"
-  local timeout_bin dir="" rc nonce digest digest_bin digest_command child="" cache owner_mode
+  local timeout_bin rc nonce digest digest_bin digest_command cache owner_mode
+  dir=""
+  child=""
   if ! [[ "$probe_timeout" =~ ^[1-9][0-9]*[smh]?$ ]]; then
     printf '%s\n' "codex exec probe: invalid timeout '$probe_timeout'; using 75s" >&2
     probe_timeout=75s
   fi
-  trap '[ -z "$dir" ] || rm -rf "$dir"' EXIT
+  trap '[ -z "${dir:-}" ] || rm -rf "$dir"' EXIT
   # Bash 3.2 can unwind locals before EXIT on a signal: clean up here too.
-  trap '[ -z "$child" ] || { kill -TERM "$child" 2>/dev/null; wait "$child"; }; [ -z "$dir" ] || rm -rf "$dir"; exit 130' INT
-  trap '[ -z "$child" ] || { kill -TERM "$child" 2>/dev/null; wait "$child"; }; [ -z "$dir" ] || rm -rf "$dir"; exit 143' TERM
-  trap '[ -z "$child" ] || { kill -TERM "$child" 2>/dev/null; wait "$child"; }; [ -z "$dir" ] || rm -rf "$dir"; exit 129' HUP
+  trap 'trap "" INT TERM HUP; [ -z "${child:-}" ] || { kill -TERM "$child" 2>/dev/null; wait "$child"; }; [ -z "${dir:-}" ] || rm -rf "$dir"; exit 130' INT
+  trap 'trap "" INT TERM HUP; [ -z "${child:-}" ] || { kill -TERM "$child" 2>/dev/null; wait "$child"; }; [ -z "${dir:-}" ] || rm -rf "$dir"; exit 143' TERM
+  trap 'trap "" INT TERM HUP; [ -z "${child:-}" ] || { kill -TERM "$child" 2>/dev/null; wait "$child"; }; [ -z "${dir:-}" ] || rm -rf "$dir"; exit 129' HUP
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
   if ! command -v "$codex_bin" >/dev/null 2>&1; then
@@ -66,6 +68,8 @@ codex_exec_probe() (
   fi
   if ! git -C "$dir" init -q; then
     printf '%s\n' 'codex exec probe: cannot initialize probe repository'
+    rm -rf "$dir"
+    dir=""
     return 2
   fi
   if [ "$digest_bin" = shasum ]; then
@@ -77,12 +81,14 @@ codex_exec_probe() (
   if ! printf '%s\n' "$nonce" > "$dir/nonce.in" ||
      ! printf '%s\n' "Using only your shell tool, run exactly: $digest_command nonce.in > nonce.out" > "$dir/.prompt"; then
     printf '%s\n' 'codex exec probe: cannot write probe inputs'
+    rm -rf "$dir"
+    dir=""
     return 2
   fi
   if [ "$digest_bin" = shasum ]; then
-    digest="$(shasum -a 256 "$dir/nonce.in")" || return 2
+    digest="$(shasum -a 256 "$dir/nonce.in")" || { rm -rf "$dir"; dir=""; return 2; }
   else
-    digest="$(sha256sum "$dir/nonce.in")" || return 2
+    digest="$(sha256sum "$dir/nonce.in")" || { rm -rf "$dir"; dir=""; return 2; }
   fi
   digest="${digest%% *}"
   # A regular file avoids waiting on a leaked helper holding a capture pipe open.
@@ -94,16 +100,22 @@ codex_exec_probe() (
   if grep -q 'code-mode host' "$dir/.probe.out"; then
     tail -5 "$dir/.probe.out" >&2
     printf '%s\n' "codex shell tool cannot reach its code-mode host — common after a codex upgrade; run 'codex-code-mode-host --help' once to warm it, and check macOS quarantine/Gatekeeper on the codex cask binaries"
+    rm -rf "$dir"
+    dir=""
     return 1
   fi
   if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
     tail -5 "$dir/.probe.out" >&2
     printf '%s\n' "codex exec probe timed out after $probe_timeout (rc=$rc) — codex or its shell helper hung; check codex-code-mode-host / Gatekeeper, or raise CODEX_EXEC_PROBE_TIMEOUT"
+    rm -rf "$dir"
+    dir=""
     return 1
   fi
   if [ -f "$dir/nonce.out" ] && [ "$(awk 'NR == 1 { print $1; exit }' "$dir/nonce.out")" = "$digest" ]; then
     printf '%s\n' 'codex exec probe: shell tool hashed the nonce — OK' >&2
     printf '%s\n' 'codex exec probe: OK'
+    rm -rf "$dir"
+    dir=""
     return 0
   fi
   tail -5 "$dir/.probe.out" >&2
@@ -114,5 +126,9 @@ codex_exec_probe() (
   else
     printf '%s\n' "codex shell tool did not execute (rc=$rc)"
   fi
+  rm -rf "$dir"
+  dir=""
   return 1
-)
+}
+
+codex_exec_probe() ( _codex_exec_probe_run )
