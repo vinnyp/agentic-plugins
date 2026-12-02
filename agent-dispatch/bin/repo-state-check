@@ -11,9 +11,9 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 # shellcheck source=agent-dispatch/bin/lib/repo-state.sh
 . "$SCRIPT_DIR/lib/repo-state.sh"
 usage() {
-  echo 'usage: repo-state-check snapshot <repo> <file> | compare <before> <after>'
+  echo 'usage: repo-state-check snapshot <abs-repo-dir> <file> | compare <before> <after>'
   echo 'compare exits: 0 clean, 1 warn, 2 critical or not evaluated (a "state:" line or "config: <unreadable after review>"), 3 input error (unreadable before file, internal temp failure or a failed helper), 64 usage'
-  echo 'snapshot exits: 0 ok, 3 failure or not evaluated (<file> then reads "unreadable"), 64 usage'
+  echo 'snapshot exits: 0 ok, 3 failure or not evaluated (<file> then reads "unreadable"), 64 usage or a <repo> that is not an absolute path (<file> still reads "unreadable")'
   echo 'DISPATCH_SNAPSHOT_TIMEOUT_SECS: seconds (1-86400) the git reads may run before they are killed; default 60 here, 120 for dispatch-worker; an invalid value uses the default with a warning'
   echo '--help, -h: print usage and exit 0'
 }
@@ -67,7 +67,10 @@ _rsc_snapshot() {
   printf 'unreadable\n' > "$temp" || return 3
   # The pre-mark is by rename only: never open or follow what is at <file>.
   _rsc_put "$temp" "$file" || return 3
-  case "$repo" in /*) ;; *) return 3 ;; esac
+  case "$repo" in
+    /*) ;;
+    *) echo 'repo-state-check: snapshot: <repo> must be an absolute path' >&2; return 64 ;;
+  esac
   limit=$(repo_state_snapshot_limit repo-state-check 60)
   _rsc_private=$(umask 077; mktemp -d "${TMPDIR:-/tmp}/repo-state-cli.XXXXXX") || return 3
   [ -n "$_rsc_private" ] || return 3

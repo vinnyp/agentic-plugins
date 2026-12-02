@@ -173,3 +173,4 @@ freshness-contract	preserve		60	0
 repo-state-query-redaction	preserve		30	0
 repo-state-cli-timer-claims-success	preserve		30	0
 clone-never-converges	preserve		30	0
+repo-state-cli-relative-repo	preserve		180	0
