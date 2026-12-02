@@ -38,7 +38,7 @@ STUB
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
 case "${1:-}" in
-  models) printf 'gemini-3.8-flash-medium\tCoding\ngemini-4-argon-high\tReview\n'; exit 0 ;;
+  models) printf 'gemini-4-neon-medium\tCoding\ngemini-4-neon-high\tReview\n'; exit 0 ;;
 esac
 cat > "$AGY_STDIN_FILE"
 STUB
