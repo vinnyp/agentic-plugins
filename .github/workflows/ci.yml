@@ -388,7 +388,10 @@ jobs:
         shell: bash
         run: |
           stock_home="$(mktemp -d)"
+          # The runner runs suites in parallel on 3 cores; the conformance scenario budgets are
+          # sized for an idle machine, so scale them here only (see test/conformance/README.md).
           env -i HOME="$stock_home" TMPDIR="$RUNNER_TEMP" RUN_TESTS_TIMEOUT=600 \
+            DISPATCH_CONFORMANCE_BUDGET_SCALE=3 \
             PATH=/usr/bin:/bin /bin/bash agent-dispatch/bin/run-stock-gate.sh
 
   go-review-gate:

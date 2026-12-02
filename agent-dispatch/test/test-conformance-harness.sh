@@ -46,6 +46,8 @@ SOURCE_GUARD
 work=$(mktemp -d "${TMPDIR:-/tmp}/conformance-test.XXXXXX")
 [ -n "$work" ] || exit 1
 export DISPATCH_CONFORMANCE_ROOT="$work/root"
+# Budgets below are exact; the Stock macOS job exports a scale for the real suites.
+unset DISPATCH_CONFORMANCE_BUDGET_SCALE
 trap 'rm -rf "$work"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$here/conformance/run.sh" ] || fail 'run.sh missing'
@@ -205,6 +207,24 @@ printf 'sample\tpreserve\t\t1\t0\n' > "$h/goldens.tsv"
 if bash "$h/run.sh" --impl "$work/impl" --out "$work/no-retry"; then fail 'retry=0 budget enforced'; fi
 [ ! -e "$work/no-retry/sample/retry.log" ] || fail 'retry=0 leaves no retry log'
 [ -f "$work/no-retry/sample/harness-timeout" ] || fail 'retry=0 leaves timeout marker'
+
+# A CI-wide scale multiplies the listed budget: a 3s scenario overruns a 2s budget at scale 1,
+# fits inside it at scale 3 (6s), and a 20s hang still hits the scaled budget.
+printf 'sample\tpreserve\t\t2\t0\n' > "$h/goldens.tsv"
+printf 'sleep 3\n' > "$h/scenarios/sample/scenario.sh"
+if DISPATCH_CONFORMANCE_BUDGET_SCALE=1 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-1"; then fail 'scale 1 keeps the listed budget'; fi
+[ -f "$work/scale-1/sample/harness-timeout" ] || fail 'scale 1 leaves timeout marker'
+DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-3" || fail 'scale 3 widens the budget'
+[ ! -e "$work/scale-3/sample/harness-timeout" ] || fail 'scale 3 leaves no timeout marker'
+printf 'sleep 20\n' > "$h/scenarios/sample/scenario.sh"
+if DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-hang"; then fail 'scale 3 still catches a hang'; fi
+[ -f "$work/scale-hang/sample/harness-timeout" ] || fail 'scaled hang leaves timeout marker'
+for bad in 0 01 -1 2.5 abc 100; do
+  if DISPATCH_CONFORMANCE_BUDGET_SCALE=$bad bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-bad" > "$work/refusal" 2>&1; then fail "scale '$bad' refused"; fi
+  grep -Fq 'DISPATCH_CONFORMANCE_BUDGET_SCALE must be' "$work/refusal" || fail "scale '$bad' diagnostic"
+  [ ! -e "$work/scale-bad" ] || fail "scale '$bad' refused before creating output"
+done
+printf 'sleep 10\n' > "$h/scenarios/sample/scenario.sh"
 
 refused() {
   local label=$1 expected=$2
