@@ -43,27 +43,31 @@ case "$agent" in
     else
       # shellcheck disable=SC1091
       . "$SCRIPT_DIR/codex-exec-probe.sh"
+      probe_pid=""
+      probe_out=""
+      _probe_cancel() {
+        trap '' INT TERM HUP
+        [ -z "$probe_pid" ] || { kill -TERM "$probe_pid" 2>/dev/null; wait "$probe_pid" 2>/dev/null; }
+        [ -z "$probe_out" ] || rm -f "$probe_out"
+        exit "$1"
+      }
+      trap '_probe_cancel 130' INT
+      trap '_probe_cancel 143' TERM
+      trap '_probe_cancel 129' HUP
+      trap '[ -z "${probe_out:-}" ] || rm -f "$probe_out"' EXIT
       if ! probe_out="$(mktemp "${TMPDIR:-/tmp}/codex-probe-out.XXXXXX")" || [ -z "$probe_out" ]; then
+        probe_out=""
+        trap - INT TERM HUP EXIT
         echo "CODEX_EXEC_PROBE=inconclusive"
         note "codex exec probe inconclusive, proceeding: cannot create probe output file"
       else
-        probe_pid=""
-        _probe_cancel() {
-          trap '' INT TERM HUP
-          [ -z "$probe_pid" ] || { kill -TERM "$probe_pid" 2>/dev/null; wait "$probe_pid" 2>/dev/null; }
-          rm -f "$probe_out"
-          exit "$1"
-        }
-        trap '_probe_cancel 130' INT
-        trap '_probe_cancel 143' TERM
-        trap '_probe_cancel 129' HUP
-        trap '[ -z "${probe_out:-}" ] || rm -f "$probe_out"' EXIT
         CODEX_BIN="$bin" _codex_exec_probe_run >"$probe_out" 2>&2 &
         probe_pid=$!
         wait "$probe_pid"
         probe_rc=$?
         probe_pid=""
         CODEX_EXEC_PROBE_REASON="$(tail -n 1 "$probe_out")"
+        [ -n "$CODEX_EXEC_PROBE_REASON" ] || CODEX_EXEC_PROBE_REASON="codex exec probe terminated (rc=$probe_rc)"
         rm -f "$probe_out"
         trap - INT TERM HUP EXIT
         case "$probe_rc" in

@@ -7,6 +7,10 @@ case "$_probe_source" in */*) _probe_dir=${_probe_source%/*} ;; *) _probe_dir=. 
 . "$_probe_dir/lib/timeout-bin.sh"
 unset _probe_source _probe_dir
 
+# _codex_exec_probe_run installs traps and uses non-local dir/child (a brace function
+# unwinds locals before the EXIT trap): run it backgrounded or in a subshell only.
+# Under preflight a & job starts with SIGINT ignored, so its INT trap is inert there;
+# preflight's own INT trap sends TERM instead.
 _codex_exec_probe_run() {
   local codex_bin="${CODEX_BIN:-codex}"
   local probe_timeout="${CODEX_EXEC_PROBE_TIMEOUT-75s}"

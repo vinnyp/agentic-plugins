@@ -39,6 +39,10 @@ for signal in INT TERM HUP; do
   wait "$pid" 2>/dev/null || rc=$?
   case "$signal" in INT) [ "$rc" = 130 ] || fail "INT: expected 130, got $rc" ;; TERM) [ "$rc" = 143 ] || fail "TERM: expected 143, got $rc" ;; HUP) [ "$rc" = 129 ] || fail "HUP: expected 129, got $rc" ;; esac
   if kill -0 "$pid" 2>/dev/null; then fail "$signal: preflight still exists after wait"; fi
+  # Preflight must reap the child and clean up before it exits, not leave it to a race.
+  [ ! -s "$SCN_TMP/err" ] || fail "$signal: preflight wrote to stderr: $(cat "$SCN_TMP/err")"
+  ! kill -0 "$stub" 2>/dev/null || fail "$signal: child still alive when preflight exited"
+  [ ! -e "$probe_dir" ] || fail "$signal: probe directory present when preflight exited"
   deadline=$((SECONDS + 5))
   while kill -0 "$stub" 2>/dev/null; do
     [ "$SECONDS" -lt "$deadline" ] || fail "$signal: child survived PID cancellation deadline"
@@ -50,7 +54,7 @@ for signal in INT TERM HUP; do
     [ "$SECONDS" -lt "$deadline" ] || fail "$signal: probe directory survived cleanup deadline: $probe_dir"
     /bin/sleep 0.1
   done
-  for output in "$TMPDIR"/codex-probe-out.*; do
+  for output in "${TMPDIR:-/tmp}"/codex-probe-out.*; do
     [ ! -e "$output" ] || fail "$signal: probe output file survived cleanup"
   done
 done

@@ -84,6 +84,9 @@ for behavior in copy host skip inconclusive false; do
   [ "$behavior" != inconclusive ] || chmod 777 "$XDG_CACHE_HOME/agent-dispatch"
   bash "$BIN_DIR/coding-preflight.sh" codex > "$TMP/out" 2> "$TMP/err"
   rc=$?
+  for leaked in "$TMPDIR"/codex-probe-out.*; do
+    [ ! -e "$leaked" ] || fail "$behavior: probe output file leaked: $leaked"
+  done
   grep -q '^login status$' "$LOG" || fail 'login not checked'
   if [ "$behavior" = host ]; then
     [ "$rc" -eq 1 ] || fail 'preflight failure rc'
@@ -164,4 +167,15 @@ for digest_tool in shasum sha256sum; do
   grep -qFx "$command_text nonce.in > nonce.out" "$LOG.stdin" || fail "digest prompt: $digest_tool"
   rm "$TMP/isolated-bin/$digest_tool"
 done
+# An unusable TMPDIR makes the probe inconclusive; preflight proceeds without running it.
+export BEHAVIOR=copy
+rm -f "$LOG"
+unset CODING_PREFLIGHT_CODEX_PROBE
+TMPDIR="$TMP/no-such-tmp" bash "$BIN_DIR/coding-preflight.sh" codex > "$TMP/out" 2> "$TMP/err"
+rc=$?
+[ "$rc" -eq 0 ] || fail "mktemp failure rc: $rc"
+grep -q '^CODEX_EXEC_PROBE=inconclusive$' "$TMP/out" || fail 'mktemp failure status'
+grep -q 'cannot create probe output file' "$TMP/err" || fail 'mktemp failure note'
+grep -q '^PREFLIGHT=ok$' "$TMP/out" || fail 'mktemp failure did not proceed'
+[ "$(grep -c '^exec ' "$LOG" || true)" -eq 0 ] || fail 'mktemp failure still ran the probe'
 echo 'ALL PASS: codex exec probe and preflight'
