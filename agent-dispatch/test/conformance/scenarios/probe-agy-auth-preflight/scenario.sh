@@ -3,8 +3,8 @@ set -uo pipefail
 
 SELF_DIR="$IMPL_BIN"
 
-AGY_MODEL_CODING_DEFAULT=gemini-3.8-flash-medium
-AGY_MODEL_REVIEW_DEFAULT=gemini-4-argon-high
+AGY_MODEL_CODING_DEFAULT=gemini-4-neon-medium
+AGY_MODEL_REVIEW_DEFAULT=gemini-4-neon-high
 export AGY_TEST_CODING_PIN="$AGY_MODEL_CODING_DEFAULT" AGY_TEST_REVIEW_PIN="$AGY_MODEL_REVIEW_DEFAULT"
 PREFLIGHT="$SELF_DIR/coding-preflight.sh"
 DW="$SELF_DIR/dispatch-worker"
@@ -30,7 +30,7 @@ case "${1:-}" in
       review_missing) printf '%s\tCoding\r\ncustom-id\tCustom Display\r\ncustom-id-high\tTiered\r\n' "$AGY_TEST_CODING_PIN"; exit 0 ;;
       missing) printf 'custom-id\tCustom Display\n'; exit 0 ;;
       healthy)
-        printf '%s\tGemini 3.8 Flash (Medium)\n%s\tGemini 4 Argon (High)\ncustom-id\tCustom Display\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"
+        printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (High)\ncustom-id\tCustom Display\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"
         exit 0
         ;;
       dead)
@@ -285,7 +285,7 @@ for model in 'custom display' custom-id; do
   [ "$rc" -eq 0 ] || fail "name form rejected: $model"
 done
 export AGY_MODELS_FILE="$TMP/model-list"
-printf 'gemini-4-argon-high\tGemini Argon\ncustom-id-high\tCustom\n' > "$AGY_MODELS_FILE"
+printf 'gemini-4-neon-high\tGemini Neon\ncustom-id-high\tCustom\n' > "$AGY_MODELS_FILE"
 for model in gemini gemini-4; do
   AGY_MODEL="$model" "$PREFLIGHT" agy > "$TMP/family.out" 2>&1; rc=$?
   [ "$rc" -eq 1 ] || fail "family prefix accepted: $model"

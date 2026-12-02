@@ -7,8 +7,8 @@ set -uo pipefail
 unset RUN_TESTS_JOBS RUN_TESTS_TIMEOUT RUN_TESTS_KEEP_LOGS RUN_TESTS__TEST_DROP_RC
 
 SELF_DIR="$IMPL_BIN"
-AGY_MODEL_CODING_DEFAULT=gemini-3.8-flash-medium
-AGY_MODEL_REVIEW_DEFAULT=gemini-4-argon-high
+AGY_MODEL_CODING_DEFAULT=gemini-4-neon-medium
+AGY_MODEL_REVIEW_DEFAULT=gemini-4-neon-high
 export AGY_TEST_CODING_PIN="$AGY_MODEL_CODING_DEFAULT" AGY_TEST_REVIEW_PIN="$AGY_MODEL_REVIEW_DEFAULT"
 PREFLIGHT="$SELF_DIR/coding-preflight.sh"
 TMP="$SCN_TMP/fixture"
@@ -49,7 +49,7 @@ emit_mode() {
 case "\${1:-}" in
   models)
     case "\${AGY_STUB_MODE:-healthy}" in
-      healthy) printf '%s\tGemini 3.8 Flash (Medium)\n%s\tGemini 4 Argon (High)\ncustom-id\tCustom Display\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0 ;;
+      healthy) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (High)\ncustom-id\tCustom Display\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0 ;;
       dead)    printf '%s\n' 'Error: Please sign in to view available models. Launch the CLI without arguments to sign in.' >&2; exit 1 ;;
     esac
     ;;
