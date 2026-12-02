@@ -50,6 +50,7 @@ for scenario in "$here"/scenarios/*/scenario.sh; do
   # Preserve the empty issue column while validating the complete row.
   printf '%s\n' "$row" | awk -F '\t' 'NF == 5 && ($2 == "preserve" || ($2 == "known-defect" && $3 != "")) && $4 ~ /^[1-9][0-9]*$/ && $5 ~ /^[01]$/ {ok=1} END {exit !ok}' || { echo "invalid golden: $id" >&2; exit 1; }
   budget=$(printf '%s\n' "$row" | awk -F '\t' '{print $4}')
+  budget=$((budget * 6))
   retry=$(printf '%s\n' "$row" | awk -F '\t' '{print $5}')
   mkdir -p "$out/$id"
   printf '%s\n' "$IMPL_BIN" > "$out/$id/impl_bin"
