@@ -27,8 +27,9 @@ export CASE_MODE=timeout
   no_state_dir "$d"
   cli snapshot "$R" "$d/file"
   [ "$(first_line "$d/file")" = repo ] || fail 'valid file missing (second)'
-  cli snapshot relative "$d/file" 2> /dev/null || rc=$?
-  [ "$rc" = 3 ] || fail "relative repo expected 3, got $rc"
+  cli snapshot relative "$d/file" 2> "$d/relative.err" || rc=$?
+  [ "$rc" = 64 ] || fail "relative repo expected 64, got $rc"
+  grep -qF 'repo-state-check: snapshot: <repo> must be an absolute path' "$d/relative.err" || fail 'relative repo diagnostic missing'
   [ "$(first_line "$d/file")" = unreadable ] || fail 'relative repo left a stale snapshot'
   no_state_dir "$d"; no_bound_dir
 

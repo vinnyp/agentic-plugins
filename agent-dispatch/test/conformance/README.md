@@ -386,3 +386,11 @@ The probe timeout is twenty seconds, so it cannot mask failed cancellation.
 The launcher restores default INT, TERM and HUP handling without creating a
 process group. Both scenarios use the stub's published PID only for liveness
 checks, never for signalling.
+
+### Default-model substitution
+
+The agy default models changed from `gemini-3.8-flash-medium` / `gemini-4-argon-high`
+to `gemini-4-neon-medium` / `gemini-4-neon-high` after BASELINE 1.9.5 was captured.
+The `worker-agy-*` goldens and recordings were updated by mechanical substitution of
+those IDs (and the matching stub display names), not recaptured, so a fresh
+baseline-versus-current comparison will show that model-ID difference.

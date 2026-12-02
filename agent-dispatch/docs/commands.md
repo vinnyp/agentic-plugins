@@ -1312,7 +1312,7 @@ repo-state-check compare <before> <after>
 Snapshot records effective config (including worktree config), hook hashes and modes, refs,
 worktrees, dirty paths and configured identity. Files are mode 0600; keep them in a private
 temp directory and remove them after inspection. Snapshot exits 0 on success or 3 for an
-empty, relative or invalid repository path, a missing hasher, unreadable config or metadata files, or a hash failure in config.
+nonexistent or unreadable absolute repository path, a missing hasher, unreadable config or metadata files, or a hash failure in config.
 Snapshot exit 3 also means "not evaluated": a timeout, a missing completion record or an
 unexpected failure of the bounded git reads. The output file is replaced with `unreadable`
 before any other work, so a stale or partial snapshot is never left readable (any special
@@ -1329,6 +1329,9 @@ the `unreadable` pre-mark cannot be made by rename, snapshot exits 3 without wri
 output path. A `repo-state-check` killed with SIGKILL cannot clean up and can leave empty
 `repo-state-*` directories in `TMPDIR` (they hold no secrets). A successful snapshot
 whose baseline already holds special files warns on stderr and still exits 0.
+A non-absolute or empty `<abs-repo-dir>` exits 64 with
+`repo-state-check: snapshot: <repo> must be an absolute path`, after the `unreadable` pre-mark.
+If the pre-mark itself fails (for example an unusable `<file>`), snapshot exits 3 first.
 Invalid CLI arguments exit 64.
 Snapshots also hash `info/exclude`, `info/attributes`, and
 `objects/info/alternates`; changes to these files are critical.
@@ -1362,7 +1365,7 @@ that cannot complete as critical and returns rc 10.
 | `1` | Compare found warn-only drift |
 | `2` | Compare found critical drift (including an unreadable after-snapshot), or not evaluated |
 | `3` | Snapshot failure, broken install, unreadable before-snapshot, internal temp failure, a failed compare helper, or not evaluated |
-| `64` | Usage error; unlike the usual house exit 2, which here means critical drift |
+| `64` | Usage error or a non-absolute snapshot repository path; unlike the usual house exit 2, which here means critical drift |
 
 Conformance capture (`test/conformance/record.sh`) bounds each runtime to 20
 seconds, uses Codex read-only and Claude plan mode, and refuses unsanitized

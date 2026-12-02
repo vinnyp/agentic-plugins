@@ -83,17 +83,28 @@ The log header's `**Design round:**` field, written by `log-new --design-round`,
 
 ### 3. Build briefs
 
+Create one directory per gate run, before writing any brief:
+
+```bash
+_tmp="${TMPDIR:-/tmp}"
+case "$_tmp" in /*) ;; *) echo "TMPDIR must be absolute" >&2; exit 1 ;; esac
+BRIEF_DIR="$(mktemp -d "${_tmp%/}/review-briefs.XXXXXX")" && [ -n "$BRIEF_DIR" ] || exit 1
+printf '%s\n' "$BRIEF_DIR"
+```
+
+Each Bash call is a fresh shell, so print `$BRIEF_DIR` and re-assign `BRIEF_DIR=<that literal path>` at the top of every later call (briefs, preamble snippet, cross-model, cleanup).
+
 One brief per persona. For the Claude route, omit the persona body (the subagent auto-loads it);
 for the different-model route, include it:
 
 ```bash
 # Claude Agent-tool route (default) — persona body omitted:
 "$RG" brief --persona peer-code-reviewer --mode build --for claude \
-  --range "$RANGE" --source path/to/contract.go --what "<what the change should do>" > /tmp/brief-code.md
+  --range "$RANGE" --source path/to/contract.go --what "<what the change should do>" > "$BRIEF_DIR"/brief-code.md
 
 # Different-model route — persona body prepended:
 "$RG" brief --persona peer-code-reviewer --mode build --for cross-model \
-  --range "$RANGE" --source path/to/contract.go --what "..." > /tmp/brief-code-xm.md
+  --range "$RANGE" --source path/to/contract.go --what "..." > "$BRIEF_DIR"/brief-code-xm.md
 ```
 
 For `design` mode, pass `--spec <path>` instead of `--range`. The closing (the "return exactly this
@@ -120,11 +131,25 @@ both routes, every persona. It is concatenated, not cited: a reviewer who is onl
 is the shape that left two correct rules unreachable.
 
 ```bash
+# BRIEF_DIR guard:start
+GUARD_OK=0
+refuse_brief_dir() {
+  echo 'preamble: BRIEF_DIR must be an absolute, non-symlink directory named review-briefs.*; no brief was changed; nothing was removed' >&2
+  exit 1
+}
+[ -n "${BRIEF_DIR:-}" ] || refuse_brief_dir
+case "$BRIEF_DIR" in /*) ;; *) refuse_brief_dir ;; esac
+[ -d "$BRIEF_DIR" ] && [ ! -L "$BRIEF_DIR" ] || refuse_brief_dir
+case "${BRIEF_DIR##*/}" in review-briefs.?*) ;; *) refuse_brief_dir ;; esac
+case "$BRIEF_DIR" in */../*|*/..|*/./*|*/.) refuse_brief_dir ;; esac
+case "$BRIEF_DIR" in *[\*\?\[]*) refuse_brief_dir ;; esac
+GUARD_OK=1
+# BRIEF_DIR guard:end
 PRE="${CLAUDE_PLUGIN_ROOT:-}/docs/dispatch-preamble.md"
 TOK='{{DIRTY_PATHS}}'
 SUF=".tmp.$$"
 NOTE='no brief was changed'
-die() { rm -f /tmp/brief-*.md"$SUF"; echo "preamble: $1; $NOTE" >&2; exit 1; }
+die() { [ "${GUARD_OK:-0}" != 1 ] || rm -f -- "$BRIEF_DIR"/brief-*.md"$SUF"; echo "preamble: $1; $NOTE" >&2; exit 1; }
 STATUS="$(git status --porcelain)" || die "git status failed"
 DIRTY="$(printf '%s\n' "$STATUS" | sed -n 's/^...\(.*\)$/`\1`/p' | paste -sd ' ' -)"
 [ -n "$DIRTY" ] || DIRTY='none'
@@ -136,7 +161,7 @@ TAIL=${BLOCK#*"$TOK"}
 RENDERED="$HEAD$DIRTY$TAIL"
 case "$RENDERED" in *"$TOK"*) die "the preamble still carries the dirty-paths token" ;; esac
 FIRST="$(printf '%s\n' "$RENDERED" | sed -n 1p)"
-for b in /tmp/brief-*.md; do
+for b in "$BRIEF_DIR"/brief-*.md; do
   [ -f "$b" ] || die "no brief matched"
   CURRENT="$(cat "$b")" || die "could not read $b"
   case "$CURRENT" in "$RENDERED"*) continue ;; esac
@@ -145,7 +170,7 @@ for b in /tmp/brief-*.md; do
   case "$(cat "$b$SUF")" in "$RENDERED"*) ;; *) die "$b$SUF does not carry the block" ;; esac
 done
 NOTE='some briefs may already carry it; fix this and re-run, which skips those'
-for b in /tmp/brief-*.md; do
+for b in "$BRIEF_DIR"/brief-*.md; do
   [ ! -e "$b$SUF" ] || mv "$b$SUF" "$b" || die "could not replace $b"
   case "$(cat "$b")" in "$RENDERED"*) ;; *) die "$b does not carry the block" ;; esac
 done
@@ -227,8 +252,8 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   `review-clone.sh --remove <abs parent> <that path>`. A linked worktree shares the
   repository's config and refs.
 
-  Around each Claude reviewer round, run `repo-state-check snapshot <repo> <before>`
-  before dispatching. Afterwards run `repo-state-check snapshot <repo> <after-snapshot>`
+  Around each Claude reviewer round, run `repo-state-check snapshot <abs-repo-dir> <before>`
+  before dispatching; a relative path is refused with exit 64. Afterwards run `repo-state-check snapshot <abs-repo-dir> <after-snapshot>`
   and `repo-state-check compare <before> <after-snapshot>`. Run these with a Bash tool
   timeout of at least `(limit + 30)` seconds, where the limit is `DISPATCH_SNAPSHOT_TIMEOUT_SECS`
   (default 60). Compare exit 2 whose output is only `state:` lines or
@@ -265,7 +290,7 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   *before* dispatching. When in doubt, rebase first.
 
   ```bash
-  "$RG" cross-model --runtime agy --brief /tmp/brief-code-xm.md --timeout 14m
+  "$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 14m
   ```
 
   `cross-model` runs `dispatch-worker` serialized (never concurrent) and captures the review from
@@ -428,6 +453,32 @@ scan or strip anything. See
 [references/review-log-convention.md](references/review-log-convention.md) for the guard and
 [references/peer-review-tiers.md](references/peer-review-tiers.md) for the gate — this skill points
 to them, it does not restate them.
+
+### 8. Clean up briefs
+
+After dispatch and review finish, run this guarded cleanup block:
+
+```bash
+# BRIEF_DIR cleanup:start
+# BRIEF_DIR guard:start
+GUARD_OK=0
+refuse_brief_dir() {
+  echo 'preamble: BRIEF_DIR must be an absolute, non-symlink directory named review-briefs.*; no brief was changed; nothing was removed' >&2
+  exit 1
+}
+[ -n "${BRIEF_DIR:-}" ] || refuse_brief_dir
+case "$BRIEF_DIR" in /*) ;; *) refuse_brief_dir ;; esac
+[ -d "$BRIEF_DIR" ] && [ ! -L "$BRIEF_DIR" ] || refuse_brief_dir
+case "${BRIEF_DIR##*/}" in review-briefs.?*) ;; *) refuse_brief_dir ;; esac
+case "$BRIEF_DIR" in */../*|*/..|*/./*|*/.) refuse_brief_dir ;; esac
+case "$BRIEF_DIR" in *[\*\?\[]*) refuse_brief_dir ;; esac
+GUARD_OK=1
+# BRIEF_DIR guard:end
+rm -rf -- "$BRIEF_DIR"
+# BRIEF_DIR cleanup:end
+```
+
+Never remove a glob or a parent directory.
 
 ## Requirements-mode specifics (one round)
 

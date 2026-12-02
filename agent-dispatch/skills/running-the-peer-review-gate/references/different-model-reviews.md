@@ -18,9 +18,12 @@ on an untested lens at a high-stakes gate. Through the Claude Agent tool, every 
 
 ## The recipe
 
+Keep all brief files under `"$BRIEF_DIR"`, the per-run directory created in
+[SKILL.md § Build briefs](../SKILL.md#3-build-briefs); use its guard before cleanup.
+
 ```bash
 cd <the worktree holding the branch under review>   # load-bearing — see below
-dispatch-worker --runtime agy --review --brief <brief.md> --timeout 7m > review.md 2> review.err
+dispatch-worker --runtime agy --review --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 7m > review.md 2> review.err
 # rc 0 = ran; rc 124 = hung/killed (BLOCKED, not a result)
 ```
 

@@ -225,8 +225,11 @@ Issues and pull requests are welcome. Keep `bin/run-tests.sh` green, keep shellc
 convention is to assert the observable effect (what the child process saw, what is on disk, what
 the exit code was), not that a line of code exists.
 
+A change that alters behaviour captured by the conformance goldens re-records the affected
+goldens deliberately and says so in the PR (see [`docs/freeze.md`](docs/freeze.md)).
+
 agy role defaults live in [`bin/lib/agy-models.sh`](bin/lib/agy-models.sh): coding uses
-Flash Medium and review uses Argon High. Preflight and dispatch-worker validate the
+Neon Medium and review uses Neon High. Preflight and dispatch-worker validate the
 effective model against live `agy models`; the doctor checks both pins. On drift,
 run `agy models` and edit that file, or use `--model`/`MODEL` on dispatch-worker or
 `AGY_MODEL` for coding as a one-off override. Inconclusive auth probes warn and skip
@@ -241,7 +244,7 @@ The codex shell probe requests the digest tool available on PATH (`shasum -a 256
 or `sha256sum`) and cleans up on HUP, INT, or TERM. If its cache directory has
 unsafe permissions, set that directory to mode 700 as shown in the diagnostic.
 Model overrides may omit only the final hyphen segment of an offered ID (normally
-its tier), e.g. `gemini-4-argon` for `gemini-4-argon-high`. With today's IDs,
+its tier), e.g. `gemini-4-neon` for `gemini-4-neon-high` (agy then picks among the offered tiers). With today's IDs,
 `gemini` or `gemini-4` match nothing.
 
 ## License
@@ -252,6 +255,9 @@ The standalone command handles INT, TERM and HUP promptly, removes its temporary
 and leaves interrupted snapshots unreadable. Completion records must agree with the
 bounded child’s exit status; scripts reach the child through a pipe. Compare and
 snapshot data stay in memory and return through an unlinked result channel.
+
+`repo-state-check snapshot` requires an absolute repository directory; relative and empty
+paths exit 64 with a named diagnostic after marking the output `unreadable`.
 
 Review drift snapshots and the standalone `repo-state-check` are bounded
 (`DISPATCH_SNAPSHOT_TIMEOUT_SECS` overrides the limit; default 120 seconds for
