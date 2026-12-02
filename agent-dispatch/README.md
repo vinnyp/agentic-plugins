@@ -225,6 +225,9 @@ Issues and pull requests are welcome. Keep `bin/run-tests.sh` green, keep shellc
 convention is to assert the observable effect (what the child process saw, what is on disk, what
 the exit code was), not that a line of code exists.
 
+A change that alters behaviour captured by the conformance goldens re-records the affected
+goldens deliberately and says so in the PR (see [`docs/freeze.md`](docs/freeze.md)).
+
 agy role defaults live in [`bin/lib/agy-models.sh`](bin/lib/agy-models.sh): coding uses
 Neon Medium and review uses Neon High. Preflight and dispatch-worker validate the
 effective model against live `agy models`; the doctor checks both pins. On drift,
