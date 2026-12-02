@@ -229,7 +229,7 @@ A change that alters behaviour captured by the conformance goldens re-records th
 goldens deliberately and says so in the PR (see [`docs/freeze.md`](docs/freeze.md)).
 
 agy role defaults live in [`bin/lib/agy-models.sh`](bin/lib/agy-models.sh): coding uses
-Flash Medium and review uses Argon High. Preflight and dispatch-worker validate the
+Neon Medium and review uses Neon High. Preflight and dispatch-worker validate the
 effective model against live `agy models`; the doctor checks both pins. On drift,
 run `agy models` and edit that file, or use `--model`/`MODEL` on dispatch-worker or
 `AGY_MODEL` for coding as a one-off override. Inconclusive auth probes warn and skip
@@ -244,7 +244,7 @@ The codex shell probe requests the digest tool available on PATH (`shasum -a 256
 or `sha256sum`) and cleans up on HUP, INT, or TERM. If its cache directory has
 unsafe permissions, set that directory to mode 700 as shown in the diagnostic.
 Model overrides may omit only the final hyphen segment of an offered ID (normally
-its tier), e.g. `gemini-4-argon` for `gemini-4-argon-high`. With today's IDs,
+its tier), e.g. `gemini-4-neon` for `gemini-4-neon-high` (agy then picks among the offered tiers). With today's IDs,
 `gemini` or `gemini-4` match nothing.
 
 ## License

@@ -3,9 +3,9 @@
 # edit ONLY this file; coding-preflight.sh, dispatch-worker and agent-dispatch-doctor
 # fail closed until it matches `agy models`.
 # shellcheck disable=SC2034  # consumed by sourcing callers
-AGY_MODEL_CODING_DEFAULT="gemini-3.8-flash-medium"
+AGY_MODEL_CODING_DEFAULT="gemini-4-neon-medium"
 # shellcheck disable=SC2034  # consumed by sourcing callers
-AGY_MODEL_REVIEW_DEFAULT="gemini-4-argon-high"
+AGY_MODEL_REVIEW_DEFAULT="gemini-4-neon-high"
 
 # Return 0 for present, 1 for absent/invalid, 2 for an unparseable list.
 agy_model_present() {

@@ -6,6 +6,8 @@
 # register. So this suite pins the clauses as literals and asserts they appear in
 # what coding-dispatch.sh and the review skill actually hand the agent — which
 # means changing a clause in docs/dispatch-preamble.md turns this red at once.
+# Literal shell text and Markdown backticks below are test expectations, not expansions.
+# shellcheck disable=SC2016,SC2030,SC2031
 set -uo pipefail
 # A suite launched from a git hook inherits these and would write to the caller's repository.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
@@ -209,11 +211,9 @@ else
 fi
 
 # --- The reviewer route: run the skill's own snippet ------------------------
-# Real reviewer briefs come from this snippet, not from the prose above. Its /tmp glob is pointed
-# at a private directory, and the run is refused unless that rewrite took, so running it cannot
-# touch another session's briefs. The tree is dirty on purpose: this is the one route where
-# clause 2 carries a real value, and clause 1's permission rests on that list.
-RB="$TMP/reviewer-briefs"; mkdir -p "$RB"
+# Run the shipped snippet unchanged in a private per-run directory.
+# The tree is dirty on purpose so clause 2 carries a real value.
+RB="$TMP/reviewer-briefs/review-briefs.one"; mkdir -p "$RB"
 printf 'REVIEWER-BRIEF-BODY\n' > "$RB/brief-one.md"
 SNIP_REPO="$TMP/snippet-repo"; mkdir -p "$SNIP_REPO"
 git -C "$SNIP_REPO" init -q
@@ -226,13 +226,14 @@ awk '
   /^```bash$/ {buf=""; inside=1; next}
   /^```$/ {if (inside && buf ~ /PREAMBLE:START/) {printf "%s", buf; exit} inside=0; next}
   inside {buf=buf $0 "\n"}
-' "$SKILL" | sed "s#/tmp/brief-#$RB/brief-#g" > "$TMP/reviewer-snippet.sh"
+' "$SKILL" > "$TMP/reviewer-snippet.sh"
 if ! grep -qF 'PREAMBLE:START' "$TMP/reviewer-snippet.sh"; then
   bad "the skill's preamble snippet could not be extracted"
-elif ! grep -qF "for b in $RB/brief-" "$TMP/reviewer-snippet.sh" ||
-     sed "s#$RB##g" "$TMP/reviewer-snippet.sh" | grep -qF '/tmp/'; then
-  bad "the skill's snippet still reaches outside the private directory; it was not run"
-elif (cd "$SNIP_REPO" && CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" bash -eu "$TMP/reviewer-snippet.sh") > "$TMP/snippet.out" 2>&1; then
+elif ! grep -qF 'for b in "$BRIEF_DIR"/brief-' "$TMP/reviewer-snippet.sh" ||
+     ! grep -qF 'rm -f -- "$BRIEF_DIR"/brief-' "$TMP/reviewer-snippet.sh" ||
+     grep -qF '/tmp/' "$TMP/reviewer-snippet.sh"; then
+  bad "the skill's snippet must use BRIEF_DIR globs and contain no /tmp/ literal"
+elif (cd "$SNIP_REPO" && BRIEF_DIR="$RB" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" bash -eu "$TMP/reviewer-snippet.sh") > "$TMP/snippet.out" 2>&1; then
   rendered=0
   for line in "$C_CLAUSE1" "$RENDERED_DIRTY" "$C_CLAUSE3" "$C_CLAUSE4"; do
     grep -qxF -- "$line" "$RB/brief-one.md" || rendered=$((rendered + 1))
@@ -263,18 +264,46 @@ check_temps() {
   done
 }
 run_reviewer_case() { # <shell> <case> <extracted snippet>
-  local shell="$1" scenario="$2" source="$3" work repo briefs root rc expected line run_path
+  local shell="$1" scenario="$2" source="$3" work repo briefs root rc expected line run_path brief_dir refusal
   case_number=$((case_number + 1))
-  work="$TMP/case-$case_number"; repo="$work/repo"; briefs="$work/briefs"
+  work="$TMP/case-$case_number"; repo="$work/repo"; briefs="$work/review-briefs.case"
   mkdir -p "$repo" "$briefs" || return 1
   git -C "$repo" init -q || return 1
-  root="$PLUGIN_ROOT"; run_path="$PATH"; expected=''
+  root="$PLUGIN_ROOT"; run_path="$PATH"; expected=''; brief_dir="$briefs"; refusal=0
   printf 'FIRST BODY\n' > "$briefs/brief-one.md"
   printf 'SECOND BODY\n' > "$briefs/brief-two.md"
   printf 'FOREIGN TEMP\n' > "$briefs/brief-one.md.tmp.other"
   cp "$briefs/brief-one.md" "$work/one.before"
   cp "$briefs/brief-two.md" "$work/two.before"
+  printf 'PARENT CANARY\n' > "$work/brief-canary.md"
+  printf 'ROOT CANARY\n' > "$work/brief-root.md"
+  printf 'OTHER CONTENT\n' > "$work/other.txt"
+  cp "$work/brief-canary.md" "$work/canary.before"
+  cp "$work/brief-root.md" "$work/root.before"
+  cp "$work/other.txt" "$work/other.before"
   case "$scenario" in
+    unset|empty|nondir|symlink|shared-root|relative|trailing-slash|symlink-trailing-slash|dotdot|bare-prefix|glob-name)
+      refusal=1; expected='BRIEF_DIR must be'
+      case "$scenario" in
+        unset|empty) brief_dir='' ;;
+        nondir) brief_dir="$work/review-briefs.x"; printf 'REGULAR FILE\n' > "$brief_dir"; cp "$brief_dir" "$work/nondir.before" ;;
+        symlink) brief_dir="$work/review-briefs.link"; ln -s "$briefs" "$brief_dir" ;;
+        trailing-slash) brief_dir="$briefs/" ;;
+        symlink-trailing-slash) ln -s "$briefs" "$work/review-briefs.link"; brief_dir="$work/review-briefs.link/" ;;
+        dotdot) mkdir "$work/review-briefs.a"; brief_dir="$work/review-briefs.a/../review-briefs.case" ;;
+        bare-prefix|glob-name)
+          if [ "$scenario" = bare-prefix ]; then brief_dir="$work/review-briefs."
+          else brief_dir="$work/review-briefs.*"; fi
+          mkdir "$brief_dir" || return 1
+          cp "$briefs/brief-one.md" "$briefs/brief-two.md" "$brief_dir/" ;;
+        shared-root) brief_dir="$work" ;;
+        relative)
+          brief_dir=review-briefs.rel; mkdir "$repo/$brief_dir"
+          cp "$briefs/brief-one.md" "$briefs/brief-two.md" "$repo/$brief_dir/" ;;
+      esac ;;
+    foreign-brief)
+      printf 'FOREIGN BRIEF\n' > "$work/brief-other.md"
+      cp "$work/brief-other.md" "$work/foreign.before" ;;
     missing) root=/nonexistent; expected='no preamble block' ;;
     markers|token|two-tokens)
       root="$work/root"; mkdir -p "$root/docs"
@@ -347,16 +376,37 @@ STUB
     zero|second-run|dirty-changed) ;;
     *) return 1 ;;
   esac
-  sed "s#$RB/brief-#$briefs/brief-#g" "$source" > "$work/snippet.sh"
-  if ! grep -qF "for b in $briefs/brief-" "$work/snippet.sh" ||
-     ! grep -qF "rm -f $briefs/brief-" "$work/snippet.sh" ||
-     sed "s#$briefs##g" "$work/snippet.sh" | grep -qF '/tmp/'; then
-    echo "snippet reaches outside the private directory" >&2; return 1
-  fi
-  (cd "$repo" && PATH="$run_path" GIT_CEILING_DIRECTORIES="$work" CLAUDE_PLUGIN_ROOT="$root" \
-    "$shell" "$work/snippet.sh") > "$work/output" 2>&1
+  cp "$source" "$work/snippet.sh"
+  (cd "$repo" &&
+    # Each invocation deliberately gets its own environment.
+    if [ "$scenario" = unset ]; then unset BRIEF_DIR
+    else BRIEF_DIR="$brief_dir"; export BRIEF_DIR; fi
+    PATH="$run_path" GIT_CEILING_DIRECTORIES="$work" CLAUDE_PLUGIN_ROOT="$root" \
+      "$shell" "$work/snippet.sh") > "$work/output" 2>&1
   rc=$?
   check_temps "$briefs" || return 1
+  # These shared-parent files must survive both success and every refusal.
+  cmp -s "$work/canary.before" "$work/brief-canary.md" || return 1
+  cmp -s "$work/root.before" "$work/brief-root.md" || return 1
+  cmp -s "$work/other.before" "$work/other.txt" || return 1
+  if [ "$scenario" = foreign-brief ]; then
+    cmp -s "$work/foreign.before" "$work/brief-other.md" || return 1
+  fi
+  if [ "$refusal" -eq 1 ]; then
+    cmp -s "$work/one.before" "$briefs/brief-one.md" || return 1
+    cmp -s "$work/two.before" "$briefs/brief-two.md" || return 1
+    case "$scenario" in
+      nondir) cmp -s "$work/nondir.before" "$brief_dir" || return 1 ;;
+      symlink) [ -L "$brief_dir" ] && [ "$(readlink "$brief_dir")" = "$briefs" ] || return 1 ;;
+      bare-prefix|glob-name)
+        cmp -s "$work/one.before" "$brief_dir/brief-one.md" || return 1
+        cmp -s "$work/two.before" "$brief_dir/brief-two.md" || return 1 ;;
+      symlink-trailing-slash) [ -L "${brief_dir%/}" ] && [ "$(readlink "${brief_dir%/}")" = "$briefs" ] || return 1 ;;
+      relative)
+        cmp -s "$work/one.before" "$repo/$brief_dir/brief-one.md" || return 1
+        cmp -s "$work/two.before" "$repo/$brief_dir/brief-two.md" || return 1 ;;
+    esac
+  fi
   if [ -n "$expected" ]; then
     [ "$rc" -ne 0 ] || return 1
     grep -qF "$expected" "$work/output" || return 1
@@ -387,7 +437,7 @@ STUB
     cp "$briefs/brief-one.md" "$work/one.after"
     cp "$briefs/brief-two.md" "$work/two.after"
     [ "$scenario" != dirty-changed ] || printf 'dirty\n' > "$repo/new.md"
-    (cd "$repo" && GIT_CEILING_DIRECTORIES="$work" CLAUDE_PLUGIN_ROOT="$root" \
+    (cd "$repo" && BRIEF_DIR="$briefs" GIT_CEILING_DIRECTORIES="$work" CLAUDE_PLUGIN_ROOT="$root" \
       "$shell" "$work/snippet.sh") > "$work/output2" 2>&1
     rc=$?
     check_temps "$briefs" || return 1
@@ -409,7 +459,7 @@ STUB
     sed 's/a\*b.md/axb.md/g' "$briefs/brief-one.md" > "$work/stale"
     cp "$work/stale" "$briefs/brief-one.md"
     cp "$briefs/brief-two.md" "$work/two.after"
-    (cd "$repo" && GIT_CEILING_DIRECTORIES="$work" CLAUDE_PLUGIN_ROOT="$root" \
+    (cd "$repo" && BRIEF_DIR="$briefs" GIT_CEILING_DIRECTORIES="$work" CLAUDE_PLUGIN_ROOT="$root" \
       "$shell" "$work/snippet.sh") > "$work/output3" 2>&1
     rc=$?
     [ "$rc" -ne 0 ] || return 1
@@ -435,6 +485,78 @@ STUB
   return 0
 }
 
+# Extract exactly one complete cleanup block, without rewriting its contents.
+if ! python3 - "$SKILL" "$TMP" <<'PYCLEAN'
+import pathlib, re, sys
+text = pathlib.Path(sys.argv[1]).read_text()
+blocks = [b for b in re.findall(r'^```bash\n(.*?)^```$', text, re.M | re.S)
+          if '# BRIEF_DIR cleanup:start' in b]
+if len(blocks) != 1:
+    raise SystemExit('expected exactly one cleanup bash block')
+b = blocks[0]
+root = pathlib.Path(sys.argv[2])
+root.joinpath('cleanup.sh').write_text(b)
+a = b.index('# BRIEF_DIR guard:start\n')
+z = b.index('# BRIEF_DIR guard:end\n') + len('# BRIEF_DIR guard:end\n')
+root.joinpath('cleanup-no-guard.sh').write_text(b[:a] + 'GUARD_OK=1\n' + b[z:])
+PYCLEAN
+then
+  bad "could not extract cleanup block"; exit 1
+fi
+run_cleanup_case() { # <shell> <mode> <scenario> <script>
+  local shell="$1" mode="$2" scenario="$3" source="$4" work target rc
+  case_number=$((case_number + 1))
+  work="$TMP/cleanup-$case_number"
+  mkdir -p "$work/parent/review-briefs.valid" "$work/parent/review-briefs.sibling" "$work/cwd"
+  printf 'CANARY\n' > "$work/parent/brief-canary.md"
+  printf 'SIBLING\n' > "$work/parent/review-briefs.sibling/brief-one.md"
+  printf 'BRIEF\n' > "$work/parent/review-briefs.valid/brief-one.md"
+  target="$work/parent/review-briefs.valid"
+  case "$scenario" in
+    valid) ;;
+    shared-root) target="$work/parent" ;;
+    symlink) ln -s "$target" "$work/parent/review-briefs.link"; target="$work/parent/review-briefs.link" ;;
+    relative) target=review-briefs.relative; mkdir "$work/cwd/$target"; printf 'RELATIVE\n' > "$work/cwd/$target/brief-one.md" ;;
+    unset|empty) target='' ;;
+    trailing-slash) target="$target/" ;;
+    dotdot) mkdir "$work/parent/review-briefs.a"; target="$work/parent/review-briefs.a/../review-briefs.valid" ;;
+    nondir) target="$work/parent/review-briefs.file"; printf 'FILE\n' > "$target" ;;
+    *) return 1 ;;
+  esac
+  cp -RP "$work/parent" "$work/before"
+  cp -R "$work/cwd" "$work/cwd-before"
+  (
+    cd "$work/cwd" || exit 1
+    if [ "$scenario" = unset ]; then unset BRIEF_DIR
+    else export BRIEF_DIR="$target"; fi
+    if [ "$mode" = eu ]; then "$shell" -eu "$source"
+    else "$shell" "$source"; fi
+  ) > "$work/output" 2>&1
+  rc=$?
+  if [ "$scenario" = valid ]; then
+    [ "$rc" -eq 0 ] && [ ! -e "$target" ] || return 1
+    rm -rf -- "$work/before/review-briefs.valid"
+  else
+    [ "$rc" -ne 0 ] || return 1
+    grep -qF 'BRIEF_DIR must be' "$work/output" || return 1
+    grep -qF 'nothing was removed' "$work/output" || return 1
+  fi
+  python3 - "$work/before" "$work/parent" <<'PYTREE' || return 1
+import os, pathlib, sys
+def tree(root):
+    result = {}
+    for base, dirs, files in os.walk(root):
+        for name in dirs + files:
+            p = pathlib.Path(base, name)
+            key = str(p.relative_to(root))
+            result[key] = ('link', os.readlink(p)) if p.is_symlink() else ('dir',) if p.is_dir() else ('file', p.read_bytes())
+    return result
+if tree(sys.argv[1]) != tree(sys.argv[2]):
+    raise SystemExit('cleanup changed preserved tree')
+PYTREE
+  diff -r "$work/cwd-before" "$work/cwd" >> "$work/diff" || return 1
+}
+
 # Fail if either interpreter cannot run. Compare versions, not symlink paths.
 shells=("$(command -v bash)")
 if [ -x /opt/homebrew/bin/bash ] && [ "$(/opt/homebrew/bin/bash -c 'printf "%s" "$BASH_VERSION"')" != "$(bash -c 'printf "%s" "$BASH_VERSION"')" ]; then
@@ -447,13 +569,21 @@ if [ -e /bin/bash ]; then
 fi
 # Mutation checks alter only the extracted copy. Each refusal assertion must reject
 # an exit-zero die; the ampersand assertion must reject naive replacement on bash 5.2+.
-sed 's/exit 1; }/exit 0; }/' "$TMP/reviewer-snippet.sh" > "$TMP/false-success.sh"
+sed -e 's/exit 1; }/exit 0; }/' -e 's/^  exit 1$/  exit 0/' "$TMP/reviewer-snippet.sh" > "$TMP/false-success.sh"
 sed 's/^RENDERED=.*/RENDERED=${BLOCK\/\/$TOK\/$DIRTY}/' "$TMP/reviewer-snippet.sh" > "$TMP/naive-replacement.sh"
 # Each mutant changes only a private extracted copy.
-python3 - "$TMP/reviewer-snippet.sh" "$TMP" <<'PYMUT'
+if ! python3 - "$TMP/reviewer-snippet.sh" "$TMP" <<'PYMUT'
 import pathlib, sys
 s = pathlib.Path(sys.argv[1]).read_text()
+guard_start = s.index('# BRIEF_DIR guard:start\n')
+guard_end = s.index('# BRIEF_DIR guard:end\n') + len('# BRIEF_DIR guard:end\n')
 mutations = {
+    'no-symlink': ('[ ! -L "$BRIEF_DIR" ]', ':'),
+    'no-absolute': ('case "$BRIEF_DIR" in /*) ;; *) refuse_brief_dir ;; esac', ':'),
+    'no-basename': ('case "${BRIEF_DIR##*/}" in review-briefs.?*) ;; *) refuse_brief_dir ;; esac', ':'),
+    'no-dotdot': ('case "$BRIEF_DIR" in */../*|*/..|*/./*|*/.) refuse_brief_dir ;; esac', ':'),
+    'no-glob': (r'case "$BRIEF_DIR" in *[\*\?\[]*) refuse_brief_dir ;; esac', ':'),
+    'no-guard': (s[guard_start:guard_end], 'GUARD_OK=1\n'),
     'no-mv-die': (' || die "could not replace $b"', ''),
     'no-skip': ('  case "$CURRENT" in "$RENDERED"*) continue ;; esac\n', ''),
     'no-stale-guard': ('  [ "$(sed -n 1p "$b")" != "$FIRST" ] || die "$b has a partial or stale preamble; re-create it"\n', ''),
@@ -470,23 +600,42 @@ for name, (old, new) in mutations.items():
         raise SystemExit('mutation target missing: ' + name)
     pathlib.Path(sys.argv[2], name + '.sh').write_text(s.replace(old, new))
 PYMUT
-[ "$?" -eq 0 ] || { bad "could not create mutations"; exit 1; }
+then
+  bad "could not create mutations"; exit 1
+fi
 for shell in "${shells[@]}"; do
   if ! "$shell" -c 'exit 0'; then bad "interpreter cannot run: $shell"; continue; fi
-  for scenario in missing markers token outside no-brief two-tokens cat-fails read-fails mv-fails line-one-only stale-block raw-token dirty-changed glob-chars tmp-vanishes late-brief second-run pipe amp zero one two; do
+  for mode in plain eu; do
+    for scenario in valid shared-root symlink relative unset empty trailing-slash dotdot nondir; do
+      if run_cleanup_case "$shell" "$mode" "$scenario" "$TMP/cleanup.sh"; then
+        ok "$shell cleanup $mode: $scenario"
+      else bad "$shell cleanup $mode: $scenario"; fi
+    done
+    if run_cleanup_case "$shell" "$mode" shared-root "$TMP/cleanup-no-guard.sh"; then
+      bad "$shell cleanup guard mutation survived ($mode)"
+    elif [ ! -e "$TMP/cleanup-$case_number/parent/brief-canary.md" ]; then
+      ok "$shell cleanup guard mutation removed private canary ($mode)"
+    else bad "$shell cleanup mutation failed without removing private canary ($mode)"; fi
+  done
+  for scenario in trailing-slash symlink-trailing-slash dotdot bare-prefix glob-name foreign-brief unset empty nondir symlink shared-root relative missing markers token outside no-brief two-tokens cat-fails read-fails mv-fails line-one-only stale-block raw-token dirty-changed glob-chars tmp-vanishes late-brief second-run pipe amp zero one two; do
     if run_reviewer_case "$shell" "$scenario" "$TMP/reviewer-snippet.sh"; then
       ok "$shell reviewer snippet: $scenario"
     else bad "$shell reviewer snippet: $scenario"; fi
   done
-  for scenario in missing markers token outside no-brief two-tokens cat-fails read-fails mv-fails line-one-only stale-block raw-token tmp-vanishes late-brief; do
+  for scenario in unset empty nondir symlink shared-root relative trailing-slash symlink-trailing-slash dotdot bare-prefix glob-name missing markers token outside no-brief two-tokens cat-fails read-fails mv-fails line-one-only stale-block raw-token tmp-vanishes late-brief; do
     if run_reviewer_case "$shell" "$scenario" "$TMP/false-success.sh"; then
       bad "$shell refusal mutation survived: $scenario"
     else ok "$shell refusal mutation rejected: $scenario"; fi
   done
-  for pair in no-stale-guard:line-one-only no-final-check:tmp-vanishes glob-skip:glob-chars no-mv-die:mv-fails no-skip:second-run no-note:mv-fails no-file-guard:no-brief no-block-guard:markers no-token-recheck:two-tokens; do
+  for pair in no-symlink:symlink no-absolute:relative no-basename:shared-root no-dotdot:dotdot no-glob:glob-name no-guard:shared-root no-stale-guard:line-one-only no-final-check:tmp-vanishes glob-skip:glob-chars no-mv-die:mv-fails no-skip:second-run no-note:mv-fails no-file-guard:no-brief no-block-guard:markers no-token-recheck:two-tokens; do
     mutant="${pair%%:*}"; scenario="${pair#*:}"
     if run_reviewer_case "$shell" "$scenario" "$TMP/$mutant.sh"; then
       bad "$shell mutation survived: $mutant"
+    elif [ "$mutant" = no-guard ]; then
+      if ! cmp -s "$TMP/case-$case_number/canary.before" "$TMP/case-$case_number/brief-canary.md" &&
+         grep -qxF -- "$C_CLAUSE1" "$TMP/case-$case_number/brief-canary.md"; then
+        ok "$shell mutation rejected: $mutant modified the shared-root canary"
+      else bad "$shell no-guard mutation failed without modifying the canary"; fi
     else ok "$shell mutation rejected: $mutant"; fi
   done
   if run_reviewer_case "$shell" zero "$TMP/partial-write.sh"; then

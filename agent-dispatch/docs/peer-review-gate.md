@@ -26,19 +26,36 @@ version is stamped into every brief and log header.
 ```bash
 bin/ensure-review-gate.sh            # compiles tools/review-gate → .bin/review-gate (needs Go)
 RG=.bin/review-gate
+_tmp="${TMPDIR:-/tmp}"
+case "$_tmp" in /*) ;; *) echo "TMPDIR must be absolute" >&2; exit 1 ;; esac
+BRIEF_DIR="$(mktemp -d "${_tmp%/}/review-briefs.XXXXXX")" && [ -n "$BRIEF_DIR" ] || exit 1
+printf '%s\n' "$BRIEF_DIR"
 
 # one brief per lens — paths, never pasted excerpts
 "$RG" brief --persona peer-code-reviewer --mode build --for claude \
   --range main..HEAD --source internal/store/schema.go \
-  --what "add a --json flag without changing the text output" > /tmp/brief-code.md
+  --what "add a --json flag without changing the text output" > "$BRIEF_DIR"/brief-code.md
+
+# assemble the different-model brief in the same run directory
+"$RG" brief --persona peer-code-reviewer --mode build --for cross-model \
+  --range main..HEAD --source internal/store/schema.go \
+  --what "add a --json flag without changing the text output" > "$BRIEF_DIR"/brief-code-xm.md
 
 # optionally run the same lens on a different model, serialized
-"$RG" cross-model --runtime agy --brief /tmp/brief-code-xm.md --timeout 14m
+"$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 14m
 
 # scaffold the review log (a working record), then fill in findings + dispositions
 "$RG" log-new --topic json-flag --mode build \
   --persona peer-code-reviewer --persona peer-test-reviewer
 ```
+
+Each Bash call is a fresh shell, so print `$BRIEF_DIR` and re-assign
+`BRIEF_DIR=<that literal path>` at the top of every later call (briefs, preamble
+snippet, cross-model, cleanup).
+
+After review finishes, run the self-contained guarded block in the skill's
+[step 8, Clean up briefs](../skills/running-the-peer-review-gate/SKILL.md#8-clean-up-briefs)
+to remove only this run's directory.
 
 See [`review-gate` in the command reference](commands.md#review-gate) for the full command
 contract, and the skill's own `references/` for the tier rules, the different-model recipe, and the

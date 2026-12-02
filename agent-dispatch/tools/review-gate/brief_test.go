@@ -639,3 +639,23 @@ func TestBriefNonBuildModesOmitMutationCheckRule(t *testing.T) {
 		}
 	}
 }
+
+func TestBriefClosingRequiresExactCleanupPaths(t *testing.T) {
+	for _, route := range []string{"claude", "cross-model"} {
+		t.Run(route, func(t *testing.T) {
+			briefFixture(t)
+			root := gitRepoWithCommits(t)
+			realClosing := filepath.Join("..", "..", "templates", "review-brief-closing.md")
+			rc, out := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "build",
+				"--for", route, "--range", "HEAD~1..HEAD", "--repo-root", root, "--closing-template", realClosing)
+			if rc != 0 {
+				t.Fatalf("%s: rc=%d; brief failed:\n%s", route, rc, out)
+			}
+			for _, want := range []string{"exact paths you created", "no glob", "shared parent"} {
+				if !strings.Contains(out, want) {
+					t.Fatalf("%s: brief missing cleanup clause %q:\n%s", route, want, out)
+				}
+			}
+		})
+	}
+}
