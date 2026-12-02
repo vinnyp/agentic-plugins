@@ -25,6 +25,12 @@ portable fallback when neither GNU timer is available. Each attempt has the
 listed budget and a one-second kill grace. A budget timeout (124 or 137 from the timer) fails the harness;
 Timer failure (125 without scenario completion) also fails the harness; application exit codes are observations for comparison.
 
+`DISPATCH_CONFORMANCE_BUDGET_SCALE` (integer 1 to 99, default 1) multiplies every listed budget.
+Only the Stock macOS CI job sets it (to 3): its 3 cores run suites in parallel, and worker
+scenarios measured 2 to 3.4 times their idle wall time there (slowest 10.7s against a 10s budget).
+The listed budgets stay sized for an idle machine, so local runs and the Linux job keep them as
+written; a hung scenario still ends at its scaled budget (capped at 60s unless listed higher), far inside the suite's own cap.
+
 Each result directory contains `stdout`, `stderr`, `rc`, `argv`, and required `state`, plus
 `scn_tmp`, which records the exact scratch path for literal normalisation.
 Stubs for `codex`, `agy`, and `claude` append shell-escaped command names and
