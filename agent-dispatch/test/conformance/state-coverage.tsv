@@ -14,7 +14,6 @@ repo-state-check	exit	0	--help, -h: print usage and exit 0	help/repo-state-check
 repo-state-check	exit	0	Compare prints named change lines and exits 0 for clean, 1 for warn-only drift or 2 for	docs/commands.md	state-compare-clean	stdout:observed_rc=0
 repo-state-check	exit	0	"compare exits: 0 clean, 1 warn, 2 critical or not evaluated (a ""state:"" line or ""config: <unreadable after review>""), 3 input error (unreadable before file, internal temp failure or a failed helper), 64 usage"	help/repo-state-check.txt	state-compare-clean	stdout:observed_rc=0
 repo-state-check	exit	0	literal exit 0	bin/repo-state-check	state-compare-clean	stdout:observed_rc=0
-repo-state-check	exit	0	"snapshot exits: 0 ok, 3 failure or not evaluated (<file> then reads ""unreadable""), 64 usage"	help/repo-state-check.txt	state-compare-clean	stdout:observed_rc=0
 repo-state-check	exit	0	temp directory and remove them after inspection. Snapshot exits 0 on success or 3 for an	docs/commands.md	state-compare-clean	stdout:observed_rc=0
 repo-state-check	exit	0	whose baseline already holds special files warns on stderr and still exits 0.	docs/commands.md	state-compare-clean	stdout:observed_rc=0
 repo-state-check	exit	0	| `0` | Snapshot succeeded, compare clean, or help printed |	docs/commands.md	state-compare-clean	stdout:observed_rc=0
@@ -23,13 +22,11 @@ repo-state-check	exit	2	"compare exits: 0 clean, 1 warn, 2 critical or not evalu
 repo-state-check	exit	2	"critical drift. Exit 2 also means ""not evaluated"" when the output is a `state:` line"	docs/commands.md	state-compare-config	stdout:observed_rc=2
 repo-state-check	exit	2	snapshots and output is redacted. Treat compare exit 2 as review rc 10; exits 3/64 mean	docs/commands.md	state-compare-config	stdout:observed_rc=2
 repo-state-check	exit	2	| `2` | Compare found critical drift (including an unreadable after-snapshot), or not evaluated |	docs/commands.md	state-compare-config	stdout:observed_rc=2
-repo-state-check	exit	2	| `64` | Usage error; unlike the usual house exit 2, which here means critical drift |	docs/commands.md	state-compare-config	stdout:observed_rc=2
 repo-state-check	exit	3	"Snapshot exit 3 also means ""not evaluated"": a timeout, a missing completion record or an"	docs/commands.md	state-compare-deleted	stdout:observed_rc=3
 repo-state-check	exit	3	"compare exits: 0 clean, 1 warn, 2 critical or not evaluated (a ""state:"" line or ""config: <unreadable after review>""), 3 input error (unreadable before file, internal temp failure or a failed helper), 64 usage"	help/repo-state-check.txt	state-compare-deleted	stdout:observed_rc=3
 repo-state-check	exit	3	compare writes `state: compare could not complete (<helper> failed)` and exits 3. Config changes are critical except these benign keys: `branch.*.*`	docs/commands.md	state-compare-deleted	stdout:observed_rc=3
 repo-state-check	exit	3	literal exit 3	bin/repo-state-check	state-compare-deleted	stdout:observed_rc=3
 repo-state-check	exit	3	over 64 MiB are not evaluated and produce exit 3 before launch or exit 10 afterwards.	docs/commands.md	state-compare-deleted	stdout:observed_rc=3
-repo-state-check	exit	3	"snapshot exits: 0 ok, 3 failure or not evaluated (<file> then reads ""unreadable""), 64 usage"	help/repo-state-check.txt	state-compare-deleted	stdout:observed_rc=3
 repo-state-check	exit	3	snapshots and output is redacted. Treat compare exit 2 as review rc 10; exits 3/64 mean	docs/commands.md	state-compare-deleted	stdout:observed_rc=3
 repo-state-check	exit	3	temp directory and remove them after inspection. Snapshot exits 0 on success or 3 for an	docs/commands.md	state-compare-deleted	stdout:observed_rc=3
 repo-state-check	exit	3	the `unreadable` pre-mark cannot be made by rename, snapshot exits 3 without writing to the	docs/commands.md	state-compare-deleted	stdout:observed_rc=3
@@ -73,3 +70,6 @@ run-long-gate.sh	flag	--workdir	run-long-gate.sh --cmd <shell-command> [--log <p
 run-long-gate.sh	exit	124	literal exit 124	bin/run-long-gate.sh	state-long-pending	stdout:observed_rc=124
 run-long-gate.sh	exit	124	the gate's own exit code, `124` on timeout, `2` without `--log`.	docs/commands.md	state-long-pending	stdout:observed_rc=124
 run-long-gate.sh	exit	3	literal exit 3	bin/run-long-gate.sh	state-long-pending	stdout:observed_rc=3
+repo-state-check	exit	0	"snapshot exits: 0 ok, 3 failure or not evaluated (<file> then reads ""unreadable""), 64 usage or a <repo> that is not an absolute path (<file> still reads ""unreadable"")"	help/repo-state-check.txt	state-compare-clean	stdout:observed_rc=0
+repo-state-check	exit	2	| `64` | Usage error or a non-absolute snapshot repository path; unlike the usual house exit 2, which here means critical drift |	docs/commands.md	state-compare-config	stdout:observed_rc=2
+repo-state-check	exit	3	"snapshot exits: 0 ok, 3 failure or not evaluated (<file> then reads ""unreadable""), 64 usage or a <repo> that is not an absolute path (<file> still reads ""unreadable"")"	help/repo-state-check.txt	state-compare-deleted	stdout:observed_rc=3

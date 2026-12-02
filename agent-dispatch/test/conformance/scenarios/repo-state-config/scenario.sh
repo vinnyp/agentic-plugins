@@ -70,7 +70,8 @@ snap "$TMP/after"
 printf 'unreadable\n' > "$TMP/after"
 rc_is 2 compare "$TMP/before" "$TMP/after" "$TMP/changes"
 grep -qx 'config: <unreadable after review>' "$TMP/changes"
-for bad in '' rel/path "$TMP"; do rc_is 3 "$BIN/repo-state-check" snapshot "$bad" "$TMP/after"; done
+for bad in '' rel/path; do rc_is 64 "$BIN/repo-state-check" snapshot "$bad" "$TMP/after"; done
+rc_is 3 "$BIN/repo-state-check" snapshot "$TMP" "$TMP/after"
 D="$TMP/decoy"; mkdir "$D"
 git -C "$D" init -q
 cp "$D/.git/config" "$TMP/decoy-config"
@@ -102,7 +103,7 @@ done
 rc_is 0 "$BIN/repo-state-check" snapshot "$R" "$TMP/after"
 rc_is 0 "$BIN/repo-state-check" compare "$TMP/before" "$TMP/after"
 rc_is 64 "$BIN/repo-state-check" nonsense
-rc_is 3 "$BIN/repo-state-check" snapshot rel/path "$TMP/after"
+rc_is 64 "$BIN/repo-state-check" snapshot rel/path "$TMP/after"
 mkdir "$TMP/links"
 ln -s "$BIN/repo-state-check" "$TMP/links/check"
 rc_is 0 "$TMP/links/check" snapshot "$R" "$TMP/after"

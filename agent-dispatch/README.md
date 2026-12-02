@@ -256,6 +256,9 @@ and leaves interrupted snapshots unreadable. Completion records must agree with 
 bounded child’s exit status; scripts reach the child through a pipe. Compare and
 snapshot data stay in memory and return through an unlinked result channel.
 
+`repo-state-check snapshot` requires an absolute repository directory; relative and empty
+paths exit 64 with a named diagnostic after marking the output `unreadable`.
+
 Review drift snapshots and the standalone `repo-state-check` are bounded
 (`DISPATCH_SNAPSHOT_TIMEOUT_SECS` overrides the limit; default 120 seconds for
 `dispatch-worker`, 60 for `repo-state-check`). Normal snapshots return immediately; the bound uses coreutils

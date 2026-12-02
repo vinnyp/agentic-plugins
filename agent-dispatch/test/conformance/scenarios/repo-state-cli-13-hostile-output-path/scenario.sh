@@ -13,8 +13,9 @@ export CASE_MODE=timeout
   [ -f "$d/fifo" ] && [ ! -L "$d/fifo" ] || fail 'FIFO output not replaced'
   [ "$(first_line "$d/fifo")" = repo ] || fail 'FIFO output is not a snapshot'
   mkfifo "$d/fifo2"
-  cli snapshot relative "$d/fifo2" 2> /dev/null || rc=$?
-  [ "$rc" = 3 ] || fail "relative repo expected 3, got $rc"
+  cli snapshot relative "$d/fifo2" 2> "$d/relative.err" || rc=$?
+  [ "$rc" = 64 ] || fail "relative repo expected 64, got $rc"
+  grep -qF 'repo-state-check: snapshot: <repo> must be an absolute path' "$d/relative.err" || fail 'relative repo diagnostic missing'
   [ -f "$d/fifo2" ] && [ ! -L "$d/fifo2" ] || fail 'rejected FIFO output not replaced'
   [ "$(cat "$d/fifo2")" = unreadable ] || fail 'pre-mark missing'
   mkdir "$d/dir"

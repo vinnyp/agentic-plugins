@@ -252,8 +252,8 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   `review-clone.sh --remove <abs parent> <that path>`. A linked worktree shares the
   repository's config and refs.
 
-  Around each Claude reviewer round, run `repo-state-check snapshot <repo> <before>`
-  before dispatching. Afterwards run `repo-state-check snapshot <repo> <after-snapshot>`
+  Around each Claude reviewer round, run `repo-state-check snapshot <abs-repo-dir> <before>`
+  before dispatching; a relative path is refused with exit 64. Afterwards run `repo-state-check snapshot <abs-repo-dir> <after-snapshot>`
   and `repo-state-check compare <before> <after-snapshot>`. Run these with a Bash tool
   timeout of at least `(limit + 30)` seconds, where the limit is `DISPATCH_SNAPSHOT_TIMEOUT_SECS`
   (default 60). Compare exit 2 whose output is only `state:` lines or
