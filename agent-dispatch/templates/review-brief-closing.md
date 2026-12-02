@@ -32,3 +32,5 @@ brief as if it were the code: an excerpt cannot contain what was left out of it,
 never left the brief is a consistency check on the brief, not a review of the change. If you cannot
 read a named path, say so explicitly in your output and treat the review as incomplete — do not
 substitute the brief's own description for it and return a verdict anyway.
+
+Clean up only the exact paths you created; use no glob and no `rm -rf` on a shared parent directory (for example, a shared temp root).
