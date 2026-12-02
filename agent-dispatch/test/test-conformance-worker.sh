@@ -35,7 +35,9 @@ for kind in exit line flag env; do
 done
 # Keep agent work outside TMPDIR, including when this suite's scratch is under /tmp.
 export DISPATCH_CONFORMANCE_ROOT="$work/root"
+export TIMING_LOG="$work/timing.log"; : > "$TIMING_LOG"
 if ! bash "$c/run.sh" --impl "${IMPL_BIN:-$here/../bin}" --out "$work/actual" --only worker-; then
+  cat "$TIMING_LOG"
   for marker in "$work/actual"/*/harness-timeout; do
     [ -f "$marker" ] || continue
     directory=${marker%/harness-timeout}
@@ -45,6 +47,7 @@ if ! bash "$c/run.sh" --impl "${IMPL_BIN:-$here/../bin}" --out "$work/actual" --
   exit 1
 fi
 python3 "$c/worker-coverage.py" "$c" "$work/actual"
+cat "$TIMING_LOG"; echo "FAIL: diag timing dump"; exit 1
 mkdir "$work/expected"
 for dir in "$c"/goldens/worker-*; do ln -s "$dir" "$work/expected/${dir##*/}"; done
 if ! bash "$c/compare.sh" "$work/expected" "$work/actual" > "$work/comparison"; then

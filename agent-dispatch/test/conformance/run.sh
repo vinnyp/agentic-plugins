@@ -68,6 +68,7 @@ for scenario in "$here"/scenarios/*/scenario.sh; do
       [ ! -f "$input" ] || rm "$input"
     done
     rc=0
+    t0=$(perl -MTime::HiRes=time -e 'printf "%.2f", time')
     env -i PATH="$scenario_path" HOME="$SCN_TMP/home" TMPDIR="$SCN_TMP/tmp" \
       XDG_CACHE_HOME="$SCN_TMP/cache" XDG_CONFIG_HOME="$SCN_TMP/config" \
       XDG_DATA_HOME="$SCN_TMP/data" XDG_STATE_HOME="$SCN_TMP/state" XDG_RUNTIME_DIR="$SCN_TMP/runtime" \
@@ -83,6 +84,8 @@ for scenario in "$here"/scenarios/*/scenario.sh; do
         printf "%s\n" "$status" > "$SCN_TMP/scenario-rc"
         exit "$status"
       ' conformance "$bash_bin" "$scenario" "$here/capture-state.py" "$out/$id/state" </dev/null > "$out/$id/stdout" 2> "$out/$id/stderr" || rc=$?
+    t1=$(perl -MTime::HiRes=time -e 'printf "%.2f", time')
+    printf 'TIMING %s budget=%s elapsed=%s\n' "$id" "$budget" "$(perl -e 'printf "%.2f", $ARGV[1]-$ARGV[0]' "$t0" "$t1")" >> "${TIMING_LOG:-/dev/null}"
     timed_out=0
     if [ ! -f "$SCN_TMP/scenario-rc" ]; then
       case "$rc" in
