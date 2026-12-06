@@ -53,7 +53,7 @@ Each Bash call is a fresh shell, so print `$BRIEF_DIR` and re-assign
 `BRIEF_DIR=<that literal path>` at the top of every later call (briefs, preamble
 snippet, cross-model, cleanup).
 
-After review finishes, run the self-contained guarded block in the skill's
+Required, including when the run stops early: once review finishes, run the self-contained guarded block in the skill's
 [step 8, Clean up briefs](../skills/running-the-peer-review-gate/SKILL.md#8-clean-up-briefs)
 to remove only this run's directory.
 
