@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.7](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.6...agent-dispatch-v1.9.7) (2026-12-06)
+
+
+### Bug Fixes
+
+* **agent-dispatch:** require review-briefs cleanup on every gate exit ([#105](https://github.com/vinnyp/agentic-plugins/issues/105)) ([d07ac83](https://github.com/vinnyp/agentic-plugins/commit/d07ac83938ca0261bb3449c5921a8445b621181e))
+
 ## [1.9.6](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.5...agent-dispatch-v1.9.6) (2026-12-02)
 
 
