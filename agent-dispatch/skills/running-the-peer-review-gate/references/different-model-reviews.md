@@ -19,7 +19,8 @@ on an untested lens at a high-stakes gate. Through the Claude Agent tool, every 
 ## The recipe
 
 Keep all brief files under `"$BRIEF_DIR"`, the per-run directory created in
-[SKILL.md § Build briefs](../SKILL.md#3-build-briefs); use its guard before cleanup.
+[SKILL.md § Build briefs](../SKILL.md#3-build-briefs); remove it with the guarded block in
+[step 8](../SKILL.md#8-clean-up-briefs) when the run ends.
 
 ```bash
 cd <the worktree holding the branch under review>   # load-bearing — see below

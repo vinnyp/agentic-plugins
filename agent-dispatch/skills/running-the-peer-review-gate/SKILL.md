@@ -94,6 +94,9 @@ printf '%s\n' "$BRIEF_DIR"
 
 Each Bash call is a fresh shell, so print `$BRIEF_DIR` and re-assign `BRIEF_DIR=<that literal path>` at the top of every later call (briefs, preamble snippet, cross-model, cleanup).
 
+This run owns `$BRIEF_DIR`. Remove it with step 8 before the run ends, on every exit path: finished,
+halted at a Blocker, a re-dispatch abandoned, or the gate stopped early.
+
 One brief per persona. For the Claude route, omit the persona body (the subagent auto-loads it);
 for the different-model route, include it:
 
@@ -456,7 +459,8 @@ to them, it does not restate them.
 
 ### 8. Clean up briefs
 
-After dispatch and review finish, run this guarded cleanup block:
+Required. Run this guarded block once the last reviewer has returned and no re-dispatch is pending —
+and also whenever the run stops early (Blocker halt, abandoned re-dispatch, gate stopped):
 
 ```bash
 # BRIEF_DIR cleanup:start
@@ -489,6 +493,8 @@ Never remove a glob or a parent directory.
   fence file and the prior round's log are passed by PATH as `--source` entries — never inlined
   (paths are fail-closed validated; a missing fence file kills the brief instead of silently
   producing a fence-free round).
+- **Brief directory.** Each round creates its own `BRIEF_DIR` and removes it in step 8 before handing
+  back to the caller. Never carry a brief dir across rounds.
 - **Flip rule.** A row is flip-eligible only when every non-abstaining lens ALIGNs and at least
   one lens opined. Owner-locked rows are listed in the brief as out of scope; a reviewer may flag
   one only if a later edit changed it.
@@ -511,6 +517,9 @@ green suite has shipped a non-functional layer behind it, which is why the Tier-
 
 Completion checklist: run `review-log-status --archive <log-path>`, quote its first stdout word,
 and use the matching PR-body wording from the review-log convention.
+
+Also confirm step 8 ran: `$BRIEF_DIR` no longer exists. A run is not complete while its brief
+directory remains.
 
 ## Out of scope (deliberate)
 
