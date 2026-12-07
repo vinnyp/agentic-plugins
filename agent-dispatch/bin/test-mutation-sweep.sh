@@ -373,8 +373,8 @@ finished_record() {
   no_copies
 }
 sigkill_case() {
-  local n worker before after rc=0
-  printf 'sleep 30\nbash check\n' > kill-check
+  local n worker before after deadline rc=0
+  printf "trap '' TERM\nsleep 120\nbash check\n" > kill-check
   for n in 1 2 3 4 5 6; do printf '%s\n' "${base/bash check/bash kill-check} --mutate-sed 's/good/bad/'"; done > "$TMP/kill-lines"
   set -m
   bash "$BIN/mutation-sweep.sh" --copy-root . --mutants "$TMP/kill-lines" -j 1 --out "$TMP/killed" > "$TMP/killed.log" 2>&1 &
@@ -395,6 +395,10 @@ sigkill_case() {
   sleep 1
   after=$(find "$TMP/killed" -name '*.rc' | wc -l | tr -d ' ')
   [ "$before" = "$after" ] || fail 'SIGKILL no further result appears'
+  deadline=$((SECONDS+30))
+  while kill -0 -- "-$worker" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 0.2
+  done
   if kill -0 -- "-$worker" 2>/dev/null; then
     kill -TERM -- "-$worker" 2>/dev/null || :
     kill -KILL -- "-$worker" 2>/dev/null || :
