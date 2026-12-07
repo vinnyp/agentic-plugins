@@ -354,6 +354,9 @@ jobs:
           printf '%s\n\n%s\n' "$PR_TITLE" "$PR_BODY" > "$msg"
           commitlint --edit "$msg" --verbose
 
+      - name: Test issue trailer validation
+        run: bash .github/scripts/test-check-completes-trailers.sh
+
       - name: Check prospective squash trailers
         if: github.event_name == 'pull_request'
         env:
@@ -362,30 +365,20 @@ jobs:
           COMPLETES_TRACKERS: ${{ vars.COMPLETES_TRACKERS }}
         run: bash .github/scripts/check-completes-trailers.sh --pr-env
 
-      - name: Test issue trailer validation
-        run: bash .github/scripts/test-check-completes-trailers.sh
-
       - name: Check pull request commit trailers
         if: github.event_name == 'pull_request'
         env:
           COMPLETES_TRACKERS: ${{ vars.COMPLETES_TRACKERS }}
-        run: bash .github/scripts/check-completes-trailers.sh --range "origin/${{ github.base_ref }}..HEAD"
+          BASE_REF: ${{ github.base_ref }}
+        run: bash .github/scripts/check-completes-trailers.sh --range "origin/$BASE_REF..HEAD"
 
       - name: Check push commit trailers
         if: github.event_name == 'push'
         env:
           COMPLETES_TRACKERS: ${{ vars.COMPLETES_TRACKERS }}
-        run: |
-          set -euo pipefail
-          before='${{ github.event.before }}'
-          sha='${{ github.sha }}'
-          if [ "$before" = '0000000000000000000000000000000000000000' ] || ! git merge-base --is-ancestor "$before" "$sha" 2>/dev/null; then
-            git fetch -q origin main 2>/dev/null || true
-            base="$(git merge-base origin/main "$sha" 2>/dev/null || echo "$sha~1")"
-          else
-            base="$before"
-          fi
-          bash .github/scripts/check-completes-trailers.sh --range "$base..$sha"
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: bash .github/scripts/check-completes-trailers.sh --push "$BEFORE" "$SHA"
 
       - name: Commitlint pull request
         if: github.event_name == 'pull_request'

@@ -136,6 +136,15 @@ is_trailer() {
   return 1
 }
 
+emit_folded() {
+  local trailer='^[ 	]*([Cc][Oo][Mm][Pp][Ll][Ee][Tt][Ee][Ss]|[Pp][Rr][Oo][Gg][Rr][Ee][Ss][Ss][Ee][Ss]|[Rr][Ee][Ff][Ss])[ 	]*:'
+  if [[ $1 =~ $trailer ]]; then
+    printf 'wrap-merge-body: folded line would be "%s"; put the trailer on its own line or reword\n' "$1" >&2
+    exit 1
+  fi
+  printf '%s\n' "$1"
+}
+
 wrap_line() {
   local line="$1" w out=""
   if is_trailer "$line"; then
@@ -169,13 +178,13 @@ wrap_line() {
     elif [ "$(( ${#out} + 1 + ${#w} ))" -le "$LIMIT" ]; then
       out="$out $w"
     else
-      printf '%s\n' "$out"
+      emit_folded "$out"
       out="$w"
     fi
   done
   # A line of nothing but whitespace leaves $out empty; an empty tail must not
   # return non-zero and kill the script under `set -e`.
-  [ -z "$out" ] || printf '%s\n' "$out"
+  [ -z "$out" ] || emit_folded "$out"
   return 0
 }
 

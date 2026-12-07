@@ -104,6 +104,8 @@ if [ "${#LONG_COMPLETES}" -eq 120 ] && [ "${#LONG_PROGRESSES}" -gt "$LIMIT" ] &&
 else
   bad "new trailer fixtures must exceed the wrap limit"
 fi
+MULTI_COMPLETES="Completes: owner/repo#1 owner/repo#2 owner/repo#3 owner/repo#4 owner/repo#5 owner/repo#6 owner/repo#7 owner/repo#8 owner/repo#9"
+MULTI_TAB_COMPLETES=${MULTI_COMPLETES// /$'\t'}
 TRAILER_BODY="$TMP_DIR/trailers.txt"
 {
   echo "A paragraph long enough that the wrapper has to fold it, which is the whole point of running it over a body that a human assembled by hand at merge time."
@@ -112,6 +114,8 @@ TRAILER_BODY="$TMP_DIR/trailers.txt"
   echo "$LONG_COMPLETES"
   echo "$LONG_PROGRESSES"
   echo "$TAB_COMPLETES"
+  echo "$MULTI_COMPLETES"
+  echo "$MULTI_TAB_COMPLETES"
   echo "Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
   echo "Claude-Session: https://claude.ai/code/session_01LgQFDgw9nCazGcbfbyqsUR"
 } > "$TRAILER_BODY"
@@ -138,6 +142,8 @@ $LONG_REFS
 $LONG_COMPLETES
 $LONG_PROGRESSES
 $TAB_COMPLETES
+$MULTI_COMPLETES
+$MULTI_TAB_COMPLETES
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01LgQFDgw9nCazGcbfbyqsUR
 WANT
@@ -298,5 +304,26 @@ if stdin_out="$(printf 'a short body line.\n' | "$WRAP" --subject "fix: stdin" -
 else
   bad "--body-file - exited non-zero: $stdin_out"
 fi
+
+# Padding moves each key across the folding boundary; refusals prove reachability.
+reachable=0
+for key in Completes progresses ReFs; do
+  padding=''
+  for ((n=0; n<60; n++)); do
+    printf '%s\n' "This paragraph explains the convention for the reviewers so that a fix PR always ends its body${padding} with $key: owner/repo#5" > "$TMP_DIR/fold-body"
+    rc=0
+    "$WRAP" --subject 'fix: folding' --body-file "$TMP_DIR/fold-body" --wrap-only > "$TMP_DIR/fold-out" 2> "$TMP_DIR/fold-err" || rc=$?
+    if [ "$rc" -eq 1 ]; then
+      if grep -qF 'put the trailer on its own line or reword' "$TMP_DIR/fold-err"; then
+        reachable=$((reachable + 1))
+      else bad "fold refusal missing remedy: $(cat "$TMP_DIR/fold-err")"; fi
+    elif [ "$rc" -ne 0 ] || grep -qiE '^[[:blank:]]*(completes|progresses|refs)[[:blank:]]*:' "$TMP_DIR/fold-out"; then
+      bad "fold created trailer for $key padding $n (exit $rc)"
+    fi
+    padding="${padding}x"
+  done
+done
+if [ "$reachable" -ge 1 ]; then ok "folded-trailer hazard reached $reachable times and refused"
+else bad 'folded-trailer hazard was never reached'; fi
 
 echo "pass=$pass fail=$fail"; [ "$fail" -eq 0 ]

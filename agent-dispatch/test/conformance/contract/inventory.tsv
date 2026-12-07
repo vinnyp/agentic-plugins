@@ -1549,7 +1549,9 @@ run-long-gate.sh	line	text	run-long-gate.sh --wait   --log <path> [--timeout-sec
 run-long-gate.sh	line	text	the gate's own exit code, `124` on timeout, `2` without `--log`.	docs/commands.md
 run-long-gate.sh	line	text	two gates for the same working directory can't race for the same port or singleton lock.	docs/commands.md
 run-long-gate.sh	line	text	you poll or wait. Launch prints `LOG_PATH=…` and `PID=…`; the log ends with `GATE_EXIT=<n>`.	docs/commands.md
+wrap-merge-body.sh	env	COMPLETES_TRACKERS	`COMPLETES_TRACKERS` as whitespace/newline separated `owner/repo` values;	docs/commands.md
 wrap-merge-body.sh	exit	0	Exit codes: `0` wrapped and clean; `1` a commitlint violation or an unwrappable token; `2` a	docs/commands.md
+wrap-merge-body.sh	exit	1	(case insensitive, allowing spaces or tabs) is refused with exit code `1`;	docs/commands.md
 wrap-merge-body.sh	exit	1	Exit codes: `0` wrapped and clean; `1` a commitlint violation or an unwrappable token; `2` a	docs/commands.md
 wrap-merge-body.sh	exit	1	literal exit 1	bin/wrap-merge-body.sh
 wrap-merge-body.sh	exit	2	Exit codes: `0` wrapped and clean; `1` a commitlint violation or an unwrappable token; `2` a	docs/commands.md
@@ -1574,30 +1576,41 @@ wrap-merge-body.sh	flag	--wrap-only	`--wrap-only` wraps and exits without lintin
 wrap-merge-body.sh	line	text	                          [--config <commitlint.config.cjs>] [--wrap-only]	help/wrap-merge-body.sh.txt
 wrap-merge-body.sh	line	text	                   [--config <commitlint.config.cjs>] [--wrap-only]	docs/commands.md
 wrap-merge-body.sh	line	text	## `wrap-merge-body.sh`	docs/commands.md
+wrap-merge-body.sh	line	text	(case insensitive, allowing spaces or tabs) is refused with exit code `1`;	docs/commands.md
 wrap-merge-body.sh	line	text	A fix lands with its PR body as the squash message through `wrap-merge-body.sh`.	docs/commands.md
+wrap-merge-body.sh	line	text	Each trailer line must use one tracker. Malformed `Progresses:` is deliberately	docs/commands.md
 wrap-merge-body.sh	line	text	Exit codes: `0` wrapped and clean; `1` a commitlint violation or an unwrappable token; `2` a	docs/commands.md
+wrap-merge-body.sh	line	text	Folding that creates a line starting with `Completes:`, `Progresses:`, or `Refs:`	docs/commands.md
 wrap-merge-body.sh	line	text	For the same reason this command accepts no repository or PR selector at all. Feed `--out` to	docs/commands.md
 wrap-merge-body.sh	line	text	Rules come from the committed `commitlint.config.cjs` — `--config`, else the invoking	docs/commands.md
 wrap-merge-body.sh	line	text	The PR body carries the `Completes: <owner>/<repo>#<N>` line(s). Use several	docs/commands.md
 wrap-merge-body.sh	line	text	The body arrives by file or stdin and is **never** a command-line word: `gh` reads a body whose	docs/commands.md
+wrap-merge-body.sh	line	text	The check refuses empty or invalid ranges and empty PR titles. Push checks use	docs/commands.md
 wrap-merge-body.sh	line	text	Trailers (`Completes:`, `Progresses:`, `Co-Authored-By:`, `Claude-Session:`,	docs/commands.md
 wrap-merge-body.sh	line	text	Wraps and lints a merge body **before** it becomes a squash commit. A squash merge composes the	docs/commands.md
 wrap-merge-body.sh	line	text	`--wrap-only` wraps and exits without linting, for the environments where commitlint is not	docs/commands.md
+wrap-merge-body.sh	line	text	`COMPLETES_TRACKERS` as whitespace/newline separated `owner/repo` values;	docs/commands.md
 wrap-merge-body.sh	line	text	`Completes:` lines rather than one long one: commitlint fails a footer line	docs/commands.md
 wrap-merge-body.sh	line	text	`Signed-off-by:` and friends) pass through unfolded, because folding breaks	docs/commands.md
 wrap-merge-body.sh	line	text	```	docs/commands.md
+wrap-merge-body.sh	line	text	`before..sha` when before is an ancestor and differs from sha; otherwise they	docs/commands.md
 wrap-merge-body.sh	line	text	`gh pr merge --squash --body-file "$OUT" -- <pr>`, never `--body "$(…)"`.	docs/commands.md
 wrap-merge-body.sh	line	text	across several trailer lines — and still fails lint. A single token longer than	docs/commands.md
+wrap-merge-body.sh	line	text	as `Fixes #N` are outside this check's scope.	docs/commands.md
+wrap-merge-body.sh	line	text	check only sha and warn. Successful range checks report the commit count.	docs/commands.md
+wrap-merge-body.sh	line	text	classified as `other` because it closes nothing. GitHub closing keywords such	docs/commands.md
 wrap-merge-body.sh	line	text	first line begins with `-` as options, and one carrying `-R owner/repo` would retarget the merge.	docs/commands.md
 wrap-merge-body.sh	line	text	installed; it never claims a lint it did not perform.	docs/commands.md
 wrap-merge-body.sh	line	text	landing commit from the PR title and body, which no per-commit lint has seen — so a violation	docs/commands.md
 wrap-merge-body.sh	line	text	longer than 100 characters. Other commits carry `Progresses: <owner>/<repo>#<N>`	docs/commands.md
+wrap-merge-body.sh	line	text	put the trailer on its own line or reword the prose.	docs/commands.md
 wrap-merge-body.sh	line	text	repository's, else the copy shipped with this plugin. It never carries its own copy of the limit,	docs/commands.md
 wrap-merge-body.sh	line	text	so what it wraps to and what the gate enforces cannot drift.	docs/commands.md
 wrap-merge-body.sh	line	text	surfaces only on the push run after it has landed, where the message can no longer be rewritten.	docs/commands.md
 wrap-merge-body.sh	line	text	the limit (a bare URL) is refused rather than emitted as an over-long line.	docs/commands.md
-wrap-merge-body.sh	line	text	to link ongoing work. `Refs:` is rejected by CI.	docs/commands.md
+wrap-merge-body.sh	line	text	to link ongoing work. `Refs:` is rejected by CI. The check accepts	docs/commands.md
 wrap-merge-body.sh	line	text	trailer parsing. An over-long trailer is reported with its remedy — split it	docs/commands.md
+wrap-merge-body.sh	line	text	unset or empty configuration validates structure only and prints a warning.	docs/commands.md
 wrap-merge-body.sh	line	text	usage error, or commitlint/its config unavailable — an absent linter is a refusal, never a pass.	docs/commands.md
 wrap-merge-body.sh	line	text	usage: wrap-merge-body.sh --subject <subject> --body-file <file|-> [--out <file>]	help/wrap-merge-body.sh.txt
 wrap-merge-body.sh	line	text	wrap-merge-body.sh --subject <subject> --body-file <file|-> [--out <file>]	docs/commands.md
