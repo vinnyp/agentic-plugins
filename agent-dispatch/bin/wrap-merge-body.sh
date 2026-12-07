@@ -5,7 +5,7 @@
 # A squash merge composes the landing commit from the PR title and body. Branch
 # commits were linted; that composed message was not, so a violation surfaced
 # only on the push run AFTER it reached main, where it can no longer be
-# rewritten (vinnyp/foundry#202). CI now lints the prospective squash message on
+# rewritten. CI now lints the prospective squash message on
 # every pull_request event — that is the check that binds. This wrapper is the
 # ergonomic path: it folds the body to the limit and lints it locally, so the
 # operator sees the problem before opening or editing the PR.
@@ -124,18 +124,25 @@ if [ "$BODY_FILE" = "-" ]; then
   BODY_FILE="$BODY_TMP"
 fi
 
-# A trailer is machine-read: foundry-reconcile-closures.sh parses
-# ^Refs:( <repo>#N)+$, and folding that line would silently break closure
-# parsing. Trailers therefore pass through exactly as written, however long.
+# Trailers pass through exactly as written: folding breaks trailer parsing.
 is_trailer() {
   case "$1" in
-    *": "*)
+    *": "*|*":"$'\t'*)
       case "${1%%:*}" in
-        Co-Authored-By|Claude-Session|Signed-off-by|Refs|Closes|Fixes|Reviewed-by|Reported-by|Cc|BREAKING\ CHANGE)
+        Co-Authored-By|Claude-Session|Signed-off-by|Refs|Progresses|Completes|Closes|Fixes|Reviewed-by|Reported-by|Cc|BREAKING\ CHANGE)
           return 0 ;;
       esac ;;
   esac
   return 1
+}
+
+emit_folded() {
+  local trailer='^[ 	]*([Cc][Oo][Mm][Pp][Ll][Ee][Tt][Ee][Ss]|[Pp][Rr][Oo][Gg][Rr][Ee][Ss][Ss][Ee][Ss]|[Rr][Ee][Ff][Ss])[ 	]*:'
+  if [[ $1 =~ $trailer ]]; then
+    printf 'wrap-merge-body: folded line would be "%s"; put the trailer on its own line, with the exact key Completes:/Progresses:, or reword\n' "$1" >&2
+    exit 1
+  fi
+  printf '%s\n' "$1"
 }
 
 wrap_line() {
@@ -149,7 +156,7 @@ wrap_line() {
     if [ "${#line}" -gt "$LIMIT" ]; then
       printf 'wrap-merge-body: a trailer line is %s characters, over %s: %s...\n' \
         "${#line}" "$LIMIT" "${line:0:40}" >&2
-      printf 'wrap-merge-body: trailers are never folded (it would break `Refs:` parsing) — split it across several trailer lines instead\n' >&2
+      printf 'wrap-merge-body: trailers are never folded (it would break trailer parsing) — split it across several trailer lines instead\n' >&2
     fi
     printf '%s\n' "$line"
     return 0
@@ -171,13 +178,13 @@ wrap_line() {
     elif [ "$(( ${#out} + 1 + ${#w} ))" -le "$LIMIT" ]; then
       out="$out $w"
     else
-      printf '%s\n' "$out"
+      emit_folded "$out"
       out="$w"
     fi
   done
   # A line of nothing but whitespace leaves $out empty; an empty tail must not
   # return non-zero and kill the script under `set -e`.
-  [ -z "$out" ] || printf '%s\n' "$out"
+  [ -z "$out" ] || emit_folded "$out"
   return 0
 }
 

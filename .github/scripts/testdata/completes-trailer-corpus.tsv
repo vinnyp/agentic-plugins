@@ -1,0 +1,31 @@
+Completes: owner/repo#1	completes	completes
+Completes: owner/repo#1 owner/repo#2	completes	completes
+Completes:\towner/repo#1\t	completes	completes
+Completes: owner/repo#1\r	completes	completes
+Completes: owner/repo#11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111	completes	completes
+Completes: owner/repo#1 other/repo#2	completes-malformed	completes-malformed
+Completes: unknown/repo#1	completes-malformed	completes
+Completes: #1	completes-malformed	completes-malformed
+Completes:owner/repo#1	completes-malformed	completes-malformed
+completes: owner/repo#1	completes-malformed	completes-malformed
+Completes : owner/repo#1	completes-malformed	completes-malformed
+Progresses: owner/repo#1 owner/repo#2	progresses	progresses
+Progresses:\towner/repo#1	progresses	progresses
+Progresses: other/repo#1	other	progresses
+Progresses: owner/repo#1 other/repo#2	other	other
+Refs: owner/repo#1	refs	refs
+rEfS\t: #1	refs	refs
+ordinary text	other	other
+ Completes: #1	other	other
+Completes: owner/repo#1, owner/repo#2	completes-malformed	completes-malformed
+Completes: owner/repo#1,	completes-malformed	completes-malformed
+Completes: owner/repo#12abc	completes-malformed	completes-malformed
+Completes: owner/repo#1 trailing	completes-malformed	completes-malformed
+Completes\t: owner/repo#1	completes-malformed	completes-malformed
+Completes: /repo#1	completes-malformed	completes-malformed
+Completes: owner/#1	completes-malformed	completes-malformed
+Completes: #2	completes-malformed	completes-malformed
+Completes: owner/repo#	completes-malformed	completes-malformed
+Completes: owner/repo#-1	completes-malformed	completes-malformed
+COMPLETES: owner/repo#1	completes-malformed	completes-malformed
+Refs: x/y#1	refs	refs

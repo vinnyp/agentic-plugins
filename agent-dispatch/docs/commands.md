@@ -438,17 +438,40 @@ Rules come from the committed `commitlint.config.cjs` — `--config`, else the i
 repository's, else the copy shipped with this plugin. It never carries its own copy of the limit,
 so what it wraps to and what the gate enforces cannot drift.
 
-Trailers (`Refs:`, `Co-Authored-By:`, `Claude-Session:`, `Signed-off-by:` and friends) pass
-through unfolded, because folding one breaks the `^Refs:( <repo>#N)+$` parse that closure tooling
-depends on. An over-long trailer is reported with its remedy — split it across several trailer
-lines — and still fails the lint rather than being quietly corrupted. A single token longer than
+Trailers (`Completes:`, `Progresses:`, `Co-Authored-By:`, `Claude-Session:`,
+`Signed-off-by:` and friends) pass through unfolded, because folding breaks
+trailer parsing. An over-long trailer is reported with its remedy — split it
+across several trailer lines — and still fails lint. A single token longer than
 the limit (a bare URL) is refused rather than emitted as an over-long line.
+Folding that creates a line starting with `Completes:`, `Progresses:`, or `Refs:`
+(case insensitive, allowing spaces or tabs) is refused with exit code `1`;
+put the trailer on its own line, with the exact key `Completes:`/`Progresses:`,
+or reword the prose.
 
 Exit codes: `0` wrapped and clean; `1` a commitlint violation or an unwrappable token; `2` a
 usage error, or commitlint/its config unavailable — an absent linter is a refusal, never a pass.
 
 `--wrap-only` wraps and exits without linting, for the environments where commitlint is not
 installed; it never claims a lint it did not perform.
+
+## Trailer checks in CI
+
+A fix lands with its PR body as the squash message through `wrap-merge-body.sh`.
+The PR body carries the `Completes: <owner>/<repo>#<N>` line(s). Use several
+`Completes:` lines rather than one long one: commitlint fails a footer line
+longer than 100 characters. Other commits carry `Progresses: <owner>/<repo>#<N>`
+to link ongoing work. `Refs:` is rejected by CI. The check reads the known
+trackers from the `COMPLETES_TRACKERS` repository secret, as whitespace/newline
+separated `owner/repo` values. It is a secret, not a variable, so the list is
+masked in public CI logs. Unset or empty (as in pull requests from forks, which
+receive no secrets), the check validates structure only and prints a warning.
+Each trailer line must use one tracker. Malformed `Progresses:` is deliberately
+classified as `other` because it closes nothing. GitHub closing keywords such
+as `Fixes #N` are outside this check's scope.
+
+The check refuses empty or invalid ranges and empty PR titles. Push checks use
+`before..sha` when before is an ancestor and differs from sha; otherwise they
+check only sha and warn. Successful range checks report the commit count.
 
 ## `mutation-verify.sh`
 

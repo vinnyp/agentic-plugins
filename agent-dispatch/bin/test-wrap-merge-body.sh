@@ -11,9 +11,9 @@
 # rather than asking the environment what it happens to have.
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 WRAP="$SCRIPT_DIR/wrap-merge-body.sh"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
 LIMIT=100
 OFFENDER=3957b55
 
@@ -94,17 +94,28 @@ else
 fi
 
 # --- Case 3: trailers pass through unwrapped -------------------------------
-# foundry-reconcile-closures.sh parses ^Refs:( <repo>#N)+$ — a naive wrapper
-# that folded that line would silently break closure parsing. The Refs fixture
-# is deliberately OVER the limit: a short trailer survives a wrapper with no
-# trailer rule at all, so it could never tell the two apart. Six references on
-# one line is what a multi-issue wave actually produces.
-LONG_REFS="Refs: vinnyp/foundry#202 vinnyp/foundry#197 vinnyp/foundry#203 vinnyp/foundry#196 vinnyp/foundry#199 vinnyp/foundry#206"
+# Long trailers discriminate passthrough from ordinary prose wrapping.
+LONG_REFS="Refs: owner/repo#202 owner/repo#197 owner/repo#203 owner/repo#196 owner/repo#199 owner/repo#206 owner/repo#207"
+LONG_COMPLETES="Completes: owner/repo#$(printf '%098d' 1)"
+LONG_PROGRESSES="Progresses: owner/repo#1 owner/repo#2 owner/repo#3 owner/repo#4 owner/repo#5 owner/repo#6 owner/repo#7 owner/repo#8 owner/repo#9"
+TAB_COMPLETES="Completes:$(printf '\t')owner/repo#$(printf '%098d' 1)"
+if [ "${#LONG_COMPLETES}" -eq 120 ] && [ "${#LONG_PROGRESSES}" -gt "$LIMIT" ] && [ "${#TAB_COMPLETES}" -gt "$LIMIT" ]; then
+  ok "new trailer fixtures exercise over-limit passthrough (Completes is 120 characters)"
+else
+  bad "new trailer fixtures must exceed the wrap limit"
+fi
+MULTI_COMPLETES="Completes: owner/repo#1 owner/repo#2 owner/repo#3 owner/repo#4 owner/repo#5 owner/repo#6 owner/repo#7 owner/repo#8 owner/repo#9"
+MULTI_TAB_COMPLETES=${MULTI_COMPLETES// /$'\t'}
 TRAILER_BODY="$TMP_DIR/trailers.txt"
 {
   echo "A paragraph long enough that the wrapper has to fold it, which is the whole point of running it over a body that a human assembled by hand at merge time."
   echo
   echo "$LONG_REFS"
+  echo "$LONG_COMPLETES"
+  echo "$LONG_PROGRESSES"
+  echo "$TAB_COMPLETES"
+  echo "$MULTI_COMPLETES"
+  echo "$MULTI_TAB_COMPLETES"
   echo "Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
   echo "Claude-Session: https://claude.ai/code/session_01LgQFDgw9nCazGcbfbyqsUR"
 } > "$TRAILER_BODY"
@@ -128,18 +139,23 @@ if "$WRAP" --subject "fix: keep trailers intact" --body-file "$TRAILER_BODY" --w
     grep -qxF -- "$want" "$TRAILER_OUT" || miss="$miss [$want]"
   done <<WANT
 $LONG_REFS
+$LONG_COMPLETES
+$LONG_PROGRESSES
+$TAB_COMPLETES
+$MULTI_COMPLETES
+$MULTI_TAB_COMPLETES
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01LgQFDgw9nCazGcbfbyqsUR
 WANT
   if [ -z "$miss" ]; then ok "trailer lines came through verbatim and unwrapped"
   else bad "trailer lines were altered or folded:$miss"; fi
   if grep -qE '^Refs:( [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)+$' "$TRAILER_OUT"; then
-    ok "the Refs trailer still matches the closure parser's pattern"
+    ok "the Refs trailer still matches the trailer pattern"
   else
     bad "the Refs trailer no longer matches ^Refs:( <repo>#N)+\$"
   fi
   # The prose must still be folded; only the trailer block is exempt.
-  prose_max="$(grep -vE '^(Refs|Co-Authored-By|Claude-Session):' "$TRAILER_OUT" \
+  prose_max="$(grep -vE '^(Refs|Completes|Progresses|Co-Authored-By|Claude-Session):' "$TRAILER_OUT" \
     | awk 'length($0) > m { m = length($0) } END { print m + 0 }')"
   if grep -qE '^A paragraph long enough' "$TRAILER_OUT" && [ "$prose_max" -le "$LIMIT" ]; then
     ok "the prose beside the trailers was still wrapped (longest non-trailer line: $prose_max)"
@@ -174,11 +190,11 @@ fi
 # --- Case 5: a body whose first line starts with `-` is text --------------
 DASH_BODY="$TMP_DIR/dash.txt"
 {
-  echo "--repo vinnyp/other"
+  echo "--repo other/repo"
   echo "and a second line."
 } > "$DASH_BODY"
 if dash_out="$("$WRAP" --subject "fix: a dash-leading body" --body-file "$DASH_BODY" --wrap-only 2>"$TMP_DIR/dash-err")"; then
-  if printf '%s\n' "$dash_out" | grep -qxF -- "--repo vinnyp/other"; then
+  if printf '%s\n' "$dash_out" | grep -qxF -- "--repo other/repo"; then
     ok "a body whose first line begins with \`-\` is carried as text"
   else
     bad "the dash-leading first line did not survive as text"
@@ -188,7 +204,7 @@ else
 fi
 
 # --- Case 6: no repo/PR selector is accepted on the command line ----------
-"$WRAP" --subject "fix: x" --repo vinnyp/other --body-file "$DASH_BODY" --wrap-only >/dev/null 2>"$TMP_DIR/sel-err"
+"$WRAP" --subject "fix: x" --repo other/repo --body-file "$DASH_BODY" --wrap-only >/dev/null 2>"$TMP_DIR/sel-err"
 sel_rc=$?
 if [ "$sel_rc" -eq 2 ]; then ok "an unknown selector flag is a usage error (rc 2)"
 else bad "--repo exited $sel_rc, expected 2"; fi
@@ -240,7 +256,7 @@ if PATH="$STUB_PATH" "$WRAP" --subject "fix: x" --body-file "$DASH_BODY" >/dev/n
     else
       bad "commitlint was not given a --edit file distinct from the body file (got: $edit_arg)"
     fi
-    if [ "$cfg_arg" = "$REPO_ROOT/commitlint.config.cjs" ]; then
+    if [ "$(cd "$(dirname "$cfg_arg")" && pwd -P)/$(basename "$cfg_arg")" = "$REPO_ROOT/commitlint.config.cjs" ]; then
       ok "the config resolved to the repository's committed commitlint.config.cjs"
     else
       bad "the config resolved to '$cfg_arg', expected $REPO_ROOT/commitlint.config.cjs"
@@ -288,5 +304,51 @@ if stdin_out="$(printf 'a short body line.\n' | "$WRAP" --subject "fix: stdin" -
 else
   bad "--body-file - exited non-zero: $stdin_out"
 fi
+
+# Padding moves each key across the folding boundary; refusals prove reachability.
+reachable=0
+for key in Completes progresses ReFs; do
+  padding=''
+  for ((n=0; n<60; n++)); do
+    printf '%s\n' "This paragraph explains the convention for the reviewers so that a fix PR always ends its body${padding} with $key: owner/repo#5" > "$TMP_DIR/fold-body"
+    rc=0
+    "$WRAP" --subject 'fix: folding' --body-file "$TMP_DIR/fold-body" --wrap-only > "$TMP_DIR/fold-out" 2> "$TMP_DIR/fold-err" || rc=$?
+    if [ "$rc" -eq 1 ]; then
+      if grep -qF 'put the trailer on its own line, with the exact key Completes:/Progresses:, or reword' "$TMP_DIR/fold-err"; then
+        reachable=$((reachable + 1))
+      else bad "fold refusal missing remedy: $(cat "$TMP_DIR/fold-err")"; fi
+    elif [ "$rc" -ne 0 ] || grep -qiE '^[[:blank:]]*(completes|progresses|refs)[[:blank:]]*:' "$TMP_DIR/fold-out"; then
+      bad "fold created trailer for $key padding $n (exit $rc)"
+    fi
+    padding="${padding}x"
+  done
+done
+if [ "$reachable" -ge 1 ]; then ok "folded-trailer hazard reached $reachable times and refused"
+else bad 'folded-trailer hazard was never reached'; fi
+
+# Force the hazardous segment to be emitted inside the loop, not as its tail.
+prefix=$(printf 'word %.0s' {1..19})
+for variant in ordinary long-token; do
+  if [ "$variant" = ordinary ]; then
+    suffix=$(printf 'word %.0s' {1..35})
+  else
+    suffix="$(printf '%080d' 0) tail"
+  fi
+  printf '%sCompletes: owner/repo#5 %s\n' "$prefix" "$suffix" > "$TMP_DIR/middle-body"
+  rc=0
+  "$WRAP" --subject 'fix: middle fold' --body-file "$TMP_DIR/middle-body" --wrap-only > "$TMP_DIR/middle-out" 2> "$TMP_DIR/middle-err" || rc=$?
+  if [ "$rc" -eq 1 ] && grep -qF 'put the trailer on its own line, with the exact key Completes:/Progresses:, or reword' "$TMP_DIR/middle-err"; then
+    ok "mid-line emit_folded reached and refused ($variant)"
+  else bad "mid-line emit_folded refusal missing ($variant, exit $rc)"; fi
+done
+prefix=$(printf 'word %.0s' {1..20})
+for prose in 'completes the work' 'refs are retired'; do
+  printf '%s%s\n' "$prefix" "$prose" > "$TMP_DIR/prose-body"
+  if "$WRAP" --subject 'fix: prose fold' --body-file "$TMP_DIR/prose-body" --wrap-only > "$TMP_DIR/prose-out" 2> "$TMP_DIR/prose-err"; then
+    if grep -qxF "$prose" "$TMP_DIR/prose-out" && [ "$(tail -n +3 "$TMP_DIR/prose-out" | tr '\n' ' ')" = "$prefix$prose " ]; then
+      ok "folded prose preserved: $prose"
+    else bad "folded prose text changed: $prose"; fi
+  else bad "folded prose refused: $prose"; fi
+done
 
 echo "pass=$pass fail=$fail"; [ "$fail" -eq 0 ]
