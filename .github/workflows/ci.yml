@@ -362,20 +362,20 @@ jobs:
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
-          COMPLETES_TRACKERS: ${{ vars.COMPLETES_TRACKERS }}
+          COMPLETES_TRACKERS: ${{ secrets.COMPLETES_TRACKERS }}
         run: bash .github/scripts/check-completes-trailers.sh --pr-env
 
       - name: Check pull request commit trailers
         if: github.event_name == 'pull_request'
         env:
-          COMPLETES_TRACKERS: ${{ vars.COMPLETES_TRACKERS }}
+          COMPLETES_TRACKERS: ${{ secrets.COMPLETES_TRACKERS }}
           BASE_REF: ${{ github.base_ref }}
         run: bash .github/scripts/check-completes-trailers.sh --range "origin/$BASE_REF..HEAD"
 
       - name: Check push commit trailers
         if: github.event_name == 'push'
         env:
-          COMPLETES_TRACKERS: ${{ vars.COMPLETES_TRACKERS }}
+          COMPLETES_TRACKERS: ${{ secrets.COMPLETES_TRACKERS }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
         run: bash .github/scripts/check-completes-trailers.sh --push "$BEFORE" "$SHA"

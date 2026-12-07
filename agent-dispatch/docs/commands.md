@@ -460,9 +460,11 @@ A fix lands with its PR body as the squash message through `wrap-merge-body.sh`.
 The PR body carries the `Completes: <owner>/<repo>#<N>` line(s). Use several
 `Completes:` lines rather than one long one: commitlint fails a footer line
 longer than 100 characters. Other commits carry `Progresses: <owner>/<repo>#<N>`
-to link ongoing work. `Refs:` is rejected by CI. The check accepts
-`COMPLETES_TRACKERS` as whitespace/newline separated `owner/repo` values;
-unset or empty configuration validates structure only and prints a warning.
+to link ongoing work. `Refs:` is rejected by CI. The check reads the known
+trackers from the `COMPLETES_TRACKERS` repository secret, as whitespace/newline
+separated `owner/repo` values. It is a secret, not a variable, so the list is
+masked in public CI logs. Unset or empty (as in pull requests from forks, which
+receive no secrets), the check validates structure only and prints a warning.
 Each trailer line must use one tracker. Malformed `Progresses:` is deliberately
 classified as `other` because it closes nothing. GitHub closing keywords such
 as `Fixes #N` are outside this check's scope.
