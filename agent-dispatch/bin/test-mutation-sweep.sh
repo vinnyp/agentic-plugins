@@ -373,8 +373,14 @@ finished_record() {
   no_copies
 }
 sigkill_case() {
-  local n worker before after deadline rc=0
-  printf "trap '' TERM\nsleep 120\nbash check\n" > kill-check
+  local n worker sweep_pid before after deadline rc=0
+  export MUTATION_VERIFY__KILL_READY="$TMP/kill.ready"
+  cat > kill-check <<'CHECK'
+trap '' TERM
+: > "$MUTATION_VERIFY__KILL_READY"
+sleep 120
+bash check
+CHECK
   for n in 1 2 3 4 5 6; do printf '%s\n' "${base/bash check/bash kill-check} --mutate-sed 's/good/bad/'"; done > "$TMP/kill-lines"
   set -m
   bash "$BIN/mutation-sweep.sh" --copy-root . --mutants "$TMP/kill-lines" -j 1 --out "$TMP/killed" > "$TMP/killed.log" 2>&1 &
@@ -382,9 +388,23 @@ sigkill_case() {
   set +m
   wait_file "$TMP/killed/1.pid"
   worker=$(cat "$TMP/killed/1.pid")
+  wait_file "$MUTATION_VERIFY__KILL_READY"
+  # The 30-second budget starts at the kill and exceeds the worker's
+  # 20-second TERM-to-KILL grace in mutation-sweep.sh.
+  deadline=$((SECONDS+30))
   kill -KILL "$sweep_pid"
   wait "$sweep_pid" || rc=$?
   [ "$rc" = 137 ] || fail 'SIGKILL parent status'
+  while kill -0 -- "-$worker" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
+    sleep 0.2
+  done
+  if kill -0 -- "-$worker" 2>/dev/null; then
+    kill -TERM -- "-$worker" 2>/dev/null || :
+    kill -KILL -- "-$worker" 2>/dev/null || :
+    fail 'SIGKILL orphan mutant group remains'
+  fi
+  wait_file "$TMP/killed/1.rc"
+  [ "$(cat "$TMP/killed/1.rc")" = not-run ] || fail 'SIGKILL interrupted mutant status'
   sleep 8
   # Queued wrappers may record not-run, but must never launch another mutant.
   for n in 2 3 4 5 6; do
@@ -395,15 +415,6 @@ sigkill_case() {
   sleep 1
   after=$(find "$TMP/killed" -name '*.rc' | wc -l | tr -d ' ')
   [ "$before" = "$after" ] || fail 'SIGKILL no further result appears'
-  deadline=$((SECONDS+30))
-  while kill -0 -- "-$worker" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do
-    sleep 0.2
-  done
-  if kill -0 -- "-$worker" 2>/dev/null; then
-    kill -TERM -- "-$worker" 2>/dev/null || :
-    kill -KILL -- "-$worker" 2>/dev/null || :
-    fail 'SIGKILL orphan mutant group remains'
-  fi
   # A new invocation must reap the dead sweep and dead verifier directories.
   printf '%s\n' "$base --mutate-sed 's/good/bad/'" > "$TMP/one"
   mkdir "$TMP/temps/mutation-verify-copy.$sweep_pid.stale"
