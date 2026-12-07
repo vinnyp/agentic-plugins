@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.8](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.7...agent-dispatch-v1.9.8) (2026-12-07)
+
+
+### Bug Fixes
+
+* **agent-dispatch:** reject Refs and malformed Completes trailers in CI ([#107](https://github.com/vinnyp/agentic-plugins/issues/107)) ([c33cb85](https://github.com/vinnyp/agentic-plugins/commit/c33cb85fbca7c7ecb63f2b65ab7b67909254b6e8))
+
 ## [1.9.7](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.6...agent-dispatch-v1.9.7) (2026-12-06)
 
 
