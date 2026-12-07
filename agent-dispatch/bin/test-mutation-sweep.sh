@@ -378,7 +378,7 @@ sigkill_case() {
   cat > kill-check <<'CHECK'
 trap '' TERM
 : > "$MUTATION_VERIFY__KILL_READY"
-sleep 120
+sleep 45
 bash check
 CHECK
   for n in 1 2 3 4 5 6; do printf '%s\n' "${base/bash check/bash kill-check} --mutate-sed 's/good/bad/'"; done > "$TMP/kill-lines"
@@ -389,8 +389,9 @@ CHECK
   wait_file "$TMP/killed/1.pid"
   worker=$(cat "$TMP/killed/1.pid")
   wait_file "$MUTATION_VERIFY__KILL_READY"
-  # The 30-second budget starts at the kill and exceeds the worker's
-  # 20-second TERM-to-KILL grace in mutation-sweep.sh.
+  # The 30-second budget starts at the kill and exceeds the worker's 20-second
+  # TERM-to-KILL grace in mutation-sweep.sh; its leaked-group path usually
+  # reaps sooner in this case, after about 5 seconds.
   deadline=$((SECONDS+30))
   kill -KILL "$sweep_pid"
   wait "$sweep_pid" || rc=$?
@@ -420,6 +421,7 @@ CHECK
   mkdir "$TMP/temps/mutation-verify-copy.$sweep_pid.stale"
   sweep 0 reaper "$TMP/one"
   no_copies
+  unset MUTATION_VERIFY__KILL_READY
 }
 selected=${1:-all}
 for test in known unsafe_lines killed_label short_child interface isolation file_env parallel subdirectory timeouts leftovers signal ignored grace_case finished_record sigkill; do
