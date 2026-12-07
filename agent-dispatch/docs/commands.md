@@ -438,6 +438,24 @@ Rules come from the committed `commitlint.config.cjs` — `--config`, else the i
 repository's, else the copy shipped with this plugin. It never carries its own copy of the limit,
 so what it wraps to and what the gate enforces cannot drift.
 
+Trailers (`Completes:`, `Progresses:`, `Co-Authored-By:`, `Claude-Session:`,
+`Signed-off-by:` and friends) pass through unfolded, because folding breaks
+trailer parsing. An over-long trailer is reported with its remedy — split it
+across several trailer lines — and still fails lint. A single token longer than
+the limit (a bare URL) is refused rather than emitted as an over-long line.
+Folding that creates a line starting with `Completes:`, `Progresses:`, or `Refs:`
+(case insensitive, allowing spaces or tabs) is refused with exit code `1`;
+put the trailer on its own line, with the exact key `Completes:`/`Progresses:`,
+or reword the prose.
+
+Exit codes: `0` wrapped and clean; `1` a commitlint violation or an unwrappable token; `2` a
+usage error, or commitlint/its config unavailable — an absent linter is a refusal, never a pass.
+
+`--wrap-only` wraps and exits without linting, for the environments where commitlint is not
+installed; it never claims a lint it did not perform.
+
+## Trailer checks in CI
+
 A fix lands with its PR body as the squash message through `wrap-merge-body.sh`.
 The PR body carries the `Completes: <owner>/<repo>#<N>` line(s). Use several
 `Completes:` lines rather than one long one: commitlint fails a footer line
@@ -452,21 +470,6 @@ as `Fixes #N` are outside this check's scope.
 The check refuses empty or invalid ranges and empty PR titles. Push checks use
 `before..sha` when before is an ancestor and differs from sha; otherwise they
 check only sha and warn. Successful range checks report the commit count.
-
-Trailers (`Completes:`, `Progresses:`, `Co-Authored-By:`, `Claude-Session:`,
-`Signed-off-by:` and friends) pass through unfolded, because folding breaks
-trailer parsing. An over-long trailer is reported with its remedy — split it
-across several trailer lines — and still fails lint. A single token longer than
-the limit (a bare URL) is refused rather than emitted as an over-long line.
-Folding that creates a line starting with `Completes:`, `Progresses:`, or `Refs:`
-(case insensitive, allowing spaces or tabs) is refused with exit code `1`;
-put the trailer on its own line or reword the prose.
-
-Exit codes: `0` wrapped and clean; `1` a commitlint violation or an unwrappable token; `2` a
-usage error, or commitlint/its config unavailable — an absent linter is a refusal, never a pass.
-
-`--wrap-only` wraps and exits without linting, for the environments where commitlint is not
-installed; it never claims a lint it did not perform.
 
 ## `mutation-verify.sh`
 

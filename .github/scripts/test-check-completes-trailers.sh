@@ -59,6 +59,8 @@ contains '(bad structure)'
 PR_BODY='Refs: owner/repo#1' expect 1 'Refs: owner/repo#1' bash "$check" --pr-env
 PR_BODY='Completes: other/repo#1' expect 1 'unknown tracker' bash "$check" --pr-env
 contains '(unknown tracker other/repo)'
+PR_BODY='Completes: owner/repo#1 other/repo#2' expect 1 'configured mixed plus unknown' bash "$check" --pr-env
+contains '(trackers mixed on one line)'
 export PR_TITLE="\$(touch $tmp/title)" PR_BODY="- \$(touch $tmp/body) \`touch $tmp/backtick\`"
 expect 0 'literal shell text' bash "$check" --pr-env
 for f in title body backtick; do
@@ -87,6 +89,8 @@ middle=$(git -C "$tmp" rev-parse HEAD)
 fixture_commit 'fix: end'
 (cd "$tmp"; expect 1 'middle commit refs' bash "$check" --range "$base..HEAD")
 contains "$middle: refs: Refs: owner/repo#1"
+(cd "$tmp"; expect 1 'normal push middle refs' bash "$check" --push "$base" HEAD)
+contains "$middle: refs: Refs: owner/repo#1"
 expect 2 'unknown flag' bash "$check" --unknown
 expect 2 'no arguments' bash "$check"
 printf 'fix: message\n\nRefs: o/r#1' > "$tmp/message"
@@ -102,6 +106,17 @@ contains 'Refs: bad?[31m??? (retired trailer)'
   expect 2 'missing revision' bash "$check" --range nosuch..HEAD
   expect 2 'no dots' bash "$check" --range HEAD
   expect 2 'option injection' bash "$check" --range --all..HEAD
+  expect 2 'output option injection' bash "$check" --range "--output=$tmp/injected..HEAD"
+  [ ! -e "$tmp/injected..HEAD" ] || { echo 'FAIL option injection created output'; exit 1; }
+  expect 2 'push before option injection' bash "$check" --push --all HEAD
+  expect 2 'push sha option injection' bash "$check" --push HEAD --all
+  expect 2 'nonexistent push tip' bash "$check" --push "$base" 1111111111111111111111111111111111111111
+  if grep -qF 'checked ' "$tmp/output"; then echo 'FAIL nonexistent tip claimed checked'; exit 1; fi
+  clean_b=$(printf 'fix: clean B\n' | git -C "$tmp" -c user.name='Test Author' -c user.email='test@example.invalid' commit-tree 'HEAD^{tree}' -p "$base")
+  clean_c=$(printf 'fix: clean C\n' | git -C "$tmp" -c user.name='Test Author' -c user.email='test@example.invalid' commit-tree 'HEAD^{tree}' -p "$clean_b")
+  expect 0 'normal push clean two commits' bash "$check" --push "$base" "$clean_c"
+  contains 'checked 2 commit(s)'
+  if grep -qF 'could not be determined' "$tmp/output"; then echo 'FAIL normal push used fallback'; exit 1; fi
   fixture_commit 'fix: clean tip'
   tip=$(git -C "$tmp" rev-parse HEAD)
   # commit-tree makes divergent and merge fixtures without switching branches.
@@ -112,9 +127,9 @@ contains 'Refs: bad?[31m??? (retired trailer)'
   side=$(make_commit $'fix: side\n\nRefs: owner/repo#1' -p "$base")
   expect 1 'non-ancestor push checks sha' bash "$check" --push "$tip" "$side"
   contains "$side: refs:"
-  contains "checked $side only"
+  contains "checking $side only"
   expect 0 'zero push checks only tip' bash "$check" --push 0000000000000000000000000000000000000000 "$tip"
-  contains "checked $tip only"
+  contains "checking $tip only"
   contains 'checked 1 commit(s)'
   expect 0 'root push' bash "$check" --push 0000000000000000000000000000000000000000 "$base"
   contains 'checked 1 commit(s)'

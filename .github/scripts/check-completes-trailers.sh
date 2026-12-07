@@ -73,7 +73,7 @@ main() {
   if [ "$1" = --push ]; then
     if [[ $2 =~ ^0+$ ]] || ! git merge-base --is-ancestor "$2" "$3" 2>/dev/null || [ "$2" = "$3" ]; then
       rev=$3
-      printf '::warning::push range could not be determined; checked %s only\n' "$3" >&2
+      printf '::warning::push range could not be determined; checking %s only\n' "$3" >&2
     else
       rev=$2..$3
     fi

@@ -5,7 +5,7 @@
 # A squash merge composes the landing commit from the PR title and body. Branch
 # commits were linted; that composed message was not, so a violation surfaced
 # only on the push run AFTER it reached main, where it can no longer be
-# rewritten (vinnyp/foundry#202). CI now lints the prospective squash message on
+# rewritten. CI now lints the prospective squash message on
 # every pull_request event — that is the check that binds. This wrapper is the
 # ergonomic path: it folds the body to the limit and lints it locally, so the
 # operator sees the problem before opening or editing the PR.
@@ -139,7 +139,7 @@ is_trailer() {
 emit_folded() {
   local trailer='^[ 	]*([Cc][Oo][Mm][Pp][Ll][Ee][Tt][Ee][Ss]|[Pp][Rr][Oo][Gg][Rr][Ee][Ss][Ss][Ee][Ss]|[Rr][Ee][Ff][Ss])[ 	]*:'
   if [[ $1 =~ $trailer ]]; then
-    printf 'wrap-merge-body: folded line would be "%s"; put the trailer on its own line or reword\n' "$1" >&2
+    printf 'wrap-merge-body: folded line would be "%s"; put the trailer on its own line, with the exact key Completes:/Progresses:, or reword\n' "$1" >&2
     exit 1
   fi
   printf '%s\n' "$1"

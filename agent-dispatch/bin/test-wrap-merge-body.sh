@@ -11,9 +11,9 @@
 # rather than asking the environment what it happens to have.
 set -uo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 WRAP="$SCRIPT_DIR/wrap-merge-body.sh"
-REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd -P)"
 LIMIT=100
 OFFENDER=3957b55
 
@@ -256,7 +256,7 @@ if PATH="$STUB_PATH" "$WRAP" --subject "fix: x" --body-file "$DASH_BODY" >/dev/n
     else
       bad "commitlint was not given a --edit file distinct from the body file (got: $edit_arg)"
     fi
-    if [ "$cfg_arg" = "$REPO_ROOT/commitlint.config.cjs" ]; then
+    if [ "$(cd "$(dirname "$cfg_arg")" && pwd -P)/$(basename "$cfg_arg")" = "$REPO_ROOT/commitlint.config.cjs" ]; then
       ok "the config resolved to the repository's committed commitlint.config.cjs"
     else
       bad "the config resolved to '$cfg_arg', expected $REPO_ROOT/commitlint.config.cjs"
@@ -314,7 +314,7 @@ for key in Completes progresses ReFs; do
     rc=0
     "$WRAP" --subject 'fix: folding' --body-file "$TMP_DIR/fold-body" --wrap-only > "$TMP_DIR/fold-out" 2> "$TMP_DIR/fold-err" || rc=$?
     if [ "$rc" -eq 1 ]; then
-      if grep -qF 'put the trailer on its own line or reword' "$TMP_DIR/fold-err"; then
+      if grep -qF 'put the trailer on its own line, with the exact key Completes:/Progresses:, or reword' "$TMP_DIR/fold-err"; then
         reachable=$((reachable + 1))
       else bad "fold refusal missing remedy: $(cat "$TMP_DIR/fold-err")"; fi
     elif [ "$rc" -ne 0 ] || grep -qiE '^[[:blank:]]*(completes|progresses|refs)[[:blank:]]*:' "$TMP_DIR/fold-out"; then
@@ -325,5 +325,30 @@ for key in Completes progresses ReFs; do
 done
 if [ "$reachable" -ge 1 ]; then ok "folded-trailer hazard reached $reachable times and refused"
 else bad 'folded-trailer hazard was never reached'; fi
+
+# Force the hazardous segment to be emitted inside the loop, not as its tail.
+prefix=$(printf 'word %.0s' {1..19})
+for variant in ordinary long-token; do
+  if [ "$variant" = ordinary ]; then
+    suffix=$(printf 'word %.0s' {1..35})
+  else
+    suffix="$(printf '%080d' 0) tail"
+  fi
+  printf '%sCompletes: owner/repo#5 %s\n' "$prefix" "$suffix" > "$TMP_DIR/middle-body"
+  rc=0
+  "$WRAP" --subject 'fix: middle fold' --body-file "$TMP_DIR/middle-body" --wrap-only > "$TMP_DIR/middle-out" 2> "$TMP_DIR/middle-err" || rc=$?
+  if [ "$rc" -eq 1 ] && grep -qF 'put the trailer on its own line, with the exact key Completes:/Progresses:, or reword' "$TMP_DIR/middle-err"; then
+    ok "mid-line emit_folded reached and refused ($variant)"
+  else bad "mid-line emit_folded refusal missing ($variant, exit $rc)"; fi
+done
+prefix=$(printf 'word %.0s' {1..20})
+for prose in 'completes the work' 'refs are retired'; do
+  printf '%s%s\n' "$prefix" "$prose" > "$TMP_DIR/prose-body"
+  if "$WRAP" --subject 'fix: prose fold' --body-file "$TMP_DIR/prose-body" --wrap-only > "$TMP_DIR/prose-out" 2> "$TMP_DIR/prose-err"; then
+    if grep -qxF "$prose" "$TMP_DIR/prose-out" && [ "$(tail -n +3 "$TMP_DIR/prose-out" | tr '\n' ' ')" = "$prefix$prose " ]; then
+      ok "folded prose preserved: $prose"
+    else bad "folded prose text changed: $prose"; fi
+  else bad "folded prose refused: $prose"; fi
+done
 
 echo "pass=$pass fail=$fail"; [ "$fail" -eq 0 ]

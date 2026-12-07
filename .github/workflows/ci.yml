@@ -382,7 +382,9 @@ jobs:
 
       - name: Commitlint pull request
         if: github.event_name == 'pull_request'
-        run: commitlint --from "origin/${{ github.base_ref }}" --to HEAD --verbose
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: commitlint --from "origin/$BASE_REF" --to HEAD --verbose
 
       - name: Commitlint push
         if: github.event_name == 'push'
@@ -393,6 +395,10 @@ jobs:
           if [ "$before" = '0000000000000000000000000000000000000000' ] || ! git merge-base --is-ancestor "$before" "$sha" 2>/dev/null; then
             git fetch -q origin main 2>/dev/null || true
             base="$(git merge-base origin/main "$sha" 2>/dev/null || echo "$sha~1")"
+            if [ "$base" = "$sha" ]; then
+              base="$sha~1"
+              echo "::warning::commitlint: computed base equals tip; linting $base..$sha"
+            fi
             echo "commitlint: before is zero or not an ancestor (force-push/new branch); linting $base..$sha"
             commitlint --from "$base" --to "$sha" --verbose
           else
