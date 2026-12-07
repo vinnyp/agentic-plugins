@@ -94,17 +94,24 @@ else
 fi
 
 # --- Case 3: trailers pass through unwrapped -------------------------------
-# foundry-reconcile-closures.sh parses ^Refs:( <repo>#N)+$ — a naive wrapper
-# that folded that line would silently break closure parsing. The Refs fixture
-# is deliberately OVER the limit: a short trailer survives a wrapper with no
-# trailer rule at all, so it could never tell the two apart. Six references on
-# one line is what a multi-issue wave actually produces.
-LONG_REFS="Refs: vinnyp/foundry#202 vinnyp/foundry#197 vinnyp/foundry#203 vinnyp/foundry#196 vinnyp/foundry#199 vinnyp/foundry#206"
+# Long trailers discriminate passthrough from ordinary prose wrapping.
+LONG_REFS="Refs: owner/repo#202 owner/repo#197 owner/repo#203 owner/repo#196 owner/repo#199 owner/repo#206 owner/repo#207"
+LONG_COMPLETES="Completes: owner/repo#$(printf '%098d' 1)"
+LONG_PROGRESSES="Progresses: owner/repo#1 owner/repo#2 owner/repo#3 owner/repo#4 owner/repo#5 owner/repo#6 owner/repo#7 owner/repo#8 owner/repo#9"
+TAB_COMPLETES="Completes:$(printf '\t')owner/repo#$(printf '%098d' 1)"
+if [ "${#LONG_COMPLETES}" -eq 120 ] && [ "${#LONG_PROGRESSES}" -gt "$LIMIT" ] && [ "${#TAB_COMPLETES}" -gt "$LIMIT" ]; then
+  ok "new trailer fixtures exercise over-limit passthrough (Completes is 120 characters)"
+else
+  bad "new trailer fixtures must exceed the wrap limit"
+fi
 TRAILER_BODY="$TMP_DIR/trailers.txt"
 {
   echo "A paragraph long enough that the wrapper has to fold it, which is the whole point of running it over a body that a human assembled by hand at merge time."
   echo
   echo "$LONG_REFS"
+  echo "$LONG_COMPLETES"
+  echo "$LONG_PROGRESSES"
+  echo "$TAB_COMPLETES"
   echo "Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
   echo "Claude-Session: https://claude.ai/code/session_01LgQFDgw9nCazGcbfbyqsUR"
 } > "$TRAILER_BODY"
@@ -128,18 +135,21 @@ if "$WRAP" --subject "fix: keep trailers intact" --body-file "$TRAILER_BODY" --w
     grep -qxF -- "$want" "$TRAILER_OUT" || miss="$miss [$want]"
   done <<WANT
 $LONG_REFS
+$LONG_COMPLETES
+$LONG_PROGRESSES
+$TAB_COMPLETES
 Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_01LgQFDgw9nCazGcbfbyqsUR
 WANT
   if [ -z "$miss" ]; then ok "trailer lines came through verbatim and unwrapped"
   else bad "trailer lines were altered or folded:$miss"; fi
   if grep -qE '^Refs:( [A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+)+$' "$TRAILER_OUT"; then
-    ok "the Refs trailer still matches the closure parser's pattern"
+    ok "the Refs trailer still matches the trailer pattern"
   else
     bad "the Refs trailer no longer matches ^Refs:( <repo>#N)+\$"
   fi
   # The prose must still be folded; only the trailer block is exempt.
-  prose_max="$(grep -vE '^(Refs|Co-Authored-By|Claude-Session):' "$TRAILER_OUT" \
+  prose_max="$(grep -vE '^(Refs|Completes|Progresses|Co-Authored-By|Claude-Session):' "$TRAILER_OUT" \
     | awk 'length($0) > m { m = length($0) } END { print m + 0 }')"
   if grep -qE '^A paragraph long enough' "$TRAILER_OUT" && [ "$prose_max" -le "$LIMIT" ]; then
     ok "the prose beside the trailers was still wrapped (longest non-trailer line: $prose_max)"
@@ -174,11 +184,11 @@ fi
 # --- Case 5: a body whose first line starts with `-` is text --------------
 DASH_BODY="$TMP_DIR/dash.txt"
 {
-  echo "--repo vinnyp/other"
+  echo "--repo other/repo"
   echo "and a second line."
 } > "$DASH_BODY"
 if dash_out="$("$WRAP" --subject "fix: a dash-leading body" --body-file "$DASH_BODY" --wrap-only 2>"$TMP_DIR/dash-err")"; then
-  if printf '%s\n' "$dash_out" | grep -qxF -- "--repo vinnyp/other"; then
+  if printf '%s\n' "$dash_out" | grep -qxF -- "--repo other/repo"; then
     ok "a body whose first line begins with \`-\` is carried as text"
   else
     bad "the dash-leading first line did not survive as text"
@@ -188,7 +198,7 @@ else
 fi
 
 # --- Case 6: no repo/PR selector is accepted on the command line ----------
-"$WRAP" --subject "fix: x" --repo vinnyp/other --body-file "$DASH_BODY" --wrap-only >/dev/null 2>"$TMP_DIR/sel-err"
+"$WRAP" --subject "fix: x" --repo other/repo --body-file "$DASH_BODY" --wrap-only >/dev/null 2>"$TMP_DIR/sel-err"
 sel_rc=$?
 if [ "$sel_rc" -eq 2 ]; then ok "an unknown selector flag is a usage error (rc 2)"
 else bad "--repo exited $sel_rc, expected 2"; fi

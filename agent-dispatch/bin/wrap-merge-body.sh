@@ -124,14 +124,12 @@ if [ "$BODY_FILE" = "-" ]; then
   BODY_FILE="$BODY_TMP"
 fi
 
-# A trailer is machine-read: foundry-reconcile-closures.sh parses
-# ^Refs:( <repo>#N)+$, and folding that line would silently break closure
-# parsing. Trailers therefore pass through exactly as written, however long.
+# Trailers pass through exactly as written: folding breaks trailer parsing.
 is_trailer() {
   case "$1" in
-    *": "*)
+    *": "*|*":"$'\t'*)
       case "${1%%:*}" in
-        Co-Authored-By|Claude-Session|Signed-off-by|Refs|Closes|Fixes|Reviewed-by|Reported-by|Cc|BREAKING\ CHANGE)
+        Co-Authored-By|Claude-Session|Signed-off-by|Refs|Progresses|Completes|Closes|Fixes|Reviewed-by|Reported-by|Cc|BREAKING\ CHANGE)
           return 0 ;;
       esac ;;
   esac
@@ -149,7 +147,7 @@ wrap_line() {
     if [ "${#line}" -gt "$LIMIT" ]; then
       printf 'wrap-merge-body: a trailer line is %s characters, over %s: %s...\n' \
         "${#line}" "$LIMIT" "${line:0:40}" >&2
-      printf 'wrap-merge-body: trailers are never folded (it would break `Refs:` parsing) — split it across several trailer lines instead\n' >&2
+      printf 'wrap-merge-body: trailers are never folded (it would break trailer parsing) — split it across several trailer lines instead\n' >&2
     fi
     printf '%s\n' "$line"
     return 0

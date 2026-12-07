@@ -438,10 +438,16 @@ Rules come from the committed `commitlint.config.cjs` — `--config`, else the i
 repository's, else the copy shipped with this plugin. It never carries its own copy of the limit,
 so what it wraps to and what the gate enforces cannot drift.
 
-Trailers (`Refs:`, `Co-Authored-By:`, `Claude-Session:`, `Signed-off-by:` and friends) pass
-through unfolded, because folding one breaks the `^Refs:( <repo>#N)+$` parse that closure tooling
-depends on. An over-long trailer is reported with its remedy — split it across several trailer
-lines — and still fails the lint rather than being quietly corrupted. A single token longer than
+A fix lands with its PR body as the squash message through `wrap-merge-body.sh`.
+The PR body carries the `Completes: <owner>/<repo>#<N>` line(s). Use several
+`Completes:` lines rather than one long one: commitlint fails a footer line
+longer than 100 characters. Other commits carry `Progresses: <owner>/<repo>#<N>`
+to link ongoing work. `Refs:` is rejected by CI.
+
+Trailers (`Completes:`, `Progresses:`, `Co-Authored-By:`, `Claude-Session:`,
+`Signed-off-by:` and friends) pass through unfolded, because folding breaks
+trailer parsing. An over-long trailer is reported with its remedy — split it
+across several trailer lines — and still fails lint. A single token longer than
 the limit (a bare URL) is refused rather than emitted as an over-long line.
 
 Exit codes: `0` wrapped and clean; `1` a commitlint violation or an unwrappable token; `2` a

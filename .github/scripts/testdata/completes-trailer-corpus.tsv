@@ -1,0 +1,19 @@
+Completes: owner/repo#1	completes
+Completes: owner/repo#1 owner/repo#2	completes
+Completes:\towner/repo#1\t	completes
+Completes: owner/repo#1\r	completes
+Completes: owner/repo#11111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111	completes
+Completes: owner/repo#1 other/repo#2	completes-malformed
+Completes: unknown/repo#1	completes-malformed
+Completes: #1	completes-malformed
+Completes:owner/repo#1	completes-malformed
+completes: owner/repo#1	completes-malformed
+Completes : owner/repo#1	completes-malformed
+Progresses: owner/repo#1 owner/repo#2	progresses
+Progresses:\towner/repo#1	progresses
+Progresses: other/repo#1	other
+Progresses: owner/repo#1 other/repo#2	other
+Refs: owner/repo#1	refs
+rEfS\t: #1	refs
+ordinary text	other
+ Completes: #1	other
