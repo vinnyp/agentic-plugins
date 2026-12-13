@@ -41,10 +41,10 @@ if actual:
     # Independently pin scenario intent, rather than blessing a misconfigured
     # fixture merely because both implementations produced identical bytes.
     expectations = {
-        'empty-worktree': (1, 'empty diff'),
+        'empty-worktree': (10, 'empty diff'),
         'unavailable-worktree': (6, 'agent unavailable'),
         'signal-changes-worktree': (143, 'interrupted (signal)'),
-        'timeout': (1, 'rc=124'),
+        'timeout': (11, 'rc=124'),
         'committed-fail-worktree': (1, 'diff SALVAGED'),
         'committed-fail': (1, 'build/vet failed'),
         'tdd-fail': (1, 'TDD commits SALVAGED'),
@@ -67,15 +67,15 @@ if actual:
         'noop': (0, 'DISPATCH=ok-noop:'),
         'noop-worktree': (0, 'DISPATCH=ok-noop base_sha='),
         'noop-present': (0, 'DISPATCH=ok-noop:'),
-        'noop-missing': (1, 'FM4: required file'),
+        'noop-missing': (13, 'FM4: required file'),
         'noop-build': (1, 'build/vet failed'),
-        'empty': (1, 'DISPATCH=fail: empty diff'),
+        'empty': (10, 'DISPATCH=fail: empty diff'),
         'build-fail': (1, 'build/vet failed'),
         'build-fail-worktree': (1, 'diff SALVAGED'),
-        'scope': (1, 'scope gate: out-of-scope file changed: tracked.txt'),
-        'newdir': (1, 'scope gate: out-of-scope file changed: new/'),
-        'fm4': (1, 'FM4: required file'),
-        'marker': (1, 'mutation marker'),
+        'scope': (13, 'scope gate: out-of-scope file changed: tracked.txt'),
+        'newdir': (13, 'scope gate: out-of-scope file changed: new/'),
+        'fm4': (13, 'FM4: required file'),
+        'marker': (13, 'mutation marker'),
         'usage': (2, 'DISPATCH=error:'),
         'partial': (2, 'runs a partial gate'),
         'broken-install': (3, 'broken install:'),
@@ -97,11 +97,11 @@ if actual:
         assert (directory / 'rc').read_text().strip() == str(rc), scenario
         assert fragment in text, (scenario, fragment)
         if name in ('scope', 'marker', 'fm4', 'noop-missing', 'newdir'):
-            assert text.count('DISPATCH=fail:') == 2, scenario
-            stdout_count = 1 if name == 'marker' else 0
-            assert (directory / 'stdout').read_text().count('DISPATCH=fail:') == stdout_count, scenario
-            assert (directory / 'stderr').read_text().count('DISPATCH=fail:') == 2 - stdout_count, scenario
-            assert tags[scenario][1] == 'known-defect', scenario
+            assert text.count('DISPATCH=fail:') == 1, scenario
+            assert (directory / 'stdout').read_text().count('DISPATCH=fail:') == 0, scenario
+            assert (directory / 'stderr').read_text().count('DISPATCH=fail:') == 1, scenario
+            if name != 'newdir':
+                assert tags[scenario][1:3] == ['preserve', ''], scenario
     assert tags['edit-newdir'][1:3] == ['known-defect', 'vinnyp/foundry#275']
     assert sum(int(row[3]) * (1 + int(row[4])) for row in tags.values()
                if row[0].startswith('edit-')) < 420

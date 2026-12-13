@@ -46,7 +46,7 @@
 #
 # Exit 0   = success: changes left in the tree (or worktree) for the caller to review + commit.
 #            (also covers a legitimate no-op — DISPATCH=ok-noop — see below.)
-# Exit 1   = failure: non-worktree → tree hard-reset to pre-dispatch HEAD (unless
+# Exit 1   = build gate failure: non-worktree → tree hard-reset to pre-dispatch HEAD (unless
 #            --keep-on-fail, which leaves the tree exactly as the agent left it); worktree →
 #            diff SALVAGED in the worktree, OR — with CODING_DISPATCH_RM_ON_FAIL=1 — the worktree
 #            is removed but the patch still survives under the PARENT repo's git dir. EVERY gate
@@ -56,6 +56,10 @@
 #            build stays inspectable — see #118.
 # Exit 2   = usage / environment error: no changes made.
 # Exit 6   = agent unavailable (capacity/rate limit), no work attempted.
+# Exit 9   = review pin active or undetermined.
+# Exit 10  = unfinished worker with no changes.
+# Exit 11  = worker timeout with no changes.
+# Exit 13  = scope, required-file or mutation-marker rejection.
 #
 # DISPATCH=ok-noop (exit 0): a RESUME dispatch found the prior work already complete — rc=0,
 # empty diff, but a present + parseable _coding-result.json marker. Distinct from
@@ -86,15 +90,127 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/agent-unavailable.sh"
 
-die() { printf 'DISPATCH=error: %s\n' "$1" >&2; exit 2; }
+# Allowed result pairs. Phase-only reasons are shared with the phase contract.
+_result_pairs='ok changes noop
+build-failed gate noop-gate
+error usage environment stale-base partial-gate marker-tracked worktree-dirty worktree-failed branch-exists snapshot-stranded needs-setup setup-failed worker-exec-failed guard-failed internal no-result commit-failed
+unavailable capacity
+refused review-pin review-pin-unknown
+unfinished worker-exit no-marker invalid-marker
+hung timeout
+build-unverified uncommitted no-gate untrusted-tree snapshot-failed restore-failed head-moved
+rejected marker-committed mutation-marker scope missing-file
+interrupted signal'
+_result_printed=0
+_evidence_printed=0
+_worker_reached=0
+_worker_observed=0
+_sig_pending=0
+_pipe_broken=0
+_compat=""
+_compat_stream=out
+_gated=none
+_gate_kind=none
+_gate_hash=none
+_head_after_worker=none
+_marker_state=absent
+_elapsed=0
+_results_log=""
+
 note() { printf '%s\n' "$*" >&2; }
+_log_line() {
+  [ "$_worker_reached" -eq 1 ] || return 0
+  if [ -z "$_results_log" ] || ! printf '%s\n' "$1" >> "$_results_log"; then
+    note 'coding-dispatch: could not append results log'
+  fi
+}
+_stdout_line() {
+  printf '%s\n' "$1"
+  if [ "$_pipe_broken" -eq 1 ]; then
+    # Bash 3.2 retains failed stdio output. Drain it away from the results log.
+    exec >/dev/null
+    printf '\n'
+  fi
+}
+observe_worker() {
+  [ "$_worker_observed" -eq 0 ] || return 0
+  _head_after_worker=$(git rev-parse HEAD) || die internal "cannot resolve post-worker HEAD"
+  if git cat-file -e "$_head_after_worker:_coding-result.json" 2>/dev/null && ! git cat-file -e "$BASE:_coding-result.json" 2>/dev/null; then
+    _marker_state=committed
+  elif [ ! -e _coding-result.json ]; then
+    _marker_state=absent
+  elif [ -f _coding-result.json ] && jq -e 'type == "object" and .status == "complete"' _coding-result.json >/dev/null 2>&1; then
+    _marker_state=valid
+  else
+    _marker_state=invalid
+  fi
+  _worker_observed=1
+}
+print_evidence() {
+  [ "$_worker_reached" -eq 1 ] && [ "$_evidence_printed" -eq 0 ] || return 0
+  local line mode=in-place command_text
+  [ "$WORKTREE" -eq 0 ] || mode=worktree
+  printf -v line 'DISPATCH_EVIDENCE mode=%s slug=%s tool=%s rc=%s elapsed=%ss limit=%s marker=%s base=%s head_after_worker=%s snapshot=none gated=%s gate=%s gate_hash=%s' \
+    "$mode" "$SLUG" "$agent" "${agent_rc:-143}" "$_elapsed" "${TIMEOUT:-none}" "$_marker_state" "$BASE" "$_head_after_worker" "$_gated" "$_gate_kind" "$_gate_hash"
+  _stdout_line "$line"
+  _evidence_printed=1
+  _log_line "$line"
+  command_text=$(printf '%s' "${build_cmd:-none}" | tr '\n' ' ')
+  _log_line "DISPATCH_GATE_CMD ${command_text:-none}"
+}
+finish() {
+  trap '' HUP INT TERM
+  [ "$_result_printed" -eq 0 ] || return 0
+  local kind="$1" reason="$2" row candidate allowed=0 line
+  while read -r row candidate; do
+    [ "$row" = "$kind" ] || continue
+    for row in $candidate; do
+      [ "$row" != "$reason" ] || allowed=1
+    done
+  done <<< "$_result_pairs"
+  if [ "$allowed" -ne 1 ] || [ "$kind" = build-unverified ]; then
+    kind=error reason=internal
+  fi
+  if [ "$_sig_pending" -eq 1 ]; then kind=interrupted reason=signal; fi
+  print_evidence
+  _compat=${_compat%$'\n'}
+  if [ -n "$_compat" ]; then
+    if [ "$_compat_stream" = err ]; then printf '%s\n' "$_compat" >&2
+    else _stdout_line "$_compat"; fi
+  fi
+  line="DISPATCH_RESULT kind=$kind reason=$reason"
+  _stdout_line "$line"
+  _result_printed=1
+  _log_line "$line"
+  case "$kind" in
+    ok) exit 0 ;;
+    build-failed) exit 1 ;;
+    error) exit 2 ;;
+    unavailable) exit 6 ;;
+    refused) exit 9 ;;
+    unfinished) exit 10 ;;
+    hung) exit 11 ;;
+    rejected) exit 13 ;;
+    interrupted) exit 143 ;;
+  esac
+}
+die() { _compat="DISPATCH=error: $2"; _compat_stream=err; finish error "$1"; }
+# shellcheck disable=SC2329 # called by EXIT trap
+_dispatch_exit() {
+  [ -z "${_injected_prompt:-}" ] || rm -f "$_injected_prompt"
+  [ -z "${_cap_dir:-}" ] || rm -rf "$_cap_dir"
+  [ "$_result_printed" -eq 1 ] || finish error internal
+}
+trap _dispatch_exit EXIT
+trap '_sig_pending=1' HUP INT TERM
+trap '_pipe_broken=1' PIPE
 
 resolve_worktree_base() {
   WORKTREE_BASE_REF="${BASE_REF:-HEAD}"
   WORKTREE_BASE_SHA="$(git rev-parse --verify "${WORKTREE_BASE_REF}^{commit}" 2>/dev/null)" \
-    || die "invalid --base ref: $WORKTREE_BASE_REF"
+    || die usage "invalid --base ref: $WORKTREE_BASE_REF"
   WORKTREE_BASE_SHORT="$(git rev-parse --short "$WORKTREE_BASE_SHA")" \
-    || die "cannot shorten resolved base: $WORKTREE_BASE_REF"
+    || die internal "cannot shorten resolved base: $WORKTREE_BASE_REF"
   note "DISPATCH_BASE base_ref=$WORKTREE_BASE_REF base_sha=$WORKTREE_BASE_SHORT"
 }
 
@@ -162,7 +278,7 @@ check_worktree_base_freshness() {
   if [ "$behind_count" -gt 0 ]; then
     note "DISPATCH_BASE_STALE base_ref=$WORKTREE_BASE_REF base_sha=$WORKTREE_BASE_SHORT tracking_ref=$upstream_short tracking_sha=$(git rev-parse --short "$tracking_sha") behind=$behind_count comparison=$comparison"
     if [ "$ALLOW_STALE_BASE" -ne 1 ]; then
-      die "worktree base $WORKTREE_BASE_REF ($WORKTREE_BASE_SHORT) is behind last fetched $upstream_short by $behind_count commit(s) (comparison=$comparison); fetch+rebase, pass --base, or pass --allow-stale-base"
+      die stale-base "worktree base $WORKTREE_BASE_REF ($WORKTREE_BASE_SHORT) is behind last fetched $upstream_short by $behind_count commit(s) (comparison=$comparison); fetch+rebase, pass --base, or pass --allow-stale-base"
     fi
     return 0
   fi
@@ -175,7 +291,7 @@ refuse_if_review_pinned() {
   status="$("$SCRIPT_DIR/review-pin.sh" status "$dir" 2>/dev/null)" || pin_rc=$?
   case "$pin_rc" in
     0) ;;
-    3) echo "could not determine review pin status for $dir; refusing edits" >&2; exit 9 ;;
+    3) printf 'DISPATCH=refused: could not determine review pin status for %s; refusing edits\n' "$dir" >&2; _review_reason=review-pin-unknown; return 9 ;;
     *) return 0 ;;
   esac
   while IFS= read -r line || [ -n "$line" ]; do
@@ -194,7 +310,8 @@ refuse_if_review_pinned() {
   esac
   printf 'DISPATCH=refused: review pin active on %s (sha=%s label=%s age=%s)\n' "$dir" "${sha:-unknown}" "${label:-}" "$age" >&2
   printf 'Clear it with: %s/review-pin.sh release %q\n' "$SCRIPT_DIR" "$dir" >&2
-  exit 9
+  _review_reason=review-pin
+  return 9
 }
 
 matches_allowlist() {
@@ -218,12 +335,12 @@ _args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) WORKTREE=1; shift ;;
-    --base) [ $# -ge 2 ] || die "--base requires a ref argument"; BASE_REF="$2"; shift 2 ;;
+    --base) [ $# -ge 2 ] || die usage "--base requires a ref argument"; BASE_REF="$2"; shift 2 ;;
     --allow-stale-base) ALLOW_STALE_BASE=1; shift ;;
     --keep-on-fail) KEEP_ON_FAIL=1; shift ;;
     --no-venv) NO_VENV=1; shift ;;
-    --allow-path) [ $# -ge 2 ] || die "--allow-path requires a pattern argument"; allow_paths+=("$2"); shift 2 ;;
-    --require-file) [ $# -ge 2 ] || die "--require-file requires a path argument"; require_files+=("$2"); shift 2 ;;
+    --allow-path) [ $# -ge 2 ] || die usage "--allow-path requires a pattern argument"; allow_paths+=("$2"); shift 2 ;;
+    --require-file) [ $# -ge 2 ] || die usage "--require-file requires a path argument"; require_files+=("$2"); shift 2 ;;
     *) _args+=("$1"); shift ;;
   esac
 done
@@ -233,11 +350,11 @@ agent="${1:-}"; workdir="${2:-}"; prompt_file="${3:-}"
 build_cmd="${4:-}"
 TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 
-command -v jq >/dev/null 2>&1 || die "jq is required"
-[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die "usage: coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] <codex|agy> <workdir> <prompt-file> [build-cmd]"
-case "$agent" in codex|agy) ;; *) die "unknown agent '$agent' (use: codex|agy)";; esac
-[ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die "--base requires --worktree"
-[ "$WORKTREE" -eq 1 ] || [ "$ALLOW_STALE_BASE" -eq 0 ] || die "--allow-stale-base requires --worktree"
+command -v jq >/dev/null 2>&1 || die environment "jq is required"
+[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] <codex|agy> <workdir> <prompt-file> [build-cmd]"
+case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|agy)";; esac
+[ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
+[ "$WORKTREE" -eq 1 ] || [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--allow-stale-base requires --worktree"
 
 # Dispatch preamble: the four clauses in docs/dispatch-preamble.md are
 # CONCATENATED into every brief (see the assembly below), not cited from it.
@@ -253,9 +370,9 @@ case "$agent" in codex|agy) ;; *) die "unknown agent '$agent' (use: codex|agy)";
 # successful while the agent was never told not to delete files it did not
 # create.
 _preamble_file="${CODING_DISPATCH_PREAMBLE:-$SCRIPT_DIR/../docs/dispatch-preamble.md}"
-[ -r "$_preamble_file" ] || die "dispatch preamble not found at $_preamble_file — refusing to send a brief without it"
+[ -r "$_preamble_file" ] || die environment "dispatch preamble not found at $_preamble_file — refusing to send a brief without it"
 _preamble="$(sed -n '/<!-- PREAMBLE:START -->/,/<!-- PREAMBLE:END -->/p' "$_preamble_file" | sed '1d;$d')"
-[ -n "$_preamble" ] || die "the dispatch preamble block in $_preamble_file is empty or its markers moved"
+[ -n "$_preamble" ] || die environment "the dispatch preamble block in $_preamble_file is empty or its markers moved"
 
 if [ -z "${CODING_DISPATCH_TIMEOUT:-}" ]; then
   if [ "$agent" = "agy" ]; then TIMEOUT="25m"; else TIMEOUT="15m"; fi
@@ -282,12 +399,12 @@ if [ -n "$build_cmd" ] && [ -z "${CODING_DISPATCH_TIMEOUT:-}" ] && _is_slow_gate
   note "⚠ WARNING: --build-cmd '$build_cmd' matches a slow-gate heuristic and CODING_DISPATCH_TIMEOUT is still the default ($TIMEOUT) — this shape commonly exceeds the default cap (#128a); raise CODING_DISPATCH_TIMEOUT if the dispatch times out."
 fi
 
-[ -d "$workdir" ] || die "workdir not found: $workdir"
-[ -f "$prompt_file" ] || die "prompt file not found: $prompt_file"
+[ -d "$workdir" ] || die environment "workdir not found: $workdir"
+[ -f "$prompt_file" ] || die environment "prompt file not found: $prompt_file"
 
-cd "$workdir" || die "cd failed: $workdir"
-git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$workdir is not a git repo (the snapshot/revert net requires git)"
-refuse_if_review_pinned "$workdir"
+cd "$workdir" || die environment "cd failed: $workdir"
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 || die environment "$workdir is not a git repo (the snapshot/revert net requires git)"
+refuse_if_review_pinned "$workdir" || finish refused "${_review_reason:-review-pin}"
 
 # Check if build command is weaker than the repository's own canonical gate (issues 155, 169)
 if [ -n "$build_cmd" ]; then
@@ -381,7 +498,7 @@ if [ -n "$build_cmd" ]; then
 \2/g')
 
   if [ -n "$_partial_runner" ]; then
-    die "--build-cmd runs a partial gate (this runner's --only/--changed exit 4 even when the selected suites pass); use the full runner as the build gate"
+    die partial-gate "--build-cmd runs a partial gate (this runner's --only/--changed exit 4 even when the selected suites pass); use the full runner as the build gate"
   fi
   emit_gate_advisories() {
     if [ -n "$_partial_advisory" ]; then
@@ -444,7 +561,7 @@ if [ "$WORKTREE" -eq 1 ]; then
   # work) and must survive untouched. Resolve the worktree path the SAME way the caller
   # (coding-build-phase.sh) does — physical (pwd -P) off the repo toplevel — or a symlinked
   # repo path diverges and strands the work (B2).
-  PARENT_ROOT="$(git rev-parse --show-toplevel)" || die "cannot resolve parent repo root"
+  PARENT_ROOT="$(git rev-parse --show-toplevel)" || die environment "cannot resolve parent repo root"
   SLUG="${CODING_DISPATCH_WORKTREE:-cd-$(date +%Y%m%d%H%M%S)-$$}"
   _repo_basename=$(basename "$PARENT_ROOT" | tr -cs 'A-Za-z0-9_-' '_')
   _repo_hash=$(printf '%s' "$PARENT_ROOT" | md5_hex | cut -c1-8)
@@ -453,34 +570,34 @@ if [ "$WORKTREE" -eq 1 ]; then
   CREATED_HERE=0
   if git worktree list --porcelain | grep -Fxq -- "worktree $WT_DIR"; then
     # Reuse (a prior task this phase). Fixed-string match (B1).
-    cd "$WT_DIR" || die "cannot enter reused worktree $WT_DIR"
-    [ -z "$(git status --porcelain)" ] || die "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"  # (B3)
+    cd "$WT_DIR" || die internal "cannot enter reused worktree $WT_DIR"
+    [ -z "$(git status --porcelain)" ] || die worktree-dirty "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"  # (B3)
     # A reused worktree's base was fixed when it was CREATED; honoring --base here would be a
     # lie. Refuse rather than silently ignore the caller's explicit base.
-    [ -z "$BASE_REF" ] || die "--base cannot apply to the reused worktree '$SLUG' (its base was set at creation); use a new CODING_DISPATCH_WORKTREE slug"
+    [ -z "$BASE_REF" ] || die usage "--base cannot apply to the reused worktree '$SLUG' (its base was set at creation); use a new CODING_DISPATCH_WORKTREE slug"
     WORKTREE_BASE_REF="reused-worktree"
-    WORKTREE_BASE_SHA="$(git rev-parse HEAD)" || die "cannot resolve reused worktree HEAD"
-    WORKTREE_BASE_SHORT="$(git rev-parse --short "$WORKTREE_BASE_SHA")" || die "cannot shorten reused worktree HEAD"
+    WORKTREE_BASE_SHA="$(git rev-parse HEAD)" || die internal "cannot resolve reused worktree HEAD"
+    WORKTREE_BASE_SHORT="$(git rev-parse --short "$WORKTREE_BASE_SHA")" || die internal "cannot shorten reused worktree HEAD"
     note "DISPATCH_BASE base_ref=$WORKTREE_BASE_REF base_sha=$WORKTREE_BASE_SHORT"
   elif [ -e "$WT_DIR" ] || git show-ref --verify --quiet "refs/heads/$SLUG"; then
-    die "worktree path or branch '$SLUG' exists but is not our active worktree — refusing to clobber"
+    die branch-exists "worktree path or branch '$SLUG' exists but is not our active worktree — refusing to clobber"
   else
     mkdir -p "$(dirname "$WT_DIR")"
     resolve_worktree_base
     check_worktree_base_freshness
-    git worktree add -b "$SLUG" "$WT_DIR" "$WORKTREE_BASE_SHA" >&2 || die "git worktree add failed"
+    git worktree add -b "$SLUG" "$WT_DIR" "$WORKTREE_BASE_SHA" >&2 || die worktree-failed "git worktree add failed"
     child=""
     # shellcheck disable=SC2329 # invoked by the early signal trap
     cleanup_early_worktree() {
       trap '' HUP INT TERM
-      cd "$PARENT_ROOT" || exit 143
+      cd "$PARENT_ROOT" || finish interrupted signal
       git worktree remove --force "$WT_DIR" 2>/dev/null
-      note "DISPATCH=fail: interrupted (signal) — removed empty worktree $WT_DIR"
-      exit 143
+      _compat_stream=err; _compat="DISPATCH=fail: interrupted (signal) — removed empty worktree $WT_DIR"
+      finish interrupted signal
     }
     trap cleanup_early_worktree HUP INT TERM
     CREATED_HERE=1
-    cd "$WT_DIR" || die "cannot enter new worktree $WT_DIR"
+    cd "$WT_DIR" || die worktree-failed "cannot enter new worktree $WT_DIR"
   fi
   BASE="$(git rev-parse HEAD)"
 
@@ -488,7 +605,7 @@ else
   # In-place mode: require a clean tree — the revert net hard-resets to HEAD, which would
   # also nuke pre-existing uncommitted work. Plan execution commits per task, so this holds.
   if [ -n "$(git status --porcelain)" ]; then
-    die "working tree not clean — commit or stash before dispatch (the revert net hard-resets to HEAD), or use --worktree"
+    die worktree-dirty "working tree not clean — commit or stash before dispatch (the revert net hard-resets to HEAD), or use --worktree"
   fi
   BASE="$(git rev-parse HEAD)"
 fi
@@ -502,7 +619,7 @@ _dirty="$(git status --porcelain 2>/dev/null | sed 's/^...//' | sed 's/^/`/; s/$
 [ -n "$_dirty" ] || _dirty='none'
 _preamble="${_preamble//\{\{DIRTY_PATHS\}\}/$_dirty}"
 case "$_preamble" in
-  *'{{DIRTY_PATHS}}'*) die "the dispatch preamble still carries an unsubstituted {{DIRTY_PATHS}} token" ;;
+  *'{{DIRTY_PATHS}}'*) die environment "the dispatch preamble still carries an unsubstituted {{DIRTY_PATHS}} token" ;;
 esac
 
 # Builder disclosure injection: every coding-dispatch brief carries the
@@ -526,7 +643,7 @@ _injected_prompt="$(mktemp -t coding-dispatch-brief.XXXXXX)"
   cat "$prompt_file"
 } > "$_injected_prompt"
 _effective_prompt="$_injected_prompt"
-trap 'rm -f "$_injected_prompt"; [ -n "${_cap_dir:-}" ] && rm -rf "$_cap_dir"' EXIT
+trap _dispatch_exit EXIT
 
 if command -v shasum >/dev/null 2>&1; then
   _brief_hash="$(shasum -a 256 "$prompt_file" 2>/dev/null | cut -c1-12)"
@@ -638,9 +755,9 @@ report_fail() {
   rm -f "$_tmp_index"
   write_dir="$_fail_git_dir"
   mkdir -p "$write_dir" 2>/dev/null
-  _emit() { if [ "$stream" = err ]; then printf '%s\n' "$1" >&2; else printf '%s\n' "$1"; fi; }
+  _emit() { if [ -z "$_compat" ]; then _compat="$1"; _compat_stream="$stream"; fi; }
   if [ "$WORKTREE" -eq 1 ]; then
-    [ "$from_signal" = 1 ] || trap - HUP INT TERM
+    [ "$from_signal" = 1 ] || trap '_sig_pending=1' HUP INT TERM
     if [ "${CODING_DISPATCH_RM_ON_FAIL:-0}" = "1" ] && [ "$CREATED_HERE" -eq 1 ]; then
       # #118's whole point is that a gate failure stays inspectable — RM_ON_FAIL removes the
       # worktree immediately, so the patch must be written somewhere that SURVIVES the removal.
@@ -686,10 +803,18 @@ run_final_gates() {
   fi
   _gate_run_args=(--expect-root "$target")
   [ "$NO_VENV" -eq 1 ] && _gate_run_args+=(--no-venv)
-  if [ -n "$build_cmd" ] && ! "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd"; then
-    report_fail "build/vet failed ($build_cmd)"
-    exit 1
+  if [ -n "$build_cmd" ]; then
+    _gated=$(git rev-parse HEAD) || die internal "cannot resolve gate HEAD"
+    [ "$_gate_kind" != none ] || _gate_kind=inferred
+    _gate_hash=$(printf '%s' "$build_cmd" | md5_hex)
+    print_evidence
+    trap '_sig_pending=1' HUP INT TERM
   fi
+  if [ -n "$build_cmd" ] && ! "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2; then
+    report_fail "build/vet failed ($build_cmd)"
+    finish build-failed gate
+  fi
+  [ "$_sig_pending" -eq 0 ] || cleanup_signal
   if [ "$mode" = noop ] && [ -z "$build_cmd" ]; then
     note "no build gate ran"
   fi
@@ -698,9 +823,9 @@ run_final_gates() {
   if [ "$mode" = noop ]; then
     for _req in ${require_files[@]+"${require_files[@]}"}; do
       if [[ "$(git cat-file -t "HEAD:${_req}" 2>/dev/null || true)" != blob ]]; then
-        printf 'DISPATCH=fail: FM4: required file %q not present as a tracked blob in HEAD\n' "$_req" >&2
+        _compat_stream=err; printf -v _compat 'DISPATCH=fail: FM4: required file %q not present as a tracked blob in HEAD\n' "$_req"
         report_fail "FM4" err
-        exit 1
+        finish rejected missing-file
       fi
     done
     return 0
@@ -715,9 +840,9 @@ run_final_gates() {
     _fm4_changed=$(printf '%s\n%s\n%s\n' "$_fm4_committed" "$_fm4_added_intermediate" "$_fm4_status" | sed '/^$/d' | sort -u)
     for _req in "${require_files[@]}"; do
       if ! printf '%s\n' "$_fm4_changed" | grep -qxF "$_req"; then
-        printf 'DISPATCH=fail: FM4: required file %q not delivered (not in diff since %s)\n' "$_req" "${BASE:0:12}" >&2
+        _compat_stream=err; printf -v _compat 'DISPATCH=fail: FM4: required file %q not delivered (not in diff since %s)\n' "$_req" "${BASE:0:12}"
         report_fail "FM4" err
-        exit 1
+        finish rejected missing-file
       fi
     done
   fi
@@ -735,6 +860,7 @@ cleanup_signal() {
   if [ -z "$child" ] && [ -n "$_tee_err" ] && [ "${!:-}" != "$_tee_err" ]; then child=$!; fi
   trap '' HUP INT TERM
   if [ -n "$child" ]; then
+    _worker_reached=1
     if [ -n "$TIMEOUT_BIN" ]; then
       kill -TERM -- -"$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null || true
     else
@@ -755,25 +881,32 @@ cleanup_signal() {
     fi
     wait "$child" 2>/dev/null || true
   fi
+  if [ "$_worker_reached" -eq 1 ]; then
+    if [ -z "${agent_rc+x}" ]; then
+      agent_rc=143
+      _elapsed=$((SECONDS - _worker_start))
+    fi
+    observe_worker
+  fi
   [ -z "$_tee_out" ] || kill "$_tee_out" 2>/dev/null || true
   [ -z "$_tee_err" ] || kill "$_tee_err" 2>/dev/null || true
   [ -z "$_cap_dir" ] || rm -rf "$_cap_dir"
   if [ "$WORKTREE" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ] \
      && [ -z "$(git status --porcelain 2>/dev/null)" ] && ! _tdd_mode; then
-    cd "$PARENT_ROOT" || exit 143
+    cd "$PARENT_ROOT" || finish interrupted signal
     git worktree remove --force "$WT_DIR" 2>/dev/null
-    note "DISPATCH=fail: interrupted (signal) — removed empty worktree $WT_DIR"
+    _compat_stream=err; _compat="DISPATCH=fail: interrupted (signal) — removed empty worktree $WT_DIR"
   else
     report_fail "interrupted (signal)" err 1
   fi
-  exit 143
+  finish interrupted signal
 }
 trap cleanup_signal HUP INT TERM
 
 _cap_dir="$(mktemp -d -t coding-dispatch-cap.XXXXXX)"
 mkfifo "$_cap_dir/out.fifo" "$_cap_dir/err.fifo" || {
   rm -rf "$_cap_dir"
-  die "could not create capture FIFOs"
+  die internal "could not create capture FIFOs"
 }
 # Open both ends of each FIFO here, before forking either side: a read-write open never
 # blocks on Linux/macOS (not guaranteed by POSIX), so neither side waits in a FIFO
@@ -783,9 +916,18 @@ mkfifo "$_cap_dir/out.fifo" "$_cap_dir/err.fifo" || {
 # group. Each FIFO now behaves as a pipe: its reader sees EOF once every writer closes.
 exec 9<>"$_cap_dir/out.fifo" 5<"$_cap_dir/out.fifo" 6>"$_cap_dir/out.fifo" 9>&-
 exec 9<>"$_cap_dir/err.fifo" 7<"$_cap_dir/err.fifo" 8>"$_cap_dir/err.fifo" 9>&-
-tee -a "$_cap_dir/out.log" <&5 5<&- 6>&- 7<&- 8>&- & _tee_out=$!
+tee -a "$_cap_dir/out.log" >&2 <&5 5<&- 6>&- 7<&- 8>&- & _tee_out=$!
 tee -a "$_cap_dir/err.log" <&7 >&2 5<&- 6>&- 7<&- 8>&- & _tee_err=$!
 
+SLUG="${SLUG:-cd-$(date +%Y%m%d%H%M%S)-$$}"
+_results_common=$(git rev-parse --git-common-dir)
+case "$_results_common" in /*) ;; *) _results_common="$PWD/$_results_common" ;; esac
+_results_log="$_results_common/coding-dispatch-results.log"
+if [ -n "$build_cmd" ]; then
+  _gate_kind=given
+  _gate_hash=$(printf '%s' "$build_cmd" | md5_hex)
+fi
+_worker_start=$SECONDS
 case "$agent" in
   codex)
     if [ -n "$TIMEOUT_BIN" ]; then
@@ -816,10 +958,12 @@ case "$agent" in
     fi
     ;;
 esac
+_worker_reached=1
 # Drop this script's ends so the readers see EOF when the agent's side closes.
 exec 5<&- 6>&- 7<&- 8>&-
 wait "$child"
 agent_rc=$?
+_elapsed=$((SECONDS - _worker_start))
 if [ -n "$TIMEOUT_BIN" ] && { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
   kill -KILL -- "-$child" 2>/dev/null || :
 fi
@@ -830,6 +974,8 @@ _tee_err=""
 if [ "$agent" = "agy" ] && { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
   note "agy timed out (rc=$agent_rc) — switch to a faster agy model (AGY_MODEL='$AGY_MODEL_CODING_DEFAULT') or raise CODING_DISPATCH_TIMEOUT (current $TIMEOUT); a wedged agy may need: pkill -9 -f agy"
 fi
+
+observe_worker
 
 marker_status="$(jq -r '.status // empty' _coding-result.json 2>/dev/null || true)"
 
@@ -860,38 +1006,41 @@ if [ -z "$(git status --porcelain)" ]; then
       run_final_gates noop
       rm -f _coding-result.json
       if [ "$WORKTREE" -eq 1 ]; then
-        trap - HUP INT TERM
+        trap '_sig_pending=1' HUP INT TERM
         if [ "$CREATED_HERE" -eq 1 ]; then
           cd "$PARENT_ROOT" && git worktree remove --force "$WT_DIR" 2>/dev/null &&
             git branch -D "$SLUG" >/dev/null
         fi
-        printf 'DISPATCH=ok-noop base_sha=%s: %s found prior work already complete (no changes needed) — worktree cleaned\n' "${WORKTREE_BASE_SHORT:-unknown}" "$agent"
-        exit 0
+        _compat_stream=out; printf -v _compat 'DISPATCH=ok-noop base_sha=%s: %s found prior work already complete (no changes needed) — worktree cleaned\n' "${WORKTREE_BASE_SHORT:-unknown}" "$agent"
+        finish ok noop
       fi
-      printf 'DISPATCH=ok-noop: %s found prior work already complete (no changes needed)\n' "$agent"
-      exit 0
+      _compat_stream=out; printf -v _compat 'DISPATCH=ok-noop: %s found prior work already complete (no changes needed)\n' "$agent"
+      finish ok noop
     fi
     # True no-op: no uncommitted changes, HEAD has not moved, and no valid completion marker.
     rm -f _coding-result.json
-    _empty_rc=1
+    _empty_kind=unfinished
+    _empty_result_reason=worker-exit
+    [ "$agent_rc" -ne 0 ] || _empty_result_reason=no-marker
     _empty_reason="empty diff (agent changed nothing, rc=$agent_rc)"
     if [ "$agent_rc" -eq 124 ]; then
+      _empty_kind=hung _empty_result_reason=timeout
       _empty_reason="TIMEOUT — agent exceeded the $TIMEOUT cap (CODING_DISPATCH_TIMEOUT), rc=124, no changes produced"
     fi
     if [ "$agent_rc" -ne 124 ] && _unavail_line="$(agent_unavailable_match "$_cap_dir/out.log" "$_cap_dir/err.log")"; then
       _empty_reason="agent unavailable (capacity/rate limit) — rc=$agent_rc, no work attempted: $_unavail_line"
-      _empty_rc=6
+      _empty_kind=unavailable _empty_result_reason=capacity
     fi
     if [ "$WORKTREE" -eq 1 ]; then
-      trap - HUP INT TERM
+      trap '_sig_pending=1' HUP INT TERM
       if [ "$CREATED_HERE" -eq 1 ]; then
         cd "$PARENT_ROOT" && git worktree remove --force "$WT_DIR" 2>/dev/null
       fi
-      printf 'DISPATCH=fail: %s — worktree cleaned\n' "$_empty_reason"
-      exit "$_empty_rc"
+      _compat_stream=out; printf -v _compat 'DISPATCH=fail: %s — worktree cleaned\n' "$_empty_reason"
+      finish "$_empty_kind" "$_empty_result_reason"
     fi
-    printf 'DISPATCH=fail: %s — nothing to revert\n' "$_empty_reason"
-    exit "$_empty_rc"
+    _compat_stream=out; printf -v _compat 'DISPATCH=fail: %s — nothing to revert\n' "$_empty_reason"
+    finish "$_empty_kind" "$_empty_result_reason"
   else
     # Clean tree AND HEAD moved off BASE: either a genuine stray self-commit, OR legitimate
     # TDD work. These are NOT distinguishable by git status alone: _coding-result.json is
@@ -909,8 +1058,8 @@ if [ -z "$(git status --porcelain)" ]; then
     else
       commit_count="$(git rev-list "$BASE".."$current_head" --count)"
       note "⚠ worker self-committed $commit_count commit(s) without leaving working-tree changes and an independently valid marker — stray commit — unwinding via git reset --soft ${BASE:0:12}"
-      git reset --soft "$BASE"
-      git reset HEAD -- . 2>/dev/null || true
+      git reset --soft "$BASE" >&2
+      git reset HEAD -- . >&2 2>/dev/null || true
       note "↩ stray commit(s) unwound; $commit_count commit(s) collapsed to uncommitted changes for caller review"
     fi
   fi
@@ -923,7 +1072,7 @@ _mut_root=$(git rev-parse --show-toplevel)
 # read -a splits without pathname expansion.
 read -r -a _mut_exempt_globs <<< "${CODING_DISPATCH_MUT_EXEMPT-test-mutants*}"
 if [ "${CODING_DISPATCH_MUT_EXEMPT+x}" = x ]; then
-  printf 'mutation-marker guard: override in effect: %s\n' "$CODING_DISPATCH_MUT_EXEMPT"
+  printf 'mutation-marker guard: override in effect: %s\n' "$CODING_DISPATCH_MUT_EXEMPT" >&2
 fi
 _mut_safe_globs=()
 for _g in ${_mut_exempt_globs[@]+"${_mut_exempt_globs[@]}"}; do
@@ -947,7 +1096,7 @@ _mut_record() {
   for _g in ${_mut_safe_globs[@]+"${_mut_safe_globs[@]}"}; do
     # shellcheck disable=SC2254 # Match the basename against the literal pattern value.
     case "${1##*/}" in $_g)
-      printf 'mutation-marker guard: exempted %s (glob %s) — %s marker line(s) not scanned\n' "$1" "$_g" "$2"
+      printf 'mutation-marker guard: exempted %s (glob %s) — %s marker line(s) not scanned\n' "$1" "$_g" "$2" >&2
       return ;;
     esac
   done
@@ -956,12 +1105,12 @@ _mut_record() {
 # Keep the diff in the capture directory so the EXIT trap also cleans it on interruption.
 _mut_diff=$(mktemp "$_cap_dir/mutation-diff.XXXXXX") || {
   note "mutation-marker guard: cannot create diff file; refusing dispatch"
-  exit 1
+  finish error guard-failed
 }
 if ! git -c diff.relative=false diff --no-color --no-ext-diff --no-textconv --find-renames --src-prefix=a/ --dst-prefix=b/ "$BASE" -- > "$_mut_diff"; then
   rm -f "$_mut_diff"
   note "mutation-marker guard: git diff failed; refusing dispatch"
-  exit 1
+  finish error guard-failed
 fi
 # Decode Git's C-quoted header paths, including octal UTF-8 bytes. Emit NUL records
 # so tabs, newlines, and backslashes survive the handoff to Bash unchanged.
@@ -1007,9 +1156,9 @@ while IFS= read -r -d '' _uf; do
   [ "$_count" -eq 0 ] || _mut_record "$_uf" "$_count"
 done < <(git -C "$_mut_root" ls-files -z --others --exclude-standard)
 if [ -n "$_mut_hit" ]; then
-  note "DISPATCH=fail: mutation marker (// MUT / # MUT) present in the dispatched change ($_mut_hit) — a mutation-test sentinel was not restored before the build/commit. Restore the tree to its pre-mutation state and re-dispatch. A leftover mutant must be removed; only a dedicated mutation-suite file named test-mutants* is exempt by default."
+  _compat_stream=err; _compat="DISPATCH=fail: mutation marker (// MUT / # MUT) present in the dispatched change ($_mut_hit) — a mutation-test sentinel was not restored before the build/commit. Restore the tree to its pre-mutation state and re-dispatch. A leftover mutant must be removed; only a dedicated mutation-suite file named test-mutants* is exempt by default."
   report_fail "mutation marker"
-  exit 1
+  finish rejected mutation-marker
 fi
 
 # 2. Scope gate: verify all changed files match the --allow-path allowlist.
@@ -1026,9 +1175,9 @@ if [ ${#allow_paths[@]} -gt 0 ]; then
   while IFS= read -r _f; do
     [ -z "$_f" ] && continue
     if ! matches_allowlist "$_f" "${allow_paths[@]}"; then
-      printf 'DISPATCH=fail: scope gate: out-of-scope file changed: %s\n' "$_f" >&2
+      _compat_stream=err; printf -v _compat 'DISPATCH=fail: scope gate: out-of-scope file changed: %s\n' "$_f"
       report_fail "scope gate violation" err
-      exit 1
+      finish rejected scope
     fi
   done <<< "$_gate_out"
 fi
@@ -1068,9 +1217,9 @@ files="$(jq -r '.files_written // [] | join(", ")' _coding-result.json 2>/dev/nu
 # genuine no-op look like a change (defeating the empty-diff guard + the 3-strike breaker).
 rm -f _coding-result.json
 if [ "$WORKTREE" -eq 1 ]; then
-  trap - HUP INT TERM
-  printf 'DISPATCH=ok worktree_ns=%s worktree=%s branch=%s base_sha=%s head=%s files=%s\n' "$WT_DIR" "$WT_DIR" "$SLUG" "${WORKTREE_BASE_SHORT:-unknown}" "$(git rev-parse HEAD)" "${files:-unknown}"
-  exit 0
+  trap '_sig_pending=1' HUP INT TERM
+  _compat_stream=out; printf -v _compat 'DISPATCH=ok worktree_ns=%s worktree=%s branch=%s base_sha=%s head=%s files=%s\n' "$WT_DIR" "$WT_DIR" "$SLUG" "${WORKTREE_BASE_SHORT:-unknown}" "$(git rev-parse HEAD)" "${files:-unknown}"
+  finish ok changes
 fi
-printf 'DISPATCH=ok: %s completed; files: %s; changes left for caller to review + commit\n' "$agent" "${files:-unknown}"
-exit 0
+_compat_stream=out; printf -v _compat 'DISPATCH=ok: %s completed; files: %s; changes left for caller to review + commit\n' "$agent" "${files:-unknown}"
+finish ok changes

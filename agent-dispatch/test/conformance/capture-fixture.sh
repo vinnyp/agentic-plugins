@@ -23,7 +23,7 @@ STUB
     chmod +x "$SCN_TMP/bin/agy"
     export AGY_MODEL=fixture-model
     observe "$IMPL_BIN/coding-dispatch.sh" agy "$SCN_REPO" "$SCN_TMP/brief" true
-    [ "$observed_rc" = 1 ]
+    [ "$observed_rc" = 10 ]
     grep -q 'DISPATCH=fail: empty diff' "$SCN_TMP/output"
     ! grep -q 'DISPATCH=ok' "$SCN_TMP/output"
     # Exercise the actual phase consumer's routing, rather than infer it from rc.
@@ -37,7 +37,7 @@ STUB
     export EDIT_MODE=edit
     if [ "$id" = capture-scope-cleanup ]; then
       observe "$IMPL_BIN/coding-dispatch.sh" --allow-path other.txt codex "$SCN_REPO" "$SCN_TMP/brief" true
-      [ "$observed_rc" = 1 ]
+      [ "$observed_rc" = 13 ]
       grep -q 'scope gate' "$SCN_TMP/output"
       [ "$(cat "$SCN_REPO/tracked.txt")" = base ]
     else

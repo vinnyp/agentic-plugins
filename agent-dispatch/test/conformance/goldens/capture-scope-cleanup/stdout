@@ -1,7 +1,8 @@
 ▶ brief fingerprint: 3a2c9bfff601 (18B); first line: Edit tracked.txt.
 ▶ dispatching to codex in <SCN_TMP>/repo (timeout 5s, base 22d655def6c9)…
 stub codex: missing recording step 1 (stdout)
+DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=97 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
 DISPATCH=fail: scope gate: out-of-scope file changed: tracked.txt
-DISPATCH=fail: scope gate violation — tree reverted to 22d655def6c9; patch: <SCN_TMP>/repo/.git/coding-dispatch-last-fail.patch
-observed_rc=1
+DISPATCH_RESULT kind=rejected reason=scope
+observed_rc=13
 injected prompt removed

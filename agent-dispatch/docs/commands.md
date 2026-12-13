@@ -93,12 +93,62 @@ synthesized marker rather than a false failure.
 
 | Exit | Meaning |
 |---|---|
-| `0` | success. `DISPATCH=ok …` — changes left in the tree (or worktree) for you to review and commit. `DISPATCH=ok-noop` means a resume dispatch found the work already done, after the build gate passes (when configured or inferred from `go.mod`) and every `--require-file` path is verified as a tracked blob in `HEAD`. If no build gate runs, stderr reports `no build gate ran`. |
-| `1` | failure. Non-worktree: tree hard-reset to the pre-dispatch commit (unless `--keep-on-fail`). Worktree: diff salvaged in the worktree, or the worktree removed with `CODING_DISPATCH_RM_ON_FAIL=1` (the patch still survives). |
-| `2` | usage or environment error; nothing was done |
-| `6` | agent unavailable (capacity/rate limit); no work attempted |
-| `9` | a review pin is active on the workdir (see [`review-pin.sh`](#review-pinsh)) |
-| `143` | killed by INT/TERM mid-dispatch; a fresh empty worktree is removed, a partial diff is left for salvage |
+| `0` | success: changes left for review, or a valid no-op |
+| `1` | build gate failed; existing rollback or salvage behavior applies |
+| `2` | usage, environment, guard or internal error |
+| `3` | broken installation before libraries load; no result record |
+| `6` | agent unavailable (capacity/rate limit) |
+| `9` | review pin active or its status could not be determined |
+| `10` | worker unfinished: empty diff without a valid completion marker |
+| `11` | worker timed out without changes |
+| `13` | scope, required-file or mutation-marker rejection |
+| `143` | interrupted by HUP, INT or TERM; existing cleanup applies |
+
+Every exit except a broken installation ends stdout with exactly one
+`DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
+Compatibility `DISPATCH=` messages retain their text and streams; each failure
+prints one. Worker output and gate output go to stderr.
+
+Allowed result pairs (phase-only reasons are reserved for the phase command):
+
+| kind | reasons |
+|---|---|
+| ok | changes, noop |
+| build-failed | gate, noop-gate |
+| error | usage, environment, stale-base, partial-gate, marker-tracked, worktree-dirty, worktree-failed, branch-exists, snapshot-stranded, needs-setup, setup-failed, worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
+| unavailable | capacity |
+| refused | review-pin, review-pin-unknown |
+| unfinished | worker-exit, no-marker, invalid-marker |
+| hung | timeout |
+| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
+| rejected | marker-committed, mutation-marker, scope, missing-file |
+| interrupted | signal |
+
+The build-unverified pairs are reserved; this dispatcher treats them as an
+internal error until their exit is implemented. Unknown pairs also become
+`kind=error reason=internal`.
+
+Every launched worker produces exactly one stdout evidence record, before the
+build gate if one runs, otherwise before the compatibility and result lines:
+
+```text
+DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc> elapsed=<N>s limit=<timeout or none> marker=<valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
+```
+
+Fields appear in this order without spaces in values. In-place slugs use
+`cd-<YYYYmmddHHMMSS>-<pid>`. Elapsed seconds measure the worker wait. Marker state
+is read after the worker and before marker synthesis: newly tracked in HEAD is
+committed, a regular JSON object with status complete is valid, missing is absent,
+and everything else is invalid. The gate hash covers the exact command text;
+gated identifies HEAD when the gate ran. Snapshot is currently always none.
+
+A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing
+the gate text with newlines replaced by spaces (or none), and its result to
+`coding-dispatch-results.log` in the workdir's absolute Git common directory.
+Pre-worker failures append nothing. Log write failures produce a stderr note
+without changing the result. If no build gate runs, stderr reports
+`no build gate ran` for a valid no-op. No-op required files must be tracked blobs
+in HEAD; other required files must have been delivered in the change.
 
 Refusal applies only to runner files containing the exact signature line
 `# agent-dispatch-run-tests: partial runs exit 4`. A simple command (split on

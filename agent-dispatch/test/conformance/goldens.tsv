@@ -4,15 +4,15 @@ edit-ok-worktree	preserve		6	0
 edit-noop	preserve		6	0
 edit-noop-worktree	preserve		6	0
 edit-noop-present	preserve		6	0
-edit-noop-missing	known-defect	cutover-change-12	6	0
+edit-noop-missing	preserve		6	0
 edit-noop-build	preserve		6	0
 edit-empty	preserve		6	0
 edit-build-fail	preserve		7	0
 edit-build-fail-worktree	preserve		6	0
-edit-scope	known-defect	cutover-change-12	6	0
+edit-scope	preserve		6	0
 edit-newdir	known-defect	vinnyp/foundry#275	6	0
-edit-fm4	known-defect	cutover-change-12	6	0
-edit-marker	known-defect	cutover-change-12	6	0
+edit-fm4	preserve		6	0
+edit-marker	preserve		6	0
 edit-usage	preserve		6	0
 edit-partial	preserve		6	0
 edit-broken-install	preserve		6	0

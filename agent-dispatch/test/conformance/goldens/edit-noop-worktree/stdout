@@ -1,1 +1,3 @@
+DISPATCH_EVIDENCE mode=worktree slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=22d655def6c92ac5944765a9910bf86566ea8d86 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
 DISPATCH=ok-noop base_sha=22d655d: codex found prior work already complete (no changes needed) — worktree cleaned
+DISPATCH_RESULT kind=ok reason=noop

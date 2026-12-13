@@ -666,7 +666,7 @@ WTN="$(expected_wt "$P" slugN)"
 ( cd "$WTN" && git add -A && git commit -qm task1 )
 git -C "$WTN" status --porcelain | grep -q "_coding-result.json" && fail "(reuse-noop) marker leaked into the worktree commit"
 PATH="$TMP/noopbin:$PATH" CODING_DISPATCH_WORKTREE="slugN" bash "$CD" --worktree codex "$P" "$TMP/prompt" "true" >/dev/null 2>&1; rc=$?
-[ "$rc" -eq 1 ] || fail "(reuse-noop) no-op on reused worktree should exit 1 (empty diff), got $rc"
+[ "$rc" -eq 10 ] || fail "(reuse-noop) no-op on reused worktree should exit 10 (empty diff), got $rc"
 [ -z "$(git -C "$WTN" status --porcelain)" ] || fail "(reuse-noop) no-op left churn in the worktree"
 echo "test (reuse no-op correctly rejected) PASS"
 
@@ -700,7 +700,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" --allow-path "allowed_only.txt" codex "$P_deny" "$TMP/prompt" "true" 2>/dev/null; rc=$?
-[ "$rc" -eq 1 ] || fail "--allow-path gate FAIL test: should exit 1 when out-of-scope file changed, got $rc"
+[ "$rc" -eq 13 ] || fail "--allow-path gate FAIL test: should exit 13 when out-of-scope file changed, got $rc"
 # non-worktree scope gate must revert (exit-1 contract: non-worktree → tree reset to HEAD)
 [ -z "$(git -C "$P_deny" status --porcelain)" ] || fail "--allow-path gate FAIL: tree not clean after scope gate trip (revert missing)"
 echo "test --allow-path gate FAIL (out-of-scope) PASS"
@@ -771,7 +771,7 @@ for timer_mode in GNU helper; do
     sleep .1
   done
   wait "$disp_pid"; rc=$?
-  [ "$rc" = 1 ] && grep -q TIMEOUT "$TMP/timed.out" || fail "$timer_mode timeout verdict rc=$rc"
+  [ "$rc" = 11 ] && grep -q TIMEOUT "$TMP/timed.out" || fail "$timer_mode timeout verdict rc=$rc"
   [ "$((SECONDS - started_at))" -lt 10 ] || fail "$timer_mode timeout too slow"
   [ -s "$TMP/helper.pid" ] || fail 'timed descendant did not start'
   pid=$(cat "$TMP/helper.pid")
@@ -804,22 +804,22 @@ P_to="$TMP/timeout_parent"; new_parent "$P_to"
 export TIMEOUT_ARGS_FILE="$TMP/timeout-args"
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || fail "#20 agy timeout/no-op path should fail empty diff with rc 1, got $rc"
+[ "$rc" -eq 11 ] || fail "#20 agy timeout/no-op path should fail empty diff with rc 11, got $rc"
 grep -q -- '-k 30s 25m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "#20 agy default timeout should be 25m"; }
 grep -q "agy model: $AGY_MODEL_CODING_DEFAULT" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "#20 agy model note missing"; }
 grep -q "agy timed out (rc=124)" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "#20 agy timeout hint missing"; }
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=10m bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_explicit" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || fail "#20 explicit timeout agy path should fail empty diff with rc 1, got $rc"
+[ "$rc" -eq 11 ] || fail "#20 explicit timeout agy path should fail empty diff with rc 11, got $rc"
 grep -q -- '-k 30s 10m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "#20 explicit CODING_DISPATCH_TIMEOUT should override agy default"; }
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" codex "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_codex" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || fail "#20 codex timeout/no-op path should fail empty diff with rc 1, got $rc"
+[ "$rc" -eq 11 ] || fail "#20 codex timeout/no-op path should fail empty diff with rc 11, got $rc"
 grep -q -- '-k 30s 15m codex' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "#20 codex default timeout should remain 15m"; }
 ! grep -q "agy timed out" "$TMP/out_to_codex" || { cat "$TMP/out_to_codex"; fail "#20 codex run must not print agy timeout hint"; }
 for slow_model in gemini-pro-test gemini-argon-test; do
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" AGY_MODEL="$slow_model" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_pro" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || fail "#20 Pro warning run should fail empty diff with rc 1, got $rc"
+[ "$rc" -eq 11 ] || fail "#20 Pro warning run should fail empty diff with rc 11, got $rc"
 grep -q "deep/slow agy model (Pro/Argon)" "$TMP/out_to_pro" || { cat "$TMP/out_to_pro"; fail "#20 Pro model warning missing"; }
 done
 echo "test #20 agy timeout defaults, hint, and model surfacing PASS"
@@ -891,7 +891,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_mut" "$TMP/prompt" "true" >"$TMP/out_mut_tracked" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_mut_tracked"; fail "#53 tracked mutation marker should fail rc 1, got $rc"; }
+[ "$rc" -eq 13 ] || { cat "$TMP/out_mut_tracked"; fail "#53 tracked mutation marker should fail rc 13, got $rc"; }
 grep -q "mutation marker" "$TMP/out_mut_tracked" || { cat "$TMP/out_mut_tracked"; fail "#53 tracked mutation marker message missing"; }
 [ -z "$(git -C "$P_mut" status --porcelain)" ] || fail "#53 tracked mutation marker should revert non-worktree tree"
 P_mut_u="$TMP/mut_untracked_parent"; new_parent "$P_mut_u"
@@ -902,12 +902,12 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_mut_u" "$TMP/prompt" "true" >"$TMP/out_mut_untracked" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_mut_untracked"; fail "#53 untracked mutation marker should fail rc 1, got $rc"; }
+[ "$rc" -eq 13 ] || { cat "$TMP/out_mut_untracked"; fail "#53 untracked mutation marker should fail rc 13, got $rc"; }
 grep -q "mutation marker" "$TMP/out_mut_untracked" || { cat "$TMP/out_mut_untracked"; fail "#53 untracked mutation marker message missing"; }
 [ -z "$(git -C "$P_mut_u" status --porcelain)" ] || fail "#53 untracked mutation marker should clean non-worktree tree"
 P_mut_w="$TMP/mut_worktree_parent"; new_parent "$P_mut_w"
 CODING_DISPATCH_WORKTREE="mutSlug" bash "$CD" --worktree codex "$P_mut_w" "$TMP/prompt" "true" >"$TMP/out_mut_wt" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_mut_wt"; fail "#53 worktree mutation marker should fail rc 1, got $rc"; }
+[ "$rc" -eq 13 ] || { cat "$TMP/out_mut_wt"; fail "#53 worktree mutation marker should fail rc 13, got $rc"; }
 grep -q "mutation marker" "$TMP/out_mut_wt" || { cat "$TMP/out_mut_wt"; fail "#53 worktree mutation marker message missing"; }
 WTM="$(expected_wt "$P_mut_w" mutSlug)"
 [ -d "$WTM" ] || fail "#53 worktree mutation failure should salvage the worktree"
@@ -966,7 +966,7 @@ printf '%s\n' 'true || : # MUT' >> "$wd/hooks/body.sh"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_ms2" "$TMP/prompt" "true" >"$TMP/out_ms2" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_ms2"; fail "#236 sentinel left in a hook body should fail rc 1, got $rc"; }
+[ "$rc" -eq 13 ] || { cat "$TMP/out_ms2"; fail "#236 sentinel left in a hook body should fail rc 13, got $rc"; }
 grep -q "mutation marker.*(hooks/body.sh)" "$TMP/out_ms2" || { cat "$TMP/out_ms2"; fail "#236 failure should name hooks/body.sh"; }
 P_ms3="$TMP/mut_suite_noexempt_parent"; mut_suite_parent "$P_ms3"
 cat > "$TMP/bin/codex" <<'STUB'
@@ -977,7 +977,7 @@ printf '%s\n' "mutant 'new' body.sh 's/echo/true # MUT echo/'" >> "$wd/hooks/tes
 STUB
 chmod +x "$TMP/bin/codex"
 CODING_DISPATCH_MUT_EXEMPT="" bash "$CD" codex "$P_ms3" "$TMP/prompt" "true" >"$TMP/out_ms3" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_ms3"; fail "#236 empty exempt list should scan the suite and fail, got $rc"; }
+[ "$rc" -eq 13 ] || { cat "$TMP/out_ms3"; fail "#236 empty exempt list should scan the suite and fail, got $rc"; }
 grep -q "mutation marker.*(hooks/test-mutants.sh)" "$TMP/out_ms3" || { cat "$TMP/out_ms3"; fail "#236 empty exempt failure should name the suite"; }
 # Exercise each guard boundary independently so a baseline run reports every regression.
 mut_guard_failures=0
@@ -1029,7 +1029,8 @@ STUB
     untracked_quote) guard_name='new"marker.sh' ;;
     untracked_tab) guard_name=$'new\tmarker.sh' ;;
   esac
-  expected=1
+  expected=13
+  [ "$scenario" != diff_failure ] || expected=2
   case "$scenario" in rename|custom) expected=0 ;; esac
   if [ "$scenario" = custom ]; then
     GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" CODING_DISPATCH_MUT_EXEMPT='suite-a* suite-b*' bash "$CD" codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
@@ -1177,7 +1178,7 @@ mkdir -p "$TMP/timeoutbin2"
 printf '#!/usr/bin/env bash\nif [ "${4:-}" = bash ]; then shift 3; exec "$@"; fi\nexit 124\n' > "$TMP/timeoutbin2/timeout"; chmod +x "$TMP/timeoutbin2/timeout"
 P_rc124="$TMP/rc124_parent"; new_parent "$P_rc124"
 PATH="$TMP/timeoutbin2:$TMP/bin:$PATH" bash "$CD" codex "$P_rc124" "$TMP/prompt" "true" >"$TMP/out_rc124" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_rc124"; fail "#128a rc=124 should still fail (dispatch exit-1 contract), got $rc"; }
+[ "$rc" -eq 11 ] || { cat "$TMP/out_rc124"; fail "#128a rc=124 should report a worker timeout, got $rc"; }
 grep -q "TIMEOUT" "$TMP/out_rc124" || { cat "$TMP/out_rc124"; fail "#128a rc=124 fail message must say TIMEOUT explicitly"; }
 grep -qi "15m\|CODING_DISPATCH_TIMEOUT" "$TMP/out_rc124" || { cat "$TMP/out_rc124"; fail "#128a TIMEOUT message should name the cap that was hit"; }
 ! grep -q "empty diff (agent changed nothing" "$TMP/out_rc124" || { cat "$TMP/out_rc124"; fail "#128a rc=124 must not surface as a generic empty-diff fail"; }
@@ -1217,14 +1218,14 @@ for scenario in gate_fails gate_passes require_present require_absent require_ig
       echo ignored.txt >> "$P_noop_gate/.gitignore"
       echo present > "$P_noop_gate/ignored.txt"
       git -C "$P_noop_gate" add .gitignore; git -C "$P_noop_gate" commit -qm ignore
-      noop_args=(--require-file ignored.txt); noop_expected=1 ;;
-    require_absent) noop_args=(--require-file missing.txt); noop_expected=1 ;;
+      noop_args=(--require-file ignored.txt); noop_expected=13 ;;
+    require_absent) noop_args=(--require-file missing.txt); noop_expected=13 ;;
     require_directory|require_subdir)
       mkdir -p "$P_noop_gate/sub"
       echo base > "$P_noop_gate/sub/nested.txt"
       git -C "$P_noop_gate" add -A; git -C "$P_noop_gate" commit -qm subdir
       if [ "$scenario" = require_directory ]; then
-        noop_args=(--require-file sub); noop_expected=1
+        noop_args=(--require-file sub); noop_expected=13
       else
         noop_args=(--require-file sub/nested.txt); noop_workdir="$P_noop_gate/sub"
       fi
@@ -1263,7 +1264,7 @@ echo "test #128b DISPATCH=ok-noop on legitimate no-op PASS"
 P_genuine="$TMP/genuine_fail_parent"; new_parent_gitignoring_marker "$P_genuine"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/bin/codex"; chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_genuine" "$TMP/prompt" "true" >"$TMP/out_genuine" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_genuine"; fail "#128b genuine no-marker failure should still exit 1, got $rc"; }
+[ "$rc" -eq 10 ] || { cat "$TMP/out_genuine"; fail "#128b genuine no-marker failure should still exit 10, got $rc"; }
 grep -q "DISPATCH=fail" "$TMP/out_genuine" || { cat "$TMP/out_genuine"; fail "#128b genuine failure should emit DISPATCH=fail"; }
 ! grep -q "ok-noop" "$TMP/out_genuine" || { cat "$TMP/out_genuine"; fail "#128b genuine failure must NOT be marked ok-noop"; }
 echo "test #128b DISPATCH=fail still on genuine rc=0 no-marker failure PASS"
@@ -1756,7 +1757,7 @@ STUB
 chmod +x "$TMP/bin/codex"
 BUILD_RAN="$TMP/gate_order.build_ran"; rm -f "$BUILD_RAN"
 bash "$CD" --allow-path "allowed_only.txt" codex "$P_order" "$TMP/prompt" "touch $BUILD_RAN" >"$TMP/out_order" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_order"; fail "gate order: out-of-scope change should exit 1, got $rc"; }
+[ "$rc" -eq 13 ] || { cat "$TMP/out_order"; fail "gate order: out-of-scope change should exit 13, got $rc"; }
 grep -q "scope gate: out-of-scope file changed: not_allowed.txt" "$TMP/out_order" || { cat "$TMP/out_order"; fail "gate order: scope-gate message missing/changed"; }
 [ ! -e "$BUILD_RAN" ] || { cat "$TMP/out_order"; fail "gate order: the build gate EXECUTED before the scope gate refused the change"; }
 echo "test gate order (scope gate refuses before the build gate executes) PASS"
@@ -1913,13 +1914,13 @@ STUB
         [ "$(git -C "$p234" worktree list --porcelain | grep -c '^worktree ')" -eq 1 ] || fail '#234a-wt registration remains'
         [ -n "$wt234" ] && [ ! -d "$wt234" ] || fail '#234a-wt directory remains'
       fi ;;
-    h|b) [ "$rc" -eq 1 ] && grep -qF 'empty diff (agent changed nothing, rc=1)' "$TMP/out234" || fail "#234$case234 negative: $out" ;;
+    h|b) [ "$rc" -eq 10 ] && grep -qF 'empty diff (agent changed nothing, rc=1)' "$TMP/out234" || fail "#234$case234 negative: $out" ;;
     c) [ "$rc" -eq 6 ] || fail "#234c expected 6, got $rc"
       grep -qF 'rc=0, no work attempted: Too many requests. Please try again later. — nothing to revert' "$TMP/out234" || fail "#234c first trimmed diagnostic: $out" ;;
     d)
-      grep -qx OUT-LINE "$TMP/out234" && ! grep -q ERR-LINE "$TMP/out234" && grep -qx ERR-LINE "$TMP/err234" && ! grep -q OUT-LINE "$TMP/err234" || fail '#234d streams crossed' ;;
+      grep -qx OUT-LINE "$TMP/err234" && ! grep -q ERR-LINE "$TMP/out234" && grep -qx ERR-LINE "$TMP/err234" && ! grep -q OUT-LINE "$TMP/out234" || fail '#234d streams crossed' ;;
     e) [ "$rc" -eq 0 ] && grep -q 'DISPATCH=ok' "$TMP/out234" || fail "#234e changes must win: $out" ;;
-    f) [ "$rc" -eq 1 ] && grep -q TIMEOUT "$TMP/out234" && ! grep -q 'agent unavailable' "$TMP/out234" || fail '#234f timeout priority' ;;
+    f) [ "$rc" -eq 11 ] && grep -q TIMEOUT "$TMP/out234" && ! grep -q 'agent unavailable' "$TMP/out234" || fail '#234f timeout priority' ;;
     i) [ "$rc" -eq 6 ] || fail "#234i expected 6, got $rc"
       diagnostic234="$(sed -n 's/.*no work attempted: \(.*\) — nothing to revert/\1/p' "$TMP/out234")"
       [ "${#diagnostic234}" -eq 200 ] || fail "#234i diagnostic length: ${#diagnostic234}" ;;
@@ -1974,7 +1975,7 @@ if kill -0 "$dispatch234" 2>/dev/null; then
   fail '#234k dispatch hung on a capture reader with no writer'
 fi
 wait "$dispatch234"; rc=$?
-[ "$rc" -eq 1 ] && grep -qFx 'DISPATCH=fail: empty diff (agent changed nothing, rc=1) — nothing to revert' "$TMP/out234k" || fail "#234k verdict rc=$rc: $(cat "$TMP/out234k")"
+[ "$rc" -eq 10 ] && grep -qFx 'DISPATCH=fail: empty diff (agent changed nothing, rc=1) — nothing to revert' "$TMP/out234k" || fail "#234k verdict rc=$rc: $(cat "$TMP/out234k")"
 ! pgrep -f "tee.*$TMP/cap234k" >/dev/null || fail '#234k tee survived'
 [ ! -e "$TMP/cap234k/agent-launched" ] || fail '#234k agent launched'
 [ -z "$(find "$TMP/cap234k" -name 'coding-dispatch-cap.*')" ] || fail '#234k capture remains'
@@ -2006,8 +2007,8 @@ STUB
     if [ "$mode234" = capacity ]; then
       [ "$rc" -eq 6 ] || fail "#234$branch234 capacity rc=$rc"
     else
-      [ "$rc" -eq 1 ] || fail "#234$branch234 streams rc=$rc"
-      grep -qx OUT-LINE "$TMP/out234" && ! grep -q ERR-LINE "$TMP/out234" && grep -qx ERR-LINE "$TMP/err234" && ! grep -q OUT-LINE "$TMP/err234" || fail "#234$branch234 streams crossed"
+      [ "$rc" -eq 10 ] || fail "#234$branch234 streams rc=$rc"
+      grep -qx OUT-LINE "$TMP/err234" && ! grep -q ERR-LINE "$TMP/out234" && grep -qx ERR-LINE "$TMP/err234" && ! grep -q OUT-LINE "$TMP/out234" || fail "#234$branch234 streams crossed"
     fi
     [ -z "$(find "$TMP/cap234" -name 'coding-dispatch-cap.*')" ] || fail "#234$branch234 capture remains"
   done
@@ -2076,7 +2077,7 @@ hung234=0
 if kill -0 "$dispatch234" 2>/dev/null; then hung234=1; kill -KILL "$dispatch234"; fi
 [ ! -f "$TMP/pid234p" ] || kill "$(cat "$TMP/pid234p")" 2>/dev/null || true
 wait "$dispatch234" 2>/dev/null; rc=$?
-[ "$hung234" -eq 0 ] && [ "$rc" -eq 1 ] || fail '#234p grandchild held capture open'
+[ "$hung234" -eq 0 ] && [ "$rc" -eq 10 ] || fail '#234p grandchild held capture open'
 [ -f "$TMP/pid234p" ] || fail '#234p grandchild never started'
 [ -z "$(find "$TMP/cap234" -name 'coding-dispatch-cap.*')" ] || fail '#234p capture remains'
 echo 'test #234p PASS'

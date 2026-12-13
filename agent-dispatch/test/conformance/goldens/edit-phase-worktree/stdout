@@ -1,4 +1,6 @@
 ════════ dispatching Task 1 → codex ════════
+DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=22d655def6c92ac5944765a9910bf86566ea8d86 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
 DISPATCH=ok worktree_ns=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> worktree=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> branch=phase-repo-<TS>-<PID> base_sha=22d655d head=22d655def6c92ac5944765a9910bf86566ea8d86 files=tracked.txt
+DISPATCH_RESULT kind=ok reason=changes
 ✓ Task 1 committed (17835a2)
 PHASE=ok worktree=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> branch=phase-repo-<TS>-<PID> tasks=[1] — land with: git -C '<SCN_TMP>/repo' merge --ff-only 'phase-repo-<TS>-<PID>' && git -C '<SCN_TMP>/repo' worktree remove '<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>'

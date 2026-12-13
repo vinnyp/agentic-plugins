@@ -3,6 +3,7 @@ pinned_at=<TS>
 pid=<PID>
 label=fixture
 observed_rc=0
+DISPATCH_RESULT kind=refused reason=review-pin
 observed_rc=9
 pinned edit unchanged; no runtime invoked
 observed_rc=1

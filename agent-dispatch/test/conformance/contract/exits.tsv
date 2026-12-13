@@ -7,10 +7,14 @@ coding-build-phase.sh	exit	6	literal exit 6	bin/coding-build-phase.sh
 coding-build-phase.sh	exit	9	literal exit 9	bin/coding-build-phase.sh
 coding-dispatch.sh	exit	0	literal exit 0	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	1	literal exit 1	bin/coding-dispatch.sh
+coding-dispatch.sh	exit	10	literal exit 10	bin/coding-dispatch.sh
+coding-dispatch.sh	exit	11	literal exit 11	bin/coding-dispatch.sh
+coding-dispatch.sh	exit	13	literal exit 13	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	143	literal exit 143	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	2	literal exit 2	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	3	literal exit 3	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	4	literal exit 4	bin/coding-dispatch.sh
+coding-dispatch.sh	exit	6	literal exit 6	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	9	literal exit 9	bin/coding-dispatch.sh
 coding-preflight.sh	exit	1	literal exit 1	bin/coding-preflight.sh
 coding-preflight.sh	exit	129	literal exit 129	bin/coding-preflight.sh

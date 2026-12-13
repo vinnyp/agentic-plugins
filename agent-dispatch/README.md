@@ -286,3 +286,7 @@ After an agent timeout or interruption, dispatch kills remaining descendants in
 the timer's process group before waiting for output readers. Normal exits preserve
 background children. Descendants that escape the group can still hold streams open.
 The stock gate streams its output while retaining a copy for the skip audit.
+
+Coding dispatch now ends stdout with a typed `DISPATCH_RESULT` record and records
+worker evidence in the Git common directory. See [the command contract](docs/commands.md#coding-dispatchsh)
+for the reason table, exit codes, output streams and results log.
