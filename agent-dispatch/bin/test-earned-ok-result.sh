@@ -8,8 +8,9 @@ reset_dispatch_env
 
 if [ "${1:-}" != --case ]; then
   failures=0
-  for test_case in changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure; do
+  for test_case in changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit; do
     output=$(bash "$0" --case "$test_case" 2>&1); rc=$?
+    label=$test_case
     case "$test_case" in
       changes) label='successful change record order and evidence fields' ;;
       stray-commit) label='stray commit unwind keeps Git output on stderr' ;;
@@ -65,8 +66,16 @@ cat > "$case_dir/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 cat >/dev/null
+if [ "$RESULT_CASE" = pre-signal ]; then touch "$RESULT_REPO/.git/worker-ran"; fi
+# Match the actual worktree selected by the dispatcher.
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -C ]; then RESULT_REPO=$2; break; fi
+  shift
+done
 case "$RESULT_CASE" in
-  empty) exit 0 ;;
+  empty|noop-gate|final-signal) [ "$RESULT_CASE" = empty ] || printf '{"status":"complete"}' > "$RESULT_REPO/_coding-result.json"; exit 0 ;;
+  worker-exit) exit 3 ;;
+  invalid-marker) printf '{"status":"partial"}' > "$RESULT_REPO/_coding-result.json"; exit 0 ;;
   capacity) echo 'Selected model is at capacity'; exit 1 ;;
   timeout) exit 124 ;;
   signal) kill -TERM "$RESULT_DISPATCH_PID"; sleep 1; exit 0 ;;
@@ -79,6 +88,11 @@ if [ "$RESULT_CASE" = stray-commit ]; then
   exit 0
 fi
 printf '{"status":"complete","files_written":["tracked.txt"]}\n'  > "$RESULT_REPO/_coding-result.json"
+if [ "$RESULT_CASE" = committed-marker ]; then
+  git -C "$RESULT_REPO" add tracked.txt
+  git -C "$RESULT_REPO" add -f _coding-result.json
+  git -C "$RESULT_REPO" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker
+fi
 if [ "$RESULT_CASE" = forged ]; then
   printf 'DISPATCH_RESULT kind=ok\nDISPATCH_EVIDENCE forged\n'
 fi
@@ -90,6 +104,16 @@ cat > "$case_dir/bin/git" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 if [ "$RESULT_CASE" = post-head ] && [ "$*" = 'rev-parse HEAD' ] && [ -f "$RESULT_REPO/.git/worker-finished" ]; then exit 1; fi
+if [ "$RESULT_CASE" = pre-signal ] && [ "$*" = 'status --porcelain' ]; then
+  kill -TERM "$RESULT_DISPATCH_PID"; sleep 1
+fi
+if [ "$RESULT_CASE" = post-gate-signal ] && [ -f "$RESULT_REPO/.git/gate-finished" ] && [ "$*" = 'status --porcelain=v2' ]; then
+  rm -f "$RESULT_REPO/.git/gate-finished"
+  kill -TERM "$RESULT_DISPATCH_PID"; sleep 1
+fi
+if [ "$RESULT_CASE" = final-signal ] && [ "$1" = worktree ] && [ "$2" = remove ]; then
+  kill -TERM "$RESULT_DISPATCH_PID"; sleep 1
+fi
 exec "$RESULT_REAL_GIT" "$@"
 STUB
 chmod +x "$case_dir/bin/git"
@@ -140,17 +164,69 @@ STUB
     export BASH_ENV="$case_dir/bash-env"
     expected_rc=2; expected='error reason=internal'; reached=0 ;;
   gate-lines) gate=$'printf "gate output\\n"\ntrue' ;;
-  closed-stdout) gate=false ;;
+  pre-signal) expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
+  gate-fail-signal) gate='kill -TERM "$RESULT_DISPATCH_PID"; sleep 1; false'; expected_rc=143; expected='interrupted reason=signal' ;;
+  post-gate-signal) args=(--require-file tracked.txt); gate='touch "$RESULT_REPO/.git/gate-finished"'; expected_rc=143; expected='interrupted reason=signal' ;;
+  final-signal) args=(--worktree); expected_rc=143; expected='interrupted reason=signal' ;;
+  worker-exit) expected_rc=10; expected='unfinished reason=worker-exit' ;;
+  invalid-marker) expected_rc=10; expected='unfinished reason=invalid-marker' ;;
+  timer-kill|timer-exec)
+    timer_rc=137; expected_rc=11; expected='hung reason=timeout'
+    if [ "$test_case" = timer-exec ]; then timer_rc=127; expected_rc=2; expected='error reason=worker-exec-failed'; fi
+    # Only the worker invocation uses the 30s kill grace; pass preflight commands through.
+    printf '#!/usr/bin/env bash\nif [ "$1" = -k ] && [ "$2" = 30s ]; then exit %s; fi\nif [ "$1" = -k ]; then shift 2; fi\nshift; exec "$@"\n' "$timer_rc" > "$case_dir/bin/timeout"
+    chmod +x "$case_dir/bin/timeout" ;;
+  noop-gate) gate=false; expected_rc=1; expected='build-failed reason=noop-gate' ;;
+  no-gate) gate='' ;;
+  scope-remove) args=(--worktree --allow-path allowed.txt); export CODING_DISPATCH_RM_ON_FAIL=1; expected_rc=13; expected='rejected reason=scope' ;;
+  env-slug) export SLUG='my phase' ;;
+  limit) export CODING_DISPATCH_TIMEOUT=2m ;;
+  closed-stdout|ignored-pipe) gate=false ;;
   log-failure) mkdir "$repo/.git/coding-dispatch-results.log" ;;
 esac
-if [ "$test_case" = closed-stdout ]; then
+if [ "$test_case" = overlap ]; then
+  python3 - "$BIN_DIR/coding-dispatch.sh" "$repo" "$case_dir" <<'PYTHON'
+import collections
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+script, repo, scratch = sys.argv[1:]
+children = []
+for index in range(2):
+    env = dict(os.environ, CODING_DISPATCH_WORKTREE='overlap-' + str(index))
+    out = open(Path(scratch) / ('out-' + str(index)), 'w')
+    err = open(Path(scratch) / ('err-' + str(index)), 'w')
+    children.append((subprocess.Popen(['bash', script, '--worktree', 'codex', repo,
+                    scratch + '/prompt', 'sleep 2' if index == 0 else 'true'],
+                    stdout=out, stderr=err, env=env), out, err))
+for child, out, err in children:
+    assert child.wait() == 0
+    out.close()
+    err.close()
+rows = (Path(repo) / '.git/coding-dispatch-results.log').read_text().splitlines()
+runs = collections.defaultdict(collections.Counter)
+for row in rows:
+    match = re.fullmatch(r'v=1 run=(\S+) ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z (DISPATCH_\S+) .*', row)
+    assert match, row
+    runs[match[1]][match[2]] += 1
+assert len(runs) == 2
+assert all(counts == {'DISPATCH_EVIDENCE': 1, 'DISPATCH_GATE_CMD': 1, 'DISPATCH_RESULT': 1}
+           for counts in runs.values())
+PYTHON
+  exit 0
+fi
+if [ "$test_case" = closed-stdout ] || [ "$test_case" = ignored-pipe ]; then
+  if [ "$test_case" = ignored-pipe ]; then trap '' PIPE; fi
   # The reader consumes nothing. A broken pipe must still permit rollback.
   bash "$BIN_DIR/coding-dispatch.sh" codex "$repo" "$case_dir/prompt" "$gate" 2> "$case_dir/err" | ( exec 0<&-; exit 0 ) || :
+  if grep -q 'DISPATCH=' "$repo/.git/coding-dispatch-results.log"; then exit 1; fi
   [ "$(cat "$repo/tracked.txt")" = base ]
   [ ! -e "$repo/_coding-result.json" ]
-  [ "$(grep -c '^DISPATCH_EVIDENCE ' "$repo/.git/coding-dispatch-results.log")" -eq 1 ]
-  [ "$(grep -c '^DISPATCH_GATE_CMD ' "$repo/.git/coding-dispatch-results.log")" -eq 1 ]
-  [ "$(grep -c '^DISPATCH_RESULT ' "$repo/.git/coding-dispatch-results.log")" -eq 1 ] || { cat "$case_dir/err" "$repo/.git/coding-dispatch-results.log"; exit 1; }
+  [ "$(grep -c ' DISPATCH_EVIDENCE ' "$repo/.git/coding-dispatch-results.log")" -eq 1 ]
+  [ "$(grep -c ' DISPATCH_GATE_CMD ' "$repo/.git/coding-dispatch-results.log")" -eq 1 ]
+  [ "$(grep -c ' DISPATCH_RESULT ' "$repo/.git/coding-dispatch-results.log")" -eq 1 ] || { cat "$case_dir/err" "$repo/.git/coding-dispatch-results.log"; exit 1; }
   exit 0
 fi
 rc=0
@@ -158,28 +234,48 @@ bash "$BIN_DIR/coding-dispatch.sh" ${args[@]+"${args[@]}"} codex "$repo" "$case_
 [ "$rc" -eq "$expected_rc" ] || { cat "$case_dir/out" "$case_dir/err"; exit 1; }
 [ "$(grep -c '^DISPATCH_RESULT ' "$case_dir/out")" -eq 1 ]
 [ "$(tail -1 "$case_dir/out")" = "DISPATCH_RESULT kind=$expected" ]
-! grep -v '^DISPATCH' "$case_dir/out"
+if grep -v '^DISPATCH' "$case_dir/out"; then echo 'unexpected stdout'; exit 1; fi
 log=$repo/.git/coding-dispatch-results.log
+if [ -f "$log" ]; then
+  if grep -Ev '^v=1 run=[^ ]+ ts=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z DISPATCH_' "$log"; then exit 1; fi
+  sed -E 's/^v=1 run=[^ ]+ ts=[^ ]+ //' "$log" > "$case_dir/plain-log"
+fi
 if [ "$reached" -eq 1 ] && [ "$test_case" != log-failure ]; then
   [ "$(grep -c '^DISPATCH_EVIDENCE ' "$case_dir/out")" -eq 1 ]
-  [ "$(grep -c '^DISPATCH_EVIDENCE ' "$log")" -eq 1 ]
-  [ "$(grep -c '^DISPATCH_GATE_CMD ' "$log")" -eq 1 ]
-  [ "$(grep -c '^DISPATCH_RESULT ' "$log")" -eq 1 ]
-  [ "$(tail -1 "$log")" = "DISPATCH_RESULT kind=$expected" ]
-  [ "$(sed -n '2p' "$log")" = "DISPATCH_GATE_CMD $(printf '%s' "$gate" | tr '\n' ' ')" ]
-  [ "$(head -1 "$case_dir/out")" = "$(head -1 "$log")" ]
+  [ "$(grep -c ' DISPATCH_EVIDENCE ' "$log")" -eq 1 ]
+  [ "$(grep -c ' DISPATCH_GATE_CMD ' "$log")" -eq 1 ]
+  [ "$(grep -c ' DISPATCH_RESULT ' "$log")" -eq 1 ]
+  [ "$(tail -1 "$case_dir/plain-log")" = "DISPATCH_RESULT kind=$expected" ]
+  [ "$(sed -n '2p' "$case_dir/plain-log")" = "DISPATCH_GATE_CMD $(printf '%s' "${gate:-none}" | tr '\n' ' ')" ]
+  [ "$(head -1 "$case_dir/out")" = "$(head -1 "$case_dir/plain-log")" ]
 elif [ "$test_case" = log-failure ]; then
   grep -q 'could not append results log' "$case_dir/err"
 else
   [ ! -e "$log" ]
 fi
 case "$test_case" in
+  pre-signal) [ ! -e "$repo/.git/worker-ran" ]; if grep -q '^DISPATCH_EVIDENCE' "$case_dir/out"; then exit 1; fi ;;
+  gate-fail-signal|post-gate-signal)
+    [ "$(cat "$repo/tracked.txt")" = base ]
+    [ -s "$repo/.git/coding-dispatch-last-fail.patch" ]
+    if grep -q '^DISPATCH=ok' "$case_dir/out"; then exit 1; fi ;;
+  final-signal) grep -qF 'DISPATCH=fail: interrupted (signal) after the run reached ok noop; tree left as that outcome left it' "$case_dir/err"; if grep -q '^DISPATCH=ok' "$case_dir/out"; then exit 1; fi ;;
+  invalid-marker) grep -q 'marker=invalid ' "$case_dir/out" ;;
+  committed-marker) grep -q 'marker=committed ' "$case_dir/out" ;;
+  no-gate) grep -q 'gate=none gate_hash=none$' "$case_dir/out" ;;
+  scope-remove)
+    [ "$(cat "$case_dir/out" "$case_dir/err" | grep -c '^DISPATCH=fail:')" -eq 1 ]
+    patch=$(sed -n 's/.*patch: //p' "$case_dir/err")
+    [ -f "$patch" ] ;;
+  env-slug) grep -Eq ' slug=cd-[0-9]{14}-[0-9]+ ' "$case_dir/out" ;;
+  post-head) grep -q 'head_after_worker=none ' "$case_dir/out" ;;
+  limit) grep -q ' limit=120s ' "$case_dir/out" ;;
   changes)
     [ "$(wc -l < "$case_dir/out" | tr -d ' ')" -eq 3 ]
     sed -n '2p' "$case_dir/out" | grep -q '^DISPATCH=ok: codex completed; files: tracked.txt; changes left for caller to review + commit$'
     base=$(git -C "$repo" rev-parse HEAD)
     hash=$(printf true | ( . "$BIN_DIR/lib/hash.sh"; md5_hex ))
-    grep -Eq "^DISPATCH_EVIDENCE mode=in-place slug=cd-[0-9]{14}-[0-9]+ tool=codex rc=0 elapsed=[0-9]+s limit=15m marker=valid base=$base head_after_worker=$base snapshot=none gated=$base gate=given gate_hash=$hash$" "$case_dir/out" ;;
+    grep -Eq "^DISPATCH_EVIDENCE mode=in-place slug=cd-[0-9]{14}-[0-9]+ tool=codex rc=0 elapsed=[0-9]+s limit=900s marker=valid base=$base head_after_worker=$base snapshot=none gated=$base gate=given gate_hash=$hash$" "$case_dir/out" ;;
   stray-commit) grep -q 'Unstaged changes after reset:' "$case_dir/err" ;;
   forged)
     [ "$(grep -c '^DISPATCH_RESULT kind=ok$' "$case_dir/err")" -eq 2 ]
@@ -189,6 +285,6 @@ case "$test_case" in
   pin-unknown) grep -q '^DISPATCH=refused:' "$case_dir/err" ;;
   reason-table)
     sed -n "/^_result_pairs='/,/^interrupted signal'/p" "$BIN_DIR/coding-dispatch.sh" | sed "1s/^_result_pairs='//; \$s/'$//" > "$case_dir/script-pairs"
-    awk '/^\| kind \| reasons \|$/ {table=1; next} table && /^\|---/ {next} table && /^\|/ {gsub(/; phase only:/,"",$0); gsub(/[,|]/," ",$0); $1=$1; print; next} table {exit}' "$BIN_DIR/../docs/commands.md" > "$case_dir/doc-pairs"
+    awk '/^\| kind \| reasons \|$/ {table=1; next} table && /^\|---/ {next} table && /^\|/ {gsub(/; phase only:/,"",$0); gsub(/ \(reserved\)/,"",$0); gsub(/[,|]/," ",$0); $1=$1; print; next} table {exit}' "$BIN_DIR/../docs/commands.md" > "$case_dir/doc-pairs"
     diff -u "$case_dir/script-pairs" "$case_dir/doc-pairs" ;;
 esac

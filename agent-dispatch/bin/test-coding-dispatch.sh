@@ -378,6 +378,8 @@ P="$TMP/wtB"; new_parent "$P"
 echo "uncommitted edit" >> "$P/tracked.txt"     # dirty parent (a concurrent session's work)
 before_status="$(git -C "$P" status --porcelain)"; before_head="$(git -C "$P" rev-parse HEAD)"
 before_file="$(cat "$P/tracked.txt")"
+bash "$CD" codex "$P" "$TMP/prompt" true >"$TMP/out_dirty" 2>"$TMP/err_dirty"; rc=$?
+[ "$rc" -eq 2 ] && [ "$(tail -1 "$TMP/out_dirty")" = "DISPATCH_RESULT kind=error reason=worktree-dirty" ] || fail "dirty tree result reason"
 CODING_DISPATCH_WORKTREE="slugB" bash "$CD" --worktree codex "$P" "$TMP/prompt" "false" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 1 ] || fail "(b) failing gate should exit 1, got $rc"
 [ "$(git -C "$P" status --porcelain)" = "$before_status" ] || fail "(b) parent status changed across a failed dispatch"
@@ -394,7 +396,8 @@ echo "test (salvage on failure) PASS"
 # (clobber) a pre-existing branch that is NOT our active worktree → fail-loud (exit 2).
 P="$TMP/wtC"; new_parent "$P"
 git -C "$P" branch slugX
-CODING_DISPATCH_WORKTREE="slugX" bash "$CD" --worktree codex "$P" "$TMP/prompt" "true" >/dev/null 2>&1; rc=$?
+CODING_DISPATCH_WORKTREE="slugX" bash "$CD" --worktree codex "$P" "$TMP/prompt" "true" >"$TMP/out_clobber" 2>"$TMP/err_clobber"; rc=$?
+[ "$(tail -1 "$TMP/out_clobber")" = "DISPATCH_RESULT kind=error reason=branch-exists" ] || fail "clobber result reason"
 [ "$rc" -eq 2 ] || fail "(clobber) pre-existing branch should fail-loud (exit 2), got $rc"
 echo "test (clobber guard fails loud) PASS"
 
@@ -701,7 +704,7 @@ STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" --allow-path "allowed_only.txt" codex "$P_deny" "$TMP/prompt" "true" 2>/dev/null; rc=$?
 [ "$rc" -eq 13 ] || fail "--allow-path gate FAIL test: should exit 13 when out-of-scope file changed, got $rc"
-# non-worktree scope gate must revert (exit-1 contract: non-worktree → tree reset to HEAD)
+# non-worktree scope gate must revert (exit-13 contract: non-worktree → tree reset to HEAD)
 [ -z "$(git -C "$P_deny" status --porcelain)" ] || fail "--allow-path gate FAIL: tree not clean after scope gate trip (revert missing)"
 echo "test --allow-path gate FAIL (out-of-scope) PASS"
 
@@ -1052,6 +1055,7 @@ STUB
   guard_ok=1
   [ "$rc" -eq "$expected" ] || guard_ok=0
   if [ "$scenario" = diff_failure ]; then
+    [ "$(tail -1 "$TMP/out_guard_$scenario")" = "DISPATCH_RESULT kind=error reason=guard-failed" ] || guard_ok=0
     grep -qF 'mutation-marker guard: git diff failed; refusing dispatch' "$TMP/out_guard_$scenario" || guard_ok=0
   elif [ "$expected" -eq 1 ]; then
     grep -qF "($guard_name)" "$TMP/out_guard_$scenario" || guard_ok=0
@@ -1349,7 +1353,7 @@ CODING_DISPATCH_WORKTREE="slugFailRM1" CODING_DISPATCH_RM_ON_FAIL=1 bash "$CD" -
 [ "$rc" -eq 1 ] || { cat "$TMP/out_wtfail_rm1"; fail "FINDING3 --worktree report_fail RM_ON_FAIL=1 should exit 1, got $rc"; }
 WT_FAIL1="$(expected_wt "$P_wtfail1" slugFailRM1)"
 [ ! -d "$WT_FAIL1" ] || fail "FINDING3 RM_ON_FAIL=1 should still remove the worktree"
-PATCH_PATH_RM1="$(sed -n 's/.*patch survives at \(.*\)$/\1/p' "$TMP/out_wtfail_rm1" | head -1)"
+PATCH_PATH_RM1="$(sed -n 's/.*patch: \(.*\)$/\1/p' "$TMP/out_wtfail_rm1" | head -1)"
 [ -n "$PATCH_PATH_RM1" ] || { cat "$TMP/out_wtfail_rm1"; fail "FINDING3 RM_ON_FAIL=1 fail message should print a retrievable patch path (previously the patch was NEVER written anywhere)"; }
 [ -s "$PATCH_PATH_RM1" ] || fail "FINDING3 RM_ON_FAIL=1 patch missing or empty at $PATCH_PATH_RM1"
 grep -q "wt_fail.txt" "$PATCH_PATH_RM1" || fail "FINDING3 RM_ON_FAIL=1 patch should contain the agent's change"

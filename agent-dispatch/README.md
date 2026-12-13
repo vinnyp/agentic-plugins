@@ -287,6 +287,11 @@ the timer's process group before waiting for output readers. Normal exits preser
 background children. Descendants that escape the group can still hold streams open.
 The stock gate streams its output while retaining a copy for the skip audit.
 
+Coding dispatch cancels before launching a worker when signalled and restores rollback
+handling after gates. Failure compatibility lines include the patch or salvage location.
+Results logs prefix each record with `v=1 run=<id> ts=<UTC timestamp>` to identify
+concurrent runs. Timeout evidence uses rounded-up seconds.
+
 Coding dispatch now ends stdout with a typed `DISPATCH_RESULT` record and records
 worker evidence in the Git common directory. See [the command contract](docs/commands.md#coding-dispatchsh)
 for the reason table, exit codes, output streams and results log.

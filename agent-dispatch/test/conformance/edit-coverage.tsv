@@ -50,18 +50,24 @@ coding-dispatch.sh	flag	--worktree	"coding-dispatch.sh --worktree codex ~/code/m
 coding-dispatch.sh	flag	--worktree	coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] [--keep-on-fail]	docs/commands.md	edit-ok-worktree	rc=0
 coding-dispatch.sh	flag	--worktree	| `--worktree` | run the cycle in an isolated worktree at `<repo>/../.worktrees/<repo>_<hash>/<slug>`, outside the parent checkout. The parent need not be clean. On success the worktree and branch are left for you to land. |	docs/commands.md	edit-ok-worktree	rc=0
 coding-dispatch.sh	exit	0	| `0` | success: changes left for review, or a valid no-op |	docs/commands.md	edit-ok	rc=0
-coding-dispatch.sh	exit	1	| `1` | build gate failed; existing rollback or salvage behavior applies |	docs/commands.md	edit-build-fail	rc=1
 coding-dispatch.sh	exit	10	literal exit 10	bin/coding-dispatch.sh	edit-empty	rc=10
 coding-dispatch.sh	exit	10	| `10` | worker unfinished: empty diff without a valid completion marker |	docs/commands.md	edit-empty	rc=10
 coding-dispatch.sh	exit	11	literal exit 11	bin/coding-dispatch.sh	edit-timeout	rc=11
 coding-dispatch.sh	exit	11	| `11` | worker timed out without changes |	docs/commands.md	edit-timeout	rc=11
 coding-dispatch.sh	exit	13	literal exit 13	bin/coding-dispatch.sh	edit-scope	rc=13
 coding-dispatch.sh	exit	13	| `13` | scope, required-file or mutation-marker rejection |	docs/commands.md	edit-scope	rc=13
-coding-dispatch.sh	exit	143	| `143` | interrupted by HUP, INT or TERM; existing cleanup applies |	docs/commands.md	edit-signal	rc=143
-coding-dispatch.sh	exit	2	| `2` | usage, environment, guard or internal error |	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	exit	3	| `3` | broken installation before libraries load; no result record |	docs/commands.md	edit-broken-install	rc=3
 coding-dispatch.sh	exit	6	literal exit 6	bin/coding-dispatch.sh	edit-unavailable	rc=6
 coding-dispatch.sh	exit	6	| `6` | agent unavailable (capacity/rate limit) |	docs/commands.md	edit-unavailable	rc=6
 coding-dispatch.sh	exit	9	| `9` | review pin active or its status could not be determined |	docs/commands.md	edit-refused	rc=9
-coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc> elapsed=<N>s limit=<timeout or none> marker=<valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>	docs/commands.md	edit-ok	DISPATCH_EVIDENCE mode=
 coding-dispatch.sh	line	text	`DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.	docs/commands.md	edit-ok	DISPATCH_RESULT kind=ok reason=changes
+coding-dispatch.sh	exit	1	For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-build-fail	rc=1
+coding-dispatch.sh	exit	1	| `1` | build gate failed; tree disposition below |	docs/commands.md	edit-build-fail	rc=1
+coding-dispatch.sh	exit	13	For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-scope	rc=13
+coding-dispatch.sh	exit	143	For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-signal	rc=143
+coding-dispatch.sh	exit	143	| `143` | interrupted by HUP, INT or TERM; tree disposition below |	docs/commands.md	edit-signal	rc=143
+coding-dispatch.sh	exit	2	| `2` | usage, environment, guard or internal error; after the worker, leaves the tree as the worker left it |	docs/commands.md	edit-usage	rc=2
+coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=none gated=… gate=given gate_hash=…	docs/commands.md	edit-ok-worktree	DISPATCH_EVIDENCE mode=
+coding-dispatch.sh	line	text	DISPATCH_RESULT kind=build-failed reason=gate	docs/commands.md	edit-build-fail	DISPATCH_RESULT kind=build-failed reason=gate
+coding-dispatch.sh	line	text	DISPATCH_RESULT kind=ok reason=changes	docs/commands.md	edit-ok	DISPATCH_RESULT kind=ok reason=changes
+coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc> elapsed=<N>s limit=<Ns|none> marker=<valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>	docs/commands.md	edit-ok	DISPATCH_EVIDENCE mode=

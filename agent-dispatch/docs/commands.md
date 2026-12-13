@@ -94,15 +94,26 @@ synthesized marker rather than a false failure.
 | Exit | Meaning |
 |---|---|
 | `0` | success: changes left for review, or a valid no-op |
-| `1` | build gate failed; existing rollback or salvage behavior applies |
-| `2` | usage, environment, guard or internal error |
+| `1` | build gate failed; tree disposition below |
+| `2` | usage, environment, guard or internal error; after the worker, leaves the tree as the worker left it |
 | `3` | broken installation before libraries load; no result record |
 | `6` | agent unavailable (capacity/rate limit) |
 | `9` | review pin active or its status could not be determined |
 | `10` | worker unfinished: empty diff without a valid completion marker |
 | `11` | worker timed out without changes |
 | `13` | scope, required-file or mutation-marker rejection |
-| `143` | interrupted by HUP, INT or TERM; existing cleanup applies |
+| `143` | interrupted by HUP, INT or TERM; tree disposition below |
+
+For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch
+under `<git-dir>/coding-dispatch-last-fail.patch`, or left intact by
+`--keep-on-fail`. TDD commits are salvaged. Worktree changes are salvaged with a
+remove command, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path
+under `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch` is printed.
+A pre-worker interruption removes a fresh empty worktree and writes no evidence or log.
+If a signal arrives after the final tree action, the result is interrupted and the
+single compatibility line on stderr is
+`DISPATCH=fail: interrupted (signal) after the run reached <kind> <reason>; tree left as that outcome left it`.
+An undetermined review pin starts its compatibility line with `DISPATCH=refused:`.
 
 Every exit except a broken installation ends stdout with exactly one
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
@@ -115,36 +126,40 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 |---|---|
 | ok | changes, noop |
 | build-failed | gate, noop-gate |
-| error | usage, environment, stale-base, partial-gate, marker-tracked, worktree-dirty, worktree-failed, branch-exists, snapshot-stranded, needs-setup, setup-failed, worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
+| error | usage, environment, stale-base, partial-gate, marker-tracked (reserved), worktree-dirty, worktree-failed, branch-exists, snapshot-stranded (reserved), needs-setup (reserved), setup-failed (reserved), worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
 | unavailable | capacity |
 | refused | review-pin, review-pin-unknown |
 | unfinished | worker-exit, no-marker, invalid-marker |
 | hung | timeout |
-| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
-| rejected | marker-committed, mutation-marker, scope, missing-file |
+| build-unverified (reserved) | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
+| rejected | marker-committed (reserved), mutation-marker, scope, missing-file |
 | interrupted | signal |
 
-The build-unverified pairs are reserved; this dispatcher treats them as an
-internal error until their exit is implemented. Unknown pairs also become
+Reasons and rows marked `(reserved)` are not yet emitted. A `build-unverified`
+pair currently produces an internal error. Unknown pairs also become
 `kind=error reason=internal`.
 
 Every launched worker produces exactly one stdout evidence record, before the
 build gate if one runs, otherwise before the compatibility and result lines:
 
 ```text
-DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc> elapsed=<N>s limit=<timeout or none> marker=<valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
+DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc> elapsed=<N>s limit=<Ns|none> marker=<valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
 ```
 
 Fields appear in this order without spaces in values. In-place slugs use
 `cd-<YYYYmmddHHMMSS>-<pid>`. Elapsed seconds measure the worker wait. Marker state
 is read after the worker and before marker synthesis: newly tracked in HEAD is
 committed, a regular JSON object with status complete is valid, missing is absent,
-and everything else is invalid. The gate hash covers the exact command text;
-gated identifies HEAD when the gate ran. Snapshot is currently always none.
+symlinks and everything else are invalid. Timeout values are converted to seconds
+with fractional values rounded up; limit is none without a timer binary. The gate
+hash covers the exact command text and falls back to a non-md5 checksum where md5
+is unavailable. Gated identifies HEAD when the gate ran. Snapshot is currently always none.
 
 A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing
 the gate text with newlines replaced by spaces (or none), and its result to
 `coding-dispatch-results.log` in the workdir's absolute Git common directory.
+Every log line starts `v=1 run=<slug>-<pid>-<start epoch seconds> ts=<UTC YYYY-MM-DDTHH:MM:SSZ> `.
+The run ID is minted once. The gate command text is logged, so it must not carry secrets.
 Pre-worker failures append nothing. Log write failures produce a stderr note
 without changing the result. If no build gate runs, stderr reports
 `no build gate ran` for a valid no-op. No-op required files must be tracked blobs
@@ -185,13 +200,16 @@ coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
 DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8
 ▶ brief fingerprint: 9f1c4b2ae0d1 (243B); first line: Add a --json flag to cmd/report…
 ▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…
+DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=none gated=… gate=given gate_hash=…
 DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go
+DISPATCH_RESULT kind=ok reason=changes
 ```
 
 On failure instead:
 
 ```
 DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in …/cd-20260830131500-4821 (branch cd-…); remove with: git -C ~/code/myrepo worktree remove --force …; patch: …/.git/worktrees/cd-…/coding-dispatch-last-fail.patch
+DISPATCH_RESULT kind=build-failed reason=gate
 ```
 
 The changes are **not committed**. Review the diff, then commit them yourself, or land the branch

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -eu
-umask 077
+umask 022
 here=$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd)
 usage() { echo 'usage: rerecord.sh --only <id>[,<id>...] (exact scenario ids required)' >&2; exit 2; }
 [ "$#" = 2 ] && [ "$1" = --only ] && [ -n "$2" ] || usage
@@ -14,6 +14,7 @@ rows = [line.split('\t')[0] for line in (root / 'goldens.tsv').read_text().split
 for ident in ids:
     if (not ident or ident in ('.', '..') or '/' in ident or
             not (root / 'scenarios' / ident / 'scenario.sh').is_file() or rows.count(ident) != 1):
+        print("invalid scenario id: " + repr(ident), file=sys.stderr)
         sys.exit(1)
 PY
 impl=$(CDPATH='' cd -P -- "$here/../../bin" && pwd)
@@ -34,11 +35,13 @@ from pathlib import Path
 import subprocess
 import sys
 root, source, target = map(Path, sys.argv[1:])
-target.mkdir()
+target.mkdir(mode=0o755)
 paths = [(source.joinpath(key).read_bytes().rstrip(b'\n'), token)
          for key, token in [('impl_bin', b'<IMPL_BIN>'), ('scn_tmp', b'<SCN_TMP>'), ('run_dir', b'<RUN>')]]
 assert all(path for path, _ in paths)
 for file in source.iterdir():
+    if file.name == "retry.log":
+        continue
     data = file.read_bytes()
     for path, token in paths:
         data = data.replace(path, token)
@@ -47,6 +50,7 @@ for file in source.iterdir():
                           input=data + b'\n\x01\n', stdout=subprocess.PIPE, check=True).stdout
     assert data.endswith(b'\n\x01\n')
     target.joinpath(file.name).write_bytes(data[:-3])
+    target.joinpath(file.name).chmod(0o644)
 PY
 done < "$work/ids"
 # All attempts and transformations succeeded. Replace the complete file sets.

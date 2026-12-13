@@ -98,8 +98,9 @@ if actual:
         assert fragment in text, (scenario, fragment)
         if name in ('scope', 'marker', 'fm4', 'noop-missing', 'newdir'):
             assert text.count('DISPATCH=fail:') == 1, scenario
-            assert (directory / 'stdout').read_text().count('DISPATCH=fail:') == 0, scenario
-            assert (directory / 'stderr').read_text().count('DISPATCH=fail:') == 1, scenario
+            assert (directory / 'stdout').read_text().count('DISPATCH=fail:') == (1 if name == 'marker' else 0), scenario
+            assert (directory / 'stderr').read_text().count('DISPATCH=fail:') == (0 if name == 'marker' else 1), scenario
+            assert 'patch:' in text, scenario
             if name != 'newdir':
                 assert tags[scenario][1:3] == ['preserve', ''], scenario
     assert tags['edit-newdir'][1:3] == ['known-defect', 'vinnyp/foundry#275']

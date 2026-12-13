@@ -14,12 +14,14 @@ the script without cleanup; the next in-place run then fails closed on the dirty
 
 These are the rules the exit codes assume you are following. They are not enforced by code.
 
-**The 3-strike rule.** Count consecutive exit-1s from `coding-dispatch.sh` for the same task.
+**The 3-strike rule.** Count consecutive `build-failed` (1), `unfinished` (10) and `rejected` (13)
+results from `coding-dispatch.sh` for the same task. `unavailable` (6),
+`refused` (9), `hung` (11), `interrupted` (143) and `error` (2) do not count.
 After three, stop delegating it and do it yourself. A fourth attempt on a task the agent has
 failed three times is almost always cheaper to write by hand — and the failures are usually the
 brief's fault, not the agent's.
 
-**Distinguish blocked from failed.** Exit 5, 6, 7 and 124 are *environment* conditions, not build
+**Distinguish blocked from failed.** Exit 5, 6, 7 and 11 are *environment* conditions, not build
 failures. Do not count them toward the 3 strikes and do not retry them as builds: fix auth, wait
 for the limit to reset, or raise the timeout.
 
