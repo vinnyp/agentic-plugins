@@ -51,6 +51,46 @@ unset DISPATCH_CONFORMANCE_BUDGET_SCALE
 trap 'rm -rf "$work"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$here/conformance/run.sh" ] || fail 'run.sh missing'
+# Eight representative captures keep this suite inside its 420s cap while covering
+# in-place, worktree, phase, and failing dispatches. Compare every golden byte.
+mkdir -p "$work/real/test"
+cp -R "$here/conformance" "$work/real/test/conformance"
+ln -s "$(CDPATH='' cd -P -- "$here/../bin" && pwd)" "$work/real/bin"
+real="$work/real/test/conformance"
+assert_goldens_identical() {
+  # One recursive diff compares file sets and bytes without a process per file.
+  diff -r "$here/conformance/goldens" "$real/goldens" > /dev/null || fail 'golden files changed'
+}
+for args in '' '--only' '--only unknown' '--only edit-ok,unknown' '--only ,edit-ok' '--only edit-ok,'; do
+  if bash "$real/rerecord.sh" $args > "$work/rerecord-out" 2> "$work/rerecord-error"; then
+    fail "rerecord invalid request: $args"
+  fi
+  grep -q usage "$work/rerecord-error" || fail 'rerecord usage diagnostic'
+  assert_goldens_identical
+done
+bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail
+assert_goldens_identical
+# A stale file must disappear, while the prefix sibling must remain untouched.
+printf 'stale\n' > "$real/goldens/edit-ok/stale"
+printf 'sibling sentinel\n' > "$real/goldens/edit-ok-worktree/prefix-sentinel"
+bash "$real/rerecord.sh" --only edit-ok > "$work/rerecord-out"
+[ "$(cat "$work/rerecord-out")" = 'rerecorded edit-ok' ] || fail 'exact rerecord progress'
+[ ! -e "$real/goldens/edit-ok/stale" ] || fail 'stale golden removed'
+[ "$(cat "$real/goldens/edit-ok-worktree/prefix-sentinel")" = 'sibling sentinel' ] || fail 'prefix sibling preserved'
+rm "$real/goldens/edit-ok-worktree/prefix-sentinel"
+assert_goldens_identical
+# A later run failure must leave even an earlier id's stale file intact.
+mv "$real/run.sh" "$real/run-original.sh"
+cat > "$real/run.sh" <<'RERECORD_FAILURE'
+#!/usr/bin/env bash
+case "$*" in *'--only edit-ok-worktree') exit 1 ;; esac
+exec bash "$(dirname "$0")/run-original.sh" "$@"
+RERECORD_FAILURE
+printf 'staged sentinel\n' > "$real/goldens/edit-ok/stale"
+if bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree; then fail 'later capture failure refused'; fi
+[ "$(cat "$real/goldens/edit-ok/stale")" = 'staged sentinel' ] || fail 'failed capture wrote earlier id'
+rm "$real/goldens/edit-ok/stale"
+assert_goldens_identical
 mkdir -p "$work/test" "$work/bin/lib"
 cp -R "$here/conformance" "$work/test/conformance"
 cp "$here/../bin/lib/timeout-bin.sh" "$here/../bin/lib/portable-timeout" "$work/bin/lib/"

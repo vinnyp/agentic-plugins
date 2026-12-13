@@ -103,6 +103,13 @@ same placeholders so the ordinary comparator still applies. A fixture Python
 version reply and a fixed clock for review pins keep host versions and pin ages
 out of the observations. All other implementation output remains significant.
 
+Run `bash rerecord.sh --only edit-ok,edit-ok-worktree` to regenerate exact
+named scenario goldens from this checkout's entry points. It stages all captures
+before replacing only the named ids, removes obsolete files, and retains full
+deterministic SHAs while normalising paths and volatile tokens. The harness test
+checks representative edit captures byte for byte to prove that re-recording
+changes nothing on an unchanged tree, and checks exact-id isolation.
+
 `edit-coverage.tsv` maps exact inventory rows to a scenario and an observed exit
 or output fragment. `edit-line-exemptions.tsv` enumerates documentation
 prose/input rows and out-of-slice flag/environment contracts with individual reasons; new inventory rows fail closed. Exit 4 is a census
