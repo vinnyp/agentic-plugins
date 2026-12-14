@@ -227,7 +227,9 @@ Named empty worktrees are retained; unnamed empty runs are cleaned automatically
 A worktree gate temporarily sees a snapshot commit of the worker's uncommitted
 files. Dispatch normally restores the original branch (or detached commit) and
 index after the gate. If dispatch crashes, find the `recover with:` command in
-stderr. A later dispatch lists stranded snapshots and repeats that command.
+stderr. For `head-moved` or `restore-failed`, use this run's line starting
+`recover with:`. Scan lines beginning `stranded snapshot in <worktree>` name
+other worktrees and their recovery commands; those dispatches may still be running.
 Confirm the original run has stopped before recovering; a locked snapshot may
 still be running its gate.
 
@@ -240,6 +242,9 @@ directory if staging must be preserved. A detached starting HEAD stays detached.
 For `head-moved`, inspect the gate's new commit before recovery. Dispatch keeps the
 worktree and saves a binary patch of the worker's tree in the common Git directory's
 `coding-dispatch-fail-patches/`. For `restore-failed`, fix the reported Git or file
-error and run the recovery command. Do not remove a live run's record or lock.
+error and run the recovery command. Without a snapshot, a gate that moved HEAD
+prints the gated, current and worker SHAs instead; inspect those commits without
+deleting a snapshot ref or unlocking the worktree.
+Do not remove a live run's record or lock.
 Stale records for missing worktrees are cleared on the next dispatch; their branch
 is retained and may cause `error branch-exists` when the same slug is requested.

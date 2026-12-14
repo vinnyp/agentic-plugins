@@ -193,7 +193,7 @@ dispatch_restore_snapshot() {
   [ -n "${SNAPSHOT_REF:-}" ] || return 0
   local rc=0
   snapshot_restore || rc=$?
-  if [ "$rc" = 1 ]; then snapshot_warn; fi
+  if [ "$rc" = 1 ]; then printf 'recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2; fi
   return "$rc"
 }
 finish() {
@@ -206,6 +206,18 @@ finish() {
     kind=build-unverified reason=restore-failed
     _compat="DISPATCH=fail: build unverified: snapshot restore failed; worktree kept at ${WT_DIR:-unknown}${_failure_patch_path:+; patch: $_failure_patch_path}"
     _compat_stream=err
+  fi
+  if [ "$kind" = ok ] && [ "$WORKTREE" = 1 ] && [ "${SNAPSHOT_SHA:-none}" != none ] && [ -n "${SNAPSHOT_SHA:-}" ]; then
+    local actual_saved verify_dir expected_saved
+    expected_saved=$(cat "$SNAPSHOT_STATE/head.saved") || expected_saved=unreadable
+    actual_saved=$(_snapshot_git -C "$SNAPSHOT_WT" symbolic-ref -q HEAD) || actual_saved=$(_snapshot_git -C "$SNAPSHOT_WT" rev-parse HEAD)
+    verify_dir=$(_snapshot_git -C "$SNAPSHOT_WT" rev-parse --absolute-git-dir) || verify_dir=/unreadable
+    if [ "$actual_saved" != "$expected_saved" ] || [ -f "$verify_dir/locked" ] || [ ! -d "$verify_dir" ]; then
+      kind=build-unverified reason=restore-failed
+      printf 'recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2
+      _compat="DISPATCH=fail: snapshot restore failed; worktree kept at $SNAPSHOT_WT until recovered"
+      _compat_stream=err
+    fi
   fi
   while read -r row candidate; do
     [ "$row" = "$kind" ] || continue
@@ -659,7 +671,7 @@ if [ -n "$build_cmd" ]; then
 fi
 
 PARENT_ROOT="$(git rev-parse --show-toplevel)" || die environment "cannot resolve parent repo root"
-snapshot_scan "$PARENT_ROOT" "${CODING_DISPATCH_WORKTREE:-}" || die internal "snapshot scan failed"
+snapshot_scan "$PARENT_ROOT" "${CODING_DISPATCH_WORKTREE:-}" || die internal "snapshot scan failed: ${SNAPSHOT_SCAN_CONTEXT:-unknown record}"
 [ "$SNAPSHOT_BLOCKED" = 0 ] || die snapshot-stranded "snapshot-stranded: recover the worktree before reuse"
 
 if [ "$WORKTREE" -eq 1 ]; then
@@ -677,6 +689,8 @@ if [ "$WORKTREE" -eq 1 ]; then
   if grep -Fxq -- "worktree $WT_DIR" <<< "$_worktree_list"; then
     # Reuse (a prior task this phase). Fixed-string match (B1).
     cd "$WT_DIR" || die internal "cannot enter reused worktree $WT_DIR"
+    reuse_head=$(git symbolic-ref -q HEAD) || reuse_head=$(git rev-parse HEAD)
+    [ "$reuse_head" = "refs/heads/$SLUG" ] || die worktree-failed "reused worktree $WT_DIR has HEAD $reuse_head; expected refs/heads/$SLUG"
     [ -z "$(git status --porcelain)" ] || die worktree-dirty "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"  # (B3)
     # A reused worktree's base was fixed when it was CREATED; honoring --base here would be a
     # lie. Refuse rather than silently ignore the caller's explicit base.
@@ -923,9 +937,13 @@ report_fail() {
   case "$common_dir" in /*) ;; *) common_dir="$PWD/$common_dir" ;; esac
   write_dir="$common_dir/coding-dispatch-fail-patches"
   patch_path="$write_dir/$_evidence_slug-$(date +%Y%m%d%H%M%S)-$$.patch"
-  if [ "$(git rev-parse HEAD)" != "$BASE" ]; then
-    count=$(git rev-list --count "$BASE..HEAD")
-    shas=$(git rev-list --abbrev-commit "$BASE..HEAD" | sed -n '1,5p' | paste -sd ',' - | sed 's/,/, /g')
+  local commits_head=HEAD
+  case "$_reached_pending" in
+    build-unverified/head-moved|build-unverified/restore-failed) commits_head=$_head_after_worker ;;
+  esac
+  if [ "$(git rev-parse "$commits_head")" != "$BASE" ]; then
+    count=$(git rev-list --count "$BASE..$commits_head")
+    shas=$(git rev-list --abbrev-commit "$BASE..$commits_head" | sed -n '1,5p' | paste -sd ',' - | sed 's/,/, /g')
     [ "$count" -le 5 ] || shas="$shas, …"
     commits="; worker commits kept: $count ($shas)"
   fi
@@ -953,18 +971,29 @@ report_fail() {
   }
   _emit() { _compat="$1$commits"; _compat_stream="$stream"; }
   if [ "$WORKTREE" -eq 1 ]; then
+    local recovery_needed=0
+    case "$_reached_pending" in
+      build-unverified/head-moved|build-unverified/restore-failed) recovery_needed=1 ;;
+    esac
+    [ ! -f "$_fail_git_dir/locked" ] || recovery_needed=1
+    if [ -n "${SNAPSHOT_SHA:-}" ] && [ "${SNAPSHOT_SHA:-none}" != none ] &&
+       [ "$(git rev-parse HEAD)" = "$SNAPSHOT_SHA" ]; then recovery_needed=1; fi
     [ "$from_signal" = 1 ] || trap '_sig_pending=1' HUP INT TERM
     if _save_patch; then
-      if [ "${CODING_DISPATCH_RM_ON_FAIL:-0}" = 1 ] && [ "$CREATED_HERE" -eq 1 ] && [ "$_reached_pending" != build-unverified/head-moved ] && [ "$_reached_pending" != build-unverified/restore-failed ]; then
+      if [ "${CODING_DISPATCH_RM_ON_FAIL:-0}" = 1 ] && [ "$CREATED_HERE" -eq 1 ] && [ "$recovery_needed" = 0 ]; then
         if cd "$PARENT_ROOT" && remove_empty_worktree; then
           _emit "DISPATCH=fail: $label — worktree removed (RM_ON_FAIL); $_worktree_cleanup; $patch_note"
         else
           _emit "DISPATCH=fail: $label — $_worktree_cleanup; $patch_note"
         fi
       else
-        local salvage_hint
-        printf -v salvage_hint 'remove with: git -C %q worktree remove --force --force %q; then: git -C %q branch -d %q' "$PARENT_ROOT" "$WT_DIR" "$PARENT_ROOT" "$SLUG"
-        _emit "DISPATCH=fail: $label — diff SALVAGED in $WT_DIR (branch $SLUG); $salvage_hint; $patch_note"
+        if [ "$recovery_needed" = 1 ]; then
+          _emit "DISPATCH=fail: $label — $patch_note; worktree kept at $WT_DIR until recovered"
+        else
+          local salvage_hint
+          printf -v salvage_hint 'remove with: git -C %q worktree remove --force --force %q; then: git -C %q branch -d %q' "$PARENT_ROOT" "$WT_DIR" "$PARENT_ROOT" "$SLUG"
+          _emit "DISPATCH=fail: $label — diff SALVAGED in $WT_DIR (branch $SLUG); $salvage_hint; $patch_note"
+        fi
       fi
     else
       _emit "DISPATCH=fail: $label — $patch_note; worktree left at $WT_DIR (branch $SLUG), NOT removed; worktree kept; save its work before removing it"
@@ -999,8 +1028,6 @@ run_final_gates() {
     finish build-unverified no-gate
   fi
   if [ -z "$build_cmd" ]; then note "no build gate ran"; return; fi
-  local gate_saved_head
-  gate_saved_head=$(_snapshot_git symbolic-ref -q HEAD) || gate_saved_head=$(_snapshot_git rev-parse HEAD)
   _gate_run_args=(--expect-root "$target" --verdict-file "$verdict")
   [ "$NO_VENV" -eq 1 ] && _gate_run_args+=(--no-venv)
   if sha=$(git rev-parse HEAD); then _gated=$sha; else die internal "cannot resolve gate HEAD"; fi
@@ -1017,7 +1044,16 @@ run_final_gates() {
   # Defer signals through preparation so a lock without its record cannot escape.
   trap '_sig_pending=1' HUP INT TERM
   if [ "$WORKTREE" -eq 1 ] && [ -n "$(_snapshot_git status --porcelain --untracked-files=all -- :/)" ]; then
-    if ! snapshot_make "$WT_DIR" "$PARENT_ROOT" "$SLUG" dispatch_snapshot_evidence; then
+    _gated=none
+    local make_rc=0
+    snapshot_make "$WT_DIR" "$PARENT_ROOT" "$SLUG" dispatch_snapshot_evidence || make_rc=$?
+    if [ "$make_rc" != 0 ]; then
+      if [ "$make_rc" = 3 ]; then
+        _reached_pending=build-unverified/restore-failed
+        printf 'recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2
+        report_fail "build unverified: snapshot restore failed"
+        finish build-unverified restore-failed
+      fi
       _reached_pending=build-unverified/snapshot-failed
       report_fail "build unverified: snapshot failed"
       finish build-unverified snapshot-failed
@@ -1055,9 +1091,10 @@ run_final_gates() {
     if [ "$reason" = head-moved ] || [ "$reason" = restore-failed ]; then
       if [ "$WORKTREE" = 1 ]; then
         if [ "${SNAPSHOT_SHA:-none}" = none ]; then
-          snapshot_recovery "$gate_saved_head" "$WT_DIR" "$PARENT_ROOT" "$SLUG"
+          note "the gate moved HEAD from $_gated to $(git rev-parse HEAD), and the worker's head was $_head_after_worker"
+        else
+          printf 'recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2
         fi
-        snapshot_warn
       fi
     fi
     _reached_pending="build-unverified/$reason"

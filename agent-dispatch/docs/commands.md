@@ -152,19 +152,35 @@ Its `reset -q` keeps working files but returns the index to HEAD, losing worker
 staging. State backups live in the worktree's own Git directory under
 `coding-dispatch/` and survive signal cleanup.
 
-Every dispatch scans these records using the main checkout's worktree namespace,
-including when started from another linked checkout. It lists stranded or still
+Every dispatch scans records against every registered checkout's layout. If the
+creating checkout is gone, it also recognizes linked entries detached at the
+recorded SHA, or locked with coding-dispatch/head.saved in their Git directory. It lists stranded or still
 running snapshots with recovery commands, and lists locked records whose HEAD moved
 with the saved patch directory. It clears stale records for missing worktree
 directories or unlocked worktrees off their snapshot. It never matches the main
 checkout entry. Reusing a locked recorded worktree, or one detached at its recorded
 snapshot, returns `error snapshot-stranded` before launching the worker.
 
-`snapshot-failed` means preparation failed and the gate did not run.
+Restore uses this run's in-memory snapshot SHA even if its ref was deleted.
+Ref and unlock operations use the snapshot worktree, so removal of the caller's
+checkout does not prevent restore. Success requires the saved HEAD form and an
+unlocked worktree. Record deletion uses compare-and-swap.
+
+`snapshot-failed` means preparation failed and the gate did not run. A pre-existing
+lock is reported as already locked with `gated=none`. Evidence is emitted after
+the lock and record succeed, before moving HEAD. If moving HEAD then fails,
+evidence names the snapshot although the gate never ran. Failure after HEAD moves
+that cannot restore returns `restore-failed`, retaining the record, lock and
+worktree even under `CODING_DISPATCH_RM_ON_FAIL=1`.
 `restore-failed` preserves the record, lock and worktree for recovery. A gate that
 moves HEAD returns `head-moved` and also preserves the worktree, even under
 `CODING_DISPATCH_RM_ON_FAIL=1`. Failure patches for these outcomes cover base to
 snapshot, or base to the worker's final HEAD when no snapshot was needed.
+Worker commit counts stop at the worker's final HEAD and omit zero counts.
+These outcomes name the patch and keep the worktree until recovered; stderr prints
+this run's unconditional `recover with:` line. Without a snapshot, a gate that
+moves HEAD prints the gated, current and worker SHAs without snapshot recovery.
+Reuse requires HEAD on `refs/heads/<slug>`.
 
 Allowed result pairs (phase-only reasons are reserved for the phase command):
 
@@ -210,7 +226,7 @@ symlinks and everything else are invalid; none means not observed. Timeout value
 with fractional values rounded up (within 1e-6 of an integer uses that integer); positive values always have a minimum limit of 1s; limit is none for zero or without a timer binary.
 Invalid values fail with usage exit 2 before launch. The gate
 hash covers the exact command text and falls back to a non-md5 checksum where md5
-is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate started. `gated=none` means the gate never started: no gate command, an empty run without a valid marker, timeout/capacity/exec-failed empty runs, or mutation-marker and scope rejections. Gated no-ops (`ok noop`, `build-failed noop-gate`) carry the gated SHA; required-file rejection precedes the gate. Snapshot is currently always none.
+is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate started. `gated=none` means the gate never started: no gate command, an empty run without a valid marker, timeout/capacity/exec-failed empty runs, or mutation-marker and scope rejections. Gated no-ops (`ok noop`, `build-failed noop-gate`) carry the gated SHA; required-file rejection precedes the gate. Preparation failure before the snapshot lock and record succeed leaves `gated=none`. After those succeed, evidence names the snapshot even if moving HEAD fails before the gate runs.
 
 A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing
 the gate text with newlines replaced by spaces (or none), and its result to
