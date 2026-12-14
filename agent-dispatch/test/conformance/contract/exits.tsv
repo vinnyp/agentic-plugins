@@ -9,6 +9,7 @@ coding-dispatch.sh	exit	0	literal exit 0	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	1	literal exit 1	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	10	literal exit 10	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	11	literal exit 11	bin/coding-dispatch.sh
+coding-dispatch.sh	exit	12	literal exit 12	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	13	literal exit 13	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	143	literal exit 143	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	2	literal exit 2	bin/coding-dispatch.sh

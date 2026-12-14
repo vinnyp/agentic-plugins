@@ -310,3 +310,10 @@ Completion requires worker exit zero and a worker-written `_coding-result.json` 
 remains the default (`--in-place`); its final prompt asks the worker to commit first,
 optionally using `--commit-subject`. Worktree workers leave changes uncommitted.
 See [commands](docs/commands.md) for marker rejection and exit-code details.
+
+A successful coding dispatch requires a trusted build-gate verdict for changes.
+In-place workers must commit before writing their completion marker; worktree
+workers still leave changes uncommitted. Changes without a gate, uncommitted
+in-place work, untrusted gate trees and gate HEAD movement return exit 12.
+Gates receive `CODING_DISPATCH_BASE_SHA` for selecting the worker's changed files.
+See [command contracts](docs/commands.md) for verdict records and advisories.

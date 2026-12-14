@@ -109,6 +109,8 @@ wd=""; while [ \$# -gt 0 ]; do [ "\$1" = "-C" ] && { wd="\$2"; shift 2; continue
 cat > "$CAPTURE"
 printf '{"status":"complete","files_written":[],"timestamp":"1970-01-01T00:00:00Z"}\n' > "\$wd/_coding-result.json"
 printf 'touched\n' >> "\$wd/stub_change.txt"
+git -C "\$wd" add stub_change.txt
+git -C "\$wd" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker
 STUB
 chmod +x "$STUB_DIR/codex"
 

@@ -40,7 +40,8 @@ STUB
       observe "$IMPL_BIN/coding-dispatch.sh" --allow-path other.txt codex "$SCN_REPO" "$SCN_TMP/brief" true
       [ "$observed_rc" = 13 ]
       grep -q 'scope gate' "$SCN_TMP/output"
-      [ "$(cat "$SCN_REPO/tracked.txt")" = base ]
+      grep -q edited "$SCN_REPO/tracked.txt"
+      grep -q 'TDD commits SALVAGED' "$SCN_TMP/output"
     else
       observe "$IMPL_BIN/coding-dispatch.sh" --worktree codex "$SCN_REPO" "$SCN_TMP/brief" true
       [ "$observed_rc" = 0 ]

@@ -43,6 +43,14 @@ case "$EDIT_MODE" in
     ;;
   task2) if [ -f "$SCN_TMP/task1" ]; then exit 124; else : > "$SCN_TMP/task1"; fi ;;
 esac
+# In-place workers commit deliverables before earning their marker.
+if [ ! -f "$wd/.git" ]; then
+  case "$EDIT_MODE" in
+    edit|marker|build-fail|keep-fail|task2)
+      git -C "$wd" add tracked.txt
+      git -C "$wd" -c user.name=Conformance -c user.email=conformance@example.invalid commit -qm worker ;;
+  esac
+fi
 case "$EDIT_MODE" in
   empty|unavailable|exit124|timeout|signal|signal-changes|nomarker) ;;
   *) printf '{"status":"complete"}' > "$wd/_coding-result.json" ;;

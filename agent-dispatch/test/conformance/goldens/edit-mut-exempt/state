@@ -1,14 +1,14 @@
 review-pinned 0
-HEAD 22d655def6c92ac5944765a9910bf86566ea8d86
+HEAD 42ec651e9c07917b88bd2db4404ca13f4336eac3
 branches
 * main
 worktrees
 worktree <SCN_TMP>/repo
-HEAD 22d655def6c92ac5944765a9910bf86566ea8d86
+HEAD 42ec651e9c07917b88bd2db4404ca13f4336eac3
 branch refs/heads/main
 tree <SCN_TMP>/repo
 status
- M tracked.txt
+
 result 0
 patch <SCN_TMP>/repo/.git/coding-dispatch-last-fail.patch 0 0 -
 fail-patches

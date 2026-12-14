@@ -3,5 +3,5 @@
 mutation-marker guard: override in effect: tracked.txt
 mutation-marker guard: exempted tracked.txt (glob tracked.txt) — 1 marker line(s) not scanned
 gate-env: python=<SCN_TMP>/bin/python3 Python fixture ruff=absent
-GATE_TREE_PRE pwd=<SCN_TMP>/repo top=<SCN_TMP>/repo head=22d655def6c92ac5944765a9910bf86566ea8d86
-GATE_TREE_POST pwd=<SCN_TMP>/repo top=<SCN_TMP>/repo head=22d655def6c92ac5944765a9910bf86566ea8d86 code=0
+GATE_TREE_PRE pwd=<SCN_TMP>/repo top=<SCN_TMP>/repo head=42ec651e9c07917b88bd2db4404ca13f4336eac3
+GATE_TREE_POST pwd=<SCN_TMP>/repo top=<SCN_TMP>/repo head=42ec651e9c07917b88bd2db4404ca13f4336eac3 code=0

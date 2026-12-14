@@ -46,12 +46,12 @@ for mode in missing multiple complete uncommitted marker; do
   rc=0
   COMMIT_MODE=$mode bash "$ROOT/bin/coding-dispatch.sh" --in-place codex "$repo" "$TMP/prompt" true > "$TMP/out" 2>&1 || rc=$?
   expected=0
-  case "$mode" in missing|multiple) expected=10 ;; marker) expected=13 ;; esac
+  case "$mode" in missing|multiple) expected=10 ;; uncommitted) expected=12 ;; marker) expected=13 ;; esac
   [ "$rc" -eq "$expected" ] || { cat "$TMP/out"; exit 1; }
   if [ "$mode" = uncommitted ]; then
     [ "$(git -C "$repo" rev-parse HEAD)" = "$base" ]
-    [ -n "$(git -C "$repo" status --porcelain)" ]
-    grep -q 'kind=ok' "$TMP/out"
+    [ -z "$(git -C "$repo" status --porcelain)" ]
+    grep -q 'kind=build-unverified reason=uncommitted' "$TMP/out"
   else
     [ "$(git -C "$repo" rev-parse HEAD)" != "$base" ]
     [ -z "$(git -C "$repo" status --porcelain)" ]

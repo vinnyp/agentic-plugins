@@ -1,16 +1,16 @@
 ════════ dispatching Task 1 → codex ════════
-DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=22d655def6c92ac5944765a9910bf86566ea8d86 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-DISPATCH=ok: codex completed; files: tracked.txt; changes left for caller to review + commit
+DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 snapshot=none gated=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH=ok: codex completed; files: tracked.txt; work committed by the worker at dd6e78b8ce19
 DISPATCH_RESULT kind=ok reason=changes
-✓ Task 1 committed (17835a2)
+✓ Task 1 committed by the worker (dd6e78b)
 ════════ dispatching Task 2 → codex ════════
-DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=17835a27a657f6a68ef042352edfe0b4fc8c564b head_after_worker=17835a27a657f6a68ef042352edfe0b4fc8c564b snapshot=none gated=17835a27a657f6a68ef042352edfe0b4fc8c564b gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-DISPATCH=ok: codex completed; files: tracked.txt; changes left for caller to review + commit
+DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 head_after_worker=4a0f7d78ef9210ccf805c615f8a32fe9c8fb24fd snapshot=none gated=4a0f7d78ef9210ccf805c615f8a32fe9c8fb24fd gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH=ok: codex completed; files: tracked.txt; work committed by the worker at 4a0f7d78ef92
 DISPATCH_RESULT kind=ok reason=changes
-✓ Task 2 committed (ef80206)
+✓ Task 2 committed by the worker (4a0f7d7)
 ════════ dispatching Task 3 → codex ════════
-DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=ef80206c53f33f0c720d4d87bde3e84ce92743d2 head_after_worker=ef80206c53f33f0c720d4d87bde3e84ce92743d2 snapshot=none gated=ef80206c53f33f0c720d4d87bde3e84ce92743d2 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-DISPATCH=ok: codex completed; files: tracked.txt; changes left for caller to review + commit
+DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=4a0f7d78ef9210ccf805c615f8a32fe9c8fb24fd head_after_worker=73fbaccd8bdca8e6f4db43d936301ed958fe6f07 snapshot=none gated=73fbaccd8bdca8e6f4db43d936301ed958fe6f07 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH=ok: codex completed; files: tracked.txt; work committed by the worker at 73fbaccd8bdc
 DISPATCH_RESULT kind=ok reason=changes
-✓ Task 3 committed (5ee2490)
+✓ Task 3 committed by the worker (73fbacc)
 PHASE=ok: tasks [1 2 3] complete

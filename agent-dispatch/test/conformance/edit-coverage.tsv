@@ -7,8 +7,8 @@ coding-build-phase.sh	exit	9	literal exit 9	bin/coding-build-phase.sh	edit-phase
 coding-build-phase.sh	line	text	PHASE=ok worktree=… branch=phase-myrepo-20260830131500-4821 tasks=[1 2 3] — land with: git -C '…' merge --ff-only 'phase-…' && git -C '…' worktree remove '…'	docs/commands.md	edit-phase-worktree	PHASE=ok worktree=
 coding-build-phase.sh	line	text	════════ dispatching Task 1 → codex ════════	docs/commands.md	edit-phase-three	════════ dispatching Task 2
 coding-build-phase.sh	line	text	════════ dispatching Task 2 → codex ════════	docs/commands.md	edit-phase-three	════════ dispatching Task 2
-coding-build-phase.sh	line	text	✓ Task 1 committed (4c9ab12)	docs/commands.md	edit-phase-three	✓ Task 2 committed (
-coding-build-phase.sh	line	text	✓ Task 2 committed (8ee01f7)	docs/commands.md	edit-phase-three	✓ Task 2 committed (
+coding-build-phase.sh	line	text	✓ Task 1 committed (4c9ab12)	docs/commands.md	edit-phase-three	✓ Task 2 committed by the worker (
+coding-build-phase.sh	line	text	✓ Task 2 committed (8ee01f7)	docs/commands.md	edit-phase-three	✓ Task 2 committed by the worker (
 coding-dispatch.sh	exit	0	literal exit 0	bin/coding-dispatch.sh	edit-ok	rc=0
 coding-dispatch.sh	exit	1	literal exit 1	bin/coding-dispatch.sh	edit-build-fail	rc=1
 coding-dispatch.sh	exit	143	literal exit 143	bin/coding-dispatch.sh	edit-signal	rc=143
@@ -23,13 +23,13 @@ coding-dispatch.sh	line	text	DISPATCH=ok worktree_ns=… worktree=… branch=cd-
 coding-dispatch.sh	line	text	DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8	docs/commands.md	edit-ok-worktree	DISPATCH_BASE base_ref=HEAD
 coding-dispatch.sh	line	text	▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…	docs/commands.md	edit-ok	▶ brief fingerprint:
 coding-dispatch.sh	line	text	▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…	docs/commands.md	edit-ok-worktree	▶ dispatching to codex
-coding-build-phase.sh	flag	--build-cmd	"  --worktree --build-cmd ""make lint && make test"""	docs/commands.md	edit-phase-build-fail	rc=1
+coding-build-phase.sh	flag	--build-cmd	  --worktree --build-cmd "make lint && make test"	docs/commands.md	edit-phase-build-fail	rc=1
 coding-build-phase.sh	flag	--build-cmd	(the dispatch has already reverted or salvaged). `--build-cmd` is required — set `CODING_BUILD_CMD`	docs/commands.md	edit-phase-build-fail	rc=1
 coding-build-phase.sh	flag	--build-cmd	Set `--build-cmd` to the repo's **full** ship gate (lint *and* tests), not just tests. A	docs/commands.md	edit-phase-build-fail	rc=1
-coding-build-phase.sh	flag	--build-cmd	"coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd ""<gate>"""	docs/commands.md	edit-phase-build-fail	rc=1
-coding-build-phase.sh	flag	--worktree	"  --worktree --build-cmd ""make lint && make test"""	docs/commands.md	edit-ok-worktree	rc=0
+coding-build-phase.sh	flag	--build-cmd	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd "<gate>"	docs/commands.md	edit-phase-build-fail	rc=1
+coding-build-phase.sh	flag	--worktree	  --worktree --build-cmd "make lint && make test"	docs/commands.md	edit-ok-worktree	rc=0
 coding-build-phase.sh	flag	--worktree	**Flags go after the positionals.** `coding-build-phase.sh --worktree codex …` fails with a	docs/commands.md	edit-ok-worktree	rc=0
-coding-build-phase.sh	flag	--worktree	"coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd ""<gate>"""	docs/commands.md	edit-ok-worktree	rc=0
+coding-build-phase.sh	flag	--worktree	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd "<gate>"	docs/commands.md	edit-ok-worktree	rc=0
 coding-dispatch.sh	env	AGY_MODEL	| `AGY_MODEL` | `coding-dispatch.sh` | agy model for edit dispatches (default: coding pin in `bin/lib/agy-models.sh`) |	docs/commands.md	edit-agy	rc=0
 coding-dispatch.sh	env	CODING_DISPATCH_MUT_EXEMPT	| `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |	docs/commands.md	edit-mut-exempt	rc=0
 coding-dispatch.sh	env	CODING_DISPATCH_RM_ON_FAIL	| `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |	docs/commands.md	edit-rm-fail-worktree	rc=1
@@ -52,10 +52,7 @@ coding-dispatch.sh	exit	6	literal exit 6	bin/coding-dispatch.sh	edit-unavailable
 coding-dispatch.sh	exit	6	| `6` | agent unavailable (capacity/rate limit) |	docs/commands.md	edit-unavailable	rc=6
 coding-dispatch.sh	exit	9	| `9` | review pin active or its status could not be determined |	docs/commands.md	edit-refused	rc=9
 coding-dispatch.sh	line	text	`DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.	docs/commands.md	edit-ok	DISPATCH_RESULT kind=ok reason=changes
-coding-dispatch.sh	exit	1	For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-build-fail	rc=1
 coding-dispatch.sh	exit	1	| `1` | build gate failed; tree disposition below |	docs/commands.md	edit-build-fail	rc=1
-coding-dispatch.sh	exit	13	For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-scope	rc=13
-coding-dispatch.sh	exit	143	For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-signal	rc=143
 coding-dispatch.sh	exit	143	| `143` | interrupted by HUP, INT or TERM; tree disposition below |	docs/commands.md	edit-signal	rc=143
 coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=none gated=… gate=given gate_hash=…	docs/commands.md	edit-ok-worktree	DISPATCH_EVIDENCE mode=
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=build-failed reason=gate	docs/commands.md	edit-build-fail	DISPATCH_RESULT kind=build-failed reason=gate
@@ -69,7 +66,13 @@ coding-dispatch.sh	exit	126	`worker-exec-failed` means rc 126/127, or 125 under 
 coding-dispatch.sh	exit	127	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file or mutation-marker rejection |	docs/commands.md	edit-scope	rc=13
 coding-dispatch.sh	exit	137	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md	edit-timeout	rc=11
-coding-dispatch.sh	exit	0	| `0` | success: worker committed in place, changes left for review, or a valid no-op |	docs/commands.md	edit-ok	rc=0
 coding-dispatch.sh	exit	11	| `11` | worker timed out, with or without changes |	docs/commands.md	edit-hung-edits	rc=11
 coding-dispatch.sh	exit	2	| `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created clean worktree; empty-run cleanup removes a fresh empty worktree; post-worker `die internal` leaves changes intact |	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	line	text	| unfinished | worker-exit, no-marker, invalid-marker |	docs/commands.md	edit-worker-exit	DISPATCH_RESULT kind=unfinished reason=worker-exit
+coding-dispatch.sh	exit	0	| `0` | success: worker committed in place, worktree changes left for review, or a valid no-op |	docs/commands.md	edit-ok	rc=0
+coding-dispatch.sh	exit	1	For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-build-fail	rc=1
+coding-dispatch.sh	exit	12	For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-no-gate	rc=12
+coding-dispatch.sh	exit	12	literal exit 12	bin/coding-dispatch.sh	edit-no-gate	rc=12
+coding-dispatch.sh	exit	12	| `12` | build unverified: uncommitted, no-gate, untrusted-tree or head-moved; tree disposition below |	docs/commands.md	edit-no-gate	rc=12
+coding-dispatch.sh	exit	13	For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-scope	rc=13
+coding-dispatch.sh	exit	143	For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-signal	rc=143

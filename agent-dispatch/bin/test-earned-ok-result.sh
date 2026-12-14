@@ -8,7 +8,7 @@ reset_dispatch_env
 
 if [ "${1:-}" != --case ]; then
   failures=0
-  for test_case in earned-no-marker earned-gate-marker earned-committed earned-tracked earned-staged earned-directory earned-symlink earned-json earned-status earned-hung earned-exit earned-kill-late earned-kill-early earned-exec125 earned-exec126 earned-exec127 earned-commit-no-marker earned-files earned-prompt-worktree earned-prompt-place earned-subject-newline earned-subject-long earned-subject-worktree earned-modes earned-env-mode verify-whitespace verify-subdir racy-index atomic-save branch-exists-first prelaunch-signal-kept changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer no-timer-capacity limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail binary-last binary-last-rm binary-only binary-delete config-pins verify-fail salvage-hint-safe gate-killed-signal prelaunch-dirty missing-file-signal capture-index-copy add-fail-branch; do
+  for test_case in trusted-uncommitted trusted-no-gate trusted-untracked trusted-noop-none trusted-noop-fail trusted-make trusted-moved trusted-missing trusted-directory trusted-untrusted trusted-code trusted-pre trusted-malformed trusted-extra trusted-assign trusted-exec trusted-base trusted-undone trusted-required trusted-head trusted-advisory trusted-advisory-cached trusted-advisory-status trusted-advisory-precommit trusted-advisory-worktree trusted-noop-advisory trusted-base-worktree trusted-all-files earned-no-marker earned-gate-marker earned-committed earned-tracked earned-staged earned-directory earned-symlink earned-json earned-status earned-hung earned-exit earned-kill-late earned-kill-early earned-exec125 earned-exec126 earned-exec127 earned-commit-no-marker earned-files earned-prompt-worktree earned-prompt-place earned-subject-newline earned-subject-long earned-subject-worktree earned-modes earned-env-mode verify-whitespace verify-subdir racy-index atomic-save branch-exists-first prelaunch-signal-kept changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer no-timer-capacity limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail binary-last binary-last-rm binary-only binary-delete config-pins verify-fail salvage-hint-safe gate-killed-signal prelaunch-dirty missing-file-signal capture-index-copy add-fail-branch; do
     output=$(bash "$0" --case "$test_case" 2>&1); rc=$?
     # Three runs catch the no-slack mutant when launch and stub do not straddle a second boundary.
     if { [ "$test_case" = timer-fraction ] || [ "$test_case" = racy-index ]; } && [ "$rc" -eq 0 ]; then
@@ -76,6 +76,119 @@ if [ "${1:-}" != --case ]; then
   [ "$failures" -eq 0 ]
   exit $?
 fi
+if [[ "$2" = trusted-* ]]; then
+  set -eu
+  test_case=$2
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/trusted-gate.XXXXXX")
+  [ -n "$scratch" ] || exit 1
+  trap 'rm -rf "$scratch"' EXIT
+  scratch=$(cd "$scratch" && pwd -P)
+  repo=$scratch/repo
+  mkdir "$repo" "$scratch/bin"
+  git -C "$repo" init -qb main
+  printf base > "$repo/file.txt"
+  echo _coding-result.json > "$repo/.gitignore"
+  printf 'test:\n\tfalse\n' > "$repo/Makefile"
+  git -C "$repo" add .
+  git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
+  base=$(git -C "$repo" rev-parse HEAD)
+  export TRUST_CASE=$test_case TRUST_SCRATCH=$scratch
+  cat > "$scratch/bin/codex" <<'WORKER'
+#!/usr/bin/env bash
+set -eu
+while [ $# -gt 0 ]; do if [ "$1" = -C ]; then cd "$2"; shift 2; else shift; fi; done
+cat >/dev/null
+case "$TRUST_CASE" in
+  trusted-noop*|trusted-untracked) ;;
+  *) printf edited >> file.txt ;;
+esac
+if [ "$TRUST_CASE" = trusted-untracked ]; then printf new > new.txt; fi
+case "$TRUST_CASE" in
+  trusted-uncommitted|trusted-no-gate|trusted-untracked|trusted-noop*|trusted-advisory-worktree|trusted-base-worktree) ;;
+  *)
+    git add file.txt
+    git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker
+    if [ "$TRUST_CASE" = trusted-undone ]; then
+      git show HEAD^:file.txt > file.txt
+      git add file.txt
+      git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm undo
+    fi ;;
+esac
+printf '{"status":"complete"}' > _coding-result.json
+WORKER
+  chmod +x "$scratch/bin/codex"
+  gate='touch "$TRUST_SCRATCH/gate"'
+  flags=(); expected=12; pair='build-unverified reason=untrusted-tree'
+  case "$test_case" in
+    trusted-uncommitted) pair='build-unverified reason=uncommitted' ;;
+    trusted-no-gate|trusted-untracked) flags=(--worktree); gate=''; pair='build-unverified reason=no-gate' ;;
+    trusted-noop-none) flags=(--worktree); gate=''; expected=0; pair='ok reason=noop' ;;
+    trusted-noop-fail) gate=false; expected=1; pair='build-failed reason=noop-gate' ;;
+    trusted-make) gate='make test'; expected=1; pair='build-failed reason=gate' ;;
+    trusted-moved|trusted-assign)
+      mkdir "$scratch/other"
+      git -C "$scratch/other" init -q
+      git -C "$scratch/other" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm other
+      gate='cd "$TRUST_SCRATCH/other" && true'
+      [ "$test_case" != trusted-assign ] || gate='cd "$TRUST_SCRATCH/other"; _gate_expected_root="$PWD"; _gate_pre_top="$PWD"; expect_root="$PWD"; pre_top="$PWD"; true' ;;
+    trusted-exec) gate='exec true' ;;
+    trusted-base) gate='test -n "$(git diff --name-only "$CODING_DISPATCH_BASE_SHA")"'; expected=0; pair='ok reason=changes' ;;
+    trusted-undone) expected=0; pair='ok reason=changes' ;;
+    trusted-required) flags=(--require-file missing); expected=13; pair='rejected reason=missing-file' ;;
+    trusted-head) gate='git -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm gate'; pair='build-unverified reason=head-moved' ;;
+    trusted-advisory|trusted-advisory-worktree|trusted-noop-advisory|trusted-advisory-cached|trusted-advisory-status|trusted-advisory-precommit|trusted-base-worktree|trusted-all-files)
+      expected=0; pair='ok reason=changes'; gate='git diff --name-only HEAD | xargs true'
+      case "$test_case" in
+        trusted-advisory-worktree) flags=(--worktree) ;;
+        trusted-noop-advisory) pair='ok reason=noop' ;;
+        trusted-advisory-cached) gate='git diff --cached --name-only "$CODING_DISPATCH_BASE_SHA"' ;;
+        trusted-advisory-status) gate='git status --porcelain' ;;
+        trusted-advisory-precommit) gate='pre-commit() { :; }; pre-commit run' ;;
+        trusted-base-worktree) flags=(--worktree); gate='test -n "$(git diff --name-only "$CODING_DISPATCH_BASE_SHA")"' ;;
+        trusted-all-files) gate='pre-commit() { :; }; pre-commit run --all-files' ;;
+      esac ;;
+
+    trusted-missing|trusted-directory|trusted-untrusted|trusted-code|trusted-pre|trusted-malformed|trusted-extra)
+      mkdir "$scratch/impl"
+      cp -R "$BIN_DIR/lib" "$scratch/impl/lib"
+      cp "${TRUST_DISPATCH_SCRIPT:-$BIN_DIR/coding-dispatch.sh}" "$scratch/impl/coding-dispatch.sh"
+      cp "$BIN_DIR/review-pin.sh" "$scratch/impl/review-pin.sh"
+      cat > "$scratch/impl/gate-run.sh" <<'RUNNER'
+#!/usr/bin/env bash
+set -eu
+verdict=''
+while [ $# -gt 0 ]; do
+  case "$1" in --verdict-file) verdict=$2; shift 2 ;; --) break ;; *) shift ;; esac
+done
+[ -n "$verdict" ] || exit 0
+case "$TRUST_CASE" in
+  trusted-missing) exit 0 ;;
+  trusted-directory) mkdir "$verdict"; exit 0 ;;
+esac
+tree=trusted; code=0; pre=$(git rev-parse HEAD)
+case "$TRUST_CASE" in trusted-untrusted) tree=untrusted ;; trusted-code) code=2 ;; trusted-pre) pre=$(git rev-parse HEAD^) ;; esac
+printf 'GATE_VERDICT tree=%s code=%s pre_head=%s post_head=%s\n' "$tree" "$code" "$pre" "$(git rev-parse HEAD)" > "$verdict"
+case "$TRUST_CASE" in trusted-malformed) printf broken > "$verdict" ;; trusted-extra) printf extra >> "$verdict" ;; esac
+RUNNER
+      chmod +x "$scratch/impl/gate-run.sh"
+      ;;
+  esac
+  printf task > "$scratch/brief"
+  script=${TRUST_DISPATCH_SCRIPT:-$BIN_DIR/coding-dispatch.sh}
+  [ ! -d "$scratch/impl" ] || script=$scratch/impl/coding-dispatch.sh
+  rc=0
+  PATH="$scratch/bin:$PATH" CODING_DISPATCH_PREAMBLE="$BIN_DIR/../docs/dispatch-preamble.md" bash "$script" ${flags[@]+"${flags[@]}"} codex "$repo" "$scratch/brief" "$gate" > "$scratch/out" 2> "$scratch/err" || rc=$?
+  if [ "$rc" -ne "$expected" ] || ! grep -qx "DISPATCH_RESULT kind=$pair" "$scratch/out"; then cat "$scratch/out" "$scratch/err"; exit 1; fi
+  case "$test_case" in
+    trusted-uncommitted|trusted-required) [ ! -e "$scratch/gate" ] ;;
+    trusted-undone) [ -f "$scratch/gate" ]; ! grep -q 'ok-noop' "$scratch/out" ;;
+    trusted-advisory*|trusted-noop-advisory) [ "$(grep -c 'WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing:' "$scratch/err")" = 1 ] ;;
+    trusted-base|trusted-base-worktree|trusted-all-files) ! grep -q 'WARNING: the build command selects changed files' "$scratch/err" ;;
+
+  esac
+  exit 0
+fi
+
 if [[ "$2" = earned-* ]]; then
   set -eu
   test_case=$2
@@ -108,6 +221,12 @@ case "$EARNED_CASE" in
   earned-symlink) ln -s file.txt _coding-result.json; exit 0 ;;
   earned-json) printf broken > _coding-result.json; exit 0 ;;
   earned-status) printf '{"status":"failed"}' > _coding-result.json; exit 0 ;;
+esac
+case "$EARNED_CASE" in
+  earned-files|earned-staged|earned-prompt-place)
+    git add file.txt
+    [ "$EARNED_CASE" != earned-files ] || git add "other,name.txt"
+    git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker ;;
 esac
 printf '{"status":"complete"}' > _coding-result.json
 case "$EARNED_CASE" in
@@ -256,6 +375,11 @@ TIMER
   signal) kill -TERM "$RESULT_DISPATCH_PID"; sleep 1; exit 0 ;;
   mutation) printf '# MUT regression sentinel\n' >> "$RESULT_REPO/tracked.txt" ;;
   *) printf 'change\n' >> "$RESULT_REPO/tracked.txt"; if [ "$RESULT_CASE" = patch-directory ] || [ "$RESULT_CASE" = scope-signal ]; then printf new > "$RESULT_REPO/new.txt"; fi ;;
+esac
+case "$RESULT_CASE" in
+  changes|forged|gate|gate-lines|log-failure|env-slug|limit|limit-*|empty-common-dir|gate-signal|gate-fail-signal|post-gate-signal|gate-killed-signal|stale-environment|reason-table)
+    git -C "$RESULT_REPO" add tracked.txt
+    git -C "$RESULT_REPO" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker ;;
 esac
 if [ "$RESULT_CASE" = tdd-write-fail ]; then
   git -C "$RESULT_REPO" add tracked.txt
@@ -459,7 +583,7 @@ CP_STUB
 trap 'case "$BASH_COMMAND" in "command -v jq"*) trap - DEBUG; finish invented invented ;; esac' DEBUG
 STUB
     if [ "$test_case" = reserved-pair ]; then
-      sed 's/finish invented invented/finish build-unverified uncommitted/' "$case_dir/bash-env" > "$case_dir/reserved-env"
+      sed 's/finish invented invented/finish build-unverified snapshot-failed/' "$case_dir/bash-env" > "$case_dir/reserved-env"
       mv "$case_dir/reserved-env" "$case_dir/bash-env"
     elif [ "$test_case" = unset-crash ]; then
       sed 's/finish invented invented/: "$missing_result_test_variable"/' "$case_dir/bash-env" > "$case_dir/crash-env"
@@ -505,7 +629,7 @@ FRACTION_TIMER
     fi
     chmod +x "$case_dir/bin/timeout" ;;
   noop-gate) gate=false; expected_rc=1; expected='build-failed reason=noop-gate' ;;
-  no-gate) gate='' ;;
+  no-gate) gate=''; expected_rc=12; expected='build-unverified reason=uncommitted' ;;
   scope-remove) args=(--worktree --allow-path allowed.txt); export CODING_DISPATCH_RM_ON_FAIL=1; expected_rc=13; expected='rejected reason=scope' ;;
   env-slug) export SLUG='my phase' ;;
   patch-directory) mkdir "$repo/.git/coding-dispatch-last-fail.patch"; gate=false; expected_rc=1; expected='build-failed reason=gate' ;;
@@ -618,6 +742,10 @@ if [ "$test_case" = closed-stdout ] || [ "$test_case" = ignored-pipe ]; then
   [ "$(grep -c ' DISPATCH_RESULT ' "$repo/.git/coding-dispatch-results.log")" -eq 1 ] || { cat "$case_dir/err" "$repo/.git/coding-dispatch-results.log"; exit 1; }
   exit 0
 fi
+case "$test_case" in
+  verify-whitespace|verify-subdir|racy-index|atomic-save|patch-directory|capture-step|capture-fail|keep-write-fail|revert-fail|binary-patch|capture-index-copy|verify-fail|binary-last|binary-only|binary-delete|config-pins)
+    expected_rc=12; expected='build-unverified reason=uncommitted' ;;
+esac
 rc=0
 wall_start=$(date +%s)
 bash "$BIN_DIR/coding-dispatch.sh" ${args[@]+"${args[@]}"} codex "$repo" "$case_dir/prompt" "$gate" > "$case_dir/out" 2> "$case_dir/err" || rc=$?
@@ -716,8 +844,8 @@ case "$test_case" in
     printf '\000\001\002\377' > "$case_dir/expected.bin"
     cmp "$case_dir/expected.bin" "$case_dir/apply/zz-binary.dat"
     [ "$(cat "$case_dir/apply/new.txt")" = new ]
-    grep -q 'during build/vet failed'  "$case_dir/err"
-    grep -q 'reached=build-failed/gate$' "$log" ;;
+    grep -q 'during build unverified: changes left uncommitted'  "$case_dir/err"
+    grep -q 'reached=build-unverified/uncommitted$' "$log" ;;
   add-signal)
     [ "$(git -C "$repo" worktree list --porcelain | grep -c '^worktree ')" -eq 1 ]
     [ -z "$(find "$case_dir/.worktrees" -type d -name failure -print 2>/dev/null)" ]
@@ -745,7 +873,7 @@ case "$test_case" in
     [ "$usage_rc" -eq 2 ]; [ -d "$case_dir/canary-dir" ]; [ -f "$case_dir/canary-file" ]
     RESULT_CASE=gate-killed-signal _reached_pending=ok/changes bash "$BIN_DIR/coding-dispatch.sh" codex "$repo" "$case_dir/prompt" 'kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$' > "$case_dir/interrupted.out" 2> "$case_dir/interrupted.err" || [ "$?" -eq 143 ]
     if [[ "$(tail -1 "$log")" = *reached=* ]]; then exit 1; fi
-    [ -s "$repo/.git/coding-dispatch-last-fail.patch" ]; grep -q '^+change' "$repo/.git/coding-dispatch-last-fail.patch"; [ "$(cat "$repo/tracked.txt")" = base ] ;;
+    [ -s "$repo/.git/coding-dispatch-last-fail.patch" ]; grep -q '^+change' "$repo/.git/coding-dispatch-last-fail.patch"; grep -q change "$repo/tracked.txt" ;;
   salvage-write-fail) grep -q 'worktree kept; save its work before removing it' "$case_dir/out"; ! grep -q 'worktree remove' "$case_dir/out" ;;
   timer-kill) grep -q 'exited rc=137 (killed or exited 137 itself) before the limit' "$case_dir/err" ;;
   signal) grep -q " rc=143 " "$case_dir/out"; elapsed=$(sed -n "s/.* elapsed=\([0-9]*\)s .*/\1/p" "$case_dir/out"); [ "$elapsed" -lt 5 ] ;;
@@ -809,11 +937,10 @@ case "$test_case" in
   pre-signal) grep -q 'before worker launch' "$case_dir/err"; [ ! -e "$repo/.git/worker-ran" ]; if grep -q '^DISPATCH_EVIDENCE' "$case_dir/out"; then exit 1; fi ;;
   gate-signal|gate-fail-signal|post-gate-signal)
     [ "$test_case" != gate-fail-signal ] || grep -q "reached=build-failed/gate$" "$log"
-    [ "$(git -C "$repo" rev-parse HEAD)" = "$base" ]
+    [ "$(git -C "$repo" rev-parse HEAD)" != "$base" ]
     [ -z "$(git -C "$repo" status --porcelain)" ]
-    [ "$(cat "$repo/tracked.txt")" = base ]
     [ -s "$repo/.git/coding-dispatch-last-fail.patch" ]
-    grep -q 'interrupted (signal).*tree reverted' "$case_dir/err"
+    grep -q 'interrupted (signal).*TDD commits SALVAGED' "$case_dir/err"
     if grep -q '^DISPATCH=ok' "$case_dir/out"; then exit 1; fi ;;
   final-signal) if [ "$(sed 's/.*left it: //' "$case_dir/err" | grep -c 'DISPATCH=ok')" -ne 0 ]; then exit 1; fi; grep -q 'left it: base_sha=' "$case_dir/err"; grep -qF 'DISPATCH=fail: interrupted (signal) after the run reached ok noop; tree left as that outcome left it' "$case_dir/err"; if grep -q '^DISPATCH=ok' "$case_dir/out"; then exit 1; fi ;;
   ok-signal)
@@ -831,10 +958,10 @@ case "$test_case" in
   limit) grep -q ' limit=120s ' "$case_dir/out" ;;
   changes)
     [ "$(wc -l < "$case_dir/out" | tr -d ' ')" -eq 3 ]
-    grep -qxF 'DISPATCH=ok: codex completed; files: tracked.txt; changes left for caller to review + commit' <<< "$(sed -n '2p' "$case_dir/out")"
-    base=$(git -C "$repo" rev-parse HEAD)
+    grep -q '^DISPATCH=ok: codex completed; files: tracked.txt; work committed by the worker at ' "$case_dir/out"
+    worker_head=$(git -C "$repo" rev-parse HEAD)
     hash=$(printf true | ( . "$BIN_DIR/lib/hash.sh"; md5_hex ))
-    grep -Eq "^DISPATCH_EVIDENCE mode=in-place slug=cd-[0-9]{14}-[0-9]+ tool=codex rc=0 elapsed=[0-9]+s limit=900s marker=valid base=$base head_after_worker=$base snapshot=none gated=$base gate=given gate_hash=$hash$" "$case_dir/out" ;;
+    grep -Eq "^DISPATCH_EVIDENCE mode=in-place slug=cd-[0-9]{14}-[0-9]+ tool=codex rc=0 elapsed=[0-9]+s limit=900s marker=valid base=$base head_after_worker=$worker_head snapshot=none gated=$worker_head gate=given gate_hash=$hash$" "$case_dir/out" ;;
   stray-commit) [ "$(git -C "$repo" rev-parse HEAD)" != "$base" ]; git -C "$repo" log -1 --format=%s | grep -qx worker ;;
   forged)
     [ "$(grep -c '^DISPATCH_RESULT kind=ok$' "$case_dir/err")" -eq 2 ]

@@ -102,7 +102,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 
 | Exit | Meaning |
 |---|---|
-| `0` | success: worker committed in place, changes left for review, or a valid no-op |
+| `0` | success: worker committed in place, worktree changes left for review, or a valid no-op |
 | `1` | build gate failed; tree disposition below |
 | `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created clean worktree; empty-run cleanup removes a fresh empty worktree; post-worker `die internal` leaves changes intact |
 | `3` | broken installation before libraries load; no result record |
@@ -110,10 +110,11 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `9` | review pin active or its status could not be determined |
 | `10` | worker unfinished: non-zero exit or missing/invalid marker |
 | `11` | worker timed out, with or without changes |
+| `12` | build unverified: uncommitted, no-gate, untrusted-tree or head-moved; tree disposition below |
 | `13` | marker, scope, required-file or mutation-marker rejection |
 | `143` | interrupted by HUP, INT or TERM; tree disposition below |
 
-For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch
+For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch
 under `<git-dir>/coding-dispatch-last-fail.patch`, or left intact by
 `--keep-on-fail`. TDD commits are salvaged. Worktree changes are salvaged with a
 remove command, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path
@@ -149,7 +150,7 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 | refused | review-pin, review-pin-unknown |
 | unfinished | worker-exit, no-marker, invalid-marker |
 | hung | timeout |
-| build-unverified (reserved) | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
+| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed (reserved), restore-failed (reserved), head-moved |
 | rejected | marker-committed, mutation-marker, scope, missing-file |
 | interrupted | signal |
 
@@ -164,8 +165,7 @@ missing is `no-marker`, directories, symlinks and malformed objects are `invalid
 These outcomes apply with or without changes. Worker commits are always preserved.
 `noop-gate` means the gate failed on a run with no changes.
 
-Reasons and rows marked `(reserved)` are not yet emitted. A `build-unverified`
-pair currently produces an internal error. Unknown pairs also become
+Reasons marked `(reserved)` are not yet emitted. Unknown or reserved pairs become
 `kind=error reason=internal`.
 
 Every launched worker produces exactly one stdout evidence record, before the
@@ -247,6 +247,25 @@ DISPATCH_RESULT kind=build-failed reason=gate
 
 The changes are **not committed**. Review the diff, then commit them yourself, or land the branch
 (see [Worktree isolation](worktree-isolation.md)).
+
+After marker, mutation, scope and required-file checks, in-place work must be
+committed by the worker. Uncommitted work returns `build-unverified uncommitted`
+without running a gate. Changes require an explicit gate or the existing `go.mod`
+inference; otherwise the result is `build-unverified no-gate`. A clean tree at
+the base commit is a no-op: its gate, if present, must also pass and provide a
+trusted verdict. Any worker commit counts as a change, including an undo commit.
+
+Every gate receives `CODING_DISPATCH_BASE_SHA`, the full base commit, in its
+environment. Gates selecting changed files should diff against that commit.
+A missing, malformed or untrusted verdict, mismatched exit status or wrong
+pre-gate HEAD returns `build-unverified untrusted-tree`. A trusted verdict with
+a different post-gate HEAD returns `build-unverified head-moved`.
+
+Before a gate runs, commands containing `git diff` without
+`CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or
+`pre-commit run` without `--all-files` print this advisory on stderr:
+`⚠ WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing: <cmd>`.
+It does not affect the verdict. The existing HEAD-derived warning still applies.
 
 ## `coding-build-phase.sh`
 
@@ -485,7 +504,7 @@ reports `skipped`.
 ## `gate-run.sh`
 
 ```
-gate-run.sh [--expect-root <path>] [--no-venv] -- <command...>
+gate-run.sh [--expect-root <path>] [--no-venv] [--verdict-file <path>] -- <command...>
 ```
 
 Runs a build gate with two guarantees the dispatcher depends on. It prepends
@@ -495,6 +514,14 @@ that fails because it ran the wrong interpreter is diagnosable instead of just a
 It also stamps `GATE_TREE_PRE`/`GATE_TREE_POST` (pwd, toplevel, HEAD) around the command, and with
 `--expect-root` exits `2` with `GATE_TREE_UNTRUSTWORTHY` if the gate ended up in a different repo
 than expected. Otherwise it passes the gate command's exit code through unchanged.
+
+With `--verdict-file <path>`, the epilogue truncates that file and writes one line:
+`GATE_VERDICT tree=trusted|untrusted code=<rc> pre_head=<sha> post_head=<sha>`.
+The code is the command's own status even if the runner exits 2 for a root
+mismatch. A changed top-level or an unexpected root makes the tree untrusted;
+HEAD stamps are `<none>` outside a repository. Epilogue inputs and functions
+are readonly before command evaluation. `exec` can bypass the epilogue, leaving
+no verdict. Without this option, output and exit behavior are unchanged.
 
 ## `run-long-gate.sh`
 

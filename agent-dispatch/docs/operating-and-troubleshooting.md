@@ -197,3 +197,14 @@ Salvage and RM_ON_FAIL patches live under `<common git dir>/coding-dispatch-fail
 
 The injected completion block is last in the brief. In-place workers commit before writing
 the marker; worktree workers leave changes uncommitted. The marker is always written last.
+
+## Unverified builds
+
+Exit 12 means dispatch could not verify the worker's changes. For `uncommitted`,
+have the in-place worker commit its deliverables before writing the completion
+marker. For `no-gate`, provide a build command that checks the delivered work.
+For `untrusted-tree`, keep the gate in the dispatched repository and use the
+installed runner without replacing its shell or changing its verdict inputs.
+For `head-moved`, move commit creation out of the gate: the gate must check the
+worker's recorded commit. Inspect the printed patch or salvaged tree using the
+same recovery steps as a failed build before retrying.

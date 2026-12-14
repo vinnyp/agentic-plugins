@@ -1,10 +1,10 @@
 review-pinned 0
-HEAD 22d655def6c92ac5944765a9910bf86566ea8d86
+HEAD dd6e78b8ce19f6df5e827643081d0a3abc1b7798
 branches
 * main
 worktrees
 worktree <SCN_TMP>/repo
-HEAD 22d655def6c92ac5944765a9910bf86566ea8d86
+HEAD dd6e78b8ce19f6df5e827643081d0a3abc1b7798
 branch refs/heads/main
 tree <SCN_TMP>/repo
 status

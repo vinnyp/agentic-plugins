@@ -65,6 +65,8 @@
 # Exit 9   = review pin active or undetermined.
 # Exit 10  = unfinished worker (with or without changes).
 # Exit 11  = worker timeout (with or without changes).
+# Exit 12  = build unverified: uncommitted, no-gate, untrusted-tree or head-moved;
+#            tree disposition as 1.
 # Exit 13  = marker, scope, required-file or mutation-marker rejection; tree disposition as 1.
 #
 # DISPATCH=ok-noop (exit 0): rc=0, no changes, and a valid worker completion
@@ -193,7 +195,7 @@ finish() {
       [ "$row" != "$reason" ] || allowed=1
     done
   done <<< "$_result_pairs"
-  if [ "$allowed" -ne 1 ] || [ "$kind" = build-unverified ]; then
+  if [ "$allowed" -ne 1 ] || { [ "$kind" = build-unverified ] && case "$reason" in snapshot-failed|restore-failed) true ;; *) false ;; esac; }; then
     kind=error reason=internal
   fi
   if [ "$_sig_pending" -eq 1 ] && [ "$kind" != interrupted ]; then
@@ -229,6 +231,7 @@ finish() {
     refused) exit 9 ;;
     unfinished) exit 10 ;;
     hung) exit 11 ;;
+    build-unverified) exit 12 ;;
     rejected) exit 13 ;;
     interrupted) exit 143 ;;
   esac
@@ -970,39 +973,65 @@ report_fail() {
 
 
 run_final_gates() {
-  local mode="$1" sha gate_rc=0
-  # 3. Build/vet gate. An explicit build_cmd is AUTHORITATIVE and always runs.
+  local mode="$1" sha gate_rc=0 verdict="$_cap_dir/gate-verdict" reason="" label="" line=""
   if [ -z "$build_cmd" ] && [ -f go.mod ]; then
     build_cmd="go build ./... && go vet ./..."
   fi
-  _gate_run_args=(--expect-root "$target")
+  if [ "$mode" != noop ] && [ -z "$build_cmd" ]; then
+    _reached_pending=build-unverified/no-gate
+    report_fail "build unverified: changes but no build gate"
+    finish build-unverified no-gate
+  fi
+  if [ -z "$build_cmd" ]; then note "no build gate ran"; return; fi
+  _gate_run_args=(--expect-root "$target" --verdict-file "$verdict")
   [ "$NO_VENV" -eq 1 ] && _gate_run_args+=(--no-venv)
-  if [ -n "$build_cmd" ]; then
-    if sha=$(git rev-parse HEAD); then _gated=$sha; else die internal "cannot resolve gate HEAD"; fi
-    [ "$_gate_kind" != none ] || _gate_kind=inferred
-    _gate_hash=$(printf '%s' "$build_cmd" | md5_hex)
-    print_evidence
-    trap '_sig_pending=1' HUP INT TERM
+  if sha=$(git rev-parse HEAD); then _gated=$sha; else die internal "cannot resolve gate HEAD"; fi
+  [ "$_gate_kind" != none ] || _gate_kind=inferred
+  _gate_hash=$(printf '%s' "$build_cmd" | md5_hex)
+  case "$build_cmd" in
+    *"git diff"*|*"git status --porcelain"*|*"pre-commit run"*)
+      if { [[ "$build_cmd" = *"git diff"* ]] && [[ "$build_cmd" != *CODING_DISPATCH_BASE_SHA* ]]; } ||
+         [[ "$build_cmd" = *"git diff --cached"* ]] || [[ "$build_cmd" = *"git status --porcelain"* ]] ||
+         { [[ "$build_cmd" = *"pre-commit run"* ]] && [[ "$build_cmd" != *--all-files* ]]; }; then
+        note "⚠ WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing: $build_cmd"
+      fi ;;
+  esac
+  print_evidence
+  rm -f "$verdict"
+  trap '_sig_pending=1' HUP INT TERM
+  CODING_DISPATCH_BASE_SHA="$BASE" "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
+  if [ "$_sig_pending" -eq 1 ]; then
+    case "$gate_rc" in 129|130|137|143) cleanup_signal ;; esac
   fi
-  if [ -n "$build_cmd" ]; then
-    "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
+  # Require one complete record, including its final newline; reject trailing bytes.
+  local verdict_re='^GATE_VERDICT tree=(trusted|untrusted) code=([0-9]+) pre_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>) post_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>)$'
+  if [ -f "$verdict" ] && [ -r "$verdict" ] &&
+     [ "$(wc -l < "$verdict" | tr -d ' ')" = 1 ] &&
+     IFS= read -r line < "$verdict" && [[ "$line" =~ $verdict_re ]] &&
+     [ "$(wc -c < "$verdict" | tr -d ' ')" = "$((${#line} + 1))" ] &&
+     [ "${BASH_REMATCH[1]}" = trusted ] && [ "${BASH_REMATCH[2]}" = "$gate_rc" ] &&
+     [ "${BASH_REMATCH[3]}" = "$_gated" ]; then
+    if [ "${BASH_REMATCH[4]}" != "$_gated" ]; then reason=head-moved; fi
+  else
+    reason=untrusted-tree
   fi
-  if [ "$gate_rc" -ne 0 ] && ! { [ "$_sig_pending" -eq 1 ] && case "$gate_rc" in 129|130|137|143) true ;; *) false ;; esac; }; then
-    _reached_pending=build-failed/gate
-    [ "$mode" != noop ] || _reached_pending=build-failed/noop-gate
-    _failure_label="build/vet failed ($build_cmd)"
+  if [ -n "$reason" ]; then
+    label="build unverified: the gate's tree could not be trusted ($build_cmd)"
+    [ "$reason" != head-moved ] || label="build unverified: the gate moved HEAD ($build_cmd)"
+    _reached_pending="build-unverified/$reason"
+  elif [ "$gate_rc" -ne 0 ]; then
+    reason=gate
+    [ "$mode" != noop ] || reason=noop-gate
+    label="build/vet failed ($build_cmd)"
+    _reached_pending="build-failed/$reason"
   fi
+  _failure_label=$label
   [ "$_sig_pending" -eq 0 ] || cleanup_signal
   trap cleanup_signal HUP INT TERM
-  if [ "$gate_rc" -ne 0 ]; then
-    report_fail "build/vet failed ($build_cmd)"
-    if [ "$mode" = noop ]; then finish build-failed noop-gate; fi
-    finish build-failed gate
+  if [ -n "$reason" ]; then
+    report_fail "$label"
+    case "$reason" in gate|noop-gate) finish build-failed "$reason" ;; *) finish build-unverified "$reason" ;; esac
   fi
-  if [ "$mode" = noop ] && [ -z "$build_cmd" ]; then
-    note "no build gate ran"
-  fi
-
 }
 
 check_required_files() {
@@ -1382,6 +1411,12 @@ if [ "$_has_changes" -eq 0 ]; then
 fi
 check_required_files diff
 
+if [ "$WORKTREE" -eq 0 ] && [ -n "$(git status --porcelain --untracked-files=all -- :/)" ]; then
+  _reached_pending=build-unverified/uncommitted
+  report_fail "build unverified: changes left uncommitted in place; the worker must commit its work"
+  finish build-unverified uncommitted
+fi
+
 # Capture worker paths before a gate can create its own artifacts.
 files="$( { git -c diff.relative=false diff --name-only "$BASE" -- :/; git ls-files --others --exclude-standard --full-name -- :/; } | sed '/^$/d' | sort -u | awk 'BEGIN { sep="" } { printf "%s%s", sep, $0; sep=", " }')"
 
@@ -1405,8 +1440,6 @@ if [ "$WORKTREE" -eq 1 ]; then
   finish ok changes
 fi
 trap '_sig_pending=1' HUP INT TERM
-_compat_stream=out; printf -v _compat 'DISPATCH=ok: %s completed; files: %s; changes left for caller to review + commit\n' "$agent" "${files:-unknown}"
-if [ -z "$(git status --porcelain --untracked-files=all -- :/)" ] && [ "$(git rev-parse HEAD)" != "$BASE" ]; then
-  printf -v _compat 'DISPATCH=ok: %s completed; files: %s; work committed by the worker at %s\n' "$agent" "${files:-unknown}" "$(git rev-parse --short=12 HEAD)"
-fi
+_compat_stream=out
+printf -v _compat 'DISPATCH=ok: %s completed; files: %s; work committed by the worker at %s\n' "$agent" "${files:-unknown}" "$(git rev-parse --short=12 HEAD)"
 finish ok changes

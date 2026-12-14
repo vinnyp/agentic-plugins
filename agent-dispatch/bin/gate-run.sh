@@ -16,6 +16,7 @@ die() {
   exit 2
 }
 
+verdict_file=""
 expect_root=""
 no_venv=0
 while [ $# -gt 0 ]; do
@@ -24,6 +25,11 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || die "--expect-root requires a path"
       expect_root="$2"
       expect_root="$(git -C "$expect_root" rev-parse --show-toplevel 2>/dev/null || printf '%s' "$expect_root")"
+      shift 2
+      ;;
+    --verdict-file)
+      [ $# -ge 2 ] || die "--verdict-file requires a path"
+      verdict_file="$2"
       shift 2
       ;;
     --no-venv)
@@ -59,9 +65,12 @@ stamp_head() {
   git rev-parse HEAD 2>/dev/null || printf "<none>"
 }
 
+readonly _gate_verdict_path="$2" _gate_expected_root="$1"
 pre_pwd="$PWD"
 pre_top="$(stamp_top)"
 pre_head="$(stamp_head)"
+readonly _gate_pre_pwd="$pre_pwd" _gate_pre_top="$pre_top" _gate_pre_head="$pre_head"
+readonly -f stamp_top stamp_head
 printf "GATE_TREE_PRE pwd=%s top=%s head=%s\n" "$pre_pwd" "$pre_top" "$pre_head" >&2
 
 gate_epilogue() {
@@ -71,17 +80,24 @@ gate_epilogue() {
   post_top="$(stamp_top)"
   post_head="$(stamp_head)"
   printf "GATE_TREE_POST pwd=%s top=%s head=%s code=%s\n" "$post_pwd" "$post_top" "$post_head" "$gate_rc" >&2
-  if [ "$post_top" != "$pre_top" ]; then
-    printf "GATE_TREE_MOVED pre_top=%s post_top=%s\n" "$pre_top" "$post_top" >&2
+  local _gate_tree=trusted
+  if [ "$post_top" != "$_gate_pre_top" ] || { [ -n "$_gate_expected_root" ] && [ "$post_top" != "$_gate_expected_root" ]; }; then
+    _gate_tree=untrusted
   fi
-  if [ -n "$expect_root" ] && [ "$post_top" != "$expect_root" ]; then
-    printf "GATE_TREE_UNTRUSTWORTHY expected_top=%s post_top=%s code=%s\n" "$expect_root" "$post_top" "$gate_rc" >&2
+  if [ -n "$_gate_verdict_path" ]; then
+    printf "GATE_VERDICT tree=%s code=%s pre_head=%s post_head=%s\n" "$_gate_tree" "$gate_rc" "$_gate_pre_head" "$post_head" > "$_gate_verdict_path"
+  fi
+  if [ "$post_top" != "$_gate_pre_top" ]; then
+    printf "GATE_TREE_MOVED pre_top=%s post_top=%s\n" "$_gate_pre_top" "$post_top" >&2
+  fi
+  if [ -n "$_gate_expected_root" ] && [ "$post_top" != "$_gate_expected_root" ]; then
+    printf "GATE_TREE_UNTRUSTWORTHY expected_top=%s post_top=%s code=%s\n" "$_gate_expected_root" "$post_top" "$gate_rc" >&2
     exit 2
   fi
   exit "$gate_rc"
 }
 
-expect_root="$1"
+readonly -f gate_epilogue
 trap '\''gate_epilogue "$?"'\'' EXIT
 '
 runner="$runner
@@ -92,4 +108,4 @@ gate_rc=$?
 gate_epilogue "$gate_rc"
 '
 
-bash -o pipefail -c "$runner" gate-run "$expect_root"
+bash -o pipefail -c "$runner" gate-run "$expect_root" "$verdict_file"

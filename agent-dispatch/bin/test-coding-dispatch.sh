@@ -27,6 +27,10 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 : "${wd:=$PWD}"
 [ -z "${CD_TEST_AGENT_MARKER:-}" ] || touch "$CD_TEST_AGENT_MARKER"
 echo "changed line" > "$wd/agent_made_this.txt"
+if [ "${STUB_COMMIT:-0}" = 1 ] && [ -d "$wd/.git" ]; then
+  git -C "$wd" add agent_made_this.txt
+  git -C "$wd" commit -qm worker
+fi
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"; export PATH="$TMP/bin:$PATH"
@@ -43,18 +47,20 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER
 echo "base" > "$REPO/existing.txt"; git -C "$REPO" add -A; git -C "$REPO" commit -qm base
 printf 'do the task\n' > "$TMP/prompt"
 
-# 1. FAILING build-cmd on a non-Go repo MUST fail (rc 1) and REVERT the agent's work.
+# Uncommitted in-place work is refused before the build and reverted.
 bash "$CD" codex "$REPO" "$TMP/prompt" "false" >/dev/null 2>&1; rc=$?
-[ "$rc" -eq 1 ] || fail "failing --build-cmd on non-Go repo should exit 1, got $rc (gate was skipped!)"
+[ "$rc" -eq 12 ] || fail "uncommitted work on non-Go repo should exit 12, got $rc"
 [ -f "$REPO/agent_made_this.txt" ] && fail "failing build should have reverted the agent's file"
-echo "test 1 (non-Go failing gate reverts) PASS"
+echo "test 1 (uncommitted in-place work is reverted) PASS"
 
 # 2. A passing build on a non-Go repo keeps completed worker changes.
 git -C "$REPO" reset --hard -q HEAD; git -C "$REPO" clean -fdq
-bash "$CD" codex "$REPO" "$TMP/prompt" "true" >/dev/null 2>&1; rc=$?
+STUB_COMMIT=1 bash "$CD" codex "$REPO" "$TMP/prompt" "true" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] || fail "passing --build-cmd should exit 0, got $rc"
 [ -f "$REPO/agent_made_this.txt" ] || fail "passing build should KEEP the agent's file"
 echo "test 2 (non-Go passing gate keeps work) PASS"
+
+export STUB_COMMIT=1
 
 # ============================ --worktree mode ============================
 # Helper: a fresh parent repo with one tracked file + one commit (physical path).
@@ -118,6 +124,7 @@ printf 'invoked\n' >> "$AGENT_INVOKED_FILE"
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"
 echo "pin guard change" > "$wd/pin_guard_change.txt"
+if [ -d "$wd/.git" ]; then git -C "$wd" add pin_guard_change.txt; git -C "$wd" commit -qm worker; fi
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
   chmod +x "$d/codex"
@@ -205,6 +212,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 : "${wd:=$PWD}"
 env > "$CAPTURE_ENV"
 echo "env capture change $(date +%s)$RANDOM" >> "$wd/env_capture.txt"
+if [ -d "$wd/.git" ]; then git -C "$wd" add env_capture.txt; git -C "$wd" commit -qm worker; fi
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
   chmod +x "$d/codex"
@@ -688,6 +696,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "allowed" > "$wd/agent_made_this.txt"
+git -C "$wd" add agent_made_this.txt; git -C "$wd" commit -qm worker
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
@@ -736,6 +745,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "fingerprint $(date +%s)$RANDOM" >> "$wd/fingerprint.txt"
+git -C "$wd" add fingerprint.txt; git -C "$wd" commit -qm worker
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
@@ -936,6 +946,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; printf '%s\n' 'normal permutation logic with MUTEX wording' > "$wd/permutation.txt"
+git -C "$wd" add permutation.txt; git -C "$wd" commit -qm worker
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
@@ -947,6 +958,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; printf '%s\n' 'normal permutation logic with MUTEX wording' >> "$wd/tracked.txt"
+git -C "$wd" add tracked.txt; git -C "$wd" commit -qm worker
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
@@ -971,6 +983,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 : "${wd:=$PWD}"
 printf '%s\n' "mutant 'new' body.sh 's/echo/true # MUT echo/'" >> "$wd/hooks/test-mutants.sh"
 printf '%s\n' "mutant 'x' body.sh 's/b/c # MUT b/'" > "$wd/hooks/test-mutants-extra.sh"
+git -C "$wd" add hooks/test-mutants.sh hooks/test-mutants-extra.sh; git -C "$wd" commit -qm worker
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
@@ -1043,6 +1056,7 @@ case "$GUARD_SCENARIO" in
     printf '# MUT b\n' > "$root/suite-beta.sh" ;;
   *) printf '# MUT new\n' >> "$root/$GUARD_NAME" ;;
 esac
+case "$GUARD_SCENARIO" in rename|custom) git -C "$root" add -A; git -C "$root" commit -qm worker ;; esac
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
   chmod +x "$TMP/bin/codex"
@@ -1119,7 +1133,7 @@ printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_patchA" "$TMP/prompt" "false" >"$TMP/out_patchA" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_patchA"; fail "#118 patch test (uncommitted) failing gate should exit 1, got $rc"; }
+[ "$rc" -eq 12 ] || { cat "$TMP/out_patchA"; fail "uncommitted patch capture should exit 12, got $rc"; }
 # The patch is stashed inside .git/ on EVERY path (invisible to `git status`, never in the
 # working tree — see coding-dispatch.sh report_fail comment).
 PATCH_A="$(git -C "$P_patchA" rev-parse --absolute-git-dir)/coding-dispatch-last-fail.patch"
@@ -1167,7 +1181,7 @@ printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" --keep-on-fail codex "$P_keep" "$TMP/prompt" "false" >"$TMP/out_keep" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_keep"; fail "#118 --keep-on-fail failing gate should still exit 1, got $rc"; }
+[ "$rc" -eq 12 ] || { cat "$TMP/out_keep"; fail "--keep-on-fail uncommitted work should exit 12, got $rc"; }
 [ -f "$P_keep/agent_made_this.txt" ] || fail "#118 --keep-on-fail should leave the agent's file (no revert)"
 grep -q "keep-on-fail" "$TMP/out_keep" || { cat "$TMP/out_keep"; fail "#118 --keep-on-fail fail message should mention keep-on-fail"; }
 # FINDING 2: the patch-capture must not leave a mutated index behind. `report_fail` used to run
@@ -1432,6 +1446,10 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 : "${wd:=$PWD}"
 [ -z "${CD_TEST_AGENT_MARKER:-}" ] || touch "$CD_TEST_AGENT_MARKER"
 echo "changed line" > "$wd/agent_made_this.txt"
+if [ "${STUB_COMMIT:-0}" = 1 ] && [ -d "$wd/.git" ]; then
+  git -C "$wd" add agent_made_this.txt
+  git -C "$wd" commit -qm worker
+fi
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
@@ -1648,6 +1666,7 @@ cat > "$TMP/wave5-tools/codex" <<'STUB'
 #!/usr/bin/env bash
 [ -z "${CD_TEST_AGENT_MARKER:-}" ] || touch "$CD_TEST_AGENT_MARKER"
 echo changed >> agent_made_this.txt
+git add agent_made_this.txt agent-marker; git commit -qm worker
 printf '{"status":"complete"}' > _coding-result.json
 STUB
 chmod +x "$TMP/wave5-tools/codex"
@@ -1672,7 +1691,7 @@ for cmd in 'bash bin/run-tests.sh && npm ci --only=production' 'bash bin/run-tes
   bash "$CD" codex "$repo" "$TMP/prompt" "$cmd" > "$TMP/scoped-repeat" 2>&1
   if grep -q 'may run a partial gate' "$TMP/scoped-repeat"; then fail 'W5 advisory TTL'; fi
   git -C "$repo" add .
-  git -C "$repo" commit -qm 'record repeat work'
+  git -C "$repo" commit -qm 'record repeat work' || :
  else
   if grep -q 'may run a partial gate' "$TMP/scoped-out"; then fail "W5 unexpected partial advisory: $cmd"; fi
  fi
@@ -1801,6 +1820,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "in scope" > "$wd/allowed_only.txt"
+git -C "$wd" add allowed_only.txt; git -C "$wd" commit -qm worker
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
@@ -1824,7 +1844,7 @@ printf '{"status":"complete","files_written":["agent_made_this.txt"],"timestamp"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" --keep-on-fail codex "$P_art" "$TMP/prompt" "false" >"$TMP/out_art" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_art"; fail "fail artifacts: --keep-on-fail failing gate should exit 1, got $rc"; }
+[ "$rc" -eq 12 ] || { cat "$TMP/out_art"; fail "fail artifacts: uncommitted kept work should exit 12, got $rc"; }
 [ -f "$P_art/agent_made_this.txt" ] || fail "fail artifacts: --keep-on-fail must still leave the agent's file"
 [ ! -e "$P_art/.coding-dispatch-last-fail.patch" ] || fail "fail artifacts: the patch must not be written into the working tree"
 [ ! -e "$P_art/coding-dispatch-last-fail.patch" ] || fail "fail artifacts: the patch must not be written into the working tree"
@@ -1840,7 +1860,7 @@ echo "test fail artifacts (patch + marker stay out of the consumer's tree) PASS"
 # The same holds after a plain revert: the tree is byte-clean and the patch is under .git/.
 P_art2="$TMP/fail_artifacts_revert_parent"; new_parent "$P_art2"
 bash "$CD" codex "$P_art2" "$TMP/prompt" "false" >"$TMP/out_art2" 2>&1; rc=$?
-[ "$rc" -eq 1 ] || { cat "$TMP/out_art2"; fail "fail artifacts (revert): should exit 1, got $rc"; }
+[ "$rc" -eq 12 ] || { cat "$TMP/out_art2"; fail "fail artifacts (revert): uncommitted work should exit 12, got $rc"; }
 [ -z "$(git -C "$P_art2" status --porcelain)" ] || fail "fail artifacts (revert): tree should be byte-clean, got: $(git -C "$P_art2" status --porcelain)"
 [ -s "$(git -C "$P_art2" rev-parse --absolute-git-dir)/coding-dispatch-last-fail.patch" ] || fail "fail artifacts (revert): patch missing under the git dir"
 echo "test fail artifacts (revert path leaves a byte-clean tree) PASS"
@@ -1860,6 +1880,7 @@ cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
 cat > "$AGY_BRIEF_CAPTURE"
 printf 'agent change\n' > agent_made_this.txt
+git add agent_made_this.txt; git commit -qm worker
 printf '{"status":"complete","files_written":["agent_made_this.txt"],"timestamp":"2026-01-01T00:00:00Z"}\n' > _coding-result.json
 STUB
 chmod +x "$TMP/bin/agy"
@@ -1883,13 +1904,13 @@ printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 P_187_head="$TMP/head_gate_parent"; new_parent "$P_187_head"
-bash "$CD" codex "$P_187_head" "$TMP/prompt" "git archive HEAD >/dev/null" >"$TMP/out_187_head" 2>&1; rc=$?
+bash "$CD" --worktree codex "$P_187_head" "$TMP/prompt" "git archive HEAD >/dev/null" >"$TMP/out_187_head" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_187_head"; fail "#187 HEAD-derived gate should still run, got rc $rc"; }
 grep -qF "HEAD-derived build command will not include the worker's uncommitted changes" "$TMP/out_187_head" \
   || { cat "$TMP/out_187_head"; fail "#187 dirty tree + git archive HEAD did not warn"; }
 
 P_187_working="$TMP/working_gate_parent"; new_parent "$P_187_working"
-bash "$CD" codex "$P_187_working" "$TMP/prompt" "true # make test" >"$TMP/out_187_working" 2>&1; rc=$?
+bash "$CD" --worktree codex "$P_187_working" "$TMP/prompt" "true # make test" >"$TMP/out_187_working" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_187_working"; fail "#187 working-tree gate should succeed, got rc $rc"; }
 ! grep -qF "HEAD-derived build command will not include the worker's uncommitted changes" "$TMP/out_187_working" \
   || { cat "$TMP/out_187_working"; fail "#187 ordinary working-tree gate warned noisily"; }
@@ -1920,7 +1941,7 @@ case "$CASE234" in
   b) echo 'something broke'; exit 1 ;;
   c) printf '   Too many requests. Please try again later.   \nrate limited again\n'; exit 0 ;;
   d) echo OUT-LINE; echo ERR-LINE >&2; exit 1 ;;
-  e) echo changed > "$wd/change.txt"; echo 'at capacity'; echo '{"status":"complete"}' > "$wd/_coding-result.json" ;;
+  e) echo changed > "$wd/change.txt"; git -C "$wd" add change.txt; git -C "$wd" commit -qm worker; echo 'at capacity'; echo '{"status":"complete"}' > "$wd/_coding-result.json" ;;
   f) echo 'at capacity'; exit 1 ;;
   i) printf 'at capacity '; printf '%0288d\n' 0 | tr '0' x; exit 1 ;;
   j) printf 'garbage\0bytes\nSelected model is at capacity\n' >&2; exit 1 ;;
