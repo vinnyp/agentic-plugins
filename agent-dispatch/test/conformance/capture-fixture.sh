@@ -22,7 +22,7 @@ printf 'Done. All requested work is complete.\n'
 STUB
     chmod +x "$SCN_TMP/bin/agy"
     export AGY_MODEL=fixture-model
-    observe "$IMPL_BIN/coding-dispatch.sh" agy "$SCN_REPO" "$SCN_TMP/brief" true
+    observe "$IMPL_BIN/coding-dispatch.sh" --in-place agy "$SCN_REPO" "$SCN_TMP/brief" true
     [ "$observed_rc" = 10 ]
     grep -q 'DISPATCH=fail: empty diff' "$SCN_TMP/output"
     ! grep -q 'DISPATCH=ok' "$SCN_TMP/output" || exit 1
@@ -37,7 +37,7 @@ STUB
     export EDIT_MODE=edit
     export STUB_RECORDING="$here/scenarios/edit-ok/recording"
     if [ "$id" = capture-scope-cleanup ]; then
-      observe "$IMPL_BIN/coding-dispatch.sh" --allow-path other.txt codex "$SCN_REPO" "$SCN_TMP/brief" true
+      observe "$IMPL_BIN/coding-dispatch.sh" --in-place --allow-path other.txt codex "$SCN_REPO" "$SCN_TMP/brief" true
       [ "$observed_rc" = 13 ]
       grep -q 'scope gate' "$SCN_TMP/output"
       grep -q edited "$SCN_REPO/tracked.txt"
@@ -82,7 +82,7 @@ STUB
 cat >/dev/null
 cat "$SCN_TMP/document"
 STUB
-    observe "$IMPL_BIN/coding-dispatch.sh" codex "$SCN_REPO" "$SCN_TMP/brief" true
+    observe "$IMPL_BIN/coding-dispatch.sh" --in-place codex "$SCN_REPO" "$SCN_TMP/brief" true
     [ "$observed_rc" = 6 ]
     grep -q 'agent unavailable' "$SCN_TMP/output"
     echo 'known-defect vinnyp/foundry#263: printed file mistaken for service limit'

@@ -64,10 +64,50 @@ and check macOS quarantine/Gatekeeper on the codex cask binaries.
 ## `coding-dispatch.sh`
 
 ```
-coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]
+coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]
                    [--no-venv] [--allow-path <glob>]... [--require-file <path>]...
                    <codex|agy> <workdir> <prompt-file> [build-cmd]
 ```
+
+Worktree mode is the default; `--worktree` remains accepted. Use `--in-place` to
+run in the original checkout. Unknown options beginning with `--` and more than
+four positional arguments produce `error usage`. Options may appear among positionals.
+
+| Option | In place | Reused worktree | New worktree |
+|---|---|---|---|
+| `--worktree` | usage error | accepted | accepted |
+| `--base <ref>` | usage error | must resolve to recorded creation base | used |
+| `--allow-stale-base` | usage error | accepted | accepted |
+| `--setup <cmd>` | usage error | skipped with a stderr note | runs once |
+| `CODING_DISPATCH_WORKTREE` | usage error | names worktree | names worktree |
+| `--keep-on-fail` | accepted | usage error | usage error |
+| `--commit-subject <text>` | accepted | usage error | usage error |
+
+The target preserves the workdir's repository-relative prefix: a workdir `pkg/`
+runs in `<worktree>/pkg/`. Worker, setup, marker, virtual environment lookup and
+gate use that target. A missing prefix directory returns `error worktree-failed`
+and removes the worktree and branch created by this run.
+
+Before creation without setup, an existing ignored `.venv` or `node_modules` in
+the workdir or repository root returns `error needs-setup` without creating anything.
+Use `--setup "<cmd>"` to provision dependencies, or `--setup true` to opt out.
+`--no-venv` or `DISPATCH_NO_VENV=1` exempts only the virtual environment check.
+
+Setup runs in the target before the worker; both output streams go to stderr.
+`CODING_DISPATCH_SETUP_TIMEOUT` defaults to `10m`, with the same duration syntax as
+the worker timeout; without a timer binary setup is unbounded. Nonzero exit,
+timeout, tracked or untracked changes anywhere in the worktree, or a dependency
+directory whose physical path escapes it returns `error setup-failed`. The error
+names the cause and paths. Failed setup removes even a named worktree and its branch.
+
+Creation records `base` and optional `setup` under the worktree git directory's
+`coding-dispatch/`; successful setup writes `setup-done`. The run base and
+`CODING_DISPATCH_BASE_SHA` still use HEAD at run start. Reuse checks stranded
+snapshots first, then the slug branch, then whole-tree cleanliness, then an explicit
+base against the recorded creation base (missing records are a usage error), then
+incomplete setup marks (`error needs-setup`). Setup is never rerun on reuse.
+A branch without a worktree returns `error branch-exists` and prints the exact
+reattach command: `git -C <toplevel> worktree add <WT_DIR> <slug>`.
 
 One task: snapshot → delegate → validate → revert. **You** author the prompt; this owns the
 mechanics. Dispatch appends a completion block last in every prompt that tells the worker when and
@@ -97,7 +137,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 
 | Option | Meaning |
 |---|---|
-| `--in-place` | Explicit default mode; conflicts with `--worktree` and non-empty `CODING_DISPATCH_WORKTREE`. |
+| `--in-place` | Select the original checkout; conflicts with `--worktree` and non-empty `CODING_DISPATCH_WORKTREE`. |
 | `--commit-subject <text>` | Single line of at most 200 characters, quoted into the final completion instruction. In-place only. |
 
 | Exit | Meaning |
@@ -143,7 +183,7 @@ The snapshot uses a private index and fixed identity and dates, bypasses hooks a
 signing, and leaves working files untouched. Evidence records `snapshot=<sha>` and
 `gated=<sha>` before HEAD moves. After the gate, dispatch restores the saved HEAD
 form and exact index bytes. Worker commits remain on their branch. In-place stays
-the default and still requires the worker to commit.
+available with `--in-place` and still requires the worker to commit.
 
 Before moving HEAD, dispatch locks the linked worktree and records the snapshot in
 `refs/coding-dispatch/snapshots/<slug>`. Stderr prints a shell-quoted recovery

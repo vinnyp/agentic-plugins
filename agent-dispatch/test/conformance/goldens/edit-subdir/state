@@ -1,0 +1,31 @@
+review-pinned 0
+HEAD 89f4d6c30e4d566502513126c7a2cac891138b78
+branches
+* main
++ cd-<TS>-<PID>
+worktrees
+worktree <SCN_TMP>/repo
+HEAD 89f4d6c30e4d566502513126c7a2cac891138b78
+branch refs/heads/main
+
+worktree <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>
+HEAD dd9f50fbf994b27c9fa83a5da56b53c574f854a2
+branch refs/heads/cd-<TS>-<PID>
+tree <SCN_TMP>/repo
+status
+
+result 0
+fail-patches
+tree <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>
+status
+
+result 0
+fail-patches
+worktree-directories
+repo__<HASH>
+repo__<HASH>/cd-<TS>-<PID>
+repo__<HASH>/cd-<TS>-<PID>/.git
+repo__<HASH>/cd-<TS>-<PID>/.gitignore
+repo__<HASH>/cd-<TS>-<PID>/pkg
+repo__<HASH>/cd-<TS>-<PID>/pkg/tracked.txt
+repo__<HASH>/cd-<TS>-<PID>/tracked.txt

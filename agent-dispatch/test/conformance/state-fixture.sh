@@ -82,7 +82,7 @@ case "$id" in
     case "$id" in
       *block)
         printf 'Edit tracked.txt.\n' > "$SCN_TMP/brief"
-        observe "$IMPL_BIN/coding-dispatch.sh" codex "$SCN_REPO" "$SCN_TMP/brief" true
+        observe "$IMPL_BIN/coding-dispatch.sh" --in-place codex "$SCN_REPO" "$SCN_TMP/brief" true
         [ "$(cat tracked.txt)" = base ]
         [ ! -s "$SCN_TMP/argv" ]
         echo 'pinned edit unchanged; no runtime invoked'

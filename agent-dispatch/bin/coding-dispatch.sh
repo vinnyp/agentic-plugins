@@ -3,15 +3,16 @@
 # for ONE coding task. The PROMPT (real code + constraints + marker instruction) is
 # authored by the caller (Opus); this script owns only the mechanics + safety net.
 #
-# Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]
-#   --in-place: explicit default mode; conflicts with --worktree and CODING_DISPATCH_WORKTREE.
+# Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]
+#   --in-place: opt into the original checkout; conflicts with --worktree and CODING_DISPATCH_WORKTREE.
 #   --commit-subject <text>: in-place completion instruction; single line, at most 200 characters.
-#   --worktree: run the whole cycle inside an isolated git worktree placed OUTSIDE the
-#     parent checkout (<repo>/../.worktrees/<slug>), so the hard-revert can NEVER touch a
+#   --worktree: default mode; run the whole cycle inside an isolated git worktree placed OUTSIDE the
+#     parent checkout (<repo>/../.worktrees/<repo-name>_<8-hex>/<slug>), so the hard-revert can NEVER touch a
 #     concurrent session's uncommitted work in the shared checkout. The parent need NOT be
 #     clean. On success the worktree + branch are LEFT for the caller to land (no auto-merge).
 #     Slug = $CODING_DISPATCH_WORKTREE (default cd-<ts>-$$); a worktree with that slug is
 #     REUSED across calls so a multi-task phase accumulates commits on one branch.
+#   --setup <cmd>: provision a new worktree once in the workdir target; skipped on reuse.
 #   --base <ref>: in --worktree mode, create the isolated branch from <ref> instead of HEAD.
 #     The ref is checked against its existing local upstream tracking ref when one is present.
 #   --allow-stale-base: in --worktree mode, permit a base behind its local tracking ref while
@@ -27,6 +28,7 @@
 #     --no-venv/DISPATCH_NO_VENV) and prints a "gate-env: python=... ruff=..." disclosure line
 #     to stderr naming the resolved tools before the gate runs (#180) — the interpreter/tool
 #     mismatch that caused a false-red hard-revert of a clean build is now visible up front.
+#   env CODING_DISPATCH_SETUP_TIMEOUT (default 10m) — new-worktree setup timeout.
 #   env CODING_DISPATCH_TIMEOUT    (default 15m) — internal per-dispatch agent timeout.
 #   env CODING_DISPATCH_WORKTREE   (worktree mode) — stable per-phase branch/worktree slug.
 #   env CODING_DISPATCH_RM_ON_FAIL (worktree mode) — 1 = remove the worktree on build failure
@@ -433,7 +435,10 @@ matches_allowlist() {
   return 1
 }
 
-WORKTREE=0
+WORKTREE=1
+WORKTREE_EXPLICIT=0
+SETUP=""
+SETUP_SET=0
 IN_PLACE=0
 COMMIT_SUBJECT=""
 COMMIT_SUBJECT_SET=0
@@ -447,7 +452,7 @@ require_files=()
 _args=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --worktree) WORKTREE=1; shift ;;
+    --worktree) WORKTREE_EXPLICIT=1; shift ;;
     --in-place) IN_PLACE=1; shift ;;
     --commit-subject)
       [ $# -ge 2 ] || die usage "--commit-subject requires text"
@@ -457,17 +462,24 @@ while [ $# -gt 0 ]; do
       [ "${#COMMIT_SUBJECT}" -le 200 ] || die usage "--commit-subject exceeds 200 characters"
       shift 2 ;;
 
+    --setup) [ $# -ge 2 ] || die usage "--setup requires a command"; SETUP=$2; SETUP_SET=1; shift 2 ;;
     --base) [ $# -ge 2 ] || die usage "--base requires a ref argument"; BASE_REF="$2"; shift 2 ;;
     --allow-stale-base) ALLOW_STALE_BASE=1; shift ;;
     --keep-on-fail) KEEP_ON_FAIL=1; shift ;;
     --no-venv) NO_VENV=1; shift ;;
     --allow-path) [ $# -ge 2 ] || die usage "--allow-path requires a pattern argument"; allow_paths+=("$2"); shift 2 ;;
     --require-file) [ $# -ge 2 ] || die usage "--require-file requires a path argument"; require_files+=("$2"); shift 2 ;;
+    --*) die usage "unknown option: $1" ;;
     *) _args+=("$1"); shift ;;
   esac
 done
-[ "$IN_PLACE" -eq 0 ] || { [ "$WORKTREE" -eq 0 ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; } || die usage "--in-place conflicts with --worktree or CODING_DISPATCH_WORKTREE"
+if [ "$IN_PLACE" -eq 1 ]; then
+  [ "$WORKTREE_EXPLICIT" -eq 0 ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ] && [ "$SETUP_SET" -eq 0 ] && [ -z "$BASE_REF" ] && [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--in-place conflicts with worktree options"
+  WORKTREE=0
+fi
 [ "$COMMIT_SUBJECT_SET" -eq 0 ] || [ "$WORKTREE" -eq 0 ] || die usage "--commit-subject requires in-place mode"
+[ "$KEEP_ON_FAIL" -eq 0 ] || [ "$WORKTREE" -eq 0 ] || die usage "--keep-on-fail requires --in-place"
+[ "${#_args[@]}" -le 4 ] || die usage "too many positional arguments"
 set -- ${_args[@]+"${_args[@]}"}
 
 agent="${1:-}"; workdir="${2:-}"; prompt_file="${3:-}"
@@ -475,8 +487,10 @@ build_cmd="${4:-}"
 TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 [[ "$TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_TIMEOUT: $TIMEOUT"
 
+SETUP_TIMEOUT="${CODING_DISPATCH_SETUP_TIMEOUT:-10m}"
+[[ "$SETUP_TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_SETUP_TIMEOUT: $SETUP_TIMEOUT"
 command -v jq >/dev/null 2>&1 || die environment "jq is required"
-[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]"
+[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]"
 case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|agy)";; esac
 [ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
 [ "$WORKTREE" -eq 1 ] || [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--allow-stale-base requires --worktree"
@@ -682,6 +696,8 @@ if [ -n "$build_cmd" ]; then
 fi
 
 PARENT_ROOT="$(git rev-parse --show-toplevel)" || die environment "cannot resolve parent repo root"
+PARENT_WORKDIR=$PWD
+WORKDIR_PREFIX=$(git rev-parse --show-prefix) || die environment "cannot resolve workdir prefix"
 _scan_slug=""
 [ "$WORKTREE" -eq 0 ] || _scan_slug=${CODING_DISPATCH_WORKTREE:-}
 snapshot_scan "$PARENT_ROOT" "$_scan_slug" || die internal "snapshot scan failed: ${SNAPSHOT_SCAN_CONTEXT:-unknown record}"
@@ -705,16 +721,31 @@ if [ "$WORKTREE" -eq 1 ]; then
     reuse_head=$(git symbolic-ref -q HEAD) || reuse_head=$(git rev-parse HEAD)
     [ "$reuse_head" = "refs/heads/$SLUG" ] || die worktree-failed "reused worktree $WT_DIR has HEAD $reuse_head; expected refs/heads/$SLUG"
     [ -z "$(dispatch_status)" ] || die worktree-dirty "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"  # (B3)
-    # A reused worktree's base was fixed when it was CREATED; honoring --base here would be a
-    # lie. Refuse rather than silently ignore the caller's explicit base.
-    [ -z "$BASE_REF" ] || die usage "--base cannot apply to the reused worktree '$SLUG' (its base was set at creation); use a new CODING_DISPATCH_WORKTREE slug"
+    STATE_DIR="$(git rev-parse --absolute-git-dir)/coding-dispatch"
+    if [ -n "$BASE_REF" ]; then
+      requested_base=$(git rev-parse --verify "${BASE_REF}^{commit}" 2>/dev/null) || die usage "invalid --base ref: $BASE_REF"
+      [ -f "$STATE_DIR/base" ] && [ "$requested_base" = "$(cat "$STATE_DIR/base")" ] || die usage "--base must match the recorded creation base"
+    fi
+    [ ! -f "$STATE_DIR/setup" ] || [ -f "$STATE_DIR/setup-done" ] || die needs-setup "worktree setup did not complete"
+    [ "$SETUP_SET" -eq 0 ] || note "--setup skipped for reused worktree $WT_DIR"
     WORKTREE_BASE_REF="reused-worktree"
     WORKTREE_BASE_SHA="$(git rev-parse HEAD)" || die internal "cannot resolve reused worktree HEAD"
     WORKTREE_BASE_SHORT="$(git rev-parse --short "$WORKTREE_BASE_SHA")" || die internal "cannot shorten reused worktree HEAD"
     note "DISPATCH_BASE base_ref=$WORKTREE_BASE_REF base_sha=$WORKTREE_BASE_SHORT"
   elif [ -e "$WT_DIR" ] || git show-ref --verify --quiet "refs/heads/$SLUG"; then
-    die branch-exists "worktree path or branch '$SLUG' exists but is not our active worktree — refusing to clobber"
+    printf -v reattach 'git -C %q worktree add %q %q' "$PARENT_ROOT" "$WT_DIR" "$SLUG"
+    die branch-exists "worktree path or branch '$SLUG' exists; re-attach with: $reattach"
   else
+    if [ "$SETUP_SET" -eq 0 ]; then
+      for dependency_dir in "$PARENT_WORKDIR" "$PARENT_ROOT"; do
+        for dependency in .venv node_modules; do
+          if [ "$dependency" = .venv ] && { [ "$NO_VENV" -eq 1 ] || [ "${DISPATCH_NO_VENV:-}" = 1 ]; }; then continue; fi
+          if [ -e "$dependency_dir/$dependency" ] && git -C "$dependency_dir" check-ignore -q -- "$dependency"; then
+            die needs-setup "ignored $dependency_dir/$dependency requires --setup \"<cmd>\"; use --setup true to opt out"
+          fi
+        done
+      done
+    fi
     mkdir -p "$(dirname "$WT_DIR")"
     resolve_worktree_base
     check_worktree_base_freshness
@@ -747,7 +778,8 @@ if [ "$WORKTREE" -eq 1 ]; then
       finish interrupted signal
     }
     if [ -e "$WT_DIR" ] || git show-ref --verify --quiet "refs/heads/$SLUG"; then
-      die branch-exists "worktree path or branch '$SLUG' exists but is not our active worktree — refusing to clobber"
+      printf -v reattach 'git -C %q worktree add %q %q' "$PARENT_ROOT" "$WT_DIR" "$SLUG"
+      die branch-exists "worktree path or branch '$SLUG' exists; re-attach with: $reattach"
     fi
     _fresh_slug=1
     trap cleanup_early_worktree HUP INT TERM
@@ -755,6 +787,49 @@ if [ "$WORKTREE" -eq 1 ]; then
     git worktree add -b "$SLUG" "$WT_DIR" "$WORKTREE_BASE_SHA" >&2 || die worktree-failed "git worktree add failed"
     ADD_SUCCEEDED=1
     cd "$WT_DIR" || die worktree-failed "cannot enter new worktree $WT_DIR"
+    STATE_DIR="$(git rev-parse --absolute-git-dir)/coding-dispatch"
+    mkdir -p "$STATE_DIR" || die worktree-failed "cannot create worktree state"
+    printf '%s\n' "$WORKTREE_BASE_SHA" > "$STATE_DIR/base"
+    [ "$SETUP_SET" -eq 0 ] || : > "$STATE_DIR/setup"
+  fi
+  target="$WT_DIR/${WORKDIR_PREFIX%/}"
+  if [ ! -d "$target" ]; then
+    if [ "$CREATED_HERE" -eq 1 ]; then cd "$PARENT_ROOT" && { remove_empty_worktree || true; }; fi
+    die worktree-failed "workdir target missing: $target"
+  fi
+  cd "$target" || die worktree-failed "cannot enter target $target"
+  if [ "$CREATED_HERE" -eq 1 ] && [ "$SETUP_SET" -eq 1 ]; then
+    setup_timer=$(dispatch_timeout_bin || true)
+    setup_rc=0
+    if [ -n "$setup_timer" ]; then
+      "$setup_timer" -k 30s "$SETUP_TIMEOUT" bash -c "$SETUP" >&2 || setup_rc=$?
+    else
+      bash -c "$SETUP" >&2 || setup_rc=$?
+    fi
+    setup_problem=""
+    case "$setup_rc" in
+      0) ;;
+      124|137) setup_problem="setup timed out after $SETUP_TIMEOUT (rc=$setup_rc)" ;;
+      *) setup_problem="setup command exited nonzero (rc=$setup_rc)" ;;
+    esac
+    setup_status=$(dispatch_status) || setup_problem="git status failed"
+    [ -z "$setup_status" ] || setup_problem="setup left changed paths: $setup_status"
+    for dependency_dir in "$target" "$WT_DIR"; do
+      for dependency in .venv node_modules; do
+        if [ -d "$dependency_dir/$dependency" ]; then
+          physical_dependency=$(cd "$dependency_dir/$dependency" && pwd -P) || physical_dependency="unresolved"
+          case "$physical_dependency" in "$WT_DIR"/*) ;; *) setup_problem="dependency outside worktree: $dependency_dir/$dependency -> $physical_dependency" ;; esac
+        fi
+      done
+    done
+    if [ -n "$setup_problem" ]; then
+      cd "$PARENT_ROOT" && { remove_empty_worktree || true; }
+      if [ "$_worktree_removed" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ]; then
+        git -C "$PARENT_ROOT" branch -D "$SLUG" >/dev/null 2>&1 || true
+      fi
+      die setup-failed "$setup_problem; $_worktree_cleanup"
+    fi
+    : > "$STATE_DIR/setup-done"
   fi
   BASE="$(git rev-parse HEAD)"
 

@@ -48,14 +48,14 @@ echo "base" > "$REPO/existing.txt"; git -C "$REPO" add -A; git -C "$REPO" commit
 printf 'do the task\n' > "$TMP/prompt"
 
 # Uncommitted in-place work is refused before the build and reverted.
-bash "$CD" codex "$REPO" "$TMP/prompt" "false" >/dev/null 2>&1; rc=$?
+bash "$CD" --in-place codex "$REPO" "$TMP/prompt" "false" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 12 ] || fail "uncommitted work on non-Go repo should exit 12, got $rc"
 [ -f "$REPO/agent_made_this.txt" ] && fail "failing build should have reverted the agent's file"
 echo "test 1 (uncommitted in-place work is reverted) PASS"
 
 # 2. A passing build on a non-Go repo keeps completed worker changes.
 git -C "$REPO" reset --hard -q HEAD; git -C "$REPO" clean -fdq
-STUB_COMMIT=1 bash "$CD" codex "$REPO" "$TMP/prompt" "true" >/dev/null 2>&1; rc=$?
+STUB_COMMIT=1 bash "$CD" --in-place codex "$REPO" "$TMP/prompt" "true" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] || fail "passing --build-cmd should exit 0, got $rc"
 [ -f "$REPO/agent_made_this.txt" ] || fail "passing build should KEEP the agent's file"
 echo "test 2 (non-Go passing gate keeps work) PASS"
@@ -136,7 +136,7 @@ pin_sha="$(git -C "$P_pin" rev-parse HEAD)"
 write_review_pin_marker "$P_pin" "review one"
 make_invocation_codex_stub "$TMP/pin_active_bin"
 old_path="$PATH"
-AGENT_INVOKED_FILE="$TMP/pin_active.invoked" PATH="$TMP/pin_active_bin:$old_path" bash "$CD" codex "$P_pin" "$TMP/prompt" "true" >"$TMP/out_pin_active" 2>&1; rc=$?
+AGENT_INVOKED_FILE="$TMP/pin_active.invoked" PATH="$TMP/pin_active_bin:$old_path" bash "$CD" --in-place codex "$P_pin" "$TMP/prompt" "true" >"$TMP/out_pin_active" 2>&1; rc=$?
 PATH="$old_path"
 [ "$rc" -eq 9 ] || { cat "$TMP/out_pin_active"; fail "#140 active review pin should exit 9, got $rc"; }
 grep -q "$pin_sha" "$TMP/out_pin_active" || { cat "$TMP/out_pin_active"; fail "#140 active pin refusal should name pinned SHA $pin_sha"; }
@@ -151,7 +151,7 @@ echo "test #140 active review pin refuses dispatch before agent PASS"
 P_unpin="$TMP/pin_negative_parent"; new_parent "$P_unpin"
 make_invocation_codex_stub "$TMP/pin_negative_bin"
 old_path="$PATH"
-AGENT_INVOKED_FILE="$TMP/pin_negative.invoked" PATH="$TMP/pin_negative_bin:$old_path" bash "$CD" codex "$P_unpin" "$TMP/prompt" "true" >"$TMP/out_pin_negative" 2>&1; rc=$?
+AGENT_INVOKED_FILE="$TMP/pin_negative.invoked" PATH="$TMP/pin_negative_bin:$old_path" bash "$CD" --in-place codex "$P_unpin" "$TMP/prompt" "true" >"$TMP/out_pin_negative" 2>&1; rc=$?
 PATH="$old_path"
 [ "$rc" -eq 0 ] || { cat "$TMP/out_pin_negative"; fail "#140 unpinned dispatch should succeed, got $rc"; }
 [ -e "$TMP/pin_negative.invoked" ] || fail "#140 unpinned dispatch should invoke the agent"
@@ -164,7 +164,7 @@ cp "$CD" "$SELF_DIR/gate-run.sh" "$missing_pin_bin/"
 cp -R "$SELF_DIR/lib" "$missing_pin_bin/lib"
 [ ! -e "$missing_pin_bin/review-pin.sh" ] || fail "missing-pin fixture unexpectedly has helper"
 P_missing_pin="$TMP/missing_pin_parent"; new_parent "$P_missing_pin"
-CODING_DISPATCH_PREAMBLE="$SELF_DIR/../docs/dispatch-preamble.md" AGENT_INVOKED_FILE="$TMP/missing_pin.invoked" PATH="$TMP/pin_negative_bin:$PATH" bash "$missing_pin_bin/coding-dispatch.sh" codex "$P_missing_pin" "$TMP/prompt" true >"$TMP/out_missing_pin" 2>&1; rc=$?
+CODING_DISPATCH_PREAMBLE="$SELF_DIR/../docs/dispatch-preamble.md" AGENT_INVOKED_FILE="$TMP/missing_pin.invoked" PATH="$TMP/pin_negative_bin:$PATH" bash "$missing_pin_bin/coding-dispatch.sh" --in-place codex "$P_missing_pin" "$TMP/prompt" true >"$TMP/out_missing_pin" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_missing_pin"; fail "missing review-pin.sh should proceed, got $rc"; }
 [ -e "$TMP/missing_pin.invoked" ] && [ -f "$P_missing_pin/pin_guard_change.txt" ] || fail "missing review-pin.sh should allow agent changes"
 echo "test missing review-pin.sh dispatch proceeds PASS"
@@ -182,7 +182,7 @@ stale_time="$(( $(date +%s) - 10 ))"
 } > "$stale_marker"
 make_invocation_codex_stub "$TMP/pin_stale_bin"
 old_path="$PATH"
-DISPATCH_REVIEW_PIN_TTL_SECS=1 AGENT_INVOKED_FILE="$TMP/pin_stale.invoked" PATH="$TMP/pin_stale_bin:$old_path" bash "$CD" codex "$P_stale" "$TMP/prompt" "true" >"$TMP/out_pin_stale" 2>&1; rc=$?
+DISPATCH_REVIEW_PIN_TTL_SECS=1 AGENT_INVOKED_FILE="$TMP/pin_stale.invoked" PATH="$TMP/pin_stale_bin:$old_path" bash "$CD" --in-place codex "$P_stale" "$TMP/prompt" "true" >"$TMP/out_pin_stale" 2>&1; rc=$?
 PATH="$old_path"
 [ "$rc" -eq 0 ] || { cat "$TMP/out_pin_stale"; fail "#140 stale pin should not block dispatch, got $rc"; }
 [ -e "$TMP/pin_stale.invoked" ] || fail "#140 stale pin should allow agent invocation"
@@ -230,7 +230,7 @@ P_ce1="$TMP/childenv_one"; new_parent "$P_ce1"
 make_env_codex_stub "$TMP/childenv_one_bin"
 env -u REPO_LEDGER -u REPO_MODE CAPTURE_ENV="$TMP/childenv_one.env" PATH="$TMP/childenv_one_bin:$PATH" \
   CODING_DISPATCH_CHILD_ENV="REPO_LEDGER=off REPO_MODE=ci" \
-  bash "$CD" codex "$P_ce1" "$TMP/prompt" "true" >"$TMP/out_childenv_one" 2>&1; rc=$?
+  bash "$CD" --in-place codex "$P_ce1" "$TMP/prompt" "true" >"$TMP/out_childenv_one" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_childenv_one"; fail "child-env: dispatch should exit 0, got $rc"; }
 grep -q '^REPO_LEDGER=off$' "$TMP/childenv_one.env" || { cat "$TMP/out_childenv_one"; fail "child-env: REPO_LEDGER=off did not reach the dispatched agent"; }
 grep -q '^REPO_MODE=ci$' "$TMP/childenv_one.env" || { cat "$TMP/out_childenv_one"; fail "child-env: the second KEY=VALUE pair did not reach the dispatched agent"; }
@@ -240,7 +240,7 @@ echo "test child-env 1 (CODING_DISPATCH_CHILD_ENV reaches the dispatched agent) 
 P_ce2="$TMP/childenv_two"; new_parent "$P_ce2"
 make_env_codex_stub "$TMP/childenv_two_bin"
 env -u REPO_LEDGER -u REPO_MODE CAPTURE_ENV="$TMP/childenv_two.env" PATH="$TMP/childenv_two_bin:$PATH" \
-  bash "$CD" codex "$P_ce2" "$TMP/prompt" "true" >"$TMP/out_childenv_two" 2>&1; rc=$?
+  bash "$CD" --in-place codex "$P_ce2" "$TMP/prompt" "true" >"$TMP/out_childenv_two" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_childenv_two"; fail "child-env: control dispatch should exit 0, got $rc"; }
 ! grep -q '^REPO_LEDGER=' "$TMP/childenv_two.env" || fail "child-env: nothing should be exported when CODING_DISPATCH_CHILD_ENV is unset"
 echo "test child-env 2 (no hook set => child environment untouched) PASS"
@@ -253,7 +253,7 @@ mkdir -p "$P_ce3/run"; printf '# a runner\n' > "$P_ce3/run/audit.py"
 git -C "$P_ce3" add -A; git -C "$P_ce3" commit -qm "add a runner-shaped file"
 make_env_codex_stub "$TMP/childenv_three_bin"
 env -u REPO_LEDGER -u REPO_MODE CAPTURE_ENV="$TMP/childenv_three.env" PATH="$TMP/childenv_three_bin:$PATH" \
-  bash "$CD" codex "$P_ce3" "$TMP/prompt" "true" >"$TMP/out_childenv_three" 2>&1; rc=$?
+  bash "$CD" --in-place codex "$P_ce3" "$TMP/prompt" "true" >"$TMP/out_childenv_three" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_childenv_three"; fail "child-env: shaped-repo dispatch should exit 0, got $rc"; }
 child_env_names "$TMP/childenv_two.env" > "$TMP/childenv_names_plain"
 child_env_names "$TMP/childenv_three.env" > "$TMP/childenv_names_shaped"
@@ -266,7 +266,7 @@ P_ce4="$TMP/childenv_four"; new_parent "$P_ce4"
 make_env_codex_stub "$TMP/childenv_four_bin"
 env -u REPO_LEDGER CAPTURE_ENV="$TMP/childenv_four.env" PATH="$TMP/childenv_four_bin:$PATH" \
   CODING_DISPATCH_CHILD_ENV="NOTAPAIR 9BAD=x REPO_LEDGER=off" \
-  bash "$CD" codex "$P_ce4" "$TMP/prompt" "true" >"$TMP/out_childenv_four" 2>&1; rc=$?
+  bash "$CD" --in-place codex "$P_ce4" "$TMP/prompt" "true" >"$TMP/out_childenv_four" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_childenv_four"; fail "child-env: a malformed entry must not fail the dispatch, got rc=$rc"; }
 grep -qF "ignoring 'NOTAPAIR'" "$TMP/out_childenv_four" || { cat "$TMP/out_childenv_four"; fail "child-env: a non-KEY=VALUE entry should be reported"; }
 grep -qF "ignoring '9BAD=x'" "$TMP/out_childenv_four" || { cat "$TMP/out_childenv_four"; fail "child-env: an invalid variable name should be reported"; }
@@ -283,7 +283,7 @@ git -C "$P_ce5" add -A; git -C "$P_ce5" commit -qm "files that a glob would matc
 make_env_codex_stub "$TMP/childenv_five_bin"
 env -u MSG CAPTURE_ENV="$TMP/childenv_five.env" PATH="$TMP/childenv_five_bin:$PATH" \
   CODING_DISPATCH_CHILD_ENV="MSG=h?" \
-  bash "$CD" codex "$P_ce5" "$TMP/prompt" "true" >"$TMP/out_childenv_five" 2>&1; rc=$?
+  bash "$CD" --in-place codex "$P_ce5" "$TMP/prompt" "true" >"$TMP/out_childenv_five" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_childenv_five"; fail "child-env glob: dispatch should exit 0, got $rc"; }
 grep -q '^MSG=h?$' "$TMP/childenv_five.env" || { grep '^MSG=' "$TMP/childenv_five.env" || true; fail "child-env glob: the value was rewritten by pathname expansion (a file in the workdir changed what the agent saw)"; }
 echo "test child-env 5 (no pathname expansion: value survives a matching filename) PASS"
@@ -292,7 +292,7 @@ echo "test child-env 5 (no pathname expansion: value survives a matching filenam
 git -C "$P_ce5" reset --hard -q HEAD; git -C "$P_ce5" clean -fdq
 env -u MSG CAPTURE_ENV="$TMP/childenv_six.env" PATH="$TMP/childenv_five_bin:$PATH" \
   CODING_DISPATCH_CHILD_ENV="KEEP=1 *" \
-  bash "$CD" codex "$P_ce5" "$TMP/prompt" "true" >"$TMP/out_childenv_six" 2>&1; rc=$?
+  bash "$CD" --in-place codex "$P_ce5" "$TMP/prompt" "true" >"$TMP/out_childenv_six" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_childenv_six"; fail "child-env glob: bare-glob dispatch should exit 0, got $rc"; }
 grep -q '^KEEP=1$' "$TMP/childenv_six.env" || fail "child-env glob: the well-formed pair alongside a bare glob was lost"
 grep -qF "ignoring 'decoy_one'" "$TMP/out_childenv_six" && { cat "$TMP/out_childenv_six"; fail "child-env glob: a bare '*' fanned out into the workdir's filenames"; }
@@ -304,7 +304,7 @@ echo "test child-env 6 (bare glob stays one entry, no fan-out) PASS"
 git -C "$P_ce5" reset --hard -q HEAD; git -C "$P_ce5" clean -fdq
 env -u MSG CAPTURE_ENV="$TMP/childenv_seven.env" PATH="$TMP/childenv_five_bin:$PATH" \
   CODING_DISPATCH_CHILD_ENV="MSG=hello world" \
-  bash "$CD" codex "$P_ce5" "$TMP/prompt" "true" >"$TMP/out_childenv_seven" 2>&1; rc=$?
+  bash "$CD" --in-place codex "$P_ce5" "$TMP/prompt" "true" >"$TMP/out_childenv_seven" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_childenv_seven"; fail "child-env truncation: dispatch should exit 0, got $rc"; }
 grep -q '^MSG=hello$' "$TMP/childenv_seven.env" || fail "child-env truncation: MSG should have been set to the text before the space"
 grep -qF "values cannot contain whitespace" "$TMP/out_childenv_seven" || { cat "$TMP/out_childenv_seven"; fail "child-env truncation: the warning does not explain that the value was cut at whitespace"; }
@@ -389,7 +389,7 @@ P="$TMP/wtB"; new_parent "$P"
 echo "uncommitted edit" >> "$P/tracked.txt"     # dirty parent (a concurrent session's work)
 before_status="$(git -C "$P" status --porcelain)"; before_head="$(git -C "$P" rev-parse HEAD)"
 before_file="$(cat "$P/tracked.txt")"
-bash "$CD" codex "$P" "$TMP/prompt" true >"$TMP/out_dirty" 2>"$TMP/err_dirty"; rc=$?
+bash "$CD" --in-place codex "$P" "$TMP/prompt" true >"$TMP/out_dirty" 2>"$TMP/err_dirty"; rc=$?
 [ "$rc" -eq 2 ] && [ "$(tail -1 "$TMP/out_dirty")" = "DISPATCH_RESULT kind=error reason=worktree-dirty" ] || fail "dirty tree result reason"
 CODING_DISPATCH_WORKTREE="slugB" bash "$CD" --worktree codex "$P" "$TMP/prompt" "false" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 1 ] || fail "(b) failing gate should exit 1, got $rc"
@@ -530,10 +530,12 @@ for signal_mode in inplace worktree tdd worktree-commit fallback worktree-commit
     continue
   fi
   P="$TMP/signal-$signal_mode"; new_parent "$P"
-  signal_args=()
+  signal_args=(--in-place)
+  signal_slug=""
   signal_target="$P"
   if [ "$signal_mode" = worktree ] || [ "$signal_mode" = worktree-commit ] || [ "$signal_mode" = worktree-commit-clean ]; then
     signal_args=(--worktree)
+    signal_slug=signal-worker
     signal_target="$(expected_wt "$P" signal-worker)"
   fi
   signal_commit=0
@@ -550,7 +552,7 @@ for signal_mode in inplace worktree tdd worktree-commit fallback worktree-commit
   case "$signal_mode" in grace|grace-fallback) signal_stubborn=3 ;; esac
   rm -f "$TMP/grace.marker"
   PATH="$signal_path" TMPDIR="$TMP/signal-tmp" SIGNAL_STUBBORN="$signal_stubborn" SIGNAL_HELPER_FILE="$TMP/helper.pid" SIGNAL_PID_FILE="$TMP/worker.pid" SIGNAL_COMMIT="$signal_commit" SIGNAL_GRACE_FILE="$TMP/grace.marker" \
-    CODING_DISPATCH_WORKTREE=signal-worker ${signal_launcher[@]+"${signal_launcher[@]}"} bash "$CD" ${signal_args[@]+"${signal_args[@]}"} codex "$P" "$TMP/prompt" true >"$TMP/signal.out" 2>&1 &
+    CODING_DISPATCH_WORKTREE="$signal_slug" ${signal_launcher[@]+"${signal_launcher[@]}"} bash "$CD" ${signal_args[@]+"${signal_args[@]}"} codex "$P" "$TMP/prompt" true >"$TMP/signal.out" 2>&1 &
   disp_pid=$!
   for _ in $(seq 1 100); do [ -s "$TMP/worker.pid" ] && break; sleep 0.1; done
   [ -s "$TMP/worker.pid" ] || fail "$signal_mode worker did not start"
@@ -698,7 +700,7 @@ git -C "$wd" add agent_made_this.txt; git -C "$wd" commit -qm worker
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" --allow-path "agent_made_this.txt" codex "$P_ap" "$TMP/prompt" "true" >"$TMP/out_ap" 2>/dev/null; rc=$?
+bash "$CD" --in-place --allow-path "agent_made_this.txt" codex "$P_ap" "$TMP/prompt" "true" >"$TMP/out_ap" 2>/dev/null; rc=$?
 [ "$rc" -eq 0 ] || fail "--allow-path gate PASS test: should exit 0 when only allowed file changed, got $rc"
 grep -q "DISPATCH=ok" "$TMP/out_ap" || { cat "$TMP/out_ap"; fail "--allow-path gate PASS: DISPATCH=ok missing from output"; }
 echo "test --allow-path gate PASS PASS"
@@ -715,7 +717,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" --allow-path "allowed_only.txt" codex "$P_deny" "$TMP/prompt" "true" 2>/dev/null; rc=$?
+bash "$CD" --in-place --allow-path "allowed_only.txt" codex "$P_deny" "$TMP/prompt" "true" 2>/dev/null; rc=$?
 [ "$rc" -eq 13 ] || fail "--allow-path gate FAIL test: should exit 13 when out-of-scope file changed, got $rc"
 # non-worktree scope gate must revert (exit-13 contract: non-worktree → tree reset to HEAD)
 [ -z "$(git -C "$P_deny" status --porcelain)" ] || fail "--allow-path gate FAIL: tree not clean after scope gate trip (revert missing)"
@@ -749,10 +751,10 @@ STUB
 chmod +x "$TMP/bin/codex"
 printf 'first brief line\nbody\n' > "$TMP/prompt-fp-a"
 printf 'different brief line\nbody\n' > "$TMP/prompt-fp-b"
-bash "$CD" codex "$P_fp" "$TMP/prompt-fp-a" "true" >"$TMP/out_fp_a" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_fp" "$TMP/prompt-fp-a" "true" >"$TMP/out_fp_a" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_fp_a"; fail "#48 first fingerprint dispatch should pass"; }
 git -C "$P_fp" reset --hard -q HEAD; git -C "$P_fp" clean -fdq
-bash "$CD" codex "$P_fp" "$TMP/prompt-fp-b" "true" >"$TMP/out_fp_b" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_fp" "$TMP/prompt-fp-b" "true" >"$TMP/out_fp_b" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_fp_b"; fail "#48 second fingerprint dispatch should pass"; }
 grep -qE 'brief fingerprint: [0-9a-f]{12} \([0-9]+B\); first line: first brief line' "$TMP/out_fp_a" || { cat "$TMP/out_fp_a"; fail "#48 first fingerprint line missing or malformed"; }
 grep -qE 'brief fingerprint: [0-9a-f]{12} \([0-9]+B\); first line: different brief line' "$TMP/out_fp_b" || { cat "$TMP/out_fp_b"; fail "#48 second fingerprint line missing or malformed"; }
@@ -775,7 +777,7 @@ for timer_mode in GNU helper; do
   rm -f "$TMP/helper.pid" "$TMP/worker.pid"
   started_at=$SECONDS
   PATH="$timed_path" SIGNAL_STUBBORN=4 SIGNAL_HELPER_FILE="$TMP/helper.pid" SIGNAL_PID_FILE="$TMP/worker.pid" CODING_DISPATCH_TIMEOUT=2 \
-    bash "$CD" codex "$P" "$TMP/prompt" true > "$TMP/timed.out" 2>&1 &
+    bash "$CD" --in-place codex "$P" "$TMP/prompt" true > "$TMP/timed.out" 2>&1 &
   disp_pid=$!
   while kill -0 "$disp_pid" 2>/dev/null; do
     if [ "$((SECONDS - started_at))" -gt 15 ]; then
@@ -821,29 +823,29 @@ chmod +x "$TMP/bin/codex"
 P_to="$TMP/timeout_parent"; new_parent "$P_to"
 export TIMEOUT_ARGS_FILE="$TMP/timeout-args"
 : > "$TIMEOUT_ARGS_FILE"
-PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy" 2>&1; rc=$?
+PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" --in-place agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy" 2>&1; rc=$?
 [ "$rc" -eq 11 ] || fail "timer defaults: agy timeout/no-op path should report timeout with rc 11, got $rc"
 grep -q -- '-k 30s 25m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: agy default timeout should be 25m"; }
 grep -q "agy model: $AGY_MODEL_CODING_DEFAULT" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "timer defaults: agy model note missing"; }
 grep -q "agy exited rc=124 (killed or exited 124 itself) before the limit" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "timer defaults: agy timeout hint missing"; }
-PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=1s bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_hung" 2>&1; rc=$?
+PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=1s bash "$CD" --in-place agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_hung" 2>&1; rc=$?
 [ "$rc" -eq 11 ] || fail "agy hung classification"
 grep -q 'agy timed out (rc=124)' "$TMP/out_to_agy_hung" || fail "agy hung note missing"
-PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=0 bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_unlimited" 2>&1; rc=$?
+PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=0 bash "$CD" --in-place agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_unlimited" 2>&1; rc=$?
 [ "$rc" -eq 10 ] || fail "agy unlimited classification"
 grep -q 'kind=unfinished reason=worker-exit' "$TMP/out_to_agy_unlimited" || fail "agy unlimited result pair"
 grep -q 'agy exited rc=124 with no time limit in effect' "$TMP/out_to_agy_unlimited" || fail "agy unlimited note missing"
 : > "$TIMEOUT_ARGS_FILE"
-PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=10m bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_explicit" 2>&1; rc=$?
+PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=10m bash "$CD" --in-place agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_explicit" 2>&1; rc=$?
 [ "$rc" -eq 11 ] || fail "timer defaults: explicit timeout agy path should report timeout with rc 11, got $rc"
 grep -q -- '-k 30s 10m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: explicit CODING_DISPATCH_TIMEOUT should override agy default"; }
 : > "$TIMEOUT_ARGS_FILE"
-PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" codex "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_codex" 2>&1; rc=$?
+PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" --in-place codex "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_codex" 2>&1; rc=$?
 [ "$rc" -eq 11 ] || fail "timer defaults: codex timeout/no-op path should report timeout with rc 11, got $rc"
 grep -q -- '-k 30s 15m codex' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: codex default timeout should remain 15m"; }
 ! grep -q "agy timed out" "$TMP/out_to_codex" || { cat "$TMP/out_to_codex"; fail "timer defaults: codex run must not print agy timeout hint"; }
 for slow_model in gemini-pro-test gemini-argon-test; do
-PATH="$TMP/timeoutbin:$TMP/bin:$PATH" AGY_MODEL="$slow_model" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_pro" 2>&1; rc=$?
+PATH="$TMP/timeoutbin:$TMP/bin:$PATH" AGY_MODEL="$slow_model" bash "$CD" --in-place agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_pro" 2>&1; rc=$?
 [ "$rc" -eq 11 ] || fail "timer defaults: Pro warning run should report timeout with rc 11, got $rc"
 grep -q "deep/slow agy model (Pro/Argon)" "$TMP/out_to_pro" || { cat "$TMP/out_to_pro"; fail "timer defaults: Pro model warning missing"; }
 done
@@ -887,7 +889,7 @@ assert_agy_bare_stdin() {
 
 # Branch 1: timeout wrapper present -> assert the command line handed to the wrapper.
 : > "$TIMEOUT_ARGS_FILE"
-PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >/dev/null 2>&1 || true
+PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" --in-place agy "$P_to" "$TMP/prompt" "true" >/dev/null 2>&1 || true
 t21_argv="$(grep -m1 -- ' agy ' "$TIMEOUT_ARGS_FILE" || true)"
 assert_agy_bare_stdin "with timeout" "$t21_argv"
 
@@ -901,7 +903,7 @@ printf '%s\n' "$*" >> "$AGY_INVOKE_FILE"
 exit 0
 STUB
 chmod +x "$TMP/bin/agy"
-PATH="$TMP/bin:$TMP/no-timeout-bin" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/21b.out" 2>&1 || true
+PATH="$TMP/bin:$TMP/no-timeout-bin" bash "$CD" --in-place agy "$P_to" "$TMP/prompt" "true" >"$TMP/21b.out" 2>&1 || true
 grep -q "no timeout/gtimeout binary" "$TMP/21b.out" || fail "#21b used timeout"
 [ -s "$AGY_INVOKE_FILE" ] || fail "#21b no-timeout fallback never invoked agy — that branch is unasserted"
 assert_agy_bare_stdin "no-timeout fallback" "$(tail -n1 "$AGY_INVOKE_FILE")"
@@ -916,7 +918,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_mut" "$TMP/prompt" "true" >"$TMP/out_mut_tracked" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_mut" "$TMP/prompt" "true" >"$TMP/out_mut_tracked" 2>&1; rc=$?
 [ "$rc" -eq 13 ] || { cat "$TMP/out_mut_tracked"; fail "#53 tracked mutation marker should fail rc 13, got $rc"; }
 grep -q "mutation marker" "$TMP/out_mut_tracked" || { cat "$TMP/out_mut_tracked"; fail "#53 tracked mutation marker message missing"; }
 [ -z "$(git -C "$P_mut" status --porcelain)" ] || fail "#53 tracked mutation marker should revert non-worktree tree"
@@ -928,7 +930,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_mut_u" "$TMP/prompt" "true" >"$TMP/out_mut_untracked" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_mut_u" "$TMP/prompt" "true" >"$TMP/out_mut_untracked" 2>&1; rc=$?
 [ "$rc" -eq 13 ] || { cat "$TMP/out_mut_untracked"; fail "#53 untracked mutation marker should fail rc 13, got $rc"; }
 grep -q "mutation marker" "$TMP/out_mut_untracked" || { cat "$TMP/out_mut_untracked"; fail "#53 untracked mutation marker message missing"; }
 [ -z "$(git -C "$P_mut_u" status --porcelain)" ] || fail "#53 untracked mutation marker should clean non-worktree tree"
@@ -949,7 +951,7 @@ git -C "$wd" add permutation.txt; git -C "$wd" commit -qm worker
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_perm" "$TMP/prompt" "true" >"$TMP/out_perm" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_perm" "$TMP/prompt" "true" >"$TMP/out_perm" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_perm"; fail "#53 permutation/MUTEX non-regression (untracked) should pass, got $rc"; }
 # tracked-diff non-regression: benign permutation/MUTEX text APPENDED to a committed file (exercises the git-diff scan branch, not just the untracked scan)
 P_perm_t="$TMP/permutation_tracked_parent"; new_parent "$P_perm_t"
@@ -961,7 +963,7 @@ git -C "$wd" add tracked.txt; git -C "$wd" commit -qm worker
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_perm_t" "$TMP/prompt" "true" >"$TMP/out_perm_t" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_perm_t" "$TMP/prompt" "true" >"$TMP/out_perm_t" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_perm_t"; fail "#53 permutation/MUTEX non-regression (tracked-diff) should pass, got $rc"; }
 echo "test #53 mutation marker guard PASS"
 
@@ -986,7 +988,7 @@ git -C "$wd" add hooks/test-mutants.sh hooks/test-mutants-extra.sh; git -C "$wd"
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_ms" "$TMP/prompt" "true" >"$TMP/out_ms" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_ms" "$TMP/prompt" "true" >"$TMP/out_ms" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_ms"; fail "#236 mutants added to a mutation suite should pass, got $rc"; }
 grep -q "mutation marker" "$TMP/out_ms" && { cat "$TMP/out_ms"; fail "#236 mutation suite tripped the marker guard"; }
 P_ms2="$TMP/mut_suite_body_parent"; mut_suite_parent "$P_ms2"
@@ -999,7 +1001,7 @@ printf '%s\n' 'true || : # MUT' >> "$wd/hooks/body.sh"
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_ms2" "$TMP/prompt" "true" >"$TMP/out_ms2" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_ms2" "$TMP/prompt" "true" >"$TMP/out_ms2" 2>&1; rc=$?
 [ "$rc" -eq 13 ] || { cat "$TMP/out_ms2"; fail "#236 sentinel left in a hook body should fail rc 13, got $rc"; }
 grep -q "mutation marker.*(hooks/body.sh)" "$TMP/out_ms2" || { cat "$TMP/out_ms2"; fail "#236 failure should name hooks/body.sh"; }
 P_ms3="$TMP/mut_suite_noexempt_parent"; mut_suite_parent "$P_ms3"
@@ -1011,7 +1013,7 @@ printf '%s\n' "mutant 'new' body.sh 's/echo/true # MUT echo/'" >> "$wd/hooks/tes
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-CODING_DISPATCH_MUT_EXEMPT="" bash "$CD" codex "$P_ms3" "$TMP/prompt" "true" >"$TMP/out_ms3" 2>&1; rc=$?
+CODING_DISPATCH_MUT_EXEMPT="" bash "$CD" --in-place codex "$P_ms3" "$TMP/prompt" "true" >"$TMP/out_ms3" 2>&1; rc=$?
 [ "$rc" -eq 13 ] || { cat "$TMP/out_ms3"; fail "#236 empty exempt list should scan the suite and fail, got $rc"; }
 grep -q "mutation marker.*(hooks/test-mutants.sh)" "$TMP/out_ms3" || { cat "$TMP/out_ms3"; fail "#236 empty exempt failure should name the suite"; }
 # Exercise each guard boundary independently so a baseline run reports every regression.
@@ -1070,11 +1072,11 @@ STUB
   [ "$scenario" != diff_failure ] || expected=2
   case "$scenario" in rename|custom) expected=0 ;; esac
   if [ "$scenario" = custom ]; then
-    GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" CODING_DISPATCH_MUT_EXEMPT='suite-a* suite-b*' bash "$CD" codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
+    GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" CODING_DISPATCH_MUT_EXEMPT='suite-a* suite-b*' bash "$CD" --in-place codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
   elif [ "$scenario" = diff_failure ]; then
-    GUARD_REAL_GIT="$guard_real_git" PATH="$TMP/guard-bin:$PATH" GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" bash "$CD" codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
+    GUARD_REAL_GIT="$guard_real_git" PATH="$TMP/guard-bin:$PATH" GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" bash "$CD" --in-place codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
   elif [ "$scenario" = subdir_relative ]; then
-    GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.relative GIT_CONFIG_VALUE_0=true bash "$CD" codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
+    GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.relative GIT_CONFIG_VALUE_0=true bash "$CD" --in-place codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
   elif [[ "$scenario" = star || "$scenario" = double_star || "$scenario" = question_star || "$scenario" = slash ]]; then
     case "$scenario" in
       star) guard_glob='*' ;;
@@ -1082,9 +1084,9 @@ STUB
       question_star) guard_glob='?*' ;;
       slash) guard_glob='suites/*' ;;
     esac
-    GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" CODING_DISPATCH_MUT_EXEMPT="$guard_glob" bash "$CD" codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
+    GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" CODING_DISPATCH_MUT_EXEMPT="$guard_glob" bash "$CD" --in-place codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
   else
-    GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" bash "$CD" codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
+    GUARD_SCENARIO="$scenario" GUARD_NAME="$guard_name" bash "$CD" --in-place codex "$guard_workdir" "$TMP/prompt" true > "$TMP/out_guard_$scenario" 2>&1; rc=$?
   fi
   guard_ok=1
   [ "$rc" -eq "$expected" ] || guard_ok=0
@@ -1131,7 +1133,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_patchA" "$TMP/prompt" "false" >"$TMP/out_patchA" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_patchA" "$TMP/prompt" "false" >"$TMP/out_patchA" 2>&1; rc=$?
 [ "$rc" -eq 12 ] || { cat "$TMP/out_patchA"; fail "uncommitted patch capture should exit 12, got $rc"; }
 # The patch is stashed inside .git/ on EVERY path (invisible to `git status`, never in the
 # working tree — see coding-dispatch.sh report_fail comment).
@@ -1158,7 +1160,7 @@ git -C "$wd" commit -qm "tdd task commit"
 printf '{"status":"complete","files_written":["agent_made_this.txt"],"timestamp":"2026-01-01T00:00:00Z"}\n' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_patchB" "$TMP/prompt" "false" >"$TMP/out_patchB" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_patchB" "$TMP/prompt" "false" >"$TMP/out_patchB" 2>&1; rc=$?
 [ "$rc" -eq 1 ] || { cat "$TMP/out_patchB"; fail "#118 patch test (TDD/committed) failing gate should exit 1, got $rc"; }
 PATCH_B=$(printf '%s\n' "$(git -C "$P_patchB" rev-parse --absolute-git-dir)/coding-dispatch-fail-patches"/*.patch)
 [ ! -e "$P_patchB/.failure-patch" ] || fail "TDD/committed salvage must not leave the patch in the working tree"
@@ -1179,7 +1181,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" --keep-on-fail codex "$P_keep" "$TMP/prompt" "false" >"$TMP/out_keep" 2>&1; rc=$?
+bash "$CD" --in-place --keep-on-fail codex "$P_keep" "$TMP/prompt" "false" >"$TMP/out_keep" 2>&1; rc=$?
 [ "$rc" -eq 12 ] || { cat "$TMP/out_keep"; fail "--keep-on-fail uncommitted work should exit 12, got $rc"; }
 [ -f "$P_keep/agent_made_this.txt" ] || fail "#118 --keep-on-fail should leave the agent's file (no revert)"
 grep -q "keep-on-fail" "$TMP/out_keep" || { cat "$TMP/out_keep"; fail "#118 --keep-on-fail fail message should mention keep-on-fail"; }
@@ -1201,14 +1203,14 @@ cat > "$TMP/bin/codex" <<'STUB'
 exit 0
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_slow" "$TMP/prompt" "make test" >"$TMP/out_slow" 2>&1
+bash "$CD" --in-place codex "$P_slow" "$TMP/prompt" "make test" >"$TMP/out_slow" 2>&1
 grep -q "WARNING" "$TMP/out_slow" || { cat "$TMP/out_slow"; fail "#128a slow --build-cmd under default timeout should print a WARNING"; }
 grep -q "CODING_DISPATCH_TIMEOUT" "$TMP/out_slow" || { cat "$TMP/out_slow"; fail "#128a warning should name CODING_DISPATCH_TIMEOUT"; }
 echo "test #128a slow-gate warning fires under default timeout PASS"
 
 # (B2) the warning does NOT fire once CODING_DISPATCH_TIMEOUT is raised explicitly.
 P_slow2="$TMP/slow_gate_explicit_parent"; new_parent "$P_slow2"
-CODING_DISPATCH_TIMEOUT=30m bash "$CD" codex "$P_slow2" "$TMP/prompt" "make test" >"$TMP/out_slow2" 2>&1
+CODING_DISPATCH_TIMEOUT=30m bash "$CD" --in-place codex "$P_slow2" "$TMP/prompt" "make test" >"$TMP/out_slow2" 2>&1
 ! grep -q "WARNING" "$TMP/out_slow2" || { cat "$TMP/out_slow2"; fail "#128a warning should NOT fire when CODING_DISPATCH_TIMEOUT is explicitly set"; }
 echo "test #128a slow-gate warning suppressed when timeout explicit PASS"
 
@@ -1217,7 +1219,7 @@ echo "test #128a slow-gate warning suppressed when timeout explicit PASS"
 mkdir -p "$TMP/timeoutbin2"
 printf '#!/usr/bin/env bash\nif [ "${4:-}" = bash ]; then shift 3; exec "$@"; fi\nsleep 2\nexit 124\n' > "$TMP/timeoutbin2/timeout"; chmod +x "$TMP/timeoutbin2/timeout"
 P_rc124="$TMP/rc124_parent"; new_parent "$P_rc124"
-PATH="$TMP/timeoutbin2:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=1s bash "$CD" codex "$P_rc124" "$TMP/prompt" "true" >"$TMP/out_rc124" 2>&1; rc=$?
+PATH="$TMP/timeoutbin2:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=1s bash "$CD" --in-place codex "$P_rc124" "$TMP/prompt" "true" >"$TMP/out_rc124" 2>&1; rc=$?
 [ "$rc" -eq 11 ] || { cat "$TMP/out_rc124"; fail "#128a rc=124 should report a worker timeout, got $rc"; }
 grep -q "TIMEOUT" "$TMP/out_rc124" || { cat "$TMP/out_rc124"; fail "#128a rc=124 fail message must say TIMEOUT explicitly"; }
 grep -qi "15m\|CODING_DISPATCH_TIMEOUT" "$TMP/out_rc124" || { cat "$TMP/out_rc124"; fail "#128a TIMEOUT message should name the cap that was hit"; }
@@ -1248,32 +1250,33 @@ chmod +x "$TMP/bin/codex"
 for scenario in gate_fails gate_passes require_present require_absent require_ignored require_directory require_subdir worktree_fails no_gate; do
   P_noop_gate="$TMP/noop_$scenario"; new_parent_gitignoring_marker "$P_noop_gate"
   noop_workdir="$P_noop_gate"
-  noop_args=()
+  noop_args=(--in-place)
+  noop_slug=""
   noop_gate=true
   noop_expected=0
   case "$scenario" in
     gate_fails) noop_gate=false; noop_expected=1 ;;
-    require_present) noop_args=(--require-file tracked.txt) ;;
+    require_present) noop_args=(--in-place --require-file tracked.txt) ;;
     require_ignored)
       echo ignored.txt >> "$P_noop_gate/.gitignore"
       echo present > "$P_noop_gate/ignored.txt"
       git -C "$P_noop_gate" add .gitignore; git -C "$P_noop_gate" commit -qm ignore
-      noop_args=(--require-file ignored.txt); noop_expected=13 ;;
-    require_absent) noop_args=(--require-file missing.txt); noop_expected=13 ;;
+      noop_args=(--in-place --require-file ignored.txt); noop_expected=13 ;;
+    require_absent) noop_args=(--in-place --require-file missing.txt); noop_expected=13 ;;
     require_directory|require_subdir)
       mkdir -p "$P_noop_gate/sub"
       echo base > "$P_noop_gate/sub/nested.txt"
       git -C "$P_noop_gate" add -A; git -C "$P_noop_gate" commit -qm subdir
       if [ "$scenario" = require_directory ]; then
-        noop_args=(--require-file sub); noop_expected=13
+        noop_args=(--in-place --require-file sub); noop_expected=13
       else
-        noop_args=(--require-file sub/nested.txt); noop_workdir="$P_noop_gate/sub"
+        noop_args=(--in-place --require-file sub/nested.txt); noop_workdir="$P_noop_gate/sub"
       fi
       ;;
-    worktree_fails) noop_args=(--worktree); noop_gate=false; noop_expected=1 ;;
+    worktree_fails) noop_args=(--worktree); noop_slug=noop-gate; noop_gate=false; noop_expected=1 ;;
     no_gate) noop_gate="" ;;
   esac
-  CODING_DISPATCH_WORKTREE=noop-gate bash "$CD" ${noop_args[@]+"${noop_args[@]}"} codex "$noop_workdir" "$TMP/prompt" "$noop_gate" >"$TMP/noop_out" 2>"$TMP/noop_err"; rc=$?
+  CODING_DISPATCH_WORKTREE="$noop_slug" bash "$CD" ${noop_args[@]+"${noop_args[@]}"} codex "$noop_workdir" "$TMP/prompt" "$noop_gate" >"$TMP/noop_out" 2>"$TMP/noop_err"; rc=$?
   noop_label="noop ${scenario//_/ }"
   [ "$rc" -eq "$noop_expected" ] || { cat "$TMP/noop_out" "$TMP/noop_err"; fail "$noop_label: expected rc $noop_expected, got $rc"; }
   if [ "$noop_expected" -eq 0 ]; then
@@ -1294,7 +1297,7 @@ for scenario in gate_fails gate_passes require_present require_absent require_ig
 done
 
 mkdir -p "$TMP/cap128b"
-TMPDIR="$TMP/cap128b" bash "$CD" codex "$P_noop" "$TMP/prompt" "true" >"$TMP/out_noop" 2>&1; rc=$?
+TMPDIR="$TMP/cap128b" bash "$CD" --in-place codex "$P_noop" "$TMP/prompt" "true" >"$TMP/out_noop" 2>&1; rc=$?
 [ -z "$(find "$TMP/cap128b" -name 'coding-dispatch-cap.*')" ] || fail "#128b leaked capture dir"
 [ "$rc" -eq 0 ] || { cat "$TMP/out_noop"; fail "#128b legit no-op (gitignored marker, rc=0, valid marker) should exit 0, got $rc"; }
 grep -q "DISPATCH=ok-noop" "$TMP/out_noop" || { cat "$TMP/out_noop"; fail "#128b legit no-op should emit DISPATCH=ok-noop"; }
@@ -1303,7 +1306,7 @@ echo "test #128b DISPATCH=ok-noop on legitimate no-op PASS"
 # (C2) genuine rc=0 failure with NO marker file must still fail (not be mistaken for ok-noop).
 P_genuine="$TMP/genuine_fail_parent"; new_parent_gitignoring_marker "$P_genuine"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/bin/codex"; chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_genuine" "$TMP/prompt" "true" >"$TMP/out_genuine" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_genuine" "$TMP/prompt" "true" >"$TMP/out_genuine" 2>&1; rc=$?
 [ "$rc" -eq 10 ] || { cat "$TMP/out_genuine"; fail "#128b genuine no-marker failure should still exit 10, got $rc"; }
 grep -q "DISPATCH=fail" "$TMP/out_genuine" || { cat "$TMP/out_genuine"; fail "#128b genuine failure should emit DISPATCH=fail"; }
 ! grep -q "ok-noop" "$TMP/out_genuine" || { cat "$TMP/out_genuine"; fail "#128b genuine failure must NOT be marked ok-noop"; }
@@ -1329,7 +1332,7 @@ printf '{"status":"complete","files_written":["tdd_task.txt"],"timestamp":"2026-
 STUB
 chmod +x "$TMP/bin/codex"
 before_head="$(git -C "$P_tdd" rev-parse HEAD)"
-bash "$CD" codex "$P_tdd" "$TMP/prompt" "true" >"$TMP/out_tdd_legit" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_tdd" "$TMP/prompt" "true" >"$TMP/out_tdd_legit" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_tdd_legit"; fail "FINDING1 legit TDD commit + gitignored marker should exit 0, got $rc"; }
 after_head="$(git -C "$P_tdd" rev-parse HEAD)"
 [ "$after_head" != "$before_head" ] || fail "FINDING1 the TDD commit should still be at HEAD (must not be unwound)"
@@ -1350,7 +1353,7 @@ git -C "$wd" commit -qm "oops committed without being asked"
 STUB
 chmod +x "$TMP/bin/codex"
 before_head="$(git -C "$P_stray" rev-parse HEAD)"
-bash "$CD" codex "$P_stray" "$TMP/prompt" "true" >"$TMP/out_stray" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_stray" "$TMP/prompt" "true" >"$TMP/out_stray" 2>&1; rc=$?
 [ "$rc" -eq 10 ] || { cat "$TMP/out_stray"; fail "worker commit without a marker must be unfinished, got rc=$rc"; }
 [ "$(git -C "$P_stray" rev-parse HEAD)" != "$before_head" ] || fail "worker commit without a marker must remain past BASE"
 grep -q "no completion marker" "$TMP/out_stray" || { cat "$TMP/out_stray"; fail "missing marker must be reported"; }
@@ -1423,12 +1426,12 @@ echo "test FINDING4 --worktree + ok-noop keeps named worktree PASS"
 # ============================ FINDING 5: slow-gate heuristic negative cases must NOT warn ============================
 P_slowneg1="$TMP/slow_gate_neg1_parent"; new_parent "$P_slowneg1"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TMP/bin/codex"; chmod +x "$TMP/bin/codex"
-bash "$CD" codex "$P_slowneg1" "$TMP/prompt" "go test ./... -run Foo" >"$TMP/out_slowneg1" 2>&1
+bash "$CD" --in-place codex "$P_slowneg1" "$TMP/prompt" "go test ./... -run Foo" >"$TMP/out_slowneg1" 2>&1
 ! grep -q "WARNING" "$TMP/out_slowneg1" || { cat "$TMP/out_slowneg1"; fail "FINDING5 'go test ./... -run Foo' must NOT trigger the slow-gate warning"; }
 echo "test FINDING5 'go test ./... -run Foo' does not warn PASS"
 
 P_slowneg2="$TMP/slow_gate_neg2_parent"; new_parent "$P_slowneg2"
-bash "$CD" codex "$P_slowneg2" "$TMP/prompt" "pytest tests/x.py::test_y" >"$TMP/out_slowneg2" 2>&1
+bash "$CD" --in-place codex "$P_slowneg2" "$TMP/prompt" "pytest tests/x.py::test_y" >"$TMP/out_slowneg2" 2>&1
 ! grep -q "WARNING" "$TMP/out_slowneg2" || { cat "$TMP/out_slowneg2"; fail "FINDING5 'pytest tests/x.py::test_y' must NOT trigger the slow-gate warning"; }
 echo "test FINDING5 'pytest tests/x.py::test_y' does not warn PASS"
 
@@ -1458,7 +1461,7 @@ chmod +x "$TMP/bin/codex"
 P_adv1="$TMP/gate_adv1_parent"; new_parent "$P_adv1"
 printf 'lint:\n\techo linting\n' > "$P_adv1/Makefile"
 git -C "$P_adv1" add Makefile; git -C "$P_adv1" commit -qm "add Makefile"
-bash "$CD" codex "$P_adv1" "$TMP/prompt" "ruff check ." >"$TMP/out_adv1" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_adv1" "$TMP/prompt" "ruff check ." >"$TMP/out_adv1" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || fail "gate advisory test 1 should exit 0, got $rc"
 grep -q "gate-target" "$TMP/out_adv1" || { cat "$TMP/out_adv1"; fail "Test 1: should contain gate-target token"; }
 grep -q "lint" "$TMP/out_adv1" || { cat "$TMP/out_adv1"; fail "Test 1: warning should name lint"; }
@@ -1470,10 +1473,10 @@ echo "test gate advisory 1 (warning printed once for skipped lint target) PASS"
 P_adv2_with="$TMP/gate_adv2_with"; new_parent "$P_adv2_with"
 printf 'lint:\n\techo linting\n' > "$P_adv2_with/Makefile"
 git -C "$P_adv2_with" add Makefile; git -C "$P_adv2_with" commit -qm "add Makefile"
-bash "$CD" codex "$P_adv2_with" "$TMP/prompt" "false" >"$TMP/out_adv2_with" 2>&1; rc_with=$?
+bash "$CD" --in-place codex "$P_adv2_with" "$TMP/prompt" "false" >"$TMP/out_adv2_with" 2>&1; rc_with=$?
 
 P_adv2_without="$TMP/gate_adv2_without"; new_parent "$P_adv2_without"
-bash "$CD" codex "$P_adv2_without" "$TMP/prompt" "false" >"$TMP/out_adv2_without" 2>&1; rc_without=$?
+bash "$CD" --in-place codex "$P_adv2_without" "$TMP/prompt" "false" >"$TMP/out_adv2_without" 2>&1; rc_without=$?
 
 # The comparison only means anything if the advisory actually fired in the "with"
 # arm. Without this assertion the test passes identically whether or not the
@@ -1487,13 +1490,13 @@ echo "test gate advisory 2 (exit status unchanged) PASS"
 P_adv3="$TMP/gate_adv3_parent"; new_parent "$P_adv3"
 printf 'lint:\n\techo linting\n' > "$P_adv3/Makefile"
 git -C "$P_adv3" add Makefile; git -C "$P_adv3" commit -qm "add Makefile"
-bash "$CD" codex "$P_adv3" "$TMP/prompt" "make lint" >"$TMP/out_adv3" 2>&1
+bash "$CD" --in-place codex "$P_adv3" "$TMP/prompt" "make lint" >"$TMP/out_adv3" 2>&1
 ! grep -q "gate-target" "$TMP/out_adv3" || { cat "$TMP/out_adv3"; fail "Test 3: build-cmd 'make lint' must be silent"; }
 echo "test gate advisory 3 (build-cmd 'make lint' is silent) PASS"
 
 # Test 4: No makefile in the workdir -> silent
 P_adv4="$TMP/gate_adv4_parent"; new_parent "$P_adv4"
-bash "$CD" codex "$P_adv4" "$TMP/prompt" "ruff check ." >"$TMP/out_adv4" 2>&1
+bash "$CD" --in-place codex "$P_adv4" "$TMP/prompt" "ruff check ." >"$TMP/out_adv4" 2>&1
 ! grep -q "gate-target" "$TMP/out_adv4" || { cat "$TMP/out_adv4"; fail "Test 4: no makefile must be silent"; }
 echo "test gate advisory 4 (no makefile is silent) PASS"
 
@@ -1501,7 +1504,7 @@ echo "test gate advisory 4 (no makefile is silent) PASS"
 P_adv5="$TMP/gate_adv5_parent"; new_parent "$P_adv5"
 printf 'install:\n\techo install\nfmt:\n\techo fmt\n' > "$P_adv5/Makefile"
 git -C "$P_adv5" add Makefile; git -C "$P_adv5" commit -qm "add Makefile"
-bash "$CD" codex "$P_adv5" "$TMP/prompt" "ruff check ." >"$TMP/out_adv5" 2>&1
+bash "$CD" --in-place codex "$P_adv5" "$TMP/prompt" "ruff check ." >"$TMP/out_adv5" 2>&1
 ! grep -q "gate-target" "$TMP/out_adv5" || { cat "$TMP/out_adv5"; fail "Test 5: makefile with non-gate targets must be silent"; }
 echo "test gate advisory 5 (non-gate targets is silent) PASS"
 
@@ -1509,7 +1512,7 @@ echo "test gate advisory 5 (non-gate targets is silent) PASS"
 P_adv6="$TMP/gate_adv6_parent"; new_parent "$P_adv6"
 printf 'LINT := ruff\n' > "$P_adv6/Makefile"
 git -C "$P_adv6" add Makefile; git -C "$P_adv6" commit -qm "add Makefile"
-bash "$CD" codex "$P_adv6" "$TMP/prompt" "ruff check ." >"$TMP/out_adv6" 2>&1
+bash "$CD" --in-place codex "$P_adv6" "$TMP/prompt" "ruff check ." >"$TMP/out_adv6" 2>&1
 ! grep -q "gate-target" "$TMP/out_adv6" || { cat "$TMP/out_adv6"; fail "Test 6: variable assignment must not be parsed as a target"; }
 echo "test gate advisory 6 (variable assignment trap is silent) PASS"
 
@@ -1517,7 +1520,7 @@ echo "test gate advisory 6 (variable assignment trap is silent) PASS"
 P_adv7="$TMP/gate_adv7_parent"; new_parent "$P_adv7"
 printf 'lint:\n\techo linting\npr-ready:\n\techo pr-ready\n' > "$P_adv7/Makefile"
 git -C "$P_adv7" add Makefile; git -C "$P_adv7" commit -qm "add Makefile"
-bash "$CD" codex "$P_adv7" "$TMP/prompt" "ruff check ." >"$TMP/out_adv7" 2>&1
+bash "$CD" --in-place codex "$P_adv7" "$TMP/prompt" "ruff check ." >"$TMP/out_adv7" 2>&1
 grep -q "pr-ready lint" "$TMP/out_adv7" || { cat "$TMP/out_adv7"; fail "Test 7: targets must be listed in priority order 'pr-ready lint'"; }
 echo "test gate advisory 7 (priority order) PASS"
 
@@ -1525,10 +1528,10 @@ echo "test gate advisory 7 (priority order) PASS"
 P_adv8="$TMP/gate_adv8_parent"; new_parent "$P_adv8"
 printf 'lint:\n\techo linting\n' > "$P_adv8/Makefile"
 git -C "$P_adv8" add Makefile; git -C "$P_adv8" commit -qm "add Makefile"
-bash "$CD" codex "$P_adv8" "$TMP/prompt" "ruff check ." >"$TMP/out_adv8_1" 2>&1
+bash "$CD" --in-place codex "$P_adv8" "$TMP/prompt" "ruff check ." >"$TMP/out_adv8_1" 2>&1
 grep -q "gate-target" "$TMP/out_adv8_1" || { cat "$TMP/out_adv8_1"; fail "Test 8: first dispatch must warn"; }
 git -C "$P_adv8" reset --hard HEAD -q && git -C "$P_adv8" clean -fdq
-bash "$CD" codex "$P_adv8" "$TMP/prompt" "ruff check ." >"$TMP/out_adv8_2" 2>&1
+bash "$CD" --in-place codex "$P_adv8" "$TMP/prompt" "ruff check ." >"$TMP/out_adv8_2" 2>&1
 ! grep -q "gate-target" "$TMP/out_adv8_2" || { cat "$TMP/out_adv8_2"; fail "Test 8: second consecutive dispatch must be silent"; }
 echo "test gate advisory 8 (deduplication on consecutive runs) PASS"
 
@@ -1536,10 +1539,10 @@ echo "test gate advisory 8 (deduplication on consecutive runs) PASS"
 P_adv9="$TMP/gate_adv9_parent"; new_parent "$P_adv9"
 printf 'lint:\n\techo linting\n' > "$P_adv9/Makefile"
 git -C "$P_adv9" add Makefile; git -C "$P_adv9" commit -qm "add Makefile"
-bash "$CD" codex "$P_adv9" "$TMP/prompt" "ruff check ." >"$TMP/out_adv9_1" 2>&1
+bash "$CD" --in-place codex "$P_adv9" "$TMP/prompt" "ruff check ." >"$TMP/out_adv9_1" 2>&1
 grep -q "gate-target" "$TMP/out_adv9_1" || { cat "$TMP/out_adv9_1"; fail "Test 9: first dispatch must warn"; }
 git -C "$P_adv9" reset --hard HEAD -q && git -C "$P_adv9" clean -fdq
-bash "$CD" codex "$P_adv9" "$TMP/prompt" "pytest" >"$TMP/out_adv9_2" 2>&1
+bash "$CD" --in-place codex "$P_adv9" "$TMP/prompt" "pytest" >"$TMP/out_adv9_2" 2>&1
 grep -q "gate-target" "$TMP/out_adv9_2" || { cat "$TMP/out_adv9_2"; fail "Test 9: second dispatch with different command must warn again"; }
 echo "test gate advisory 9 (different build-cmd re-warns) PASS"
 
@@ -1547,10 +1550,10 @@ echo "test gate advisory 9 (different build-cmd re-warns) PASS"
 P_adv10="$TMP/gate_adv10_parent"; new_parent "$P_adv10"
 printf 'lint:\n\techo linting\n' > "$P_adv10/Makefile"
 git -C "$P_adv10" add Makefile; git -C "$P_adv10" commit -qm "add Makefile"
-DISPATCH_GATE_ADVISORY_TTL_SECS=0 bash "$CD" codex "$P_adv10" "$TMP/prompt" "ruff check ." >"$TMP/out_adv10_1" 2>&1
+DISPATCH_GATE_ADVISORY_TTL_SECS=0 bash "$CD" --in-place codex "$P_adv10" "$TMP/prompt" "ruff check ." >"$TMP/out_adv10_1" 2>&1
 grep -q "gate-target" "$TMP/out_adv10_1" || { cat "$TMP/out_adv10_1"; fail "Test 10: first dispatch must warn"; }
 git -C "$P_adv10" reset --hard HEAD -q && git -C "$P_adv10" clean -fdq
-DISPATCH_GATE_ADVISORY_TTL_SECS=0 bash "$CD" codex "$P_adv10" "$TMP/prompt" "ruff check ." >"$TMP/out_adv10_2" 2>&1
+DISPATCH_GATE_ADVISORY_TTL_SECS=0 bash "$CD" --in-place codex "$P_adv10" "$TMP/prompt" "ruff check ." >"$TMP/out_adv10_2" 2>&1
 grep -q "gate-target" "$TMP/out_adv10_2" || { cat "$TMP/out_adv10_2"; fail "Test 10: second dispatch with TTL=0 must warn again"; }
 echo "test gate advisory 10 (TTL=0 disables suppression) PASS"
 
@@ -1558,7 +1561,7 @@ echo "test gate advisory 10 (TTL=0 disables suppression) PASS"
 P_adv11="$TMP/gate_adv11_parent"; new_parent "$P_adv11"
 printf 'lint:\n\techo linting\n' > "$P_adv11/Makefile"
 git -C "$P_adv11" add Makefile; git -C "$P_adv11" commit -qm "add Makefile"
-bash "$CD" codex "$P_adv11" "$TMP/prompt" "ruff check ." >"$TMP/out_adv11_stdout" 2>"$TMP/out_adv11_stderr"
+bash "$CD" --in-place codex "$P_adv11" "$TMP/prompt" "ruff check ." >"$TMP/out_adv11_stdout" 2>"$TMP/out_adv11_stderr"
 ! grep -q "gate-target" "$TMP/out_adv11_stdout" || fail "Test 11: warning must not go to stdout"
 grep -q "gate-target" "$TMP/out_adv11_stderr" || fail "Test 11: warning must go to stderr"
 echo "test gate advisory 11 (warning goes to stderr) PASS"
@@ -1569,7 +1572,7 @@ P_adv169_1="$TMP/gate_adv169_1_parent"; new_parent "$P_adv169_1"
 mkdir -p "$P_adv169_1/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$P_adv169_1/bin/run-tests.sh"
 git -C "$P_adv169_1" add bin/run-tests.sh; git -C "$P_adv169_1" commit -qm "add runner"
-bash "$CD" codex "$P_adv169_1" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_1" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_adv169_1" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_1" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_adv169_1"; fail "Issue 169 Test 1: should exit 0, got $rc"; }
 grep -q "gate-target" "$TMP/out_adv169_1" || { cat "$TMP/out_adv169_1"; fail "Issue 169 Test 1: should contain gate-target token"; }
 grep -q "bin/run-tests.sh" "$TMP/out_adv169_1" || { cat "$TMP/out_adv169_1"; fail "Issue 169 Test 1: warning should name bin/run-tests.sh"; }
@@ -1582,10 +1585,10 @@ P_adv169_2_with="$TMP/gate_adv169_2_with"; new_parent "$P_adv169_2_with"
 mkdir -p "$P_adv169_2_with/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$P_adv169_2_with/bin/run-tests.sh"
 git -C "$P_adv169_2_with" add bin/run-tests.sh; git -C "$P_adv169_2_with" commit -qm "add runner"
-bash "$CD" codex "$P_adv169_2_with" "$TMP/prompt" "false" >"$TMP/out_adv169_2_with" 2>&1; rc_with=$?
+bash "$CD" --in-place codex "$P_adv169_2_with" "$TMP/prompt" "false" >"$TMP/out_adv169_2_with" 2>&1; rc_with=$?
 
 P_adv169_2_without="$TMP/gate_adv169_2_without"; new_parent "$P_adv169_2_without"
-bash "$CD" codex "$P_adv169_2_without" "$TMP/prompt" "false" >"$TMP/out_adv169_2_without" 2>&1; rc_without=$?
+bash "$CD" --in-place codex "$P_adv169_2_without" "$TMP/prompt" "false" >"$TMP/out_adv169_2_without" 2>&1; rc_without=$?
 
 grep -q "gate-target" "$TMP/out_adv169_2_with" || { cat "$TMP/out_adv169_2_with"; fail "Issue 169 Test 2: the 'with runner' arm must actually emit the advisory, or the exit-status comparison proves nothing"; }
 ! grep -q "gate-target" "$TMP/out_adv169_2_without" || { cat "$TMP/out_adv169_2_without"; fail "Issue 169 Test 2: the 'without runner' arm must not emit the advisory"; }
@@ -1597,14 +1600,14 @@ P_adv169_3="$TMP/gate_adv169_3_parent"; new_parent "$P_adv169_3"
 mkdir -p "$P_adv169_3/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$P_adv169_3/bin/run-tests.sh"
 git -C "$P_adv169_3" add bin/run-tests.sh; git -C "$P_adv169_3" commit -qm "add runner"
-bash "$CD" codex "$P_adv169_3" "$TMP/prompt" "bash bin/run-tests.sh" >"$TMP/out_adv169_3" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_adv169_3" "$TMP/prompt" "bash bin/run-tests.sh" >"$TMP/out_adv169_3" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_adv169_3"; fail "full runner build command should exit 0, got $rc"; }
 ! grep -q "gate-target" "$TMP/out_adv169_3" || { cat "$TMP/out_adv169_3"; fail "Issue 169 Test 3: build-cmd referencing run-tests.sh must be silent"; }
 echo "test issue 169 gate advisory 3 (build-cmd references runner is silent) PASS"
 
 # Test 4: No makefile and no runner -> silent
 P_adv169_4="$TMP/gate_adv169_4_parent"; new_parent "$P_adv169_4"
-bash "$CD" codex "$P_adv169_4" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_4" 2>&1
+bash "$CD" --in-place codex "$P_adv169_4" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_4" 2>&1
 ! grep -q "gate-target" "$TMP/out_adv169_4" || { cat "$TMP/out_adv169_4"; fail "Issue 169 Test 4: no makefile and no runner must be silent"; }
 echo "test issue 169 gate advisory 4 (no makefile and no runner is silent) PASS"
 
@@ -1614,7 +1617,7 @@ mkdir -p "$P_adv169_5/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$P_adv169_5/bin/run-tests.sh"
 git -C "$P_adv169_5" add bin/run-tests.sh; git -C "$P_adv169_5" commit -qm "add runner"
 [ ! -f "$P_adv169_5/Makefile" ] || fail "Issue 169 Test 5 fixture must not have a Makefile"
-bash "$CD" codex "$P_adv169_5" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_5" 2>&1
+bash "$CD" --in-place codex "$P_adv169_5" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_5" 2>&1
 grep -q "gate-target" "$TMP/out_adv169_5" || { cat "$TMP/out_adv169_5"; fail "Issue 169 Test 5: runner-only repo must warn"; }
 grep -q "bin/run-tests.sh" "$TMP/out_adv169_5" || { cat "$TMP/out_adv169_5"; fail "Issue 169 Test 5: warning should name bin/run-tests.sh"; }
 echo "test issue 169 gate advisory 5 (runner-only repo warns) PASS"
@@ -1625,7 +1628,7 @@ mkdir -p "$P_adv169_6/bin"
 printf 'lint:\n\techo linting\n' > "$P_adv169_6/Makefile"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$P_adv169_6/bin/run-tests.sh"
 git -C "$P_adv169_6" add Makefile bin/run-tests.sh; git -C "$P_adv169_6" commit -qm "add gates"
-bash "$CD" codex "$P_adv169_6" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_6" 2>&1
+bash "$CD" --in-place codex "$P_adv169_6" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_6" 2>&1
 grep -q "gate-target" "$TMP/out_adv169_6" || { cat "$TMP/out_adv169_6"; fail "Issue 169 Test 6: combined skipped gates must warn"; }
 grep -q "lint bin/run-tests.sh" "$TMP/out_adv169_6" || { cat "$TMP/out_adv169_6"; fail "Issue 169 Test 6: warning should name lint and bin/run-tests.sh in one advisory"; }
 occurrences=$(grep -c "gate-target" "$TMP/out_adv169_6")
@@ -1637,10 +1640,10 @@ P_adv169_7="$TMP/gate_adv169_7_parent"; new_parent "$P_adv169_7"
 mkdir -p "$P_adv169_7/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$P_adv169_7/bin/run-tests.sh"
 git -C "$P_adv169_7" add bin/run-tests.sh; git -C "$P_adv169_7" commit -qm "add runner"
-bash "$CD" codex "$P_adv169_7" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_7_1" 2>&1
+bash "$CD" --in-place codex "$P_adv169_7" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_7_1" 2>&1
 grep -q "gate-target" "$TMP/out_adv169_7_1" || { cat "$TMP/out_adv169_7_1"; fail "Issue 169 Test 7: first runner-only dispatch must warn"; }
 git -C "$P_adv169_7" reset --hard HEAD -q && git -C "$P_adv169_7" clean -fdq
-bash "$CD" codex "$P_adv169_7" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_7_2" 2>&1
+bash "$CD" --in-place codex "$P_adv169_7" "$TMP/prompt" "ruff check ." >"$TMP/out_adv169_7_2" 2>&1
 ! grep -q "gate-target" "$TMP/out_adv169_7_2" || { cat "$TMP/out_adv169_7_2"; fail "Issue 169 Test 7: second identical runner-only dispatch within TTL must be silent"; }
 echo "test issue 169 gate advisory 7 (runner-only deduplication) PASS"
 
@@ -1672,7 +1675,7 @@ STUB
 chmod +x "$TMP/wave5-tools/codex"
 for cmd in 'bash bin/run-tests.sh --only x' 'bash bin/run-tests.sh --changed' 'bash plugin/bin/run-tests.sh --only x' 'bash bin/run-tests.sh "--only" x' "bash bin/run-tests.sh '--changed'"; do
  rc=0
- bash "$CD" codex "$repo" "$TMP/prompt" "$cmd" > "$TMP/scoped-out" 2>&1 || rc=$?
+ bash "$CD" --in-place codex "$repo" "$TMP/prompt" "$cmd" > "$TMP/scoped-out" 2>&1 || rc=$?
  [ "$rc" = 2 ] || fail "W5 refusal: $cmd (rc=$rc)"
  grep -qFx "DISPATCH=error: --build-cmd runs a partial gate (this runner's --only/--changed exit 4 even when the selected suites pass); use the full runner as the build gate" "$TMP/scoped-out" || { cat "$TMP/scoped-out"; fail "W5 refusal output: $cmd"; }
  [ ! -e "$CD_TEST_AGENT_MARKER" ] || fail "W5 refusal launched agent: $cmd"
@@ -1681,14 +1684,14 @@ done
 for tool in npm pytest tee; do printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n' > "$TMP/wave5-tools/$tool"; chmod +x "$TMP/wave5-tools/$tool"; done
 for cmd in 'bash bin/run-tests.sh && npm ci --only=production' 'bash bin/run-tests.sh && pytest --only-rerun Flaky' 'bash bin/run-tests.sh -j 4 2>&1 | tee --changed' 'bash bin/run-tests.sh; npm ci --only=production' 'bash bin/run-tests.sh || pytest --only-rerun x' 'bash bin/run-tests.sh || npm ci --only=production' 'bash bin/run-tests.sh # --only x' 'bash scripts/test.sh --changed' 'bash scripts/test.sh "--only" x' 'bash bin/run-tests.sh --timeout 600' 'bash bin/run-tests.sh --only-rerun Flaky'; do
  rc=0
- bash "$CD" codex "$repo" "$TMP/prompt" "$cmd" > "$TMP/scoped-out" 2>&1 || rc=$?
+ bash "$CD" --in-place codex "$repo" "$TMP/prompt" "$cmd" > "$TMP/scoped-out" 2>&1 || rc=$?
  [ "$rc" = 0 ] || { cat "$TMP/scoped-out"; fail "W5 acceptance: $cmd (rc=$rc)"; }
  [ -e "$CD_TEST_AGENT_MARKER" ] || fail "W5 acceptance never launched agent: $cmd"
  git -C "$repo" add .
  git -C "$repo" commit -qm 'record fixture work' || :
  if [[ "$cmd" = 'bash scripts/test.sh '* ]]; then
   grep -qF "gate-target advisory: --build-cmd '$cmd' may run a partial gate via scripts/test.sh" "$TMP/scoped-out" || fail 'W5 non-signature advisory'
-  bash "$CD" codex "$repo" "$TMP/prompt" "$cmd" > "$TMP/scoped-repeat" 2>&1
+  bash "$CD" --in-place codex "$repo" "$TMP/prompt" "$cmd" > "$TMP/scoped-repeat" 2>&1
   if grep -q 'may run a partial gate' "$TMP/scoped-repeat"; then fail 'W5 advisory TTL'; fi
   git -C "$repo" add .
   git -C "$repo" commit -qm 'record repeat work' || :
@@ -1710,7 +1713,7 @@ mkdir -p "$P_adv169_8/bin"
 printf '#!/usr/bin/env bash\n# agent-dispatch-run-tests: partial runs exit 4\nexit 4\n' > "$P_adv169_8/bin/run-tests.sh"
 git -C "$P_adv169_8" add bin/run-tests.sh; git -C "$P_adv169_8" commit -qm "add runner"
 export CD_TEST_AGENT_MARKER="$TMP/partial-agent-8"
-bash "$CD" codex "$P_adv169_8" "$TMP/prompt" "bash bin/run-tests.sh --only test-a.sh" >"$TMP/out_adv169_8" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_adv169_8" "$TMP/prompt" "bash bin/run-tests.sh --only test-a.sh" >"$TMP/out_adv169_8" 2>&1; rc=$?
 [ "$rc" -eq 2 ] || { cat "$TMP/out_adv169_8"; fail "Issue 169 Test 8: should exit 2, got $rc"; }
 check_partial_refusal "$TMP/out_adv169_8" || { cat "$TMP/out_adv169_8"; fail "Issue 169 Test 8: --only test-a.sh refusal should explain the partial-gate exit contract"; }
 [ ! -e "$CD_TEST_AGENT_MARKER" ] || fail "partial gate launched agent"
@@ -1723,7 +1726,7 @@ mkdir -p "$P_adv169_9/bin"
 printf '#!/usr/bin/env bash\n# agent-dispatch-run-tests: partial runs exit 4\nexit 4\n' > "$P_adv169_9/bin/run-tests.sh"
 git -C "$P_adv169_9" add bin/run-tests.sh; git -C "$P_adv169_9" commit -qm "add runner"
 export CD_TEST_AGENT_MARKER="$TMP/partial-agent-9"
-bash "$CD" codex "$P_adv169_9" "$TMP/prompt" "bash bin/run-tests.sh --changed" >"$TMP/out_adv169_9" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_adv169_9" "$TMP/prompt" "bash bin/run-tests.sh --changed" >"$TMP/out_adv169_9" 2>&1; rc=$?
 [ "$rc" -eq 2 ] || { cat "$TMP/out_adv169_9"; fail "Issue 169 Test 9: should exit 2, got $rc"; }
 check_partial_refusal "$TMP/out_adv169_9" || { cat "$TMP/out_adv169_9"; fail "Issue 169 Test 9: --changed refusal should explain the partial-gate exit contract"; }
 [ ! -e "$CD_TEST_AGENT_MARKER" ] || fail "partial gate launched agent"
@@ -1745,7 +1748,7 @@ git -C "$P_adv169_both" add Makefile bin/run-tests.sh
 git -C "$P_adv169_both" commit -qm "add gates"
 export CD_TEST_AGENT_MARKER="$TMP/partial-agent-both"
 rc=0
-bash "$CD" codex "$P_adv169_both" "$TMP/prompt" "bash bin/run-tests.sh --only test-a.sh" > "$TMP/out_adv169_both" 2>&1 || rc=$?
+bash "$CD" --in-place codex "$P_adv169_both" "$TMP/prompt" "bash bin/run-tests.sh --only test-a.sh" > "$TMP/out_adv169_both" 2>&1 || rc=$?
 [ "$rc" -eq 2 ] || fail "combined partial gate must exit 2"
 check_partial_refusal "$TMP/out_adv169_both" || fail "combined partial gate needs refusal message"
 [ ! -e "$CD_TEST_AGENT_MARKER" ] || fail "combined partial gate launched agent"
@@ -1764,7 +1767,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$repo/plugin/bin/run-tests.sh"
 printf 'test:\n\t@true\n' > "$repo/Makefile"
 git -C "$repo" add .
 git -C "$repo" commit -qm fixture
-bash "$CD" codex "$repo" "$TMP/prompt" 'make test' > "$TMP/out_nested_gate" 2>&1
+bash "$CD" --in-place codex "$repo" "$TMP/prompt" 'make test' > "$TMP/out_nested_gate" 2>&1
 if grep -q gate-target "$TMP/out_nested_gate"; then fail 'nested plugin runner must not trigger gate-target advisory'; fi
 ) || fail 'nested gate fixture failed'
 echo 'test nested plugin runner advisory PASS'
@@ -1782,7 +1785,7 @@ RUFF
 chmod +x "$P_venv180/.venv/bin/ruff"
 git -C "$P_venv180" add -A; git -C "$P_venv180" commit -qm "add venv ruff shim"
 
-bash "$CD" codex "$P_venv180" "$TMP/prompt" "ruff --version" >"$TMP/out_venv180" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_venv180" "$TMP/prompt" "ruff --version" >"$TMP/out_venv180" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_venv180"; fail "180: build-cmd 'ruff --version' against the workdir venv shim should exit 0, got $rc"; }
 grep -qF "gate-env: " "$TMP/out_venv180" || { cat "$TMP/out_venv180"; fail "180: gate-env disclosure line is missing"; }
 grep -qF "ruff=$P_venv180/.venv/bin/ruff ruff 0.15.16-fixture" "$TMP/out_venv180" || { cat "$TMP/out_venv180"; fail "180: gate-env line did not name the workdir venv ruff shim with its version"; }
@@ -1790,7 +1793,7 @@ echo "test 180 (venv-pinned gate resolves + discloses the workdir ruff) PASS"
 
 # --no-venv opts back out: the gate must NOT resolve to the workdir venv shim.
 git -C "$P_venv180" reset --hard -q HEAD; git -C "$P_venv180" clean -fdq
-bash "$CD" --no-venv codex "$P_venv180" "$TMP/prompt" 'p="$(command -v ruff || true)"; printf "ruff_path=%s" "$p"' >"$TMP/out_venv180_noflag" 2>&1; rc=$?
+bash "$CD" --in-place --no-venv codex "$P_venv180" "$TMP/prompt" 'p="$(command -v ruff || true)"; printf "ruff_path=%s" "$p"' >"$TMP/out_venv180_noflag" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_venv180_noflag"; fail "180: --no-venv build-cmd should exit 0, got $rc"; }
 grep -qF "ruff_path=$P_venv180/.venv/bin/ruff" "$TMP/out_venv180_noflag" && { cat "$TMP/out_venv180_noflag"; fail "180: --no-venv should not resolve ruff via the workdir venv"; }
 echo "test 180 (--no-venv restores the inherited PATH) PASS"
@@ -1808,7 +1811,7 @@ printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 BUILD_RAN="$TMP/gate_order.build_ran"; rm -f "$BUILD_RAN"
-bash "$CD" --allow-path "allowed_only.txt" codex "$P_order" "$TMP/prompt" "touch $BUILD_RAN" >"$TMP/out_order" 2>&1; rc=$?
+bash "$CD" --in-place --allow-path "allowed_only.txt" codex "$P_order" "$TMP/prompt" "touch $BUILD_RAN" >"$TMP/out_order" 2>&1; rc=$?
 [ "$rc" -eq 13 ] || { cat "$TMP/out_order"; fail "gate order: out-of-scope change should exit 13, got $rc"; }
 grep -q "scope gate: out-of-scope file changed: not_allowed.txt" "$TMP/out_order" || { cat "$TMP/out_order"; fail "gate order: scope-gate message missing/changed"; }
 [ ! -e "$BUILD_RAN" ] || { cat "$TMP/out_order"; fail "gate order: the build gate EXECUTED before the scope gate refused the change"; }
@@ -1825,7 +1828,7 @@ printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 BUILD_RAN2="$TMP/gate_order2.build_ran"; rm -f "$BUILD_RAN2"
-bash "$CD" --allow-path "allowed_only.txt" codex "$P_order2" "$TMP/prompt" "touch $BUILD_RAN2; false" >"$TMP/out_order2" 2>&1; rc=$?
+bash "$CD" --in-place --allow-path "allowed_only.txt" codex "$P_order2" "$TMP/prompt" "touch $BUILD_RAN2; false" >"$TMP/out_order2" 2>&1; rc=$?
 [ "$rc" -eq 1 ] || { cat "$TMP/out_order2"; fail "gate order: in-scope change with a failing build should exit 1, got $rc"; }
 [ -e "$BUILD_RAN2" ] || { cat "$TMP/out_order2"; fail "gate order: an in-scope change must still reach the build gate"; }
 grep -q "build/vet failed" "$TMP/out_order2" || { cat "$TMP/out_order2"; fail "gate order: build-failure message missing/changed"; }
@@ -1843,7 +1846,7 @@ echo "keep me" > "$wd/agent_made_this.txt"
 printf '{"status":"complete","files_written":["agent_made_this.txt"],"timestamp":"2026-01-01T00:00:00Z"}\n' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
-bash "$CD" --keep-on-fail codex "$P_art" "$TMP/prompt" "false" >"$TMP/out_art" 2>&1; rc=$?
+bash "$CD" --in-place --keep-on-fail codex "$P_art" "$TMP/prompt" "false" >"$TMP/out_art" 2>&1; rc=$?
 [ "$rc" -eq 12 ] || { cat "$TMP/out_art"; fail "fail artifacts: uncommitted kept work should exit 12, got $rc"; }
 [ -f "$P_art/agent_made_this.txt" ] || fail "fail artifacts: --keep-on-fail must still leave the agent's file"
 [ ! -e "$P_art/.failure-patch" ] || fail "fail artifacts: the patch must not be written into the working tree"
@@ -1859,7 +1862,7 @@ echo "test fail artifacts (patch + marker stay out of the consumer's tree) PASS"
 
 # The same holds after a plain revert: the tree is byte-clean and the patch is under .git/.
 P_art2="$TMP/fail_artifacts_revert_parent"; new_parent "$P_art2"
-bash "$CD" codex "$P_art2" "$TMP/prompt" "false" >"$TMP/out_art2" 2>&1; rc=$?
+bash "$CD" --in-place codex "$P_art2" "$TMP/prompt" "false" >"$TMP/out_art2" 2>&1; rc=$?
 [ "$rc" -eq 12 ] || { cat "$TMP/out_art2"; fail "fail artifacts (revert): uncommitted work should exit 12, got $rc"; }
 [ -z "$(git -C "$P_art2" status --porcelain)" ] || fail "fail artifacts (revert): tree should be byte-clean, got: $(git -C "$P_art2" status --porcelain)"
 [ -s "$(printf '%s\n' "$(git -C "$P_art2" rev-parse --absolute-git-dir)/coding-dispatch-fail-patches"/*.patch)" ] || fail "fail artifacts (revert): patch missing under the git dir"
@@ -1884,7 +1887,7 @@ git add agent_made_this.txt; git commit -qm worker
 printf '{"status":"complete","files_written":["agent_made_this.txt"],"timestamp":"2026-01-01T00:00:00Z"}\n' > _coding-result.json
 STUB
 chmod +x "$TMP/bin/agy"
-PATH="$TMP/bin:/usr/bin:/bin" CODING_DISPATCH_TIMEOUT=0 bash "$CD" agy "$P_185" "$TMP/prompt" "true" >"$TMP/out_185" 2>&1; rc=$?
+PATH="$TMP/bin:/usr/bin:/bin" CODING_DISPATCH_TIMEOUT=0 bash "$CD" --in-place agy "$P_185" "$TMP/prompt" "true" >"$TMP/out_185" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_185"; fail "#185 agy dispatch should succeed, got rc $rc"; }
 grep -qFx "If you authored both the fix and the tests that verify it, say so explicitly and name the mutation that should catch a regression in the changed code." "$AGY_BRIEF_CAPTURE" \
   || fail "#185 generated agy brief lacks the author-wrote-both declaration"
@@ -1948,7 +1951,7 @@ case "$CASE234" in
 esac
 STUB
   chmod +x "$TMP/bin/codex"
-  extra234=(); [ "$case234" != a-wt ] || extra234=(--worktree)
+  extra234=(--in-place); [ "$case234" != a-wt ] || extra234=(--worktree)
   path234="$TMP/bin:$PATH"
   if [ "$case234" = f ]; then
     mkdir -p "$TMP/timeout234"
@@ -1995,7 +1998,7 @@ echo $$ > "$PID234"
 sleep 30
 STUB
 chmod +x "$TMP/bin/codex"
-TMPDIR="$TMP/cap234g" PID234="$TMP/pid234g" bash "$CD" codex "$p234" "$TMP/prompt" true > "$TMP/out234g" 2>&1 &
+TMPDIR="$TMP/cap234g" PID234="$TMP/pid234g" bash "$CD" --in-place codex "$p234" "$TMP/prompt" true > "$TMP/out234g" 2>&1 &
 dispatch234=$!
 for ((i234=0; i234<100; i234++)); do [ ! -f "$TMP/pid234g" ] || break; sleep 0.1; done
 [ -f "$TMP/pid234g" ] || fail '#234g agent never started'
@@ -2022,7 +2025,7 @@ cat > "$TMP/bin234k/mkfifo" <<STUB
 rm -f "\$TMPDIR"/coding-dispatch-brief.*
 STUB
 chmod +x "$TMP/bin/codex" "$TMP/bin234k/mkfifo"
-TMPDIR="$TMP/cap234k" PATH="$TMP/bin234k:$TMP/bin:$PATH" bash "$CD" codex "$p234" "$TMP/prompt" true > "$TMP/out234k" 2>&1 &
+TMPDIR="$TMP/cap234k" PATH="$TMP/bin234k:$TMP/bin:$PATH" bash "$CD" --in-place codex "$p234" "$TMP/prompt" true > "$TMP/out234k" 2>&1 &
 dispatch234=$!
 for ((i234=0; i234<150; i234++)); do kill -0 "$dispatch234" 2>/dev/null || break; sleep 0.1; done
 if kill -0 "$dispatch234" 2>/dev/null; then
@@ -2058,7 +2061,7 @@ fi
 exit 1
 STUB
     chmod +x "$TMP/bin/$agent234"
-    TMPDIR="$TMP/cap234" MODE234="$mode234" PATH="$path234" bash "$CD" "$agent234" "$p234" "$TMP/prompt" true > "$TMP/out234" 2> "$TMP/err234"; rc=$?
+    TMPDIR="$TMP/cap234" MODE234="$mode234" PATH="$path234" bash "$CD" --in-place "$agent234" "$p234" "$TMP/prompt" true > "$TMP/out234" 2> "$TMP/err234"; rc=$?
     if [ "$branch234" != m ]; then
       grep -q 'no timeout/gtimeout binary' "$TMP/err234" "$TMP/out234" || fail "#234$branch234 timeout present"
     fi
@@ -2095,7 +2098,7 @@ chmod +x "$TMP/bin234o/tee" "$TMP/bin234o/codex"
 cat > "$TMP/bin234o/env" <<'STUB'
 trap 'if [ -n "${_tee_err:-}" ] && [ -z "${child:-}" ]; then sleep 1; fi' DEBUG
 STUB
-BASH_ENV="$TMP/bin234o/env" TMPDIR="$TMP/cap234o" REAL_TEE234="$real_tee234" PATH="$TMP/bin234o:$TMP/bin:$TMP/no-timeout-bin" bash "$CD" codex "$p234" "$TMP/prompt" true > "$TMP/out234o" 2>&1 &
+BASH_ENV="$TMP/bin234o/env" TMPDIR="$TMP/cap234o" REAL_TEE234="$real_tee234" PATH="$TMP/bin234o:$TMP/bin:$TMP/no-timeout-bin" bash "$CD" --in-place codex "$p234" "$TMP/prompt" true > "$TMP/out234o" 2>&1 &
 dispatch234=$!
 for ((i234=0; i234<30; i234++)); do
   [ ! -f "$TMP/cap234o/dispatch.pid" ] || break
@@ -2125,7 +2128,7 @@ sleep 20 >/dev/null 2>&1 & echo $! > "$PID234"
 exit 0
 STUB
 chmod +x "$TMP/bin/codex"
-TMPDIR="$TMP/cap234" PID234="$TMP/pid234p" bash "$CD" codex "$p234" "$TMP/prompt" true > "$TMP/out234p" 2>&1 &
+TMPDIR="$TMP/cap234" PID234="$TMP/pid234p" bash "$CD" --in-place codex "$p234" "$TMP/prompt" true > "$TMP/out234p" 2>&1 &
 dispatch234=$!
 for ((i234=0; i234<50; i234++)); do
   kill -0 "$dispatch234" 2>/dev/null || break
@@ -2146,7 +2149,7 @@ p234="$TMP/parent234q"; new_parent "$p234"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$TMP/bin234q/mkfifo"
 printf '#!/usr/bin/env bash\ntouch "$TMPDIR/agent-launched"\n' > "$TMP/bin234q/codex"
 chmod +x "$TMP/bin234q/mkfifo" "$TMP/bin234q/codex"
-TMPDIR="$TMP/cap234q" PATH="$TMP/bin234q:$PATH" bash "$CD" codex "$p234" "$TMP/prompt" true > "$TMP/out234q" 2>&1; rc=$?
+TMPDIR="$TMP/cap234q" PATH="$TMP/bin234q:$PATH" bash "$CD" --in-place codex "$p234" "$TMP/prompt" true > "$TMP/out234q" 2>&1; rc=$?
 [ "$rc" -eq 2 ] && grep -qFx 'DISPATCH=error: could not create capture FIFOs' "$TMP/out234q" || fail '#234q did not fail closed'
 [ ! -e "$TMP/cap234q/agent-launched" ] || fail '#234q agent launched'
 [ -z "$(find "$TMP/cap234q" -name 'coding-dispatch-cap.*')" ] || fail '#234q capture remains'

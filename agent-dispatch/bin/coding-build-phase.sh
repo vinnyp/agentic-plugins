@@ -308,7 +308,7 @@ for tid in ${task_ids[@]+"${task_ids[@]}"}; do
     fi
   else
     pre_head="$(git -C "$repo" rev-parse HEAD)"
-    CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" coding-dispatch.sh "$agent" "$repo" "$pf" "$BUILD_CMD"
+    CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" coding-dispatch.sh "$agent" "$repo" "$pf" "$BUILD_CMD" --in-place
     _dispatch_rc=$?
     if [ "$_dispatch_rc" -eq 0 ]; then
       commit_task_if_changed "$repo" "$commit_subject" "$tid" "$pre_head" || exit $?

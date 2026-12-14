@@ -307,7 +307,7 @@ Before any revert or removal, the binary-safe patch is checked with `git apply -
 
 Completion requires worker exit zero and a worker-written `_coding-result.json` with
 `{"status":"complete"}`, written last. Dispatch never synthesizes completion. In-place
-remains the default (`--in-place`); its final prompt asks the worker to commit first,
+is selected with `--in-place`; its final prompt asks the worker to commit first,
 optionally using `--commit-subject`. Worktree workers leave changes uncommitted.
 See [commands](docs/commands.md) for marker rejection and exit-code details.
 
@@ -331,3 +331,7 @@ prints recovery commands before moving HEAD, keeps crashed snapshots locked, and
 checks for stranded snapshots on every run across all registered checkouts. Dispatch
 worktrees retain the namespace of the checkout that launched them. See [recovery guidance](docs/operating-and-troubleshooting.md#recovering-a-gate-snapshot).
 In-place remains the default.
+
+Edit dispatch now defaults to an isolated worktree. Use `--in-place` for the
+original checkout, and `--setup "<cmd>"` to provision ignored dependencies in a
+new worktree. See [command reference](docs/commands.md) for reuse and setup rules.

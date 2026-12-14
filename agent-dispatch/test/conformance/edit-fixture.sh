@@ -86,6 +86,8 @@ flags=()
 gate=true
 case "$id" in
   *worktree*|edit-signal) flags+=(--worktree) ;;
+  edit-phase-*) ;;
+  *) flags+=(--in-place) ;;
 esac
 case "$id" in
   edit-build-fail*) gate=false ;;

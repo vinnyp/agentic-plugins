@@ -1,1 +1,1 @@
-DISPATCH=error: usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]
+DISPATCH=error: unknown option: --unknown

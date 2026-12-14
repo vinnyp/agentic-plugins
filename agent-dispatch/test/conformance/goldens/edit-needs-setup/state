@@ -1,0 +1,14 @@
+review-pinned 0
+HEAD 882c83e8cdd36538f15f74015fe020b20abe26e8
+branches
+* main
+worktrees
+worktree <SCN_TMP>/repo
+HEAD 882c83e8cdd36538f15f74015fe020b20abe26e8
+branch refs/heads/main
+tree <SCN_TMP>/repo
+status
+
+result 0
+fail-patches
+worktree-directories

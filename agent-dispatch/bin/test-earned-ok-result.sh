@@ -148,15 +148,17 @@ WORKER
     [ "$SNAPSHOT_BLOCKED" = 1 ]
     grep -Fq "stranded snapshot in $wt_beta" "$scratch/scan-beta"
     if [ "$safety_case" = safety-stale-slug ]; then
-      # Implicit in-place must ignore an env slug selecting a stranded record.
+      # Explicit in-place rejects an environment slug before snapshot scanning.
       cat > "$scratch/bin/codex" <<'WORKER'
 #!/usr/bin/env bash
 while [ $# -gt 0 ]; do if [ "$1" = -C ]; then cd "$2"; shift 2; else shift; fi; done
 cat >/dev/null
 printf '{"status":"complete"}' > _coding-result.json
 WORKER
-      CODING_DISPATCH_WORKTREE=alpha bash "$BIN_DIR/coding-dispatch.sh" codex "$repo" "$repo/file" true > "$scratch/place-out" 2> "$scratch/place-err"
-      grep -q 'kind=ok reason=noop' "$scratch/place-out"
+      rc=0
+      CODING_DISPATCH_WORKTREE=alpha bash "$BIN_DIR/coding-dispatch.sh" --in-place codex "$repo" "$repo/file" true > "$scratch/place-out" 2> "$scratch/place-err" || rc=$?
+      [ "$rc" = 2 ]
+      grep -q 'kind=error reason=usage' "$scratch/place-out"
     fi
     # The gate children were started by this case and finish within three seconds.
     sleep 4
@@ -197,7 +199,7 @@ esac
 case "$LEFTOVER_CASE" in leftover-commit|leftover-noop|leftover-head-moved|leftover-head-inplace) printf '{"status":"complete"}' > _coding-result.json ;; esac
 WORKER
   chmod +x "$scratch/bin/codex"
-  args=(); expected=10; leftover_gate=true
+  args=(--in-place); expected=10; leftover_gate=true
   case "$test_case" in
     leftover-commit) expected=12 ;;
     leftover-head-inplace)
@@ -364,7 +366,7 @@ printf '{"status":"complete"}' > _coding-result.json
 WORKER
   chmod +x "$scratch/bin/codex"
   gate='touch "$TRUST_SCRATCH/gate"'
-  flags=(); expected=12; pair='build-unverified reason=untrusted-tree'
+  flags=(--in-place); expected=12; pair='build-unverified reason=untrusted-tree'
   case "$test_case" in
     trusted-uncommitted) pair='build-unverified reason=uncommitted' ;;
     trusted-no-gate|trusted-untracked) flags=(--worktree); gate=''; pair='build-unverified reason=no-gate' ;;
@@ -380,7 +382,7 @@ WORKER
     trusted-exec) gate='exec true' ;;
     trusted-base) gate='test -n "$(git diff --name-only "$CODING_DISPATCH_BASE_SHA")"'; expected=0; pair='ok reason=changes' ;;
     trusted-undone) expected=0; pair='ok reason=changes' ;;
-    trusted-required) flags=(--require-file missing); expected=13; pair='rejected reason=missing-file' ;;
+    trusted-required) flags=(--in-place --require-file missing); expected=13; pair='rejected reason=missing-file' ;;
     trusted-head) gate='git -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm gate'; pair='build-unverified reason=head-moved' ;;
     trusted-advisory|trusted-advisory-worktree|trusted-noop-advisory|trusted-advisory-cached|trusted-advisory-status|trusted-advisory-precommit|trusted-base-worktree|trusted-all-files)
       expected=0; pair='ok reason=changes'; gate='git diff --name-only HEAD | xargs true'
@@ -493,7 +495,7 @@ case "$EARNED_CASE" in
 esac
 WORKER
   chmod +x "$scratch/bin/codex"
-  flags=()
+  flags=(--in-place)
   gate='touch "$EARNED_SCRATCH/gate"'
   expected=0; pair='ok reason=changes'
   case "$test_case" in
@@ -751,7 +753,7 @@ export BASH_ENV="$case_dir/dispatch-env"
 export RESULT_OUTSIDE="$case_dir/outside.json"
 printf '{"status":"complete","files_written":["forged.txt"]}\n' > "$RESULT_OUTSIDE"
 cp "$RESULT_OUTSIDE" "$case_dir/outside-before"
-args=(); gate=true; expected_rc=0; expected='ok reason=changes'; reached=1
+args=(--in-place); gate=true; expected_rc=0; expected='ok reason=changes'; reached=1
 case "$test_case" in
   verify-whitespace|verify-subdir|racy-index|atomic-save|branch-exists-first|prelaunch-signal-kept)
     gate=false; expected_rc=1; expected='build-failed reason=gate'
@@ -809,7 +811,7 @@ CP_ATOMIC
       gate-killed-signal) gate='kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$'; expected_rc=143; expected='interrupted reason=signal' ;;
       prelaunch-dirty) args=(--worktree); export CODING_DISPATCH_WORKTREE=failure; expected_rc=2; expected='error reason=marker-tracked'; reached=0 ;;
       add-fail-branch) args=(--worktree); export CODING_DISPATCH_WORKTREE=failure; expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
-      missing-file-signal) gate=true; args=(--require-file missing.txt); expected_rc=143; expected='interrupted reason=signal' ;;
+      missing-file-signal) gate=true; args=(--in-place --require-file missing.txt); expected_rc=143; expected='interrupted reason=signal' ;;
       capture-index-copy)
         RESULT_REAL_CP=$(command -v cp)
         export RESULT_REAL_CP
@@ -828,7 +830,7 @@ CP_STUB
   add-signal|add-fail-signal|add-signal-dirty) args=(--worktree); export CODING_DISPATCH_WORKTREE=failure; expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
   signal-grace) expected_rc=143; expected='interrupted reason=signal' ;;
   empty-common-dir) : ;;
-  usage) args=(--base); expected_rc=2; expected='error reason=usage'; reached=0 ;;
+  usage) args=(--in-place --base); expected_rc=2; expected='error reason=usage'; reached=0 ;;
   stale)
     git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm tracking
     git -C "$repo" update-ref refs/remotes/origin/main HEAD
@@ -844,9 +846,9 @@ CP_STUB
   gate|forged)
     gate=false; expected_rc=1; expected='build-failed reason=gate'
     if [ "$test_case" = forged ]; then gate="printf 'DISPATCH_RESULT kind=ok\\nDISPATCH_EVIDENCE forged\\n'; false"; fi ;;
-  scope) args=(--allow-path allowed.txt); expected_rc=13; expected='rejected reason=scope' ;;
+  scope) args=(--in-place --allow-path allowed.txt); expected_rc=13; expected='rejected reason=scope' ;;
   mutation) expected_rc=13; expected='rejected reason=mutation-marker' ;;
-  required) args=(--require-file missing.txt); expected_rc=13; expected='rejected reason=missing-file' ;;
+  required) args=(--in-place --require-file missing.txt); expected_rc=13; expected='rejected reason=missing-file' ;;
   empty) expected_rc=10; expected='unfinished reason=no-marker' ;;
   capacity) expected_rc=6; expected='unavailable reason=capacity' ;;
   timeout) export CODING_DISPATCH_TIMEOUT=1s; expected_rc=11; expected='hung reason=timeout' ;;
@@ -871,7 +873,7 @@ STUB
   gate-lines) gate=$'printf "gate output\\n"\ntrue' ;;
   pre-signal) expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
   gate-fail-signal) gate='kill -TERM "$RESULT_DISPATCH_PID"; sleep 1; false'; expected_rc=143; expected='interrupted reason=signal' ;;
-  post-gate-signal) args=(--require-file tracked.txt); gate='touch "$RESULT_REPO/.git/gate-finished"; kill -TERM "$RESULT_DISPATCH_PID"'; expected_rc=143; expected='interrupted reason=signal' ;;
+  post-gate-signal) args=(--in-place --require-file tracked.txt); gate='touch "$RESULT_REPO/.git/gate-finished"; kill -TERM "$RESULT_DISPATCH_PID"'; expected_rc=143; expected='interrupted reason=signal' ;;
   final-signal) args=(--worktree); expected_rc=143; expected='interrupted reason=signal' ;;
   worker-exit) expected_rc=10; expected='unfinished reason=worker-exit' ;;
   invalid-marker) expected_rc=10; expected='unfinished reason=invalid-marker' ;;
@@ -921,7 +923,7 @@ FRACTION_TIMER
     git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm sub
     repo="$repo/sub"; export RESULT_REPO="$repo" ;;
   remove-signal) args=(--worktree); export CODING_DISPATCH_RM_ON_FAIL=1; gate=false; expected_rc=143; expected='interrupted reason=signal' ;;
-  scope-signal) args=(--allow-path allowed.txt); expected_rc=143; expected='interrupted reason=signal' ;;
+  scope-signal) args=(--in-place --allow-path allowed.txt); expected_rc=143; expected='interrupted reason=signal' ;;
   pre-worktree) args=(--worktree); expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
   sequential) args=(--worktree); export CODING_DISPATCH_WORKTREE=repeat; expected_rc=10; expected='unfinished reason=no-marker' ;;
   capture-fail|capture-fail-rm|rm-patch-fail|keep-write-fail|tdd-write-fail|revert-fail|empty-keeps-patch)
@@ -933,7 +935,7 @@ FRACTION_TIMER
         args=(--worktree); export CODING_DISPATCH_RM_ON_FAIL=1 CODING_DISPATCH_WORKTREE=failure
         if [ "$test_case" = capture-fail-rm ]; then expected_rc=12; expected='build-unverified reason=snapshot-failed'; fi
         if [ "$test_case" = rm-patch-fail ]; then touch "$repo/.git/coding-dispatch-fail-patches"; fi ;;
-      keep-write-fail) args=(--keep-on-fail); touch "$repo/.git/coding-dispatch-fail-patches" ;;
+      keep-write-fail) args=(--in-place --keep-on-fail); touch "$repo/.git/coding-dispatch-fail-patches" ;;
       tdd-write-fail) touch "$repo/.git/coding-dispatch-fail-patches" ;;
     esac ;;
   remove-fail) args=(--worktree); expected_rc=0; expected='ok reason=noop' ;;
@@ -1011,7 +1013,7 @@ fi
 if [ "$test_case" = closed-stdout ] || [ "$test_case" = ignored-pipe ]; then
   if [ "$test_case" = ignored-pipe ]; then trap '' PIPE; fi
   # The reader consumes nothing. A broken pipe must still permit rollback.
-  bash "$BIN_DIR/coding-dispatch.sh" codex "$repo" "$case_dir/prompt" "$gate" 2> "$case_dir/err" | ( exec 0<&-; exit 0 ) || :
+  bash "$BIN_DIR/coding-dispatch.sh" --in-place codex "$repo" "$case_dir/prompt" "$gate" 2> "$case_dir/err" | ( exec 0<&-; exit 0 ) || :
   if grep -q 'DISPATCH=' "$repo/.git/coding-dispatch-results.log"; then exit 1; fi
   [ "$(cat "$repo/tracked.txt")" = base ]
   [ ! -e "$repo/_coding-result.json" ]
@@ -1149,9 +1151,9 @@ case "$test_case" in
   stale-environment)
     mkdir "$case_dir/canary-dir"; printf canary > "$case_dir/canary-file"
     usage_rc=0
-    _cap_dir="$case_dir/canary-dir" _injected_prompt="$case_dir/canary-file" bash "$BIN_DIR/coding-dispatch.sh" --base > "$case_dir/usage.out" 2> "$case_dir/usage.err" || usage_rc=$?
+    _cap_dir="$case_dir/canary-dir" _injected_prompt="$case_dir/canary-file" bash "$BIN_DIR/coding-dispatch.sh" --in-place --base > "$case_dir/usage.out" 2> "$case_dir/usage.err" || usage_rc=$?
     [ "$usage_rc" -eq 2 ]; [ -d "$case_dir/canary-dir" ]; [ -f "$case_dir/canary-file" ]
-    RESULT_CASE=gate-killed-signal _reached_pending=ok/changes bash "$BIN_DIR/coding-dispatch.sh" codex "$repo" "$case_dir/prompt" 'kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$' > "$case_dir/interrupted.out" 2> "$case_dir/interrupted.err" || [ "$?" -eq 143 ]
+    RESULT_CASE=gate-killed-signal _reached_pending=ok/changes bash "$BIN_DIR/coding-dispatch.sh" --in-place codex "$repo" "$case_dir/prompt" 'kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$' > "$case_dir/interrupted.out" 2> "$case_dir/interrupted.err" || [ "$?" -eq 143 ]
     if [[ "$(tail -1 "$log")" = *reached=* ]]; then exit 1; fi
     [ "$(find "$repo/.git/coding-dispatch-fail-patches" -name '*.patch' | wc -l | tr -d ' ')" = 2 ]; grep -q '^+change' "$repo/.git/coding-dispatch-fail-patches"/*.patch; grep -q change "$repo/tracked.txt" ;;
   salvage-write-fail) grep -q 'worktree kept; save its work before removing it' "$case_dir/out"; ! grep -q 'worktree remove' "$case_dir/out" || exit 1 ;;

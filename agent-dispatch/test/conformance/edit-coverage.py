@@ -41,6 +41,9 @@ if actual:
     # Independently pin scenario intent, rather than blessing a misconfigured
     # fixture merely because both implementations produced identical bytes.
     expectations = {
+        'subdir': (0, 'DISPATCH=ok worktree_ns='),
+        'setup': (0, 'DISPATCH=ok worktree_ns='),
+        'needs-setup': (2, 'kind=error reason=needs-setup'),
         'empty-worktree': (10, 'empty diff'),
         'unavailable-worktree': (6, 'agent unavailable'),
         'signal-changes-worktree': (143, 'interrupted (signal)'),
