@@ -95,13 +95,6 @@ snapshot_make() {
   fi
 }
 
-# Always derive the namespace from the main entry, never the caller's checkout.
-snapshot_parent() {
-  local list
-  list=$(_snapshot_git -C "$1" -c core.quotePath=false worktree list --porcelain) || return 1
-  SNAPSHOT_MAIN=${list%%$'\n'*}
-  SNAPSHOT_MAIN=${SNAPSHOT_MAIN#worktree }
-}
 snapshot_layout() {
   local parent=$1 slug=$2 name hash
   name=$(basename "$parent" | tr -cs 'A-Za-z0-9_-' '_') || return 1
@@ -110,7 +103,7 @@ snapshot_layout() {
 }
 
 snapshot_scan() {
-  local parent=$1 selected=${2:-} refs list ref sha slug expected wt='' head='' branch='' locked=0 first=1 saved dir found line common
+  local parent=$1 selected=${2:-} refs list ref sha slug expected creator match wt='' head='' branch='' locked=0 first=1 saved dir found line common
   # Public result read by the sourcing dispatcher.
   # shellcheck disable=SC2034
   SNAPSHOT_BLOCKED=0
@@ -119,8 +112,6 @@ snapshot_scan() {
   while read -r ref sha; do
     [ -n "$ref" ] || continue
     slug=${ref#refs/coding-dispatch/snapshots/}
-    snapshot_layout "$parent" "$slug" || return 1
-    expected=$SNAPSHOT_PATH
     found=0 first=1 wt='' head='' branch='' locked=0
     while IFS= read -r line; do
       case "$line" in
@@ -129,7 +120,21 @@ snapshot_scan() {
         'branch '*) branch=${line#branch } ;;
         locked|locked\ *) locked=1 ;;
         '')
-          if [ "$first" = 0 ] && [ "$wt" = "$expected" ]; then
+          match=0
+          if [ "$first" = 0 ]; then
+            # Any checkout can create a dispatch namespace; refs are shared.
+            while IFS= read -r creator; do
+              case "$creator" in
+                'worktree '*)
+                  # A prunable checkout cannot resolve its physical parent.
+                  [ -d "${creator#worktree }/.." ] || continue
+                  snapshot_layout "${creator#worktree }" "$slug" || return 1
+                  expected=$SNAPSHOT_PATH
+                  [ "$wt" != "$expected" ] || match=1 ;;
+              esac
+            done <<< "$list"
+          fi
+          if [ "$match" = 1 ]; then
             found=1
             if [ ! -d "$wt" ]; then
               _snapshot_git -C "$parent" worktree unlock "$wt" 2>/dev/null || :

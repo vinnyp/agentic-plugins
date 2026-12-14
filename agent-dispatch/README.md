@@ -328,5 +328,6 @@ base; named empty worktrees remain available for reuse. See
 Worktree gates see a temporary snapshot commit containing the worker's uncommitted
 files, then restore HEAD and the index without changing working files. Dispatch
 prints recovery commands before moving HEAD, keeps crashed snapshots locked, and
-checks for stranded snapshots on every run. See [recovery guidance](docs/operating-and-troubleshooting.md#recovering-a-gate-snapshot).
+checks for stranded snapshots on every run across all registered checkouts. Dispatch
+worktrees retain the namespace of the checkout that launched them. See [recovery guidance](docs/operating-and-troubleshooting.md#recovering-a-gate-snapshot).
 In-place remains the default.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 if [ "${1:-}" != --case ]; then
-  for c in library archive kill detached term closed restore-fail head-moved committed-moved make-fail stale unlocked branch-locked concurrent main-collision; do
+  for c in library archive kill detached term closed restore-fail head-moved committed-moved make-fail stale unlocked branch-locked concurrent main-collision linked-layout linked-kill; do
     bash "$0" --case "$c"
     echo "PASS: snapshot-$c"
   done
@@ -139,7 +139,13 @@ chmod +x "$scratch/bin/codex" "$scratch/bin/git"
 export PATH="$scratch/bin:$PATH"
 echo task > "$scratch/prompt"
 slug=worker
-snapshot_layout "$repo" "$slug"
+caller=$repo
+if [ "$c" = linked-layout ] || [ "$c" = linked-kill ]; then
+  caller=$scratch/linked
+  git -C "$repo" worktree add -qb linked "$caller" HEAD
+  slug=fromlinked
+fi
+snapshot_layout "$caller" "$slug"
 wt=$SNAPSHOT_PATH
 # Keep all throwaway worktrees beneath the suite's temporary directory.
 [ "${wt#"$scratch"/}" != "$wt" ]
@@ -147,10 +153,10 @@ common=$(git -C "$repo" rev-parse --absolute-git-dir)
 ref=refs/coding-dispatch/snapshots/$slug
 run() {
   rc=0
-  CODING_DISPATCH_WORKTREE=$slug CODING_DISPATCH_RM_ON_FAIL=1 bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$repo" "$scratch/prompt" "$gate" > "$scratch/out" 2> "$scratch/err" || rc=$?
+  CODING_DISPATCH_WORKTREE=$slug CODING_DISPATCH_RM_ON_FAIL=1 bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$caller" "$scratch/prompt" "$gate" > "$scratch/out" 2> "$scratch/err" || rc=$?
 }
 assert_restored() {
-  [ "$(git -C "$wt" symbolic-ref HEAD)" = refs/heads/worker ]
+  [ "$(git -C "$wt" symbolic-ref HEAD)" = refs/heads/"$slug" ]
   [ "$(git -C "$wt" rev-parse HEAD)" = "$base" ]
   dir=$(git -C "$wt" rev-parse --absolute-git-dir)
   if [ "${recovered:-0}" = 0 ]; then cmp "$scratch/index" "$dir/index"; fi
@@ -188,6 +194,16 @@ recover() {
 }
 gate='true'
 case "$c" in
+  linked-layout)
+    # Independently mirror coding-build-phase's public layout formula.
+    name=$(basename "$caller" | tr -cs 'A-Za-z0-9_-' '_')
+    hash=$(printf '%s' "$caller" | md5_hex | cut -c1-8)
+    expected="$(cd "$caller/.." && pwd -P)/.worktrees/${name}_${hash}/fromlinked"
+    run
+    [ "$rc" = 0 ]
+    [ "$wt" = "$expected" ]; [ -f "$expected/new.txt" ]
+    snapshot_layout "$repo" "$slug"
+    [ ! -d "$SNAPSHOT_PATH" ] ;;
   archive)
     mkdir "$scratch/archive"
     gate="git archive HEAD | tar -x -C '$scratch/archive' && grep -q edited '$scratch/archive/file.txt' && git ls-files --error-unmatch new.txt"
@@ -225,7 +241,7 @@ case "$c" in
       grep -Fq "$common/coding-dispatch-fail-patches" "$scratch/moved-scan"
       recover
     fi ;;
-  kill|detached|term|closed|concurrent)
+  kill|detached|term|closed|concurrent|linked-kill)
     if [ "$c" = detached ]; then
       git -C "$repo" worktree add -qb worker "$wt" HEAD
       git -C "$wt" checkout --detach -q "$base"
@@ -233,12 +249,12 @@ case "$c" in
     gate="touch '$scratch/ready'; sleep 3; touch '$scratch/gate-done'"
     if [ "$c" = closed ]; then
       rc=0
-      CODING_DISPATCH_WORKTREE=$slug bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$repo" "$scratch/prompt" "$gate" 1>&- 2> "$scratch/err" || rc=$?
+      CODING_DISPATCH_WORKTREE=$slug bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$caller" "$scratch/prompt" "$gate" 1>&- 2> "$scratch/err" || rc=$?
       [ "$rc" = 0 ]; assert_restored
       grep -Eq 'snapshot=[0-9a-f]{40,64} gated=' "$common/coding-dispatch-results.log"
       exit
     fi
-    CODING_DISPATCH_WORKTREE=$slug bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$repo" "$scratch/prompt" "$gate" > "$scratch/out" 2> "$scratch/err" &
+    CODING_DISPATCH_WORKTREE=$slug bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$caller" "$scratch/prompt" "$gate" > "$scratch/out" 2> "$scratch/err" &
     pid=$!
     wait_ready
     grep -q 'DISPATCH_EVIDENCE.*snapshot=' "$scratch/out"
@@ -260,9 +276,16 @@ case "$c" in
       ! grep -q DISPATCH_RESULT "$scratch/out"
       grep -q DISPATCH_EVIDENCE "$common/coding-dispatch-results.log"
       ! grep -q DISPATCH_RESULT "$common/coding-dispatch-results.log"
-      git -C "$repo" worktree add -qb observer "$scratch/observer" HEAD
+      if [ "$c" = linked-kill ]; then
+        CODING_DISPATCH_WORKTREE=observer bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$repo" "$scratch/prompt" true > "$scratch/main-out" 2> "$scratch/main-err"
+        grep -Fq "snapshot stranded (or still running): $wt" "$scratch/main-err"
+        observer=$caller
+      else
+        git -C "$repo" worktree add -qb observer "$scratch/observer" HEAD
+        observer=$scratch/observer
+      fi
       rc=0
-      CODING_DISPATCH_WORKTREE=$slug bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$scratch/observer" "$scratch/prompt" true > "$scratch/later-out" 2> "$scratch/later-err" || rc=$?
+      CODING_DISPATCH_WORKTREE=$slug bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$observer" "$scratch/prompt" true > "$scratch/later-out" 2> "$scratch/later-err" || rc=$?
       [ "$rc" = 2 ]; grep -q 'reason=snapshot-stranded' "$scratch/later-out"
       grep -q 'stranded (or still running)' "$scratch/later-err"
       recover

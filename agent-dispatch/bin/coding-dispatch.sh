@@ -658,8 +658,7 @@ if [ -n "$build_cmd" ]; then
   fi
 fi
 
-snapshot_parent "$workdir" || die environment "cannot resolve main worktree"
-PARENT_ROOT=$SNAPSHOT_MAIN
+PARENT_ROOT="$(git rev-parse --show-toplevel)" || die environment "cannot resolve parent repo root"
 snapshot_scan "$PARENT_ROOT" "${CODING_DISPATCH_WORKTREE:-}" || die internal "snapshot scan failed"
 [ "$SNAPSHOT_BLOCKED" = 0 ] || die snapshot-stranded "snapshot-stranded: recover the worktree before reuse"
 
@@ -668,7 +667,6 @@ if [ "$WORKTREE" -eq 1 ]; then
   # work) and must survive untouched. Resolve the worktree path the SAME way the caller
   # (coding-build-phase.sh) does — physical (pwd -P) off the repo toplevel — or a symlinked
   # repo path diverges and strands the work (B2).
-  # PARENT_ROOT is the main worktree, including when called from a linked checkout.
   SLUG="${CODING_DISPATCH_WORKTREE:-cd-$(date +%Y%m%d%H%M%S)-$$}"
   snapshot_layout "$PARENT_ROOT" "$SLUG" || die internal "cannot resolve worktree layout"
   WT_DIR=$SNAPSHOT_PATH
