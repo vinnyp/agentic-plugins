@@ -173,9 +173,9 @@ the source repo's worktree command and left alone if that fails.
 
 | Diagnostic | Meaning and recovery |
 |---|---|
-| `patch capture FAILED (<step>: ...)` | Snapshot creation or reading failed; the step is mktemp, index copy, add, or diff, with the first Git stderr line when available. Known triggers include unreadable files and a worker running `git init` in a subdirectory: an embedded repo without a commit can make Git fail with "cannot hash". The tree stays intact; repair the cause and save its work before cleanup. |
+| `patch capture FAILED (<step>: ...)` | Snapshot creation or reading failed; the step is mktemp, index copy, add, diff, or verify, preferring the first `error:` or `fatal:` line when available. Known triggers include unreadable files and a worker running `git init` in a subdirectory: an embedded repo without a commit can make Git fail with "cannot hash". The tree stays intact; repair the cause and save its work before cleanup. |
 | `no worktree was registered` | The add was interrupted before registration. A kept branch is named with its deletion command only if it exists. |
-| `worktree left at ...; branch ... kept` | Early signal cleanup found work it must preserve. Both removal commands are printed. |
+| `worktree <dir> (branch <slug>) kept; save its work before removing it` | A signal before launch found a fresh worktree that is not clean and at its base. Nothing was saved, so no removal command is printed; save its work, then remove the worktree and branch. |
 | `worktree kept; save its work before removing it` | Saving the failure patch failed. The worktree holds the only copy; save its work before removal. |
 | `patch write FAILED (<path>)` | The snapshot could not be saved. The tree stays intact; repair the destination or disk space and save the diff before cleanup. No `patch: ` token is emitted. |
 | `revert FAILED` | Reset or clean failed and the tree may be partly reverted. Inspect status and recover using the printed patch before retrying. |
@@ -184,3 +184,5 @@ the source repo's worktree command and left alone if that fails.
 
 `nothing to revert` is the in-place branch; `nothing to save` is used by salvage,
 keep-on-fail, TDD and RM_ON_FAIL. Both mean capture succeeded with an empty diff.
+
+Salvage and RM_ON_FAIL patches live under `<common git dir>/coding-dispatch-fail-patches/` and survive worktree removal.

@@ -187,8 +187,10 @@ coding-dispatch.sh	flag	--allow-stale-base	coding-dispatch.sh [--worktree] [--ba
 coding-dispatch.sh	flag	--allow-stale-base	| `--allow-stale-base` | permit that stale base, still printing the staleness |	docs/commands.md
 coding-dispatch.sh	flag	--base	coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] [--keep-on-fail]	docs/commands.md
 coding-dispatch.sh	flag	--base	| `--base <ref>` | (worktree mode) branch from `<ref>` instead of `HEAD`; refuses a base behind its local tracking ref |	docs/commands.md
+coding-dispatch.sh	flag	--cached	and submodule output. A second index checks `git apply --cached --check` against the base	docs/commands.md
 coding-dispatch.sh	flag	--changed	or `--changed` token (including `--only=…`). Nested paths such as	docs/commands.md
-coding-dispatch.sh	flag	--force	DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in …/cd-20260830131500-4821 (branch cd-…); remove with: git -C ~/code/myrepo worktree remove --force …; patch: …/.git/worktrees/cd-…/coding-dispatch-last-fail.patch	docs/commands.md
+coding-dispatch.sh	flag	--check	and submodule output. A second index checks `git apply --cached --check` against the base	docs/commands.md
+coding-dispatch.sh	flag	--force	DISPATCH=fail: build/vet failed (false) — diff SALVAGED in <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> (branch cd-<TS>-<PID>); remove with: git -C <SCN_TMP>/repo worktree remove --force --force <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>; then: git -C <SCN_TMP>/repo branch -d cd-<TS>-<PID>; patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>.patch	docs/commands.md
 coding-dispatch.sh	flag	--json	Add a --json flag to cmd/report that prints the same summary as JSON.	docs/commands.md
 coding-dispatch.sh	flag	--json	▶ brief fingerprint: 9f1c4b2ae0d1 (243B); first line: Add a --json flag to cmd/report…	docs/commands.md
 coding-dispatch.sh	flag	--keep-on-fail	`--keep-on-fail`. TDD commits are salvaged. Worktree changes are salvaged with a	docs/commands.md
@@ -209,7 +211,6 @@ coding-dispatch.sh	line	text	  {"status":"complete","files_written":["..."],"tim
 coding-dispatch.sh	line	text	## `coding-dispatch.sh`	docs/commands.md
 coding-dispatch.sh	line	text	(see [Worktree isolation](worktree-isolation.md)).	docs/commands.md
 coding-dispatch.sh	line	text	**Validation order** (all after the agent returns): non-empty change → scope gate → build gate →	docs/commands.md
-coding-dispatch.sh	line	text	A demoted result appends ` reached=<kind>/<reason>` in the log only, recording the outcome reached before interruption.	docs/commands.md
 coding-dispatch.sh	line	text	A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing	docs/commands.md
 coding-dispatch.sh	line	text	A pending signal after the final tree action demotes the outcome; its single compatibility line on stderr is	docs/commands.md
 coding-dispatch.sh	line	text	A pre-worker signal removes a fresh empty worktree once the worktree-add signal trap is installed and writes no evidence or log; a pre-launch `die` does not remove it.	docs/commands.md
@@ -221,7 +222,7 @@ coding-dispatch.sh	line	text	An undetermined review pin starts its compatibility
 coding-dispatch.sh	line	text	Both forms log `reached=<kind>/<reason>` for the observed outcome; stdout remains the interrupted signal result.	docs/commands.md
 coding-dispatch.sh	line	text	Both phrases mean capture succeeded and the diff was empty.	docs/commands.md
 coding-dispatch.sh	line	text	Compatibility messages keep the `DISPATCH=ok`, `DISPATCH=ok-noop` and `DISPATCH=fail:` prefixes and each path’s 1.9.7 stream. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr.	docs/commands.md
-coding-dispatch.sh	line	text	DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in …/cd-20260830131500-4821 (branch cd-…); remove with: git -C ~/code/myrepo worktree remove --force …; patch: …/.git/worktrees/cd-…/coding-dispatch-last-fail.patch	docs/commands.md
+coding-dispatch.sh	line	text	DISPATCH=fail: build/vet failed (false) — diff SALVAGED in <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> (branch cd-<TS>-<PID>); remove with: git -C <SCN_TMP>/repo worktree remove --force --force <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>; then: git -C <SCN_TMP>/repo branch -d cd-<TS>-<PID>; patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>.patch	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>	docs/commands.md
@@ -230,7 +231,7 @@ coding-dispatch.sh	line	text	DISPATCH_RESULT kind=build-failed reason=gate	docs/
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=ok reason=changes	docs/commands.md
 coding-dispatch.sh	line	text	EOF	docs/commands.md
 coding-dispatch.sh	line	text	Every exit except a broken installation ends stdout with exactly one	docs/commands.md
-coding-dispatch.sh	line	text	Every failure snapshots the pre-revert diff — captured with `git diff <base>` against a throwaway	docs/commands.md
+coding-dispatch.sh	line	text	Every failure snapshots the pre-revert diff directly to a private scratch file using a throwaway	docs/commands.md
 coding-dispatch.sh	line	text	Every launched worker produces exactly one stdout evidence record, before the	docs/commands.md
 coding-dispatch.sh	line	text	Every log line starts `v=1 run=<slug>-<pid>-<start epoch seconds> ts=<UTC YYYY-MM-DDTHH:MM:SSZ> `.	docs/commands.md
 coding-dispatch.sh	line	text	Fields appear in this order without spaces in values. In-place slugs use	docs/commands.md
@@ -244,6 +245,7 @@ coding-dispatch.sh	line	text	One task: snapshot → delegate → validate → re
 coding-dispatch.sh	line	text	Only a branch this run created that still points at its base is deleted on empty cleanup.	docs/commands.md
 coding-dispatch.sh	line	text	Operationally, `hung timeout` means a timer is present, rc is 124/137, elapsed	docs/commands.md
 coding-dispatch.sh	line	text	Pre-worker failures append nothing. Log write failures produce a stderr note	docs/commands.md
+coding-dispatch.sh	line	text	Re-entry and demotion append ` reached=<kind>/<reason>` in the log only. It records the outcome observed before the signal, not what happened to the tree, and is absent when the signal interrupted the gate.	docs/commands.md
 coding-dispatch.sh	line	text	Reasons and rows marked `(reserved)` are not yet emitted. A `build-unverified`	docs/commands.md
 coding-dispatch.sh	line	text	Refusal applies only to runner files containing the exact signature line	docs/commands.md
 coding-dispatch.sh	line	text	The changes are **not committed**. Review the diff, then commit them yourself, or land the branch	docs/commands.md
@@ -274,7 +276,9 @@ coding-dispatch.sh	line	text	`patch capture FAILED (<step>: <first stderr line o
 coding-dispatch.sh	line	text	`patch write FAILED (<path>)` means saving failed; the tree stays intact and no `patch: `	docs/commands.md
 coding-dispatch.sh	line	text	`worker-exec-failed` means rc 126/127, or 125 under a timer (the worker’s own	docs/commands.md
 coding-dispatch.sh	line	text	`{"status":"partial"}`. `worker-exit` means any other non-zero rc with no changes.	docs/commands.md
-coding-dispatch.sh	line	text	and prints where it landed.	docs/commands.md
+coding-dispatch.sh	line	text	and submodule output. A second index checks `git apply --cached --check` against the base	docs/commands.md
+coding-dispatch.sh	line	text	and survive worktree removal; the result prints the saved path.	docs/commands.md
+coding-dispatch.sh	line	text	before any revert or removal. This covers untracked files and per-task commits without mutating	docs/commands.md
 coding-dispatch.sh	line	text	build gate if one runs, otherwise before the compatibility and result lines:	docs/commands.md
 coding-dispatch.sh	line	text	cat > /tmp/task.md <<'EOF'	docs/commands.md
 coding-dispatch.sh	line	text	coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."	docs/commands.md
@@ -285,7 +289,7 @@ coding-dispatch.sh	line	text	committed, a regular JSON object with status comple
 coding-dispatch.sh	line	text	completion marker. The scope gate runs **before** the build gate on purpose: it is pure	docs/commands.md
 coding-dispatch.sh	line	text	hash covers the exact command text and falls back to a non-md5 checksum where md5	docs/commands.md
 coding-dispatch.sh	line	text	in HEAD; other required files must have been delivered in the change.	docs/commands.md
-coding-dispatch.sh	line	text	index copy, so it covers untracked files *and* per-task commits without mutating your real index —	docs/commands.md
+coding-dispatch.sh	line	text	index copy. The binary diff pins relative paths, prefixes, context, color, external diff, textconv	docs/commands.md
 coding-dispatch.sh	line	text	is read after the worker and before marker synthesis: newly tracked in HEAD is	docs/commands.md
 coding-dispatch.sh	line	text	is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate started. `gated=none` means the gate never started: no gate command, an empty run without a valid marker, timeout/capacity/exec-failed empty runs, or mutation-marker and scope rejections. Gated no-ops (`ok noop`, `build-failed noop-gate`) and gated `rejected missing-file` runs carry the gated SHA. Snapshot is currently always none.	docs/commands.md
 coding-dispatch.sh	line	text	mechanics. The prompt must tell the agent not to run `git commit/push/add`, and to write	docs/commands.md
@@ -303,10 +307,11 @@ coding-dispatch.sh	line	text	synthesized marker rather than a false failure.	doc
 coding-dispatch.sh	line	text	the gate text with newlines replaced by spaces (or none), and its result to	docs/commands.md
 coding-dispatch.sh	line	text	token is emitted. `revert FAILED` means reset or clean failed; the tree may be partly reverted,	docs/commands.md
 coding-dispatch.sh	line	text	trigger refusal or a partial-gate advisory.	docs/commands.md
+coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patches/<slug>.patch` is printed.	docs/commands.md
 coding-dispatch.sh	line	text	under `<git-dir>/coding-dispatch-last-fail.patch`, or left intact by	docs/commands.md
-coding-dispatch.sh	line	text	under `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch` is printed.	docs/commands.md
 coding-dispatch.sh	line	text	with fractional values rounded up (within 1e-6 of an integer uses that integer); positive values always have a minimum limit of 1s; limit is none for zero or without a timer binary.	docs/commands.md
 coding-dispatch.sh	line	text	without changing the result. If no build gate runs, stderr reports	docs/commands.md
+coding-dispatch.sh	line	text	your real index. Worktree patches live under `<common git dir>/coding-dispatch-fail-patches/<slug>.patch`	docs/commands.md
 coding-dispatch.sh	line	text	| Exit | Meaning |	docs/commands.md
 coding-dispatch.sh	line	text	| Flag | Effect |	docs/commands.md
 coding-dispatch.sh	line	text	| `--allow-path <glob>` | repeatable scope allowlist. The globs are injected into the brief AND enforced afterwards: any changed path outside them fails the dispatch. |	docs/commands.md

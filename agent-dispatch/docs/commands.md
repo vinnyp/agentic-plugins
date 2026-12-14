@@ -108,7 +108,7 @@ For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch
 under `<git-dir>/coding-dispatch-last-fail.patch`, or left intact by
 `--keep-on-fail`. TDD commits are salvaged. Worktree changes are salvaged with a
 remove command, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path
-under `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch` is printed.
+under `<common git dir>/coding-dispatch-fail-patches/<slug>.patch` is printed.
 If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty
 patches do not overwrite an earlier patch. In place, a successful empty capture says
 `nothing to revert`; salvage, keep-on-fail, TDD and RM_ON_FAIL say `nothing to save`.
@@ -177,7 +177,7 @@ A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containi
 the gate text with newlines replaced by spaces (or none), and its result to
 `coding-dispatch-results.log` in the workdir's absolute Git common directory.
 Every log line starts `v=1 run=<slug>-<pid>-<start epoch seconds> ts=<UTC YYYY-MM-DDTHH:MM:SSZ> `.
-A demoted result appends ` reached=<kind>/<reason>` in the log only, recording the outcome reached before interruption.
+Re-entry and demotion append ` reached=<kind>/<reason>` in the log only. It records the outcome observed before the signal, not what happened to the tree, and is absent when the signal interrupted the gate.
 The run ID is minted once. The gate command text is logged, so it must not carry secrets.
 A run ID with evidence but no result (for example SIGKILL during the gate) has no verdict and must not be counted.
 Pre-worker failures append nothing. Log write failures produce a stderr note
@@ -197,9 +197,12 @@ Whitespace-preceded shell comments are ignored. Flags on other commands do not
 trigger refusal or a partial-gate advisory.
 Use the full runner as the build gate.
 
-Every failure snapshots the pre-revert diff — captured with `git diff <base>` against a throwaway
-index copy, so it covers untracked files *and* per-task commits without mutating your real index —
-and prints where it landed.
+Every failure snapshots the pre-revert diff directly to a private scratch file using a throwaway
+index copy. The binary diff pins relative paths, prefixes, context, color, external diff, textconv
+and submodule output. A second index checks `git apply --cached --check` against the base
+before any revert or removal. This covers untracked files and per-task commits without mutating
+your real index. Worktree patches live under `<common git dir>/coding-dispatch-fail-patches/<slug>.patch`
+and survive worktree removal; the result prints the saved path.
 
 One dispatch with a build gate, in an isolated worktree:
 
@@ -228,7 +231,7 @@ DISPATCH_RESULT kind=ok reason=changes
 On failure instead:
 
 ```
-DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in …/cd-20260830131500-4821 (branch cd-…); remove with: git -C ~/code/myrepo worktree remove --force …; patch: …/.git/worktrees/cd-…/coding-dispatch-last-fail.patch
+DISPATCH=fail: build/vet failed (false) — diff SALVAGED in <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> (branch cd-<TS>-<PID>); remove with: git -C <SCN_TMP>/repo worktree remove --force --force <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>; then: git -C <SCN_TMP>/repo branch -d cd-<TS>-<PID>; patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>.patch
 DISPATCH_RESULT kind=build-failed reason=gate
 ```
 

@@ -8,7 +8,7 @@ reset_dispatch_env
 
 if [ "${1:-}" != --case ]; then
   failures=0
-  for test_case in changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail; do
+  for test_case in changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail binary-last binary-last-rm binary-only binary-delete config-pins verify-fail salvage-hint-safe gate-killed-signal prelaunch-dirty missing-file-signal capture-index-copy add-fail-branch; do
     output=$(bash "$0" --case "$test_case" 2>&1); rc=$?
     # Three runs catch the no-slack mutant when launch and stub do not straddle a second boundary.
     if [ "$test_case" = timer-fraction ] && [ "$rc" -eq 0 ]; then
@@ -88,12 +88,19 @@ case_dir=$(cd "$case_dir" && pwd -P)
 trap 'chmod 600 "$case_dir/repo/unreadable" "$case_dir"/.worktrees/*/*/unreadable 2>/dev/null || true; rm -rf "$case_dir"' EXIT
 repo=$case_dir/repo
 [ "$test_case" != rm-remove-fail ] || repo="$case_dir/repo with space"
-mkdir "$repo" "$case_dir/bin"
+mkdir "$repo" "$case_dir/bin" "$case_dir/tmp"
+export TMPDIR="$case_dir/tmp"
 real_git=$(command -v git)
 export RESULT_REAL_GIT="$real_git" RESULT_REPO="$repo" RESULT_CASE="$test_case"
 git -C "$repo" init -q -b main
 printf 'base\n' > "$repo/tracked.txt"
 printf '_coding-result.json\n' > "$repo/.gitignore"
+case "$test_case" in
+  binary-delete) printf '\000\001\002\377' > "$repo/zz-old.bin" ;;
+  prelaunch-dirty) printf '{}' > "$repo/_coding-result.json"; git -C "$repo" add -f _coding-result.json ;;
+esac
+mkdir "$repo/pinsub"
+printf 'base\n' > "$repo/pinsub/text.txt"
 git -C "$repo" add .
 git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
 printf 'Implement the requested change.\n' > "$case_dir/prompt"
@@ -118,6 +125,12 @@ case "$RESULT_CASE" in
     git -C "$RESULT_REPO" add -f _coding-result.json
     git -C "$RESULT_REPO" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm marker
     printf change >> "$RESULT_REPO/tracked.txt"; exit 0 ;;
+  binary-last|binary-last-rm|binary-only|config-pins|reentry-keeps-patch)
+    printf '\000\001\002\377' > "$RESULT_REPO/zz-binary.dat"
+    if [ "$RESULT_CASE" != binary-only ]; then printf 'change\n' >> "$RESULT_REPO/tracked.txt"; fi
+    if [ "$RESULT_CASE" = config-pins ]; then printf 'change\n' >> "$RESULT_REPO/pinsub/text.txt"; fi
+    if [ "$RESULT_CASE" = reentry-keeps-patch ]; then printf new > "$RESULT_REPO/new.txt"; fi ;;
+  binary-delete) rm "$RESULT_REPO/zz-old.bin"; printf 'change\n' >> "$RESULT_REPO/tracked.txt" ;;
   binary-patch|binary-patch-rm) printf '\000\001\002\377' > "$RESULT_REPO/binary.dat"; printf 'change\n' >> "$RESULT_REPO/tracked.txt" ;;
   signal-grace) trap '' TERM; sleep 1; kill -TERM "$RESULT_DISPATCH_PID"; exec sleep 20 ;;
   worker-exit) exit 3 ;;
@@ -166,6 +179,11 @@ cat > "$case_dir/bin/git" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 if [ "$RESULT_CASE" = empty-common-dir ] && [ "$*" = 'rev-parse --git-common-dir' ]; then exit 0; fi
+if [ "$RESULT_CASE" = verify-fail ] && [ "$1" = apply ] && [ "$2" = --cached ]; then echo 'error: verification denied' >&2; exit 1; fi
+if [ "$RESULT_CASE" = add-fail-branch ] && [[ " $* " = *" worktree add "* ]]; then
+  "$RESULT_REAL_GIT" -C "$RESULT_REPO" branch failure HEAD
+  kill -TERM "$RESULT_DISPATCH_PID"; exit 1
+fi
 if [ "$RESULT_CASE" = capture-step ] && [ "$1" = add ] && [ "$2" = -N ]; then echo 'intent-to-add denied' >&2; exit 1; fi
 if [[ "$RESULT_CASE" = add-*signal* ]] && [[ " $* " = *" worktree add "* ]]; then
   if [ "$RESULT_CASE" = add-fail-signal ]; then kill -TERM "$RESULT_DISPATCH_PID"; exit 1; fi
@@ -177,14 +195,14 @@ if [[ "$RESULT_CASE" = add-*signal* ]] && [[ " $* " = *" worktree add "* ]]; the
   kill -TERM "$RESULT_DISPATCH_PID"; exit 0
 fi
 if [ "$RESULT_CASE" = rm-remove-fail ] && [[ " $* " = *" worktree remove "* ]]; then exit 1; fi
-if [ "$RESULT_CASE" = reentry-keeps-patch ] && [ "$1" = reset ] && [ "$2" = --hard ] && [ ! -e "$RESULT_REPO/.git/first-patch" ]; then
+if { [ "$RESULT_CASE" = reentry-keeps-patch ] || [ "$RESULT_CASE" = missing-file-signal ]; } && [ "$1" = reset ] && [ "$2" = --hard ] && [ ! -e "$RESULT_REPO/.git/first-patch" ]; then
   cp "$RESULT_REPO/.git/coding-dispatch-last-fail.patch" "$RESULT_REPO/.git/first-patch"
   kill -TERM "$RESULT_DISPATCH_PID"
 fi
 if [ "$RESULT_CASE" = revert-fail ] && [ "$1" = reset ] && [ "$2" = --hard ]; then exit 1; fi
 if { [ "$RESULT_CASE" = remove-fail ] || [ "$RESULT_CASE" = remove-fail-pre ]; } && [[ " $* " = *" worktree remove "* ]]; then exit 1; fi
 if [ "$RESULT_CASE" = post-head ] && [ "$*" = 'rev-parse HEAD' ] && [ -f "$RESULT_REPO/.git/worker-finished" ]; then exit 1; fi
-if { [ "$RESULT_CASE" = pre-signal ] || [ "$RESULT_CASE" = pre-worktree ] || [ "$RESULT_CASE" = remove-fail-pre ]; } && [ "$*" = 'status --porcelain' ]; then
+if { [ "$RESULT_CASE" = pre-signal ] || [ "$RESULT_CASE" = pre-worktree ] || [ "$RESULT_CASE" = prelaunch-dirty ] || [ "$RESULT_CASE" = remove-fail-pre ]; } && [ "$*" = 'status --porcelain' ]; then
   kill -TERM "$RESULT_DISPATCH_PID"; sleep 1
 fi
 if [ "$RESULT_CASE" = post-gate-signal ] && [ -f "$RESULT_REPO/.git/gate-finished" ] && [ "$*" = 'status --porcelain=v2' ]; then
@@ -214,13 +232,30 @@ printf '{"status":"complete","files_written":["forged.txt"]}\n' > "$RESULT_OUTSI
 cp "$RESULT_OUTSIDE" "$case_dir/outside-before"
 args=(); gate=true; expected_rc=0; expected='ok reason=changes'; reached=1
 case "$test_case" in
-  binary-patch|binary-patch-rm|capture-step|reentry-keeps-patch|rm-remove-fail|rm-keeps-branch|stale-environment|salvage-write-fail)
+  binary-last|binary-last-rm|binary-only|binary-delete|config-pins|verify-fail|salvage-hint-safe|gate-killed-signal|prelaunch-dirty|missing-file-signal|capture-index-copy|add-fail-branch|binary-patch|binary-patch-rm|capture-step|reentry-keeps-patch|rm-remove-fail|rm-keeps-branch|stale-environment|salvage-write-fail)
     gate=false; expected_rc=1; expected='build-failed reason=gate'
     case "$test_case" in
-      binary-patch-rm|rm-remove-fail|rm-keeps-branch) args=(--worktree); export CODING_DISPATCH_RM_ON_FAIL=1 CODING_DISPATCH_WORKTREE=failure ;;
+      binary-last-rm|binary-patch-rm|rm-remove-fail|rm-keeps-branch) args=(--worktree); export CODING_DISPATCH_RM_ON_FAIL=1 CODING_DISPATCH_WORKTREE=failure ;;
+      config-pins)
+        for setting in 'diff.srcPrefix=' 'diff.dstPrefix=' 'diff.context=0' 'color.ui=always' 'diff.noprefix=true' 'diff.mnemonicPrefix=true' 'diff.relative=true'; do
+          git -C "$repo" config "${setting%%=*}" "${setting#*=}"
+        done ;;
+      salvage-hint-safe) args=(--worktree); export CODING_DISPATCH_WORKTREE=failure ;;
+      gate-killed-signal) gate='kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$'; expected_rc=143; expected='interrupted reason=signal' ;;
+      prelaunch-dirty|add-fail-branch) args=(--worktree); export CODING_DISPATCH_WORKTREE=failure; expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
+      missing-file-signal) gate=true; args=(--require-file missing.txt); expected_rc=143; expected='interrupted reason=signal' ;;
+      capture-index-copy)
+        RESULT_REAL_CP=$(command -v cp)
+        export RESULT_REAL_CP
+        cat > "$case_dir/bin/cp" <<'CP_STUB'
+#!/usr/bin/env bash
+case "$1" in */index) echo 'index copy denied' >&2; exit 1 ;; esac
+exec "$RESULT_REAL_CP" "$@"
+CP_STUB
+        chmod +x "$case_dir/bin/cp" ;;
       salvage-write-fail)
         args=(--worktree); export CODING_DISPATCH_WORKTREE=failure
-        gate='mkdir "$(git rev-parse --absolute-git-dir)/coding-dispatch-last-fail.patch"; false' ;;
+        gate='mkdir -p "$RESULT_REPO/.git/coding-dispatch-fail-patches/failure.patch"; false' ;;
       reentry-keeps-patch) expected_rc=143; expected='interrupted reason=signal' ;;
       stale-environment) export _failure_patch_path=/dev/null _failure_label=x _reached_pending=x ADD_SUCCEEDED=1 ;;
     esac ;;
@@ -427,7 +462,7 @@ if [ "$reached" -eq 1 ] && [ "$test_case" != log-failure ] && [ "$test_case" != 
   [ "$(grep -c ' DISPATCH_EVIDENCE ' "$log")" -eq 1 ]
   [ "$(grep -c ' DISPATCH_GATE_CMD ' "$log")" -eq 1 ]
   [ "$(grep -c ' DISPATCH_RESULT ' "$log")" -eq 1 ]
-  case "$test_case" in final-signal|ok-signal|remove-signal|scope-signal|gate-fail-signal|reentry-keeps-patch) grep -q "DISPATCH_RESULT kind=$expected reached=" "$case_dir/plain-log" ;; *) [ "$(tail -1 "$case_dir/plain-log")" = "DISPATCH_RESULT kind=$expected" ] ;; esac
+  case "$test_case" in final-signal|ok-signal|remove-signal|scope-signal|gate-fail-signal|reentry-keeps-patch|missing-file-signal) grep -q "DISPATCH_RESULT kind=$expected reached=" "$case_dir/plain-log" ;; *) [ "$(tail -1 "$case_dir/plain-log")" = "DISPATCH_RESULT kind=$expected" ] ;; esac
   [ "$(sed -n '2p' "$case_dir/plain-log")" = "DISPATCH_GATE_CMD $(printf '%s' "${gate:-none}" | tr '\n' ' ')" ]
   [ "$(head -1 "$case_dir/out")" = "$(head -1 "$case_dir/plain-log")" ]
 elif [ "$test_case" = log-failure ]; then
@@ -436,6 +471,38 @@ else
   [ ! -e "$log" ]
 fi
 case "$test_case" in
+  binary-last|binary-last-rm|binary-only|binary-delete|config-pins|salvage-hint-safe)
+    patch=$(sed -n 's/.*; patch: //p' "$case_dir/out")
+    [ -s "$patch" ]
+    if [ "$test_case" = salvage-hint-safe ]; then
+      commands=$(sed -n 's/.*remove with: \(.*\); patch: .*/\1/p' "$case_dir/out" | sed 's/; then: /; /')
+      eval "$commands"
+      [ -s "$patch" ]
+    else
+      [ "$(cat "$repo/tracked.txt")" = base ]
+      [ ! -e "$repo/zz-binary.dat" ]
+    fi
+    git -C "$repo" worktree add --detach "$case_dir/apply" "$base" >/dev/null 2>&1
+    git -C "$case_dir/apply" apply "$patch" 2>"$case_dir/apply.err"
+    [ ! -s "$case_dir/apply.err" ]
+    if [ "$test_case" = binary-delete ]; then [ ! -e "$case_dir/apply/zz-old.bin" ]; else
+      printf '\000\001\002\377' > "$case_dir/expected.bin"
+      if [ "$test_case" != salvage-hint-safe ]; then cmp "$case_dir/expected.bin" "$case_dir/apply/zz-binary.dat"; fi
+    fi
+    if [ "$test_case" != binary-only ]; then grep -q change "$case_dir/apply/tracked.txt"; fi
+    if [ "$test_case" = config-pins ]; then grep -q change "$case_dir/apply/pinsub/text.txt"; fi
+    if [ "$test_case" = binary-last-rm ]; then if grep -q 'failure$' <<< "$(git -C "$repo" worktree list --porcelain)"; then exit 1; fi; fi ;;
+  verify-fail) grep -q 'patch capture FAILED (verify: error: verification denied)' "$case_dir/out"; grep -q change "$repo/tracked.txt" ;;
+  capture-index-copy) grep -q 'patch capture FAILED (index copy:' "$case_dir/out"; grep -q change "$repo/tracked.txt" ;;
+  gate-killed-signal) if grep -q 'reached=' "$log"; then exit 1; fi; if grep -q 'during build/vet failed' "$case_dir/err"; then exit 1; fi ;;
+  missing-file-signal) grep -q 'reached=rejected/missing-file$' "$log" ;;
+  add-fail-branch) if git -C "$repo" show-ref --verify --quiet refs/heads/failure; then exit 1; fi; grep -q 'no worktree was registered' "$case_dir/err" ;;
+  prelaunch-dirty)
+    tree=$(git -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p' | tail -1)
+    [ -d "$tree" ]; git -C "$repo" show-ref --verify --quiet refs/heads/failure
+    grep -F "$tree (branch failure)" "$case_dir/err"
+    grep -q 'save its work before removing it' "$case_dir/err"
+    ! grep -q 'worktree remove' "$case_dir/err" ;;
   binary-patch|binary-patch-rm)
     patch="$repo/.git/coding-dispatch-last-fail.patch"
     [ "$test_case" != binary-patch-rm ] || patch="$repo/.git/coding-dispatch-fail-patches/failure.patch"
@@ -449,7 +516,15 @@ case "$test_case" in
   capture-step) grep -q 'patch capture FAILED (add: intent-to-add denied)' "$case_dir/out"; grep -q change "$repo/tracked.txt" ;;
   reentry-keeps-patch)
     cmp "$repo/.git/first-patch" "$repo/.git/coding-dispatch-last-fail.patch"
-    grep -q 'during build/vet failed' "$case_dir/err"
+    grep -q "tree reverted.*patch: $repo/.git/coding-dispatch-last-fail.patch" "$case_dir/err"
+    if grep -q 'nothing to revert' "$case_dir/err"; then exit 1; fi
+    git -C "$repo" worktree add --detach "$case_dir/apply" "$base" >/dev/null 2>&1
+    git -C "$case_dir/apply" apply "$repo/.git/coding-dispatch-last-fail.patch" 2>"$case_dir/apply.err"
+    [ ! -s "$case_dir/apply.err" ]
+    printf '\000\001\002\377' > "$case_dir/expected.bin"
+    cmp "$case_dir/expected.bin" "$case_dir/apply/zz-binary.dat"
+    [ "$(cat "$case_dir/apply/new.txt")" = new ]
+    grep -q 'during build/vet failed'  "$case_dir/err"
     grep -q 'reached=build-failed/gate$' "$log" ;;
   add-signal)
     [ "$(git -C "$repo" worktree list --porcelain | grep -c '^worktree ')" -eq 1 ]
@@ -459,7 +534,7 @@ case "$test_case" in
   add-signal-dirty|rm-remove-fail)
     tree=$(git -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p' | tail -1)
     [ -d "$tree" ]; git -C "$repo" show-ref --verify --quiet refs/heads/failure
-    grep -q 'branch failure kept; remove with:.*worktree remove.*; then:.*branch -d' "$case_dir/err" "$case_dir/out"
+    if [ "$test_case" = rm-remove-fail ]; then grep -q 'branch failure kept; remove with:.*worktree remove.*; then:.*branch -d' "$case_dir/out"; else grep -q 'save its work before removing it' "$case_dir/err"; ! grep -q 'worktree remove' "$case_dir/err"; fi
     if [ "$test_case" = rm-remove-fail ]; then
       grep -q 'could not remove worktree' "$case_dir/out"
       [ -s "$repo/.git/coding-dispatch-fail-patches/failure.patch" ]
@@ -471,8 +546,16 @@ case "$test_case" in
     elapsed=$(sed -n 's/.* elapsed=\([0-9]*\)s .*/\1/p' "$case_dir/out")
     [ "$elapsed" -lt 5 ]; [ "$(($(date +%s) - wall_start))" -ge 5 ] ;;
   empty-common-dir) [ -z "$(find "$repo" -name coding-dispatch-results.log -print)" ]; [ ! -e "$case_dir/coding-dispatch-results.log" ] ;;
-  stale-environment) [ -s "$repo/.git/coding-dispatch-last-fail.patch" ]; grep -q '^+change' "$repo/.git/coding-dispatch-last-fail.patch"; [ "$(cat "$repo/tracked.txt")" = base ] ;;
+  stale-environment)
+    mkdir "$case_dir/canary-dir"; printf canary > "$case_dir/canary-file"
+    usage_rc=0
+    _cap_dir="$case_dir/canary-dir" _injected_prompt="$case_dir/canary-file" bash "$BIN_DIR/coding-dispatch.sh" --base > "$case_dir/usage.out" 2> "$case_dir/usage.err" || usage_rc=$?
+    [ "$usage_rc" -eq 2 ]; [ -d "$case_dir/canary-dir" ]; [ -f "$case_dir/canary-file" ]
+    RESULT_CASE=gate-killed-signal _reached_pending=ok/changes bash "$BIN_DIR/coding-dispatch.sh" codex "$repo" "$case_dir/prompt" 'kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$' > "$case_dir/interrupted.out" 2> "$case_dir/interrupted.err" || [ "$?" -eq 143 ]
+    if [[ "$(tail -1 "$log")" = *reached=* ]]; then exit 1; fi
+    [ -s "$repo/.git/coding-dispatch-last-fail.patch" ]; grep -q '^+change' "$repo/.git/coding-dispatch-last-fail.patch"; [ "$(cat "$repo/tracked.txt")" = base ] ;;
   salvage-write-fail) grep -q 'worktree kept; save its work before removing it' "$case_dir/out"; ! grep -q 'worktree remove' "$case_dir/out" ;;
+  timer-kill) grep -q 'exited rc=137 (killed or exited 137 itself) before the limit' "$case_dir/err" ;;
   signal) grep -q " rc=143 " "$case_dir/out"; elapsed=$(sed -n "s/.* elapsed=\([0-9]*\)s .*/\1/p" "$case_dir/out"); [ "$elapsed" -lt 5 ] ;;
   capture-fail|capture-fail-rm|rm-patch-fail)
     tree=$repo
@@ -481,9 +564,9 @@ case "$test_case" in
     if [ "$test_case" != rm-patch-fail ]; then
       chmod 600 "$tree/unreadable"; [ -f "$tree/unreadable" ]
       if [ "$test_case" = capture-fail ]; then
-        grep -q 'patch capture FAILED (diff:.*NOT reverted' "$case_dir/out"
+        grep -q 'patch capture FAILED (diff:.*unreadable.*NOT reverted' "$case_dir/out"
       else
-        grep -q 'patch capture FAILED (diff:.*NOT removed' "$case_dir/out"
+        grep -q 'patch capture FAILED (diff:.*unreadable.*NOT removed' "$case_dir/out"
       fi
       if [ "$test_case" = capture-fail-rm ]; then [ ! -f "$repo/.git/coding-dispatch-fail-patches/failure.patch" ]; else [ ! -f "$repo/.git/coding-dispatch-last-fail.patch" ]; fi
     else grep -q 'patch write FAILED.*NOT removed' "$case_dir/out"; fi ;;
@@ -571,4 +654,9 @@ case "$test_case" in
     sed -n "/^_result_pairs='/,/^interrupted signal'/p" "$BIN_DIR/coding-dispatch.sh" | sed "1s/^_result_pairs='//; \$s/'$//" > "$case_dir/script-pairs"
     awk '/^\| kind \| reasons \|$/ {table=1; next} table && /^\|---/ {next} table && /^\|/ {gsub(/; phase only:/,"",$0); gsub(/ \(reserved\)/,"",$0); gsub(/[,|]/," ",$0); $1=$1; print; next} table {exit}' "$BIN_DIR/../docs/commands.md" > "$case_dir/doc-pairs"
     diff -u "$case_dir/script-pairs" "$case_dir/doc-pairs" ;;
+esac
+
+case "$test_case" in
+  capture-step|capture-fail|capture-fail-rm|reentry-keeps-patch|gate-fail-signal)
+    [ -z "$(find "$case_dir/tmp" -name 'coding-dispatch-index*' -o -name 'coding-dispatch-capture*')" ] ;;
 esac

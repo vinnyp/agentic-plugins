@@ -448,7 +448,7 @@ echo "test early-window TERM removes empty worktree PASS"
 # Private PATH deliberately excludes timeout/gtimeout on every platform.
 mkdir -p "$TMP/no-timeout-bin"
 # Bounded pin status must remain available on the timeout-free PATH.
-for utility in chmod mkfifo tee git bash basename dirname tr cut mkdir rm sed paste mktemp cat cksum awk wc head sleep cp diff grep find date tail sort uniq touch jq; do
+for utility in chmod mkfifo tee git bash basename dirname tr cut mkdir rm sed paste mktemp cat cksum awk wc head sleep cp cmp diff grep find date tail sort uniq touch jq; do
   ln -s "$(command -v "$utility")" "$TMP/no-timeout-bin/$utility"
 done
 for utility in md5 md5sum openssl; do
@@ -607,7 +607,7 @@ for signal_mode in inplace worktree tdd worktree-commit fallback worktree-commit
       fail "$signal_mode removed committed worktree"
     fi
   else
-    signal_patch="$(git -C "$signal_target" rev-parse --absolute-git-dir)/coding-dispatch-last-fail.patch"
+    signal_patch=$(sed -n 's/.*; patch: //p' "$TMP/signal.out" | tail -1)
     grep -q '+interrupted' "$signal_patch" || fail "$signal_mode missing salvaged patch"
     if [ "$signal_mode" = worktree ] || [ "$signal_mode" = worktree-commit ]; then
       git -C "$signal_target" add -N .
@@ -1343,7 +1343,7 @@ CODING_DISPATCH_WORKTREE="slugFailRM0" bash "$CD" --worktree codex "$P_wtfail0" 
 [ "$rc" -eq 1 ] || { cat "$TMP/out_wtfail_rm0"; fail "FINDING4 --worktree report_fail RM_ON_FAIL=0 should exit 1, got $rc"; }
 WT_FAIL0="$(expected_wt "$P_wtfail0" slugFailRM0)"
 [ -d "$WT_FAIL0" ] || fail "FINDING4 --worktree report_fail RM_ON_FAIL=0 should salvage (leave) the worktree"
-PATCH_WT0="$(git -C "$WT_FAIL0" rev-parse --absolute-git-dir)/coding-dispatch-last-fail.patch"
+PATCH_WT0="$P_wtfail0/.git/coding-dispatch-fail-patches/slugFailRM0.patch"
 [ ! -e "$WT_FAIL0/.coding-dispatch-last-fail.patch" ] || fail "worktree salvage must not leave the patch in the worktree's working tree"
 [ ! -e "$WT_FAIL0/coding-dispatch-last-fail.patch" ] || fail "worktree salvage must not leave the patch in the worktree's working tree"
 [ -s "$PATCH_WT0" ] || fail "FINDING4 --worktree report_fail RM_ON_FAIL=0 patch missing or empty: $PATCH_WT0"

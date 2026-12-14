@@ -38,8 +38,8 @@ What the `coding-dispatch.sh` net covers:
 4. **Nothing is committed for you.** A successful dispatch leaves changes for you to review. A
    successful *phase* commits per task inside the worktree, and still never touches your branch.
 5. **Every failure is inspectable.** The pre-revert diff is written to
-   `<git-dir>/coding-dispatch-last-fail.patch` (or, under `CODING_DISPATCH_RM_ON_FAIL`,
-   `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch`) and the path is printed. It is
+   `<git-dir>/coding-dispatch-last-fail.patch` (or, in worktree mode,
+   `<common git dir>/coding-dispatch-fail-patches/<slug>.patch`) and the path is printed. It is
    never written into your working tree. If capture or writing fails, the diagnostic
    identifies that failure and the work is retained for manual recovery.
 6. **Reviews cannot silently pass.** Empty, short, or evidence-free agy reviews are exit 8.
@@ -116,7 +116,7 @@ Local artifacts, where they land, and how long they live:
 | Codex probe rollout | `~/.codex/sessions` | probably retained by codex; not removed by probe cleanup |
 | Dispatch results | `<git-common-dir>/coding-dispatch-results.log` | evidence, gate command text and result per run; grows without rotation |
 | Failure diff | `<git-dir>/coding-dispatch-last-fail.patch` | overwritten only by a non-empty successful capture and write; empty or failed captures preserve the earlier file. Scripts must use the patch path from their own run line, never assume this file belongs to the latest run; delete when done |
-| Failure diff (worktree removed) | `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch` | kept, keyed by slug |
+| Failure diff (worktree removed) | `<common git dir>/coding-dispatch-fail-patches/<slug>.patch` | kept, keyed by slug |
 | Gate advisory marker | `<git-dir>/gate-advisory` | rewritten; TTL-based dedupe only |
 | Review pin | `<git-dir>/review-pinned` | released on exit; auto-expires (4h default) |
 | Dispatch worktrees | `<repo>/../.worktrees/<repo>_<hash>/<slug>/` | left for you on success and on salvage |
@@ -141,3 +141,5 @@ RM_ON_FAIL) both require a successful empty capture. `revert FAILED` means reset
 clean failed, so the tree may be partly reverted; the printed patch is the recovery source.
 
 Failure patches use Git's binary-safe `--binary` format with pinned diff settings and apply with `git apply`.
+
+Before any revert or removal, the binary-safe patch is checked with `git apply --check` against the base in a throwaway index.

@@ -18,7 +18,7 @@ coding-dispatch.sh	exit	3	literal exit 3	bin/coding-dispatch.sh	edit-broken-inst
 coding-dispatch.sh	exit	4	`# agent-dispatch-run-tests: partial runs exit 4`. A simple command (split on	docs/commands.md	edit-partial	rc=2
 coding-dispatch.sh	exit	4	literal exit 4	bin/coding-dispatch.sh	edit-partial	rc=2
 coding-dispatch.sh	exit	9	literal exit 9	bin/coding-dispatch.sh	edit-refused	rc=9
-coding-dispatch.sh	line	text	DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in …/cd-20260830131500-4821 (branch cd-…); remove with: git -C ~/code/myrepo worktree remove --force …; patch: …/.git/worktrees/cd-…/coding-dispatch-last-fail.patch	docs/commands.md	edit-build-fail-worktree	DISPATCH=fail: build/vet failed
+coding-dispatch.sh	line	text	DISPATCH=fail: build/vet failed (false) — diff SALVAGED in <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> (branch cd-<TS>-<PID>); remove with: git -C <SCN_TMP>/repo worktree remove --force --force <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>; then: git -C <SCN_TMP>/repo branch -d cd-<TS>-<PID>; patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>.patch	docs/commands.md	edit-build-fail-worktree	DISPATCH=fail: build/vet failed
 coding-dispatch.sh	line	text	DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go	docs/commands.md	edit-ok-worktree	DISPATCH=ok 
 coding-dispatch.sh	line	text	DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8	docs/commands.md	edit-ok-worktree	DISPATCH_BASE base_ref=HEAD
 coding-dispatch.sh	line	text	▶ brief fingerprint: 9f1c4b2ae0d1 (243B); first line: Add a --json flag to cmd/report…	docs/commands.md	edit-ok	▶ brief fingerprint:
@@ -46,7 +46,6 @@ coding-dispatch.sh	flag	--only	`&&`, `||`, `;`, or `|`) must invoke that runner 
 coding-dispatch.sh	flag	--only	or `--changed` token (including `--only=…`). Nested paths such as	docs/commands.md	edit-partial	rc=2
 coding-dispatch.sh	flag	--require-file	                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md	edit-noop-present	rc=0
 coding-dispatch.sh	flag	--require-file	| `--require-file <path>` | repeatable. Fail if the named file was not delivered. |	docs/commands.md	edit-noop-present	rc=0
-coding-dispatch.sh	flag	--worktree	"coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md ""go test ./..."""	docs/commands.md	edit-ok-worktree	rc=0
 coding-dispatch.sh	flag	--worktree	coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] [--keep-on-fail]	docs/commands.md	edit-ok-worktree	rc=0
 coding-dispatch.sh	flag	--worktree	| `--worktree` | run the cycle in an isolated worktree at `<repo>/../.worktrees/<repo>_<hash>/<slug>`, outside the parent checkout. The parent need not be clean. On success the worktree and branch are left for you to land. |	docs/commands.md	edit-ok-worktree	rc=0
 coding-dispatch.sh	exit	0	| `0` | success: changes left for review, or a valid no-op |	docs/commands.md	edit-ok	rc=0
