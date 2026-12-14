@@ -21,5 +21,5 @@ HASH
 done
 PATH="$TMP/digest-bin:$PATH" rc_is 3 "$BIN/repo-state-check" snapshot "$R" "$TMP/failed" 2> "$TMP/err"
 grep -qx unreadable "$TMP/failed"
-! grep -q SECRET "$TMP/failed" "$TMP/err"
+! grep -q SECRET "$TMP/failed" "$TMP/err" || exit 1
 echo 'PASS: repo-state-hash-failure'

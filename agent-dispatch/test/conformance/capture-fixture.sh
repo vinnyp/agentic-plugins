@@ -25,13 +25,13 @@ STUB
     observe "$IMPL_BIN/coding-dispatch.sh" agy "$SCN_REPO" "$SCN_TMP/brief" true
     [ "$observed_rc" = 10 ]
     grep -q 'DISPATCH=fail: empty diff' "$SCN_TMP/output"
-    ! grep -q 'DISPATCH=ok' "$SCN_TMP/output"
+    ! grep -q 'DISPATCH=ok' "$SCN_TMP/output" || exit 1
     # Exercise the actual phase consumer's routing, rather than infer it from rc.
     observe "$IMPL_BIN/coding-build-phase.sh" agy "$SCN_TMP/plan" "$SCN_REPO" 1 --build-cmd true
     [ "$observed_rc" = 1 ]
     grep -q 'PHASE=stopped-at:1' "$SCN_TMP/output"
     grep -q 'Opus takes this task' "$SCN_TMP/output"
-    ! grep -q 'PHASE=ok\|PHASE=blocked-unavailable' "$SCN_TMP/output"
+    ! grep -q 'PHASE=ok\|PHASE=blocked-unavailable' "$SCN_TMP/output" || exit 1
     ;;
   capture-scope-cleanup|capture-alias-cleanup)
     export EDIT_MODE=edit
@@ -119,7 +119,7 @@ STUB
       done
     done
     export PATH="$SCN_TMP/portable"
-    ! command -v setsid >/dev/null 2>&1
+    ! command -v setsid >/dev/null 2>&1 || exit 1
     parent_sid=$(python3 -c 'import os; print(os.getsid(0))')
     observe "$IMPL_BIN/run-long-gate.sh" --cmd "python3 -c 'import os; print(\"detached=\" + str(os.getsid(0) != $parent_sid))'" --log "$SCN_TMP/short.log" --workdir "$SCN_REPO"
     [ "$observed_rc" = 0 ]

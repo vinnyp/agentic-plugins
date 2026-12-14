@@ -230,3 +230,40 @@ else echo 'SKIP shellcheck failure'; fi
 fi
 if [ -n "${RUN_TESTS__TEST_GROUP:-}" ]; then echo "SKIP runner-basics: only group $RUN_TESTS__TEST_GROUP ran"; fi
 echo 'PASS runner basics tests'
+
+# Test-source lint belongs with the runner's existing lint regression checks.
+negation_guard="$TEST_BIN/lib/test-negated-assertions.py"
+cat > "$TMP/dead-negation.sh" <<'CONTROL'
+#!/usr/bin/env bash
+set -e
+cat <<< "input"
+echo if
+! cmd
+echo reached
+true; ! cmd; echo reached
+case x in x) ! cmd ;; esac
+! cmd | other
+echo reached
+{ ! cmd
+}
+echo reached
+CONTROL
+if python3 "$negation_guard" "$TMP/dead-negation.sh" > "$TMP/negation.out"; then
+ echo 'FAIL negation guard accepted a dead assertion'; exit 1
+fi
+check grep -q 'dead-negation.sh:5:' "$TMP/negation.out"
+check test "$(wc -l < "$TMP/negation.out" | tr -d ' ')" = 5
+cat > "$TMP/checked-negation.sh" <<'CONTROL'
+#!/usr/bin/env bash
+set -e
+! cmd || fail
+if ! cmd; then :; fi
+while ! cmd; do break; done
+! cmd && fail
+case x in x) ! cmd ;; esac || fail
+CONTROL
+check python3 "$negation_guard" "$TMP/checked-negation.sh"
+negation_targets=("$TEST_BIN"/test-*.sh "$TEST_BIN"/lib/*test*.sh)
+while IFS= read -r target; do negation_targets+=("$target"); done < <(find "${TEST_BIN%/bin}/test" -type f -name '*.sh')
+check python3 "$negation_guard" "${negation_targets[@]}"
+echo 'PASS test negated assertion lint and controls'

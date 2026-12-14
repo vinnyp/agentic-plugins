@@ -60,7 +60,7 @@ git -C "$wt" -c core.hooksPath=/dev/null checkout --detach -q "$base"
 cp "$dir/index" "$scratch/index"
 snapshot_make "$wt" "$repo" worker
 snapshot_restore
-! git -C "$wt" symbolic-ref -q HEAD
+! git -C "$wt" symbolic-ref -q HEAD || exit 1
 [ "$(git -C "$wt" rev-parse HEAD)" = "$base" ]
 cmp "$scratch/index" "$dir/index"
 [ ! -e "$scratch/hooks-fired" ]
@@ -162,7 +162,7 @@ assert_restored() {
   if [ "${recovered:-0}" = 0 ]; then cmp "$scratch/index" "$dir/index"; fi
   [ "$(cat "$wt/file.txt")" = edited ]
   [ -f "$wt/new.txt" ]
-  ! git -C "$repo" show-ref --verify --quiet "$ref"
+  ! git -C "$repo" show-ref --verify --quiet "$ref" || exit 1
   ! git -C "$repo" worktree list --porcelain | grep -q '^locked'
 }
 await_dispatch() {
@@ -210,14 +210,14 @@ case "$c" in
     run
     [ "$rc" = 0 ]; grep -q 'kind=ok reason=changes' "$scratch/out"
     grep -Eq 'snapshot=[0-9a-f]+ gated=[0-9a-f]+' "$scratch/out"
-    ! grep -q 'HEAD-derived' "$scratch/err"
+    ! grep -q 'HEAD-derived' "$scratch/err" || exit 1
     assert_restored ;;
   make-fail)
     gate="touch '$scratch/ran'"; run
     [ "$rc" = 12 ]; grep -q 'reason=snapshot-failed' "$scratch/out"
     [ ! -e "$scratch/ran" ]
-    ! git -C "$repo" show-ref --verify --quiet "$ref"
-    ! git -C "$repo" worktree list --porcelain | grep -q '^locked' ;;
+    ! git -C "$repo" show-ref --verify --quiet "$ref" || exit 1
+    ! git -C "$repo" worktree list --porcelain | grep -q '^locked' || exit 1 ;;
   restore-fail)
     run
     [ "$rc" = 12 ]; grep -q 'reason=restore-failed' "$scratch/out"
@@ -232,9 +232,9 @@ case "$c" in
     [ -d "$wt" ]
     grep -q 'recover with:' "$scratch/err"
     patch=$(find "$common/coding-dispatch-fail-patches" -name '*.patch' -type f)
-    grep -q '+edited' "$patch"; grep -q 'new.txt' "$patch"; ! grep -q 'gate.txt' "$patch"
+    grep -q '+edited' "$patch"; grep -q 'new.txt' "$patch"; ! grep -q 'gate.txt' "$patch" || exit 1
     if [ "$c" = committed-moved ]; then
-      ! git -C "$repo" show-ref --verify --quiet "$ref"
+      ! git -C "$repo" show-ref --verify --quiet "$ref" || exit 1
     else
       snapshot_scan "$repo" '' 2> "$scratch/moved-scan"
       grep -q 'head-moved snapshot:' "$scratch/moved-scan"
@@ -273,9 +273,9 @@ case "$c" in
     else
       kill -KILL "$pid"; wait "$pid" 2>/dev/null || :
       pid=''
-      ! grep -q DISPATCH_RESULT "$scratch/out"
+      ! grep -q DISPATCH_RESULT "$scratch/out" || exit 1
       grep -q DISPATCH_EVIDENCE "$common/coding-dispatch-results.log"
-      ! grep -q DISPATCH_RESULT "$common/coding-dispatch-results.log"
+      ! grep -q DISPATCH_RESULT "$common/coding-dispatch-results.log" || exit 1
       if [ "$c" = linked-kill ]; then
         CODING_DISPATCH_WORKTREE=observer bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$repo" "$scratch/prompt" true > "$scratch/main-out" 2> "$scratch/main-err"
         grep -Fq "snapshot stranded (or still running): $wt" "$scratch/main-err"
@@ -290,7 +290,7 @@ case "$c" in
       grep -q 'stranded (or still running)' "$scratch/later-err"
       recover
       if [ "$c" = detached ]; then
-        ! git -C "$wt" symbolic-ref -q HEAD
+        ! git -C "$wt" symbolic-ref -q HEAD || exit 1
         [ "$(git -C "$wt" rev-parse HEAD)" = "$base" ]
       else assert_restored; fi
       # gate child is ours, bounded by its sleep; let it finish before removing fixtures.
@@ -306,12 +306,12 @@ case "$c" in
       [ "$rc" = 2 ]; grep -q 'reason=branch-exists' "$scratch/out"
       grep -q 'stale snapshot record cleared' "$scratch/err"
       [ "$(git -C "$repo" rev-parse refs/heads/worker)" = "$base" ]
-      ! git -C "$repo" show-ref --verify --quiet "$ref"
+      ! git -C "$repo" show-ref --verify --quiet "$ref" || exit 1
     elif [ "$c" = main-collision ]; then
       git -C "$repo" update-ref refs/coding-dispatch/snapshots/repo "$SNAPSHOT_SHA"
       snapshot_scan "$repo" repo 2> "$scratch/scan-err"
       [ "$SNAPSHOT_BLOCKED" = 0 ]
-      ! grep -q "stranded (or still running): $repo$" "$scratch/scan-err"
+      ! grep -q "stranded (or still running): $repo$" "$scratch/scan-err" || exit 1
       git -C "$repo" show-ref --verify --quiet "$ref"
       snapshot_restore
     else
@@ -326,6 +326,6 @@ case "$c" in
         # The final unlock reports already-unlocked; preceding recovery commands still complete.
         recover 2>/dev/null || :
       else recover; fi
-      ! git -C "$repo" show-ref --verify --quiet "$ref"
+      ! git -C "$repo" show-ref --verify --quiet "$ref" || exit 1
     fi ;;
 esac

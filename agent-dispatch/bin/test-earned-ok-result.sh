@@ -185,7 +185,7 @@ STUB
       [ -d "$wt" ]
       grep -q edited "$wt/file.txt"
       [ -f "$wt/gate.txt" ]
-      ! grep -q gate.txt "$patches"/*.patch
+      ! grep -q gate.txt "$patches"/*.patch || exit 1
       grep -q edited "$patches"/*.patch
       grep -q 'DISPATCH_RESULT kind=build-unverified reason=head-moved' "$scratch/out" ;;
     leftover-commit)
@@ -196,7 +196,7 @@ STUB
       grep -q file.txt "$patches"/*.patch ;;
     leftover-branch)
       [ "$(git -C "$repo" rev-list --count "$base..fixed")" = 1 ]
-      ! git -C "$repo" worktree list --porcelain | grep -q /fixed
+      ! git -C "$repo" worktree list --porcelain | grep -q /fixed || exit 1
       grep -q 'branch fixed kept (1 commits)' "$scratch/out"
       test -s "$patches"/*.patch ;;
     leftover-binary)
@@ -339,9 +339,9 @@ RUNNER
   if [ "$rc" -ne "$expected" ] || ! grep -qx "DISPATCH_RESULT kind=$pair" "$scratch/out"; then cat "$scratch/out" "$scratch/err"; exit 1; fi
   case "$test_case" in
     trusted-uncommitted|trusted-required) [ ! -e "$scratch/gate" ] ;;
-    trusted-undone) [ -f "$scratch/gate" ]; ! grep -q 'ok-noop' "$scratch/out" ;;
+    trusted-undone) [ -f "$scratch/gate" ]; ! grep -q 'ok-noop' "$scratch/out" || exit 1 ;;
     trusted-advisory*|trusted-noop-advisory) [ "$(grep -c 'WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing:' "$scratch/err")" = 1 ] ;;
-    trusted-base|trusted-base-worktree|trusted-all-files) ! grep -q 'WARNING: the build command selects changed files' "$scratch/err" ;;
+    trusted-base|trusted-base-worktree|trusted-all-files) ! grep -q 'WARNING: the build command selects changed files' "$scratch/err" || exit 1 ;;
 
   esac
   exit 0
@@ -438,7 +438,7 @@ WORKER
     earned-staged) if git -C "$repo" diff --cached --name-only | grep -q _coding-result.json; then exit 1; fi ;;
     earned-commit-no-marker) git -C "$repo" log -1 --format=%s | grep -qx worker ;;
     earned-exit) grep -q 'rc=1 .*marker=valid ' "$scratch/out" ;;
-    earned-files) grep -q 'files: file.txt, other,name.txt;' "$scratch/out"; ! grep 'DISPATCH=ok' "$scratch/out" | grep -q _coding-result.json ;;
+    earned-files) grep -q 'files: file.txt, other,name.txt;' "$scratch/out"; ! grep 'DISPATCH=ok' "$scratch/out" | grep -q _coding-result.json || exit 1 ;;
     earned-prompt-worktree)
       tail -1 "$scratch/prompt-seen" | grep -qx 'Leave your changes uncommitted: do not run git commit.'
       grep -q 'create /.*_coding-result.json containing exactly {"status":"complete"}' "$scratch/prompt-seen" ;;
@@ -446,7 +446,7 @@ WORKER
       tail -1 "$scratch/prompt-seen" | grep -qx 'Commit your work before writing the marker with the commit subject: fix: earned completion. Never stage or commit the marker itself.'
       grep -qF "create $repo/_coding-result.json containing exactly" "$scratch/prompt-seen" ;;
   esac
-  if [ "$expected" -ne 0 ]; then [ ! -e "$scratch/gate" ]; ! grep -q '^DISPATCH=ok' "$scratch/out"; fi
+  if [ "$expected" -ne 0 ]; then [ ! -e "$scratch/gate" ]; ! grep -q '^DISPATCH=ok' "$scratch/out" || exit 1; fi
   exit 0
 fi
 set -eu
@@ -949,7 +949,7 @@ case "$test_case" in
   verify-subdir)
     grep -q 'patch capture FAILED (verify:' "$case_dir/out"
     grep -q change "$repo/../tracked.txt"
-    ! grep -q 'uncommitted changes reverted to HEAD' "$case_dir/out"; exit 0 ;;
+    ! grep -q 'uncommitted changes reverted to HEAD' "$case_dir/out" || exit 1; exit 0 ;;
   atomic-save)
     grep -q 'patch write FAILED' "$case_dir/out"
     cmp "$case_dir/patch-before" "$repo/.git/coding-dispatch-fail-patches"/*.patch; exit 0 ;;
@@ -1014,18 +1014,18 @@ case "$test_case" in
     [ "$(git -C "$repo" worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
     git -C "$repo" show-ref --verify --quiet refs/heads/failure
     grep -q 'worktree kept at' "$case_dir/err" ;;
-  add-fail-signal) grep -q 'no worktree was registered' "$case_dir/err"; ! grep -q 'worktree remove' "$case_dir/err" ;;
+  add-fail-signal) grep -q 'no worktree was registered' "$case_dir/err"; ! grep -q 'worktree remove' "$case_dir/err" || exit 1 ;;
   add-signal-dirty|rm-remove-fail)
     tree=$(git -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p' | tail -1)
     [ -d "$tree" ]; git -C "$repo" show-ref --verify --quiet refs/heads/failure
-    if [ "$test_case" = rm-remove-fail ]; then grep -q 'branch failure kept; remove with:.*worktree remove.*; then:.*branch -d' "$case_dir/out"; else grep -q 'save its work before removing it' "$case_dir/err"; ! grep -q 'worktree remove' "$case_dir/err"; fi
+    if [ "$test_case" = rm-remove-fail ]; then grep -q 'branch failure kept; remove with:.*worktree remove.*; then:.*branch -d' "$case_dir/out"; else grep -q 'save its work before removing it' "$case_dir/err"; ! grep -q 'worktree remove' "$case_dir/err" || exit 1; fi
     if [ "$test_case" = rm-remove-fail ]; then
       grep -q 'could not remove worktree' "$case_dir/out"
       [ -s "$(printf '%s\n' "$repo/.git/coding-dispatch-fail-patches"/*.patch)" ]
       hint=$(sed -n 's/.*remove with: git -C \(.*\) worktree remove.*/\1/p' "$case_dir/out")
       [ "$(eval "printf '%s' $hint")" = "$repo" ]
     else [ -f "$tree/dirty.txt" ]; fi ;;
-  rm-keeps-branch) ! git -C "$repo" show-ref --verify --quiet refs/heads/failure; grep -q 'worktree removed (RM_ON_FAIL)' "$case_dir/out" ;;
+  rm-keeps-branch) ! git -C "$repo" show-ref --verify --quiet refs/heads/failure || exit 1; grep -q 'worktree removed (RM_ON_FAIL)' "$case_dir/out" ;;
   signal-grace)
     elapsed=$(sed -n 's/.* elapsed=\([0-9]*\)s .*/\1/p' "$case_dir/out")
     [ "$elapsed" -lt 5 ]; [ "$(($(date +%s) - wall_start))" -ge 5 ] ;;
@@ -1038,7 +1038,7 @@ case "$test_case" in
     RESULT_CASE=gate-killed-signal _reached_pending=ok/changes bash "$BIN_DIR/coding-dispatch.sh" codex "$repo" "$case_dir/prompt" 'kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$' > "$case_dir/interrupted.out" 2> "$case_dir/interrupted.err" || [ "$?" -eq 143 ]
     if [[ "$(tail -1 "$log")" = *reached=* ]]; then exit 1; fi
     [ "$(find "$repo/.git/coding-dispatch-fail-patches" -name '*.patch' | wc -l | tr -d ' ')" = 2 ]; grep -q '^+change' "$repo/.git/coding-dispatch-fail-patches"/*.patch; grep -q change "$repo/tracked.txt" ;;
-  salvage-write-fail) grep -q 'worktree kept; save its work before removing it' "$case_dir/out"; ! grep -q 'worktree remove' "$case_dir/out" ;;
+  salvage-write-fail) grep -q 'worktree kept; save its work before removing it' "$case_dir/out"; ! grep -q 'worktree remove' "$case_dir/out" || exit 1 ;;
   timer-kill) grep -q 'exited rc=137 (killed or exited 137 itself) before the limit' "$case_dir/err" ;;
   signal) grep -q " rc=143 " "$case_dir/out"; elapsed=$(sed -n "s/.* elapsed=\([0-9]*\)s .*/\1/p" "$case_dir/out"); [ "$elapsed" -lt 5 ] ;;
   capture-fail|capture-fail-rm|rm-patch-fail)
