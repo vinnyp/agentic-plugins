@@ -47,13 +47,18 @@
 # Exit 0   = success: changes left in the tree (or worktree) for the caller to review + commit.
 #            (also covers a legitimate no-op — DISPATCH=ok-noop — see below.)
 # Exit 1   = build gate failure: non-worktree → tree hard-reset to pre-dispatch HEAD (unless
-#            --keep-on-fail, which leaves the tree exactly as the agent left it); worktree →
+#            patch capture/write failed or --keep-on-fail leaves the tree intact); worktree →
 #            diff SALVAGED in the worktree, OR — with CODING_DISPATCH_RM_ON_FAIL=1 — the worktree
 #            is removed but the patch still survives under the PARENT repo's git dir. EVERY gate
 #            failure first snapshots a pre-revert `<git-dir>/coding-dispatch-last-fail.patch` (via
 #            `git diff "$BASE"` against a throwaway index copy — never the real one, see #118
 #            FINDING 2 — which covers committed TDD work too) so a reverted/discarded/removed
 #            build stays inspectable — see #118.
+# Successful empty captures say nothing to revert in place; salvage, keep-on-fail,
+# TDD and RM_ON_FAIL say nothing to save. Failed captures/writes leave trees intact;
+# revert FAILED means the tree may be partly reverted and the saved patch is needed.
+# gate=given names the command source; gated=none means the gate never ran.
+# Final signal demotion appends reached=<kind>/<reason> to the logged result only.
 # Exit 2   = usage / environment error; post-worker errors leave the worker tree intact.
 # Exit 6   = agent unavailable (capacity/rate limit), no work attempted.
 # Exit 9   = review pin active or undetermined.
@@ -169,7 +174,7 @@ print_evidence() {
 finish() {
   trap '' HUP INT TERM
   [ "$_result_printed" -eq 0 ] || return 0
-  local kind="$1" reason="$2" row candidate allowed=0 line
+  local kind="$1" reason="$2" row candidate allowed=0 line reached=""
   while read -r row candidate; do
     [ "$row" = "$kind" ] || continue
     for row in $candidate; do
@@ -181,9 +186,10 @@ finish() {
   fi
   if [ "$_sig_pending" -eq 1 ] && [ "$kind" != interrupted ]; then
     local prior=${_compat%$'\n'}
-    case "${prior%% *}" in DISPATCH=*:) prior=${prior#* } ;; esac
+    case "${prior%% *}" in DISPATCH=*) prior=${prior#* } ;; esac
     _compat="DISPATCH=fail: interrupted (signal) after the run reached $kind $reason; tree left as that outcome left it${prior:+: $prior}"
     _compat_stream=err
+    reached=" reached=$kind/$reason"
     kind=interrupted reason=signal
   fi
   print_evidence
@@ -195,7 +201,7 @@ finish() {
   line="DISPATCH_RESULT kind=$kind reason=$reason"
   _stdout_line "$line"
   _result_printed=1
-  _log_line "$line"
+  _log_line "$line$reached"
   case "$kind" in
     ok) exit 0 ;;
     build-failed) exit 1 ;;
@@ -224,13 +230,13 @@ remove_empty_worktree() {
   local branch_head
   if git -C "$PARENT_ROOT" worktree remove --force --force "$WT_DIR" >/dev/null 2>&1; then
     branch_head=$(git -C "$PARENT_ROOT" rev-parse --verify "refs/heads/$SLUG" 2>/dev/null) || branch_head=""
-    if [ "$CREATED_HERE" -eq 1 ] && [ "$branch_head" = "$WORKTREE_BASE_SHA" ]; then
+    if [ "${1:-}" != keep-branch ] && [ "$CREATED_HERE" -eq 1 ] && [ "$ADD_SUCCEEDED" -eq 1 ] && [ "$branch_head" = "$WORKTREE_BASE_SHA" ]; then
       git -C "$PARENT_ROOT" branch -D "$SLUG" >/dev/null 2>&1 || true
     fi
     _worktree_cleanup="worktree cleaned"
     return 0
   fi
-  _worktree_cleanup="could not remove worktree $WT_DIR; remove with: git -C $PARENT_ROOT worktree remove --force --force $WT_DIR && git -C $PARENT_ROOT branch -D $SLUG"
+  printf -v _worktree_cleanup 'could not remove worktree %s; remove with: git -C %q worktree remove --force --force %q; then: git -C %q branch -d %q' "$WT_DIR" "$PARENT_ROOT" "$WT_DIR" "$PARENT_ROOT" "$SLUG"
   return 1
 }
 
@@ -378,6 +384,7 @@ set -- ${_args[@]+"${_args[@]}"}
 agent="${1:-}"; workdir="${2:-}"; prompt_file="${3:-}"
 build_cmd="${4:-}"
 TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
+[[ "$TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_TIMEOUT: $TIMEOUT"
 
 command -v jq >/dev/null 2>&1 || die environment "jq is required"
 [ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] <codex|agy> <workdir> <prompt-file> [build-cmd]"
@@ -597,6 +604,7 @@ if [ "$WORKTREE" -eq 1 ]; then
   WT_DIR="$(cd "$PARENT_ROOT/.." && pwd -P)/.worktrees/${_repo_basename}_${_repo_hash}/$SLUG"
   git worktree prune
   CREATED_HERE=0
+  ADD_SUCCEEDED=0
   if git worktree list --porcelain | grep -Fxq -- "worktree $WT_DIR"; then
     # Reuse (a prior task this phase). Fixed-string match (B1).
     cd "$WT_DIR" || die internal "cannot enter reused worktree $WT_DIR"
@@ -618,14 +626,20 @@ if [ "$WORKTREE" -eq 1 ]; then
     # shellcheck disable=SC2329 # invoked by the early signal trap
     cleanup_early_worktree() {
       trap '' HUP INT TERM
-      cd "$PARENT_ROOT" || finish interrupted signal
-      if remove_empty_worktree; then _worktree_cleanup="removed empty worktree $WT_DIR"; fi
+      cd "$PARENT_ROOT" || { _compat="DISPATCH=fail: interrupted (signal) — cannot enter parent; worktree left at $WT_DIR"; _compat_stream=err; finish interrupted signal; }
+      local early_status
+      if [ "$ADD_SUCCEEDED" -eq 1 ] || { git worktree list --porcelain | grep -Fxq "worktree $WT_DIR" && early_status=$(git -C "$WT_DIR" status --porcelain) && [ -z "$early_status" ] && [ "$(git -C "$WT_DIR" rev-parse HEAD)" = "$WORKTREE_BASE_SHA" ]; }; then
+        if remove_empty_worktree; then _worktree_cleanup="removed empty worktree $WT_DIR"; fi
+      else
+        printf -v _worktree_cleanup 'worktree left at %s; remove with: git -C %q worktree remove --force --force %q; then: git -C %q branch -d %q' "$WT_DIR" "$PARENT_ROOT" "$WT_DIR" "$PARENT_ROOT" "$SLUG"
+      fi
       _compat_stream=err; _compat="DISPATCH=fail: interrupted (signal) — $_worktree_cleanup"
       finish interrupted signal
     }
     trap cleanup_early_worktree HUP INT TERM
     CREATED_HERE=1
     git worktree add -b "$SLUG" "$WT_DIR" "$WORKTREE_BASE_SHA" >&2 || die worktree-failed "git worktree add failed"
+    ADD_SUCCEEDED=1
     cd "$WT_DIR" || die worktree-failed "cannot enter new worktree $WT_DIR"
   fi
   BASE="$(git rev-parse HEAD)"
@@ -737,7 +751,7 @@ note "▶ dispatching to $agent in $target (timeout $TIMEOUT, base ${BASE:0:12})
 # revert() is only safe when the worker left changes uncommitted (HEAD == BASE). In TDD mode
 # the worker committed per-task; a hard-reset would discard those commits. Guard callers.
 _tdd_mode() { [ "$(git rev-parse HEAD 2>/dev/null)" != "$BASE" ]; }
-revert() { git reset --hard "$BASE" >/dev/null 2>&1; git clean -fd >/dev/null 2>&1; }
+revert() { git reset --hard "$BASE" >/dev/null 2>&1 && git clean -fd >/dev/null 2>&1; }
 
 # #118: every gate failure below snapshots the diff BEFORE any revert/clean, so a discarded or
 # salvaged build stays inspectable. MUST be `git diff "$BASE"` (diffs the current working tree
@@ -758,6 +772,7 @@ FAIL_PATCH_NAME="coding-dispatch-last-fail.patch"
 report_fail() {
   local label="$1" stream="${2:-out}" from_signal="${3:-0}" patch_content write_dir patch_path
   label=${label%$'\n'}
+  _failure_label=$label
   # `git diff <commit>` only shows paths git already KNOWS about (tracked, or staged) — a
   # brand-new untracked file (the common shape: the agent adds a file, never `git add`s it)
   # is invisible to it. `git add -N` (intent-to-add) marks new paths as known without staging
@@ -776,23 +791,38 @@ report_fail() {
   rm -f _coding-result.json
   _fail_git_dir="$(git rev-parse --absolute-git-dir 2>/dev/null)"
   [ -n "$_fail_git_dir" ] || _fail_git_dir="$PWD/.git"
-  _tmp_index="$(mktemp -t coding-dispatch-index.XXXXXX)"
-  if [ -f "$_fail_git_dir/index" ]; then
-    cp "$_fail_git_dir/index" "$_tmp_index" 2>/dev/null
+  local capture_ok=1
+  if [ -n "${_failure_patch_path:-}" ]; then
+    patch_content=$(cat "$_failure_patch_path") || capture_ok=0
+  else
+    _tmp_index=$(mktemp -t coding-dispatch-index.XXXXXX) || capture_ok=0
+    [ -n "$_tmp_index" ] || capture_ok=0
+    if [ "$capture_ok" -eq 1 ]; then
+      if [ -f "$_fail_git_dir/index" ]; then
+        cp "$_fail_git_dir/index" "$_tmp_index" 2>/dev/null || capture_ok=0
+      else
+        rm -f "$_tmp_index"
+      fi
+      if [ "$capture_ok" -eq 1 ]; then
+        GIT_INDEX_FILE="$_tmp_index" git add -N -A . >/dev/null 2>&1 || capture_ok=0
+      fi
+      if [ "$capture_ok" -eq 1 ]; then
+        patch_content=$(GIT_INDEX_FILE="$_tmp_index" git diff "$BASE" 2>/dev/null) || capture_ok=0
+      fi
+      rm -f "$_tmp_index"
+    fi
   fi
-  GIT_INDEX_FILE="$_tmp_index" git add -N -A . >/dev/null 2>&1
-  patch_content="$(GIT_INDEX_FILE="$_tmp_index" git diff "$BASE" 2>/dev/null)"
-  rm -f "$_tmp_index"
-  if [ -n "${_failure_patch_path:-}" ]; then patch_content=$(cat "$_failure_patch_path"); fi
+  patch_content=${patch_content:-}
   write_dir="$_fail_git_dir"
   mkdir -p "$write_dir" 2>/dev/null
   _save_patch() {
+    if [ "$capture_ok" -ne 1 ]; then patch_note="patch capture FAILED"; return 1; fi
     if [ -z "$patch_content" ]; then patch_note="nothing to save"; return 0; fi
     patch_note="patch: $patch_path"
     if { printf '%s\n' "$patch_content" > "$patch_path"; } 2>/dev/null && [ -s "$patch_path" ]; then
       return 0
     fi
-    patch_note="$patch_note (patch write FAILED)"
+    patch_note="patch write FAILED ($patch_path)"
     return 1
   }
   local patch_note
@@ -810,10 +840,14 @@ report_fail() {
       patch_path="$_parent_git_dir/coding-dispatch-fail-patches/${SLUG}.patch"
       mkdir -p "$(dirname "$patch_path")" 2>/dev/null
       if _save_patch; then
-        cd "$PARENT_ROOT" && git worktree remove --force "$WT_DIR" >/dev/null 2>&1
-        _emit "DISPATCH=fail: $label — worktree removed (RM_ON_FAIL); $patch_note"
+        printf -v _worktree_cleanup 'could not remove worktree %s; remove with: git -C %q worktree remove --force --force %q; then: git -C %q branch -d %q' "$WT_DIR" "$PARENT_ROOT" "$WT_DIR" "$PARENT_ROOT" "$SLUG"
+        if cd "$PARENT_ROOT" && remove_empty_worktree keep-branch; then
+          _emit "DISPATCH=fail: $label — worktree removed (RM_ON_FAIL); $patch_note"
+        else
+          _emit "DISPATCH=fail: $label — $_worktree_cleanup; $patch_note"
+        fi
       else
-        _emit "DISPATCH=fail: $label — patch write FAILED ($patch_path); worktree left at $WT_DIR (branch $SLUG), NOT removed"
+        _emit "DISPATCH=fail: $label — $patch_note; worktree left at $WT_DIR (branch $SLUG), NOT removed"
       fi
     else
       patch_path="$write_dir/$FAIL_PATCH_NAME"
@@ -834,14 +868,15 @@ report_fail() {
     patch_path="$write_dir/$FAIL_PATCH_NAME"
     if _save_patch; then
       [ -z "$patch_content" ] || _failure_patch_path=$patch_path
-      revert
-      if [ -n "$patch_content" ]; then
+      if ! revert; then
+        _emit "DISPATCH=fail: $label — revert FAILED; tree may be partly reverted; $patch_note"
+      elif [ -n "$patch_content" ]; then
         _emit "DISPATCH=fail: $label — tree reverted to ${BASE:0:12}; $patch_note"
       else
         _emit "DISPATCH=fail: $label — nothing to revert"
       fi
     else
-      _emit "DISPATCH=fail: $label — patch write FAILED ($patch_path); tree left intact, NOT reverted"
+      _emit "DISPATCH=fail: $label — $patch_note; tree left intact, NOT reverted"
     fi
   fi
 }
@@ -918,6 +953,7 @@ cleanup_signal() {
   trap '' HUP INT TERM
   if [ -n "$child" ]; then
     _worker_reached=1
+    _elapsed=$((SECONDS - _worker_start))
     if [ -n "$TIMEOUT_BIN" ]; then
       kill -TERM -- -"$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null || true
     else
@@ -937,7 +973,6 @@ cleanup_signal() {
       kill -KILL "$child" 2>/dev/null || true
     fi
     if wait "$child" 2>/dev/null; then agent_rc=0; else agent_rc=$?; fi
-    _elapsed=$((SECONDS - _worker_start))
   fi
   if [ "$_worker_reached" -eq 1 ]; then
     if [ -z "${agent_rc+x}" ]; then
@@ -951,11 +986,11 @@ cleanup_signal() {
   [ -z "$_cap_dir" ] || rm -rf "$_cap_dir"
   if [ "$WORKTREE" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ] \
      && [ -z "$(git status --porcelain 2>/dev/null)" ] && ! _tdd_mode; then
-    cd "$PARENT_ROOT" || finish interrupted signal
+    cd "$PARENT_ROOT" || { _compat="DISPATCH=fail: interrupted (signal) — cannot enter parent; worktree left at $WT_DIR"; _compat_stream=err; finish interrupted signal; }
     if remove_empty_worktree; then _worktree_cleanup="removed empty worktree $WT_DIR"; fi
     _compat_stream=err; _compat="DISPATCH=fail: interrupted (signal) — $_worktree_cleanup"
   elif [ "$_worker_reached" -eq 1 ]; then
-    report_fail "interrupted (signal)" err 1
+    report_fail "interrupted (signal)${_failure_label:+ during $_failure_label}" err 1
   else
     _compat="DISPATCH=fail: interrupted (signal) before worker launch"; _compat_stream=err
   fi
@@ -981,15 +1016,17 @@ tee -a "$_cap_dir/err.log" <&7 >&2 5<&- 6>&- 7<&- 8>&- & _tee_err=$!
 
 [ "$WORKTREE" -eq 0 ] || _evidence_slug=$SLUG
 _run_id="$_evidence_slug-$$-$_run_start"
-_results_common=$(git rev-parse --git-common-dir)
+_results_common=$(git rev-parse --git-common-dir) || _results_common=""
+if [ -n "$_results_common" ]; then
 case "$_results_common" in /*) ;; *) _results_common="$PWD/$_results_common" ;; esac
 if _results_common=$(cd -P "$_results_common" && pwd -P); then
   _results_log="$_results_common/coding-dispatch-results.log"
 else
   _results_log=""
 fi
-if [ -n "$TIMEOUT_BIN" ] && [[ "$TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]]; then
-  _limit=$(printf '%s\n' "$TIMEOUT" | awk '{ n=$0; unit=substr(n,length(n)); factor=1; if (unit ~ /[smhd]/) { n=substr(n,1,length(n)-1); if(unit=="m") factor=60; if(unit=="h") factor=3600; if(unit=="d") factor=86400 }; n*=factor; if(n==0) {print "none"; exit}; rounded=int(n+0.000001); if(n-rounded>0.000001) rounded++; printf "%ds",rounded }')
+fi
+if [ -n "$TIMEOUT_BIN" ]; then
+  _limit=$(printf '%s\n' "$TIMEOUT" | awk '{ n=$0; unit=substr(n,length(n)); factor=1; if (unit ~ /[smhd]/) { n=substr(n,1,length(n)-1); if(unit=="m") factor=60; if(unit=="h") factor=3600; if(unit=="d") factor=86400 }; n*=factor; if(n==0) {print "none"; exit}; rounded=int(n+0.000001); if(n-rounded>0.000001) rounded++; if(rounded<1) rounded=1; printf "%ds",rounded }')
 fi
 if [ -n "$build_cmd" ]; then
   _gate_kind=given
@@ -1042,8 +1079,14 @@ wait "$_tee_out" "$_tee_err" 2>/dev/null || true
 child=""
 _tee_out=""
 _tee_err=""
-if [ "$agent" = "agy" ] && { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
-  note "agy timed out (rc=$agent_rc) — switch to a faster agy model (AGY_MODEL='$AGY_MODEL_CODING_DEFAULT') or raise CODING_DISPATCH_TIMEOUT (current $TIMEOUT); a wedged agy may need: pkill -9 -f agy"
+if { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
+  if [ "$_limit" != none ] && [ $((_elapsed + 1)) -ge "${_limit%s}" ]; then
+    if [ "$agent" = agy ]; then
+      note "agy timed out (rc=$agent_rc) — switch to a faster agy model (AGY_MODEL='$AGY_MODEL_CODING_DEFAULT') or raise CODING_DISPATCH_TIMEOUT (current $TIMEOUT); a wedged agy may need: pkill -9 -f agy"
+    fi
+  else
+    note "$agent exited rc=$agent_rc (killed or exited 124 itself) before the limit"
+  fi
 fi
 
 observe_worker

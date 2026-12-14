@@ -30,16 +30,18 @@ What the `coding-dispatch.sh` net covers:
    seconds reaching the whole-second limit (one second of slack) and no changes. Other worker exits
    without changes are unfinished unless classified as execution errors. The run is unbounded only if none is usable, and
    the script says so. Coreutils is not required for a bound.
-3. **A failure restores the tree.** The revert is `git reset --hard <pre-dispatch-commit>` +
+3. **In-place failures restore the tree after saving the patch.** Capture or write
+   failures leave the tree intact; worktree, keep-on-fail and TDD failures preserve work. The revert is `git reset --hard <pre-dispatch-commit>` +
    `git clean -fd` — **not** `git checkout -- .`, and note there is no `-x`, so ignored files
-   (build caches, `.env`, `.venv`) are left alone. In `--worktree` mode the reset runs inside the
-   isolated worktree and cannot reach the parent checkout.
+   (build caches, `.env`, `.venv`) are left alone. Worktree failure cleanup cannot reach
+   the parent checkout.
 4. **Nothing is committed for you.** A successful dispatch leaves changes for you to review. A
    successful *phase* commits per task inside the worktree, and still never touches your branch.
 5. **Every failure is inspectable.** The pre-revert diff is written to
    `<git-dir>/coding-dispatch-last-fail.patch` (or, under `CODING_DISPATCH_RM_ON_FAIL`,
    `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch`) and the path is printed. It is
-   never written into your working tree.
+   never written into your working tree. If capture or writing fails, the diagnostic
+   identifies that failure and the work is retained for manual recovery.
 6. **Reviews cannot silently pass.** Empty, short, or evidence-free agy reviews are exit 8.
 
 agy review clones share no config, refs or branches with the source; global Git config is a
@@ -113,7 +115,7 @@ Local artifacts, where they land, and how long they live:
 | Codex exec probe repository, prompt and output | `${XDG_CACHE_HOME:-~/.cache}/agent-dispatch/codex-probe.*` | removed on return or INT/TERM; SIGKILL leftovers removed after a day |
 | Codex probe rollout | `~/.codex/sessions` | probably retained by codex; not removed by probe cleanup |
 | Dispatch results | `<git-common-dir>/coding-dispatch-results.log` | evidence, gate command text and result per run; grows without rotation |
-| Failure diff | `<git-dir>/coding-dispatch-last-fail.patch` | overwritten by the next failure; delete when done |
+| Failure diff | `<git-dir>/coding-dispatch-last-fail.patch` | overwritten only by a non-empty successful capture and write; empty or failed captures preserve the earlier file. Scripts must use the patch path from their own run line, never assume this file belongs to the latest run; delete when done |
 | Failure diff (worktree removed) | `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch` | kept, keyed by slug |
 | Gate advisory marker | `<git-dir>/gate-advisory` | rewritten; TTL-based dedupe only |
 | Review pin | `<git-dir>/review-pinned` | released on exit; auto-expires (4h default) |
@@ -132,3 +134,8 @@ _coding-result.json
 
 Other artifacts live under `.git/`, `$TMPDIR`, or the cache directory, outside the working tree, so nothing else needs
 ignoring.
+
+A failed patch capture or write leaves the worker tree intact and prevents failure removal.
+`nothing to revert` (in place) and `nothing to save` (salvage, keep-on-fail, TDD,
+RM_ON_FAIL) both require a successful empty capture. `revert FAILED` means reset or
+clean failed, so the tree may be partly reverted; the printed patch is the recovery source.

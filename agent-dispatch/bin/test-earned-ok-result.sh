@@ -8,10 +8,29 @@ reset_dispatch_env
 
 if [ "${1:-}" != --case ]; then
   failures=0
-  for test_case in changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer limit-zero limit-invalid limit-fraction limit-hours limit-no-timer; do
+  for test_case in changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction timeout-invalid limit-tiny keep-write-fail tdd-write-fail revert-fail; do
     output=$(bash "$0" --case "$test_case" 2>&1); rc=$?
-    label=$test_case
+    if [ "$test_case" = timer-fraction ] && [ "$rc" -eq 0 ]; then
+      for _ in 2 3; do
+        extra=$(bash "$0" --case "$test_case" 2>&1); extra_rc=$?
+        if [ "$extra_rc" -ne 0 ]; then rc=$extra_rc; output="$output$extra"; fi
+      done
+    fi
+    label="$test_case: typed result regression"
     case "$test_case" in
+      capture-fail) label='capture-fail: unreadable file prevents rollback' ;;
+      capture-fail-rm) label='capture-fail-rm: unreadable file prevents removal' ;;
+      rm-patch-fail) label='rm-patch-fail: failed write preserves worktree and branch' ;;
+      remove-fail) label='remove-fail: empty cleanup reports failed removal' ;;
+      remove-fail-pre) label='remove-fail-pre: prelaunch cleanup reports failed removal' ;;
+      ok-signal) label='ok-signal: success demotion retains reached outcome only in log' ;;
+      empty-keeps-patch) label='empty-keeps-patch: empty failure preserves earlier patch bytes' ;;
+      committed-symlink) label='committed-symlink: committed marker symlink is observed' ;;
+      timer-fraction) label='timer-fraction: fractional timer expiry is hung on three runs' ;;
+      timeout-invalid) label='timeout-invalid: invalid duration refuses launch' ;;
+      keep-write-fail) label='keep-write-fail: failed write preserves kept tree' ;;
+      tdd-write-fail) label='tdd-write-fail: failed write preserves committed HEAD' ;;
+      revert-fail) label='revert-fail: failed reset is reported' ;;
       changes) label='successful change record order and evidence fields' ;;
       stray-commit) label='stray commit unwind keeps Git output on stderr' ;;
       forged) label='forged worker and gate records stay on stderr' ;;
@@ -59,9 +78,13 @@ if [ "${1:-}" != --case ]; then
 fi
 set -eu
 test_case=$2
+if { [ "$test_case" = capture-fail ] || [ "$test_case" = capture-fail-rm ]; } && [ "$(id -u)" -eq 0 ]; then
+  echo "SKIP: $test_case: root bypasses unreadable file permissions"
+  exit 0
+fi
 case_dir=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-result-test.XXXXXX")
 [ -n "$case_dir" ] || exit 1
-trap 'rm -rf "$case_dir"' EXIT
+trap 'chmod 600 "$case_dir/repo/unreadable" "$case_dir"/.worktrees/*/*/unreadable 2>/dev/null || true; rm -rf "$case_dir"' EXIT
 repo=$case_dir/repo
 mkdir "$repo" "$case_dir/bin"
 real_git=$(command -v git)
@@ -76,17 +99,27 @@ cat > "$case_dir/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 cat >/dev/null
-if [ "$RESULT_CASE" = pre-signal ]; then touch "$RESULT_REPO/.git/worker-ran"; fi
+if [ "$RESULT_CASE" = pre-signal ] || [ "$RESULT_CASE" = timeout-invalid ] || [ "$RESULT_CASE" = limit-invalid ]; then touch "$RESULT_REPO/.git/worker-ran"; fi
 # Match the actual worktree selected by the dispatcher.
 while [ "$#" -gt 0 ]; do
   if [ "$1" = -C ]; then RESULT_REPO=$2; break; fi
   shift
 done
 case "$RESULT_CASE" in
-  empty|sequential|noop-gate|final-signal) { [ "$RESULT_CASE" = empty ] || [ "$RESULT_CASE" = sequential ]; } || printf '{"status":"complete"}' > "$RESULT_REPO/_coding-result.json"; exit 0 ;;
+  empty|sequential|noop-gate|final-signal|empty-keeps-patch|remove-fail|remove-fail-pre) { [ "$RESULT_CASE" = empty ] || [ "$RESULT_CASE" = sequential ]; } || printf '{"status":"complete"}' > "$RESULT_REPO/_coding-result.json"; exit 0 ;;
+  capture-fail|capture-fail-rm)
+    printf change >> "$RESULT_REPO/tracked.txt"
+    printf unreadable > "$RESULT_REPO/unreadable"
+    chmod 000 "$RESULT_REPO/unreadable"; exit 0 ;;
+  committed-symlink)
+    ln -s "$RESULT_OUTSIDE" "$RESULT_REPO/_coding-result.json"
+    git -C "$RESULT_REPO" add -f _coding-result.json
+    git -C "$RESULT_REPO" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm marker
+    printf change >> "$RESULT_REPO/tracked.txt"; exit 0 ;;
   worker-exit) exit 3 ;;
   invalid-marker) printf '{"status":"partial"}' > "$RESULT_REPO/_coding-result.json"; exit 0 ;;
   capacity) echo 'Selected model is at capacity'; exit 1 ;;
+  timer-fraction) exec sleep 3 ;;
   timeout) sleep 2; exit 124 ;;
   symlink-marker|symlink-commit)
     if [ "$RESULT_CASE" = symlink-commit ]; then
@@ -99,10 +132,18 @@ case "$RESULT_CASE" in
   mutation) printf '# MUT regression sentinel\n' >> "$RESULT_REPO/tracked.txt" ;;
   *) printf 'change\n' >> "$RESULT_REPO/tracked.txt"; if [ "$RESULT_CASE" = patch-directory ] || [ "$RESULT_CASE" = scope-signal ]; then printf new > "$RESULT_REPO/new.txt"; fi ;;
 esac
+if [ "$RESULT_CASE" = tdd-write-fail ]; then
+  git -C "$RESULT_REPO" add tracked.txt
+  git -C "$RESULT_REPO" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker
+  git -C "$RESULT_REPO" rev-parse HEAD > "$RESULT_REPO/.git/worker-head"
+fi
 if [ "$RESULT_CASE" = stray-commit ]; then
   git -C "$RESULT_REPO" add tracked.txt
   git -C "$RESULT_REPO" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker
   exit 0
+fi
+if [ "$RESULT_CASE" = keep-write-fail ] || [ "$RESULT_CASE" = tdd-write-fail ]; then
+  git -C "$RESULT_REPO" status --porcelain > "$RESULT_REPO/.git/worker-status"
 fi
 printf '{"status":"complete","files_written":["tracked.txt"]}\n'  > "$RESULT_REPO/_coding-result.json"
 if [ "$RESULT_CASE" = committed-marker ] || [ "$RESULT_CASE" = committed-subdir ]; then
@@ -120,8 +161,10 @@ chmod +x "$case_dir/bin/codex"
 cat > "$case_dir/bin/git" <<'STUB'
 #!/usr/bin/env bash
 set -eu
+if [ "$RESULT_CASE" = revert-fail ] && [ "$1" = reset ] && [ "$2" = --hard ]; then exit 1; fi
+if { [ "$RESULT_CASE" = remove-fail ] || [ "$RESULT_CASE" = remove-fail-pre ]; } && [[ " $* " = *" worktree remove "* ]]; then exit 1; fi
 if [ "$RESULT_CASE" = post-head ] && [ "$*" = 'rev-parse HEAD' ] && [ -f "$RESULT_REPO/.git/worker-finished" ]; then exit 1; fi
-if { [ "$RESULT_CASE" = pre-signal ] || [ "$RESULT_CASE" = pre-worktree ]; } && [ "$*" = 'status --porcelain' ]; then
+if { [ "$RESULT_CASE" = pre-signal ] || [ "$RESULT_CASE" = pre-worktree ] || [ "$RESULT_CASE" = remove-fail-pre ]; } && [ "$*" = 'status --porcelain' ]; then
   kill -TERM "$RESULT_DISPATCH_PID"; sleep 1
 fi
 if [ "$RESULT_CASE" = post-gate-signal ] && [ -f "$RESULT_REPO/.git/gate-finished" ] && [ "$*" = 'status --porcelain=v2' ]; then
@@ -197,16 +240,35 @@ STUB
   final-signal) args=(--worktree); expected_rc=143; expected='interrupted reason=signal' ;;
   worker-exit) expected_rc=10; expected='unfinished reason=worker-exit' ;;
   invalid-marker) expected_rc=10; expected='unfinished reason=invalid-marker' ;;
-  timer-kill|timer-exec|timer-late|timer-own125|timer-126)
+  timer-kill|timer-exec|timer-late|timer-own125|timer-126|timer-fraction)
     timer_rc=137; expected_rc=10; expected='unfinished reason=worker-exit'
     timer_sleep=0
     case "$test_case" in
-      timer-late) timer_rc=124; timer_sleep=2; export CODING_DISPATCH_TIMEOUT=1s; expected_rc=11; expected='hung reason=timeout' ;;
+      timer-late) timer_rc=124; timer_sleep=3; export CODING_DISPATCH_TIMEOUT=2s; expected_rc=11; expected='hung reason=timeout' ;;
+      timer-fraction) timer_rc=124; timer_sleep=1.5; export CODING_DISPATCH_TIMEOUT=1.5s; expected_rc=11; expected="hung reason=timeout" ;;
       timer-own125|timer-126) timer_rc=125; [ "$test_case" != timer-126 ] || timer_rc=126; expected_rc=2; expected='error reason=worker-exec-failed' ;;
     esac
     if [ "$test_case" = timer-exec ]; then timer_rc=127; expected_rc=2; expected='error reason=worker-exec-failed'; fi
     # Only the worker invocation uses the 30s kill grace; pass preflight commands through.
     printf '#!/usr/bin/env bash\nif [ "$1" = -k ] && [ "$2" = 30s ]; then echo "Selected model is at capacity" >&2; sleep %s; exit %s; fi\nif [ "$1" = -k ]; then shift 2; fi\nshift; exec "$@"\n' "$timer_sleep" "$timer_rc" > "$case_dir/bin/timeout"
+    if [ "$test_case" = timer-fraction ]; then
+      cat > "$case_dir/bin/timeout" <<'FRACTION_TIMER'
+#!/usr/bin/env bash
+set -eu
+if [ "$1" = -k ] && [ "$2" = 30s ]; then
+  shift 3
+  "$@" & timer_child=$!
+  # End just past the next whole second, so the dispatcher measures elapsed=1 against
+  # limit=2s (1.5s rounded up): the boundary the one-second slack exists for.
+  sleep "$(perl -MTime::HiRes=time -e 'printf "%.3f", 1.02 - (time - int(time))')"
+  kill -TERM "$timer_child" 2>/dev/null || true
+  wait "$timer_child" 2>/dev/null || true
+  exit 124
+fi
+if [ "$1" = -k ]; then shift 2; fi
+shift; exec "$@"
+FRACTION_TIMER
+    fi
     chmod +x "$case_dir/bin/timeout" ;;
   noop-gate) gate=false; expected_rc=1; expected='build-failed reason=noop-gate' ;;
   no-gate) gate='' ;;
@@ -224,8 +286,28 @@ STUB
   scope-signal) args=(--allow-path allowed.txt); expected_rc=143; expected='interrupted reason=signal' ;;
   pre-worktree) args=(--worktree); expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
   sequential) args=(--worktree); export CODING_DISPATCH_WORKTREE=repeat; expected_rc=10; expected='unfinished reason=no-marker' ;;
+  capture-fail|capture-fail-rm|rm-patch-fail|keep-write-fail|tdd-write-fail|revert-fail|empty-keeps-patch)
+    gate=false; expected_rc=1; expected='build-failed reason=gate'
+    export CODING_DISPATCH_MUT_EXEMPT=unreadable
+    case "$test_case" in
+      empty-keeps-patch) expected='build-failed reason=noop-gate'; printf sentinel > "$repo/.git/coding-dispatch-last-fail.patch"; cp "$repo/.git/coding-dispatch-last-fail.patch" "$case_dir/patch-before" ;;
+      capture-fail-rm|rm-patch-fail)
+        args=(--worktree); export CODING_DISPATCH_RM_ON_FAIL=1 CODING_DISPATCH_WORKTREE=failure
+        if [ "$test_case" = rm-patch-fail ]; then mkdir -p "$repo/.git/coding-dispatch-fail-patches/failure.patch"; fi ;;
+      keep-write-fail) args=(--keep-on-fail); mkdir "$repo/.git/coding-dispatch-last-fail.patch" ;;
+      tdd-write-fail) mkdir "$repo/.git/coding-dispatch-last-fail.patch" ;;
+    esac ;;
+  remove-fail) args=(--worktree); expected_rc=0; expected='ok reason=noop' ;;
+  remove-fail-pre) args=(--worktree); expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
+  ok-signal)
+    args=(--worktree); expected_rc=143; expected='interrupted reason=signal'
+    cat >> "$case_dir/dispatch-env" <<'FINAL_SIGNAL'
+trap 'case "$BASH_COMMAND" in "finish ok changes") kill -TERM "$$"; trap - DEBUG ;; esac' DEBUG
+FINAL_SIGNAL
+    ;;
+  limit-tiny) export CODING_DISPATCH_TIMEOUT=0.0000001s ;;
   limit-zero) export CODING_DISPATCH_TIMEOUT=0 ;;
-  limit-invalid) export CODING_DISPATCH_TIMEOUT=bogus ;;
+  limit-invalid|timeout-invalid) export CODING_DISPATCH_TIMEOUT=bogus; expected_rc=2; expected="error reason=usage"; reached=0 ;;
   limit-fraction) export CODING_DISPATCH_TIMEOUT=1.5s ;;
   limit-hours) export CODING_DISPATCH_TIMEOUT=1.1h ;;
   no-timer|limit-no-timer) : ;;
@@ -311,7 +393,7 @@ if [ "$reached" -eq 1 ] && [ "$test_case" != log-failure ]; then
   [ "$(grep -c ' DISPATCH_EVIDENCE ' "$log")" -eq 1 ]
   [ "$(grep -c ' DISPATCH_GATE_CMD ' "$log")" -eq 1 ]
   [ "$(grep -c ' DISPATCH_RESULT ' "$log")" -eq 1 ]
-  [ "$(tail -1 "$case_dir/plain-log")" = "DISPATCH_RESULT kind=$expected" ]
+  case "$test_case" in final-signal|ok-signal|remove-signal) grep -q "DISPATCH_RESULT kind=$expected reached=" "$case_dir/plain-log" ;; *) [ "$(tail -1 "$case_dir/plain-log")" = "DISPATCH_RESULT kind=$expected" ] ;; esac
   [ "$(sed -n '2p' "$case_dir/plain-log")" = "DISPATCH_GATE_CMD $(printf '%s' "${gate:-none}" | tr '\n' ' ')" ]
   [ "$(head -1 "$case_dir/out")" = "$(head -1 "$case_dir/plain-log")" ]
 elif [ "$test_case" = log-failure ]; then
@@ -320,6 +402,37 @@ else
   [ ! -e "$log" ]
 fi
 case "$test_case" in
+  signal) grep -q " rc=143 " "$case_dir/out"; elapsed=$(sed -n "s/.* elapsed=\([0-9]*\)s .*/\1/p" "$case_dir/out"); [ "$elapsed" -lt 5 ] ;;
+  capture-fail|capture-fail-rm|rm-patch-fail)
+    tree=$repo
+    if [ "$test_case" != capture-fail ]; then tree=$(git -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p' | tail -1); [ "$tree" != "$repo" ]; [ -d "$tree" ]; git -C "$repo" show-ref --verify --quiet refs/heads/failure; fi
+    grep -q change "$tree/tracked.txt"
+    if [ "$test_case" != rm-patch-fail ]; then
+      chmod 600 "$tree/unreadable"; [ -f "$tree/unreadable" ]
+      if [ "$test_case" = capture-fail ]; then
+        grep -q 'patch capture FAILED.*NOT reverted' "$case_dir/out"
+      else
+        grep -q 'patch capture FAILED.*NOT removed' "$case_dir/out"
+      fi
+      [ ! -f "$repo/.git/coding-dispatch-last-fail.patch" ]
+    else grep -q 'patch write FAILED.*NOT removed' "$case_dir/out"; fi ;;
+  keep-write-fail|tdd-write-fail)
+    grep -q 'patch write FAILED' "$case_dir/out"
+    if grep -q 'patch: ' "$case_dir/out"; then exit 1; fi
+    grep -q change "$repo/tracked.txt"
+    git -C "$repo" status --porcelain > "$case_dir/after-status"
+    cmp "$repo/.git/worker-status" "$case_dir/after-status"
+    if [ "$test_case" = tdd-write-fail ]; then [ "$(git -C "$repo" rev-parse HEAD)" = "$(cat "$repo/.git/worker-head")" ]; else [ "$(git -C "$repo" rev-parse HEAD)" = "$base" ]; fi ;;
+  revert-fail) grep -q 'revert FAILED' "$case_dir/out" ;;
+  empty-keeps-patch) cmp "$repo/.git/coding-dispatch-last-fail.patch" "$case_dir/patch-before" ;;
+  remove-fail|remove-fail-pre)
+    cat "$case_dir/out" "$case_dir/err" | grep -q 'could not remove worktree.*; then: .*branch -d'
+    [ "$(git -C "$repo" worktree list --porcelain | grep -c '^worktree ')" -eq 2 ]
+    [ "$(git -C "$repo" for-each-ref --format='%(refname)' refs/heads | wc -l | tr -d ' ')" -eq 2 ] ;;
+  committed-symlink) grep -q 'marker=committed ' "$case_dir/out" ;;
+  timeout-invalid|limit-invalid) [ ! -e "$repo/.git/worker-ran" ]; grep -q bogus "$case_dir/err" ;;
+  limit-tiny) grep -q ' limit=1s ' "$case_dir/out" ;;
+  no-timer) grep -q ' limit=none ' "$case_dir/out" ;;
   patch-directory)
     grep -q change "$repo/tracked.txt"; [ -f "$repo/new.txt" ]
     grep -q 'patch write FAILED.*NOT reverted' "$case_dir/out" ;;
@@ -331,19 +444,20 @@ case "$test_case" in
   remove-signal)
     [ "$(grep -c '^DISPATCH=fail:' "$case_dir/err")" -eq 1 ]
     patch=$(sed -n 's/.*patch: //p' "$case_dir/err"); [ -s "$patch" ] ;;
-  scope-signal) grep -q "^+change" "$repo/.git/coding-dispatch-last-fail.patch" && grep -q "new.txt" "$repo/.git/coding-dispatch-last-fail.patch" ;;
+  scope-signal) grep -q "during scope gate" "$case_dir/err"; grep -q "^+change" "$repo/.git/coding-dispatch-last-fail.patch" && grep -q "new.txt" "$repo/.git/coding-dispatch-last-fail.patch" ;;
   pre-worktree)
     [ "$(git -C "$repo" for-each-ref --format='%(refname)' refs/heads | wc -l | tr -d ' ')" -eq 1 ]
     [ "$(git -C "$repo" worktree list --porcelain | grep -c '^worktree ')" -eq 1 ]
     grep -q 'DISPATCH=fail: interrupted (signal)' "$case_dir/err" ;;
   sequential)
+    rc=0
     bash "$BIN_DIR/coding-dispatch.sh" --worktree codex "$repo" "$case_dir/prompt" true > "$case_dir/out2" 2> "$case_dir/err2" || rc=$?
     [ "$rc" -eq 10 ]; grep -q 'kind=unfinished reason=no-marker' "$case_dir/out2"
     sed -n 's/^v=1 run=\([^ ]*\).*/\1/p' "$log" | sort -u > "$case_dir/ids"
     [ "$(wc -l < "$case_dir/ids" | tr -d ' ')" -eq 2 ]
     [ "$(grep -Ec '^repeat-[0-9]+-[0-9]+$' "$case_dir/ids")" -eq 2 ] ;;
   timer-own125|timer-126|timer-exec) grep -q 'could not be executed' "$case_dir/out" ;;
-  limit-zero|limit-invalid|limit-no-timer) grep -q ' limit=none ' "$case_dir/out" ;;
+  limit-zero|limit-no-timer) grep -q ' limit=none ' "$case_dir/out" ;;
   limit-fraction) grep -q ' limit=2s ' "$case_dir/out" ;;
   limit-hours) grep -q ' limit=3960s ' "$case_dir/out" ;;
   pre-signal) grep -q 'before worker launch' "$case_dir/err"; [ ! -e "$repo/.git/worker-ran" ]; if grep -q '^DISPATCH_EVIDENCE' "$case_dir/out"; then exit 1; fi ;;
@@ -354,7 +468,10 @@ case "$test_case" in
     [ -s "$repo/.git/coding-dispatch-last-fail.patch" ]
     grep -q 'interrupted (signal).*tree reverted' "$case_dir/err"
     if grep -q '^DISPATCH=ok' "$case_dir/out"; then exit 1; fi ;;
-  final-signal) grep -q 'left it: DISPATCH=ok-noop base_sha=' "$case_dir/err"; grep -qF 'DISPATCH=fail: interrupted (signal) after the run reached ok noop; tree left as that outcome left it' "$case_dir/err"; if grep -q '^DISPATCH=ok' "$case_dir/out"; then exit 1; fi ;;
+  final-signal) if sed 's/.*left it: //' "$case_dir/err" | grep -q 'DISPATCH=ok'; then exit 1; fi; grep -q 'left it: base_sha=' "$case_dir/err"; grep -qF 'DISPATCH=fail: interrupted (signal) after the run reached ok noop; tree left as that outcome left it' "$case_dir/err"; if grep -q '^DISPATCH=ok' "$case_dir/out"; then exit 1; fi ;;
+  ok-signal)
+    grep -q 'reached=ok/changes$' "$log"
+    if sed 's/.*left it: //' "$case_dir/err" | grep -q 'DISPATCH=ok'; then exit 1; fi ;;
   invalid-marker) grep -q 'marker=invalid ' "$case_dir/out" ;;
   committed-marker) grep -q 'marker=committed ' "$case_dir/out" ;;
   no-gate) grep -q 'gate=none gate_hash=none$' "$case_dir/out" ;;

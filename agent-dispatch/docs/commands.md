@@ -95,7 +95,7 @@ synthesized marker rather than a false failure.
 |---|---|
 | `0` | success: changes left for review, or a valid no-op |
 | `1` | build gate failed; tree disposition below |
-| `2` | usage, environment, guard, worker-exec-failed or internal error; after the worker, leaves changes intact; a worktree this dispatch created is removed when empty |
+| `2` | usage, environment, guard, worker-exec-failed or internal error; after the worker, leaves changes intact; empty-run and pre-launch paths remove a fresh empty worktree; post-worker `die internal` does not |
 | `3` | broken installation before libraries load; no result record |
 | `6` | agent unavailable (capacity/rate limit) |
 | `9` | review pin active or its status could not be determined |
@@ -110,7 +110,14 @@ under `<git-dir>/coding-dispatch-last-fail.patch`, or left intact by
 remove command, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path
 under `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch` is printed.
 If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty
-patches do not overwrite an earlier patch; the line says `nothing to revert`.
+patches do not overwrite an earlier patch. In place, a successful empty capture says
+`nothing to revert`; salvage, keep-on-fail, TDD and RM_ON_FAIL say `nothing to save`.
+Both phrases mean capture succeeded and the diff was empty.
+`patch capture FAILED` means the snapshot could not be read reliably; the tree stays intact.
+`patch write FAILED (<path>)` means saving failed; the tree stays intact and no `patch: `
+token is emitted. `revert FAILED` means reset or clean failed; the tree may be partly reverted,
+so recover from the printed patch. Removal is claimed only after Git confirms it.
+Only a branch this run created that still points at its base is deleted on empty cleanup.
 A pre-worker interruption removes a fresh empty worktree and writes no evidence or log.
 If a signal arrives during or after the final tree action, the result is interrupted and the
 single compatibility line on stderr is
@@ -119,7 +126,7 @@ An undetermined review pin starts its compatibility line with `DISPATCH=refused:
 
 Every exit except a broken installation ends stdout with exactly one
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
-Compatibility messages keep the `DISPATCH=ok`, `DISPATCH=ok-noop` and `DISPATCH=fail:` prefixes and each path’s 1.9.7 stream. Each failure prints one line: rejection causes are folded into the disposition, removal names `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr.
+Compatibility messages keep the `DISPATCH=ok`, `DISPATCH=ok-noop` and `DISPATCH=fail:` prefixes and each path’s 1.9.7 stream. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr.
 
 Allowed result pairs (phase-only reasons are reserved for the phase command):
 
@@ -160,14 +167,16 @@ Fields appear in this order without spaces in values. In-place slugs use
 is read after the worker and before marker synthesis: newly tracked in HEAD is
 committed, a regular JSON object with status complete is valid, missing is absent,
 symlinks and everything else are invalid; none means not observed. Timeout values matching `^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$` are converted to seconds
-with fractional values rounded up (within 1e-6 of an integer uses that integer); limit is none for zero, invalid values or without a timer binary. The gate
+with fractional values rounded up (within 1e-6 of an integer uses that integer); positive values always have a minimum limit of 1s; limit is none for zero or without a timer binary.
+Invalid values fail with usage exit 2 before launch. The gate
 hash covers the exact command text and falls back to a non-md5 checksum where md5
-is unavailable. Gated identifies HEAD when the gate ran. Snapshot is currently always none.
+is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate ran, and is `none` on empty-diff and rejected runs. Snapshot is currently always none.
 
 A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing
 the gate text with newlines replaced by spaces (or none), and its result to
 `coding-dispatch-results.log` in the workdir's absolute Git common directory.
 Every log line starts `v=1 run=<slug>-<pid>-<start epoch seconds> ts=<UTC YYYY-MM-DDTHH:MM:SSZ> `.
+A demoted result appends ` reached=<kind>/<reason>` in the log only, recording the outcome reached before interruption.
 The run ID is minted once. The gate command text is logged, so it must not carry secrets.
 A run ID with evidence but no result (for example SIGKILL during the gate) has no verdict and must not be counted.
 Pre-worker failures append nothing. Log write failures produce a stderr note

@@ -168,3 +168,16 @@ The clone reaper removes stale `dispatch-review-wt.*` clones older than six hour
 resolved parent. The default `<repo-parent>/.worktrees` parent is shared by sibling repos,
 so their stale clones may be removed too. Legacy linked worktrees are removed only through
 the source repo's worktree command and left alone if that fails.
+
+## Failure recovery for coding dispatch
+
+| Diagnostic | Meaning and recovery |
+|---|---|
+| `patch capture FAILED` | Snapshot creation or reading failed. The tree stays intact; repair file permissions or disk space, then manually capture its diff before cleanup. |
+| `patch write FAILED (<path>)` | The snapshot could not be saved. The tree stays intact; repair the destination or disk space and save the diff before cleanup. No `patch: ` token is emitted. |
+| `revert FAILED` | Reset or clean failed and the tree may be partly reverted. Inspect status and recover using the printed patch before retrying. |
+| `worker could not be executed (rc=N)` | Check the worker executable, permissions and timer installation, then retry. Empty-run cleanup may remove a fresh worktree. |
+| `could not remove worktree` | The worktree and branch remain. Inspect them, run the quoted removal command, then independently try the printed `git branch -d` command. |
+
+`nothing to revert` is the in-place branch; `nothing to save` is used by salvage,
+keep-on-fail, TDD and RM_ON_FAIL. Both mean capture succeeded with an empty diff.

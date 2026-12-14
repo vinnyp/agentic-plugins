@@ -295,3 +295,8 @@ concurrent runs. Timeout evidence uses rounded-up seconds.
 Coding dispatch now ends stdout with a typed `DISPATCH_RESULT` record and records
 worker evidence in the Git common directory. See [the command contract](docs/commands.md#coding-dispatchsh)
 for the reason table, exit codes, output streams and results log.
+
+Failure cleanup requires a successful patch capture and write. Capture or write failures
+leave work intact; failed reverts and removals are reported explicitly. Interrupted final
+results record the reached outcome in the results log. See [command details](docs/commands.md)
+and [recovery steps](docs/operating-and-troubleshooting.md).

@@ -69,7 +69,7 @@ for args in '' '--only' '--only unknown' '--only edit-ok,unknown' '--only ,edit-
   grep -q usage "$work/rerecord-error" || fail 'rerecord usage diagnostic'
   assert_goldens_identical
 done
-bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail
+(umask 077; bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail)
 assert_goldens_identical
 python3 - "$real/goldens" <<'MODES'
 from pathlib import Path
@@ -82,6 +82,21 @@ for ident in ['edit-ok', 'edit-ok-worktree', 'edit-noop', 'edit-empty-worktree',
             assert path.stat().st_mode & 0o777 == 0o644, path
             assert path.name != 'retry.log', path
 MODES
+# Inject a retry log into the staged capture to prove it is excluded.
+mv "$real/run.sh" "$real/run-original.sh"
+cat > "$real/run.sh" <<'RETRY_CAPTURE'
+#!/usr/bin/env bash
+set -eu
+bash "$(dirname "$0")/run-original.sh" "$@"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --out ]; then printf retry > "$2/edit-ok/retry.log"; break; fi
+  shift
+done
+RETRY_CAPTURE
+(umask 077; bash "$real/rerecord.sh" --only edit-ok)
+[ ! -e "$real/goldens/edit-ok/retry.log" ] || fail 'staged retry log copied'
+mv "$real/run-original.sh" "$real/run.sh"
+assert_goldens_identical
 # A stale file must disappear, while the prefix sibling must remain untouched.
 printf 'stale\n' > "$real/goldens/edit-ok/stale"
 printf 'sibling sentinel\n' > "$real/goldens/edit-ok-worktree/prefix-sentinel"
