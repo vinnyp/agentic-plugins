@@ -303,4 +303,4 @@ and [recovery steps](docs/operating-and-troubleshooting.md).
 
 Failure patches are binary-safe and apply with `git apply`. A capture failure names the step that failed.
 
-Before any revert or removal, the binary-safe patch is checked with `git apply --check` against the base in a throwaway index.
+Before any revert or removal, the binary-safe patch is checked with `git apply --cached --check` against the base in a throwaway index.

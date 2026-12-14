@@ -448,7 +448,7 @@ echo "test early-window TERM removes empty worktree PASS"
 # Private PATH deliberately excludes timeout/gtimeout on every platform.
 mkdir -p "$TMP/no-timeout-bin"
 # Bounded pin status must remain available on the timeout-free PATH.
-for utility in chmod mkfifo tee git bash basename dirname tr cut mkdir rm sed paste mktemp cat cksum awk wc head sleep cp cmp diff grep find date tail sort uniq touch jq; do
+for utility in chmod mkfifo tee git bash basename dirname tr cut mkdir rm sed paste mktemp cat cksum awk wc head sleep cp cmp mv diff grep find date tail sort uniq touch jq; do
   ln -s "$(command -v "$utility")" "$TMP/no-timeout-bin/$utility"
 done
 for utility in md5 md5sum openssl; do

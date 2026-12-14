@@ -100,7 +100,7 @@ repository, so its result says nothing about the one under dispatch.
 
 **Where did my work go?** `git -C <repo> worktree list`. A failed dispatch salvages the diff in
 the worktree by default; a removed worktree still leaves the patch under
-`<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch`. See the rc table in each command's
+`<common git dir>/coding-dispatch-fail-patches/<slug>.patch`. See the rc table in each command's
 section of the [command reference](commands.md) for which path applies.
 
 **cmux: `Failed to write to socket (Broken pipe)`.** You are running outside the live cmux
@@ -173,7 +173,7 @@ the source repo's worktree command and left alone if that fails.
 
 | Diagnostic | Meaning and recovery |
 |---|---|
-| `patch capture FAILED (<step>: ...)` | Snapshot creation or reading failed; the step is mktemp, index copy, add, diff, or verify, preferring the first `error:` or `fatal:` line when available. Known triggers include unreadable files and a worker running `git init` in a subdirectory: an embedded repo without a commit can make Git fail with "cannot hash". The tree stays intact; repair the cause and save its work before cleanup. |
+| `patch capture FAILED (<step>: ...)` | Snapshot creation or reading failed; the step is mktemp, index copy, add, diff, or verify, the verify check ignores whitespace config and runs from the repository top level, preferring the first `error:` or `fatal:` line when available. Known triggers include unreadable files and a worker running `git init` in a subdirectory: an embedded repo without a commit can make Git fail with "cannot hash". The tree stays intact; repair the cause and save its work before cleanup. |
 | `no worktree was registered` | The add was interrupted before registration. A kept branch is named with its deletion command only if it exists. |
 | `worktree <dir> (branch <slug>) kept; save its work before removing it` | A signal before launch found a fresh worktree that is not clean and at its base. Nothing was saved, so no removal command is printed; save its work, then remove the worktree and branch. |
 | `worktree kept; save its work before removing it` | Saving the failure patch failed. The worktree holds the only copy; save its work before removal. |

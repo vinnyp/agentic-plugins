@@ -116,7 +116,7 @@ Local artifacts, where they land, and how long they live:
 | Codex probe rollout | `~/.codex/sessions` | probably retained by codex; not removed by probe cleanup |
 | Dispatch results | `<git-common-dir>/coding-dispatch-results.log` | evidence, gate command text and result per run; grows without rotation |
 | Failure diff | `<git-dir>/coding-dispatch-last-fail.patch` | overwritten only by a non-empty successful capture and write; empty or failed captures preserve the earlier file. Scripts must use the patch path from their own run line, never assume this file belongs to the latest run; delete when done |
-| Failure diff (worktree removed) | `<common git dir>/coding-dispatch-fail-patches/<slug>.patch` | kept, keyed by slug |
+| Failure diff (worktree mode: salvage or RM_ON_FAIL) | `<common git dir>/coding-dispatch-fail-patches/<slug>.patch` | kept, keyed by slug |
 | Gate advisory marker | `<git-dir>/gate-advisory` | rewritten; TTL-based dedupe only |
 | Review pin | `<git-dir>/review-pinned` | released on exit; auto-expires (4h default) |
 | Dispatch worktrees | `<repo>/../.worktrees/<repo>_<hash>/<slug>/` | left for you on success and on salvage |
@@ -142,4 +142,4 @@ clean failed, so the tree may be partly reverted; the printed patch is the recov
 
 Failure patches use Git's binary-safe `--binary` format with pinned diff settings and apply with `git apply`.
 
-Before any revert or removal, the binary-safe patch is checked with `git apply --check` against the base in a throwaway index.
+Before any revert or removal, the binary-safe patch is checked with `git apply --cached --check` against the base in a throwaway index.

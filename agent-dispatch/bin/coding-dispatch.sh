@@ -648,6 +648,8 @@ if [ "$WORKTREE" -eq 1 ]; then
     WORKTREE_BASE_SHA="$(git rev-parse HEAD)" || die internal "cannot resolve reused worktree HEAD"
     WORKTREE_BASE_SHORT="$(git rev-parse --short "$WORKTREE_BASE_SHA")" || die internal "cannot shorten reused worktree HEAD"
     note "DISPATCH_BASE base_ref=$WORKTREE_BASE_REF base_sha=$WORKTREE_BASE_SHORT"
+  elif [ -e "$WT_DIR" ] || git show-ref --verify --quiet "refs/heads/$SLUG"; then
+    die branch-exists "worktree path or branch '$SLUG' exists but is not our active worktree — refusing to clobber"
   else
     mkdir -p "$(dirname "$WT_DIR")"
     resolve_worktree_base
@@ -657,6 +659,7 @@ if [ "$WORKTREE" -eq 1 ]; then
     cleanup_early_worktree() {
       trap '' HUP INT TERM
       cd "$PARENT_ROOT" || { _compat="DISPATCH=fail: interrupted (signal) — cannot enter parent; worktree left at $WT_DIR"; _compat_stream=err; finish interrupted signal; }
+      # The _fresh_slug guards are defensive: this trap is installed after _fresh_slug=1.
       local early_status early_list branch_head
       early_list=$(git worktree list --porcelain)
       if [ "$_fresh_slug" -eq 1 ] && grep -Fxq "worktree $WT_DIR" <<< "$early_list" && early_status=$(git -C "$WT_DIR" status --porcelain) && [ -z "$early_status" ] && [ "$(git -C "$WT_DIR" rev-parse HEAD)" = "$WORKTREE_BASE_SHA" ]; then
@@ -821,7 +824,7 @@ report_fail() {
   # tree exactly as the agent left it, and changing the `git status` shape scripts/agents parse.
   # So do the intent-to-add + diff against a throwaway COPY of the index (via GIT_INDEX_FILE) —
   # the real index (including anything the agent deliberately staged) is never touched.
-  local _fail_git_dir
+  local _fail_git_dir _fail_top
   # The scratch completion marker is a dispatch artifact, not the agent's deliverable: remove it
   # before the snapshot so it never reaches the patch, and never survives into a salvaged tree
   # for a caller's `git add -A` to commit.
@@ -832,13 +835,16 @@ report_fail() {
   if [ -n "$saved_patch" ]; then
     patch_nonempty=1
   else
-    capture_step=mktemp
+    capture_step=verify
+    _fail_top=$(git rev-parse --show-toplevel 2>/dev/null) || capture_ok=0
+    if [ "$capture_ok" -eq 0 ]; then capture_error="cannot resolve repository top level"; fi
+    [ "$capture_ok" -eq 0 ] || capture_step=mktemp
     _capture_tmp=$(mktemp -d "${TMPDIR:-/tmp}/coding-dispatch-capture.XXXXXX" 2>/dev/null) || capture_ok=0
     [ -n "$_capture_tmp" ] || capture_ok=0
     if [ "$capture_ok" -eq 1 ]; then
       if [ -f "$_fail_git_dir/index" ]; then
         capture_step="index copy"
-        cp "$_fail_git_dir/index" "$_capture_tmp/index" 2>"$_capture_tmp/err" || capture_ok=0
+        cp -p "$_fail_git_dir/index" "$_capture_tmp/index" 2>"$_capture_tmp/err" || capture_ok=0
       fi
       if [ "$capture_ok" -eq 1 ]; then
         capture_step=add
@@ -851,8 +857,8 @@ report_fail() {
       if [ "$capture_ok" -eq 1 ] && [ -s "$_capture_tmp/patch" ]; then
         patch_nonempty=1
         capture_step=verify
-        GIT_INDEX_FILE="$_capture_tmp/verify-index" git read-tree "$BASE" 2>"$_capture_tmp/err" &&
-          GIT_INDEX_FILE="$_capture_tmp/verify-index" git apply --cached --check "$_capture_tmp/patch" 2>"$_capture_tmp/err" || capture_ok=0
+        GIT_INDEX_FILE="$_capture_tmp/verify-index" git -C "$_fail_top" read-tree "$BASE" 2>"$_capture_tmp/err" &&
+          GIT_INDEX_FILE="$_capture_tmp/verify-index" git -C "$_fail_top" -c apply.whitespace=nowarn apply --cached --check --whitespace=nowarn "$_capture_tmp/patch" 2>"$_capture_tmp/err" || capture_ok=0
       fi
       capture_error=$(grep -m1 -E '^(error|fatal):' "$_capture_tmp/err" 2>/dev/null)
       [ -n "$capture_error" ] || capture_error=$(sed -n '1p' "$_capture_tmp/err")
@@ -865,9 +871,12 @@ report_fail() {
     if [ "$capture_ok" -ne 1 ]; then patch_note="patch capture FAILED ($capture_step: ${capture_error%%$'\n'*})"; [ -n "$capture_error" ] || patch_note="patch capture FAILED ($capture_step: failed)"; return 1; fi
     if [ "$patch_nonempty" -eq 0 ]; then patch_note="nothing to save"; return 0; fi
     patch_note="patch: $patch_path"
-    if cp "$_capture_tmp/patch" "$patch_path" 2>/dev/null && cmp -s "$_capture_tmp/patch" "$patch_path"; then
+    if cp "$_capture_tmp/patch" "$patch_path.tmp.$$" 2>/dev/null &&
+      cmp -s "$_capture_tmp/patch" "$patch_path.tmp.$$" &&
+      [ ! -d "$patch_path" ] && mv -f "$patch_path.tmp.$$" "$patch_path" 2>/dev/null; then
       return 0
     fi
+    rm -f "$patch_path.tmp.$$"
     patch_note="patch write FAILED ($patch_path)"
     return 1
   }

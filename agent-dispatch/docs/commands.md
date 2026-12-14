@@ -231,7 +231,7 @@ DISPATCH_RESULT kind=ok reason=changes
 On failure instead:
 
 ```
-DISPATCH=fail: build/vet failed (false) — diff SALVAGED in <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> (branch cd-<TS>-<PID>); remove with: git -C <SCN_TMP>/repo worktree remove --force --force <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>; then: git -C <SCN_TMP>/repo branch -d cd-<TS>-<PID>; patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>.patch
+DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821 (branch cd-20260830131500-4821); remove with: git -C ~/code/myrepo worktree remove --force --force ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821; then: git -C ~/code/myrepo branch -d cd-20260830131500-4821; patch: ~/code/myrepo/.git/coding-dispatch-fail-patches/cd-20260830131500-4821.patch
 DISPATCH_RESULT kind=build-failed reason=gate
 ```
 
