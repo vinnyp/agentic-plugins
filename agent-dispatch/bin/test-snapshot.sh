@@ -1,11 +1,63 @@
 #!/usr/bin/env bash
 set -eu
 if [ "${1:-}" != --case ]; then
-  for c in prompt-safe slug-prefix slug-reverse slug-identical slug-no-saved scan-delete scan-repoint unlock-gate lock-fail make-unlock-fail committed-restore-fail signal-moved status-signal status-place scope-hidden scope-space scope-error library archive missing-ref caller-gone prelocked late-fail scan-fail ref-error kill detached term closed restore-fail head-moved committed-moved make-fail stale unlocked branch-locked concurrent main-collision linked-layout linked-kill; do
+  for c in scope-unknown unrelated-broken make-delete-fail prompt-safe slug-prefix slug-reverse slug-identical slug-no-saved scan-delete scan-repoint unlock-gate lock-fail make-unlock-fail committed-restore-fail signal-moved status-signal status-place scope-hidden scope-space scope-error library archive missing-ref caller-gone prelocked late-fail scan-fail ref-error kill detached term closed restore-fail head-moved committed-moved make-fail stale unlocked branch-locked concurrent main-collision linked-layout linked-kill; do
     bash "$0" --case "$c"
     echo "PASS: snapshot-$c"
   done
   exit
+fi
+if [ "$2" = unrelated-broken ] || [ "$2" = make-delete-fail ]; then
+  BIN_DIR=$(cd "$(dirname "$0")" && pwd -P)
+  . "$BIN_DIR/lib/hash.sh"
+  . "$BIN_DIR/lib/snapshot.sh"
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/snapshot-recovery.XXXXXX")
+  [ -n "$scratch" ] || exit 1
+  trap 'rm -rf "$scratch"' EXIT
+  scratch=$(cd "$scratch" && pwd -P)
+  repo=$scratch/repo; wt=$scratch/unrelated
+  mkdir "$repo"
+  export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@invalid GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@invalid
+  git -C "$repo" init -q
+  echo base > "$repo/file"
+  echo _coding-result.json > "$repo/.gitignore"
+  git -C "$repo" add .; git -C "$repo" commit -qm base
+  git -C "$repo" worktree add -qb unrelated "$wt" HEAD
+  if [ "$2" = unrelated-broken ]; then
+    git -C "$repo" update-ref refs/coding-dispatch/snapshots/absent HEAD
+    printf 'gitdir: %s/missing\n' "$scratch" > "$wt/.git"
+    snapshot_scan "$repo" '' 2> "$scratch/err"
+    grep -q "skipped unrelated broken worktree: $wt" "$scratch/err"
+    mkdir "$scratch/bin"
+    printf '#!/bin/sh\nprintf '\''{"status":"complete"}'\'' > _coding-result.json\n' > "$scratch/bin/codex"
+    chmod +x "$scratch/bin/codex"
+    git -C "$repo" update-ref refs/coding-dispatch/snapshots/absent HEAD
+    echo task > "$scratch/prompt"
+    PATH="$scratch/bin:$PATH" bash "$BIN_DIR/coding-dispatch.sh" --in-place codex "$repo" "$scratch/prompt" true > "$scratch/out" 2> "$scratch/err"
+    grep -q 'kind=ok reason=noop' "$scratch/out"
+  else
+    real_git=$(command -v git)
+    mkdir "$scratch/bin"
+    cat > "$scratch/bin/git" <<'GIT'
+#!/usr/bin/env bash
+args=("$@")
+for ((i=0;i<${#args[@]};i++)); do
+ if [ "${args[$i]}" = update-ref ]; then
+  case "${args[$((i+1))]}" in --no-deref|-d) exit 1 ;; esac
+ fi
+done
+exec "$SNAPSHOT_REAL_GIT" "$@"
+GIT
+    chmod +x "$scratch/bin/git"
+    export SNAPSHOT_REAL_GIT="$real_git" PATH="$scratch/bin:$PATH"
+    rc=0
+    snapshot_make "$wt" "$repo" unrelated || rc=$?
+    [ "$rc" = 3 ]
+    gd=$(git -C "$wt" rev-parse --absolute-git-dir)
+    [ -f "$gd/locked" ]
+    git -C "$repo" show-ref --verify --quiet refs/coding-dispatch/snapshots/unrelated
+  fi
+  exit 0
 fi
 if [ "$2" = library ]; then
 BIN_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -144,7 +196,9 @@ case " $* " in
   *' worktree lock '*) [ "$SNAP_TEST_CASE" != lock-fail ] || exit 1 ;;
   *' update-ref -d refs/coding-dispatch/snapshots/'*) [ "$SNAP_TEST_CASE" != scan-fail ] || exit 1 ;;
   *' show-ref --verify --quiet refs/coding-dispatch/snapshots/'*) [ "$SNAP_TEST_CASE" != ref-error ] || exit 128 ;;
-  *' status --porcelain=v2 -z --untracked-files=all -- :/ '*) [ "$SNAP_TEST_CASE" != scope-error ] || exit 128 ;;
+  *' status --porcelain=v2 -z --untracked-files=all -- :/ '*)
+    if [ "$SNAP_TEST_CASE" = scope-unknown ]; then printf 'x unknown\0'; exit 0; fi
+    [ "$SNAP_TEST_CASE" != scope-error ] || exit 128 ;;
   *' status --porcelain --untracked-files=all -- :/ '*)
     if [ "$SNAP_TEST_CASE" = status-place ] || { [ "$SNAP_TEST_CASE" = status-signal ] && [ -f "$SNAP_TEST_SCRATCH/worker-ran" ]; }; then exit 128; fi ;;
   *' worktree unlock '*) [ "$SNAP_TEST_CASE" != make-unlock-fail ] || exit 1 ;;
@@ -283,16 +337,17 @@ case "$c" in
   lock-fail)
     run
     [ "$rc" = 12 ]; grep -q 'snapshot=none gated=none' "$scratch/out" ;;
-  scope-hidden|scope-space|scope-error|status-place)
+  scope-hidden|scope-space|scope-error|scope-unknown|status-place)
     git -C "$repo" -c core.hooksPath=/dev/null config status.showUntrackedFiles no
     rc=0
     args=(--worktree --allow-path file.txt)
     expected=13; reason=scope
-    if [ "$c" = scope-error ]; then expected=2; reason=internal; fi
+    if [ "$c" = scope-error ] || [ "$c" = scope-unknown ]; then expected=2; reason=internal; fi
     if [ "$c" = status-place ]; then args=(--in-place); expected=2; reason=worktree-dirty; fi
     bash "$BIN_DIR/coding-dispatch.sh" "${args[@]}" codex "$repo" "$scratch/prompt" true > "$scratch/out" 2> "$scratch/err" || rc=$?
     [ "$rc" = "$expected" ]; grep -q "reason=$reason" "$scratch/out"
-    [ "$c" != scope-space ] || grep -q 'has space.txt' "$scratch/err" ;;
+    [ "$c" != scope-space ] || grep -q 'has space.txt' "$scratch/err"
+    [ "$c" != scope-unknown ] || grep -q 'scope check failed: unknown status record' "$scratch/err" ;;
   status-signal)
     bash "$BIN_DIR/coding-dispatch.sh" --worktree codex "$repo" "$scratch/prompt" true > "$scratch/out" 2> "$scratch/err" &
     pid=$!; wait_ready; kill -TERM "$pid"

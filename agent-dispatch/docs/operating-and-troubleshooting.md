@@ -252,8 +252,11 @@ Prune old patches under `<git common dir>/coding-dispatch-fail-patches/` and old
 lines of `<git common dir>/coding-dispatch-results.log` when no longer needed.
 An old `coding-dispatch-last-fail.patch` is stale and can be deleted; it is no
 longer written. After recovering dropped history, delete its rescue ref with
-`git update-ref -d refs/coding-dispatch/rescue/<run>`; these refs are never removed
-automatically.
+`git update-ref -d refs/coding-dispatch/rescue/<slug>/<run id>`; these refs are never removed
+automatically. Reuse refuses while a rescue ref for the slug exists. Recover the saved work
+with the printed command, then delete the ref before re-dispatch. For `branch-switched`,
+the rescue ref preserves the worker HEAD; the printed `switch` command returns to the run’s
+branch (or the caller’s starting branch in place). Inspect and recover those commits before retrying.
 
 A stranded snapshot refuses reuse with `DISPATCH_RESULT kind=error reason=snapshot-stranded`
 and a `stranded snapshot in <worktree>` diagnostic. Once the original run has stopped,

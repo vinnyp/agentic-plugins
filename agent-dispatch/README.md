@@ -337,7 +337,6 @@ files, then restore HEAD and the index without changing working files. Dispatch
 prints recovery commands before moving HEAD, keeps crashed snapshots locked, and
 checks for stranded snapshots on every run across all registered checkouts. Dispatch
 worktrees retain the namespace of the checkout that launched them. See [recovery guidance](docs/operating-and-troubleshooting.md#recovering-a-gate-snapshot).
-In-place remains the default.
 
 Edit dispatch now defaults to an isolated worktree. Use `--in-place` for the
 original checkout, and `--setup "<cmd>"` to provision ignored dependencies in a

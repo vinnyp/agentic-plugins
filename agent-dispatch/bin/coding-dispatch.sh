@@ -68,7 +68,7 @@
 # Exit 11  = worker timeout (with or without changes).
 # Exit 12  = build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved;
 #            tree disposition as 1.
-# Exit 13  = marker, scope, required-file, mutation-marker or history-rewritten rejection; tree disposition as 1.
+# Exit 13  = marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection; tree disposition as 1.
 #
 # DISPATCH=ok-noop (exit 0): rc=0, no changes, and a valid worker completion
 # marker, after policy checks and the noop build gate pass.
@@ -79,6 +79,7 @@
 #
 # Count strikes by kind AND reason using docs/commands.md, "The 3-strike rule".
 # This includes hung and build-unverified uncommitted; other exit 12 reasons stop retries.
+# History rewrites and branch switches stop retries until recovered.
 # After 3 consecutive strikes, stop delegating and finish the task yourself.
 set -uo pipefail
 
@@ -112,7 +113,7 @@ refused review-pin review-pin-unknown
 unfinished worker-exit no-marker invalid-marker
 hung timeout
 build-unverified uncommitted no-gate untrusted-tree snapshot-failed restore-failed head-moved
-rejected marker-committed mutation-marker scope missing-file history-rewritten
+rejected marker-committed mutation-marker scope missing-file history-rewritten branch-switched
 interrupted signal'
 _result_printed=0
 _evidence_printed=0
@@ -730,6 +731,11 @@ if [ "$WORKTREE" -eq 1 ]; then
   _worktree_list=$(git worktree list --porcelain)
   if grep -Fxq -- "worktree $WT_DIR" <<< "$_worktree_list"; then
     # Reuse (a prior task this phase). Fixed-string match (B1).
+    pending_rescues=$(git -C "$PARENT_ROOT" for-each-ref --format='%(refname)' "refs/coding-dispatch/rescue/$SLUG/") || die internal "cannot list rescue refs"
+    if [ -n "$pending_rescues" ]; then
+      printf 'recover with: git -C %q switch %q\n' "$WT_DIR" "$SLUG" >&2
+      die worktree-failed "pending rescue ref(s): $pending_rescues; recover the saved work with the printed command, then delete each ref with git update-ref -d <ref>"
+    fi
     cd "$WT_DIR" || die internal "cannot enter reused worktree $WT_DIR"
     reuse_head=$(git symbolic-ref -q HEAD) || reuse_head=$(git rev-parse HEAD)
     [ "$reuse_head" = "refs/heads/$SLUG" ] || die worktree-failed "reused worktree $WT_DIR has HEAD $reuse_head; expected refs/heads/$SLUG"
@@ -741,10 +747,12 @@ if [ "$WORKTREE" -eq 1 ]; then
     [ -z "$(dispatch_status)" ] || die worktree-dirty "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"  # (B3)
     STATE_DIR="$(git rev-parse --absolute-git-dir)/coding-dispatch"
     if [ -n "$BASE_REF" ]; then
-      requested_base=$(git rev-parse --verify "${BASE_REF}^{commit}" 2>/dev/null) || die usage "invalid --base ref: $BASE_REF"
-      [ -f "$STATE_DIR/base" ] && [ "$requested_base" = "$(cat "$STATE_DIR/base")" ] || die usage "--base must match the recorded creation base"
+      requested_base=$(git -C "$PARENT_ROOT" rev-parse --verify "${BASE_REF}^{commit}" 2>/dev/null) || die usage "invalid --base ref: $BASE_REF"
+      [ -f "$STATE_DIR/base" ] || die usage "reused worktree has no recorded creation base; omit --base when resuming"
+      recorded_base=$(cat "$STATE_DIR/base") || die internal "cannot read recorded creation base"
+      [ "$requested_base" = "$recorded_base" ] || die usage "--base differs from recorded creation base $recorded_base; omit --base when resuming"
     fi
-    [ ! -f "$STATE_DIR/setup" ] || [ -f "$STATE_DIR/setup-done" ] || die needs-setup "worktree setup did not complete"
+    [ ! -f "$STATE_DIR/setup" ] || [ -f "$STATE_DIR/setup-done" ] || die needs-setup "worktree setup did not complete; remove the worktree and branch, or finish setup and create $STATE_DIR/setup-done"
     [ "$SETUP_SET" -eq 0 ] || note "--setup skipped for reused worktree $WT_DIR"
     WORKTREE_BASE_REF="reused-worktree"
     WORKTREE_BASE_SHA="$(git rev-parse HEAD)" || die internal "cannot resolve reused worktree HEAD"
@@ -844,9 +852,6 @@ if [ "$WORKTREE" -eq 1 ]; then
     done
     if [ -n "$setup_problem" ]; then
       cd "$PARENT_ROOT" && { remove_empty_worktree || true; }
-      if [ "$_worktree_removed" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ]; then
-        git -C "$PARENT_ROOT" branch -D "$SLUG" >/dev/null 2>&1 || true
-      fi
       die setup-failed "$setup_problem; $_worktree_cleanup"
     fi
     : > "$STATE_DIR/setup-done"
@@ -1081,7 +1086,7 @@ report_fail() {
   if [ "$WORKTREE" -eq 1 ]; then
     local recovery_needed=0
     case "$_reached_pending" in
-      build-unverified/head-moved|build-unverified/restore-failed) recovery_needed=1 ;;
+      build-unverified/head-moved|build-unverified/restore-failed|rejected/branch-switched) recovery_needed=1 ;;
     esac
     [ "${_history_rewritten:-0}" = 0 ] || recovery_needed=1
     [ ! -f "$_fail_git_dir/locked" ] || recovery_needed=1
@@ -1341,6 +1346,8 @@ tee -a "$_cap_dir/err.log" <&7 >&2 5<&- 6>&- 7<&- 8>&- & _tee_err=$!
 
 [ "$WORKTREE" -eq 0 ] || _evidence_slug=$SLUG
 _run_id="$_evidence_slug-$$-$_run_start"
+_starting_ref=$(git symbolic-ref -q HEAD) || _starting_ref=$(git rev-parse HEAD)
+[ "$WORKTREE" -eq 0 ] || [ "$_starting_ref" = "refs/heads/$SLUG" ] || die worktree-failed "worktree HEAD is $_starting_ref; expected refs/heads/$SLUG"
 _results_common=$(git rev-parse --git-common-dir) || _results_common=""
 if [ -n "$_results_common" ]; then
 case "$_results_common" in /*) ;; *) _results_common="$PWD/$_results_common" ;; esac
@@ -1419,9 +1426,17 @@ if { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
 fi
 
 observe_worker
+_worker_ref=$(git symbolic-ref -q HEAD) || _worker_ref=$(git rev-parse HEAD)
+_branch_switched=0
+case "$_starting_ref" in
+  refs/*) [ "$_worker_ref" = "$_starting_ref" ] || _branch_switched=1 ;;
+  *) case "$_worker_ref" in refs/*) _branch_switched=1 ;; esac ;;
+esac
 _history_rewritten=0
 _history_rc=0
-git merge-base --is-ancestor "$BASE" HEAD || _history_rc=$?
+if [ "$_branch_switched" -eq 0 ]; then
+  git merge-base --is-ancestor "$BASE" HEAD || _history_rc=$?
+fi
 case "$_history_rc" in
   0) ;;
   1) _history_rewritten=1 ;;
@@ -1461,9 +1476,22 @@ else
   esac
 fi
 # History loss overrides marker and worker-exit classification.
-if [ "$_history_rewritten" -eq 1 ]; then
+if [ "$_branch_switched" -eq 1 ]; then
+  _kind=rejected _reason=branch-switched
+  _rescue_ref="refs/coding-dispatch/rescue/$_evidence_slug/$_run_id"
+  git update-ref "$_rescue_ref" "$_head_after_worker" '' || die internal "cannot create rescue ref $_rescue_ref"
+  _label="worker left HEAD at $_worker_ref commit $_head_after_worker; rescue ref: $_rescue_ref"
+  note "$_label"
+  _recovery_top=$(git rev-parse --show-toplevel) || die internal "cannot resolve recovery directory"
+  case "$_starting_ref" in
+    refs/heads/*) printf 'recover with: git -C %q switch %q\n' "$_recovery_top" "${_starting_ref#refs/heads/}" >&2 ;;
+    *) printf 'recover with: git -C %q switch --detach %q\n' "$_recovery_top" "$_starting_ref" >&2 ;;
+  esac
+  _reached_pending=rejected/branch-switched
+  _empty_reason=$_label
+elif [ "$_history_rewritten" -eq 1 ]; then
   _kind=rejected _reason=history-rewritten
-  _rescue_ref="refs/coding-dispatch/rescue/$_evidence_slug"
+  _rescue_ref="refs/coding-dispatch/rescue/$_evidence_slug/$_run_id"
   _rescue_note="rescue ref: $_rescue_ref"
   git update-ref "$_rescue_ref" "$BASE" '' || _rescue_note="could not create rescue ref $_rescue_ref"
   _label="starting commit $BASE was dropped; $_rescue_note"
@@ -1486,7 +1514,7 @@ if [ "$_kind" != ok ]; then
     _worktree_cleanup="nothing to revert"
     if [ "$WORKTREE" -eq 1 ]; then
       _worktree_cleanup="worktree kept at $WT_DIR"
-      if [ "$CREATED_HERE" -eq 1 ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then cd "$PARENT_ROOT" && { remove_empty_worktree || true; }; fi
+      if [ "$CREATED_HERE" -eq 1 ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ] && [ "$_branch_switched" -eq 0 ] && [ "$_history_rewritten" -eq 0 ]; then cd "$PARENT_ROOT" && { remove_empty_worktree || true; }; fi
     fi
     _compat_stream=out
     _compat="DISPATCH=fail: $_empty_reason — $_worktree_cleanup"
@@ -1599,8 +1627,8 @@ if [ ${#allow_paths[@]} -gt 0 ]; then
   _scope_paths=()
   _scope_committed="$_cap_dir/scope-committed"
   _scope_added="$_cap_dir/scope-added"
-  git -c diff.relative=false diff --name-only -z "$BASE"..HEAD -- :/ > "$_scope_committed" || die internal "scope check failed: git diff failed"
-  git log -z --diff-filter=A --format= --name-only "$BASE"..HEAD -- :/ > "$_scope_added" || die internal "scope check failed: git log failed"
+  git -c diff.relative=false diff --no-renames --name-only -z "$BASE"..HEAD -- :/ > "$_scope_committed" || die internal "scope check failed: git diff failed"
+  git -c diff.relative=false log --no-renames -z --diff-filter=A --format= --name-only "$BASE"..HEAD -- :/ > "$_scope_added" || die internal "scope check failed: git log failed"
   while IFS= read -r -d '' _f; do [ -z "$_f" ] || _scope_paths+=("$_f"); done < "$_scope_committed"
   while IFS= read -r -d '' _f; do [ -z "$_f" ] || _scope_paths+=("$_f"); done < "$_scope_added"
   _scope_status="$_cap_dir/scope-status"
@@ -1611,9 +1639,11 @@ if [ ${#allow_paths[@]} -gt 0 ]; then
     case "$_record" in
       '1 '*) _f=$_record; for _field in 1 2 3 4 5 6 7 8; do _f=${_f#* }; done ;;
       '2 '*) _f=$_record; for _field in 1 2 3 4 5 6 7 8 9; do _f=${_f#* }; done
-        IFS= read -r -d '' _original <&3 || die internal "scope check failed: incomplete rename record" ;;
+        IFS= read -r -d '' _original <&3 || die internal "scope check failed: incomplete rename record"
+        _scope_paths+=("$_original") ;;
       '? '*) _f=${_record#* } ;;
-      *) continue ;;
+      'u '*) _f=$_record; for _field in 1 2 3 4 5 6 7 8 9 10; do _f=${_f#* }; done ;;
+      *) die internal "scope check failed: unknown status record" ;;
     esac
     _scope_paths+=("$_f")
   done 3< "$_scope_status"

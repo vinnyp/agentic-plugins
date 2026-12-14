@@ -56,7 +56,7 @@ coding-dispatch.sh	exit	124	`unfinished worker-exit`. Without a timer, 124/137 a
 coding-dispatch.sh	exit	125	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	exit	126	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	exit	127	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
-coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker or history-rewritten rejection |	docs/commands.md	edit-scope	rc=13
+coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |	docs/commands.md	edit-scope	rc=13
 coding-dispatch.sh	exit	137	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md	edit-timeout	rc=11
 coding-dispatch.sh	exit	11	| `11` | worker timed out, with or without changes |	docs/commands.md	edit-hung-edits	rc=11
 coding-dispatch.sh	line	text	| unfinished | worker-exit, no-marker, invalid-marker |	docs/commands.md	edit-worker-exit	DISPATCH_RESULT kind=unfinished reason=worker-exit
@@ -70,7 +70,7 @@ coding-dispatch.sh	exit	12	For exits 1, 10, 11, 12, 13 and post-worker 143, in-p
 coding-dispatch.sh	exit	13	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-scope	rc=13
 coding-dispatch.sh	exit	143	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-signal	rc=143
 coding-build-phase.sh	line	text	PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>	docs/commands.md	edit-phase-blocked	PHASE=blocked-unavailable:1 kind=unavailable reason=capacity
-coding-build-phase.sh	line	text	PHASE=ok branch=<branch> worktree=none tasks=[…]	docs/commands.md	edit-phase-blocked	worktree=none
+coding-build-phase.sh	line	text	PHASE=ok branch=<branch|none> worktree=none tasks=[…]	docs/commands.md	edit-phase-blocked	worktree=none
 coding-build-phase.sh	line	text	PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>	docs/commands.md	edit-phase-stopped	PHASE=stopped-at:1 kind=unfinished reason=no-marker
 coding-build-phase.sh	line	text	✓ Task 1 committed (4c9ab12)	docs/commands.md	edit-phase-three	committed (
 coding-build-phase.sh	line	text	✓ Task 2 committed (8ee01f7)	docs/commands.md	edit-phase-three	committed (

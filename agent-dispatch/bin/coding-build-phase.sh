@@ -98,7 +98,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ "$IN_PLACE" -eq 1 ]; then
-  [ "${CODING_DISPATCH_WORKTREE+x}" != x ] || usage_error '--in-place conflicts with CODING_DISPATCH_WORKTREE; use env -u CODING_DISPATCH_WORKTREE'
+  [ -z "${CODING_DISPATCH_WORKTREE:-}" ] || usage_error '--in-place conflicts with CODING_DISPATCH_WORKTREE; use env -u CODING_DISPATCH_WORKTREE'
   [ "$WORKTREE_EXPLICIT" -eq 0 ] && [ "$SETUP_SET" -eq 0 ] && [ "$BASE_SET" -eq 0 ] && [ "$ALLOW_STALE_BASE" -eq 0 ] || usage_error '--in-place conflicts with worktree options'
   WORKTREE=0
 fi
@@ -109,7 +109,7 @@ _phase_default_timeout="$([ "$agent" = agy ] && echo 25m || echo 20m)"
 DISPATCH="${CODING_BUILD_PHASE_DISPATCH:-$SCRIPT_DIR/coding-dispatch.sh}"
 [ -z "${CODING_BUILD_PHASE_DISPATCH:-}" ] || printf 'coding-build-phase: test-only dispatch override: %s\n' "$DISPATCH" >&2
 CALLER_NAMED=0
-[ "${CODING_DISPATCH_WORKTREE+x}" != x ] || CALLER_NAMED=1
+[ -z "${CODING_DISPATCH_WORKTREE:-}" ] || CALLER_NAMED=1
 CREATED=0
 CHANGED=0
 WT_DIR=""
@@ -254,16 +254,43 @@ json_string() {
 
 # A successful dispatch can leave changes, commit them itself, or do nothing.
 commit_task_if_changed() {
-  local dir="$1" subject="$2" tid="$3" pre_head="$4" head
+  local dir="$1" subject="$2" tid="$3" pre_head="$4" head status gated staged paths ref
   if [ ! -d "$dir" ]; then
     echo "✓ Task $tid made no changes"
     return 0
   fi
-  if [ -n "$(git -C "$dir" status --porcelain)" ]; then
-    git -C "$dir" add -A && git -C "$dir" commit -q -m "$subject" || {
-      echo "✗ Task $tid commit failed"
-      return 1
+  status=$(git -C "$dir" status --porcelain --untracked-files=all -- :/) || {
+    echo "✗ Task $tid commit failed: git status failed"; return 1;
+  }
+  if [ "$WORKTREE" -eq 0 ] && [ -n "$status" ]; then
+    echo "✗ Task $tid commit failed: changes remain after in-place dispatch: $status"
+    return 1
+  fi
+  if [ "$WORKTREE" -eq 1 ]; then
+    ref=$(git -C "$dir" symbolic-ref -q HEAD) || ref=detached
+    [ "$ref" = "refs/heads/$CODING_DISPATCH_WORKTREE" ] || {
+      echo "✗ Task $tid commit failed: HEAD is $ref; expected refs/heads/$CODING_DISPATCH_WORKTREE"; return 1;
     }
+  fi
+  if [ -n "$status" ]; then
+    gated=$(sed -n 's/^DISPATCH_EVIDENCE .* snapshot=\([^ ]*\).*/\1/p' "$tmp/dispatch.out" | tail -n 1)
+    [ "$gated" != none ] || gated=HEAD
+    gated=$(git -C "$dir" rev-parse --verify "${gated}^{tree}") || {
+      echo "✗ Task $tid commit failed: missing gated tree"; return 1;
+    }
+    git -C "$dir" add -A || { echo "✗ Task $tid commit failed: git add failed"; return 1; }
+    staged=$(git -C "$dir" write-tree) || { echo "✗ Task $tid commit failed: git write-tree failed"; return 1; }
+    if [ "$staged" != "$gated" ]; then
+      paths=$(git -C "$dir" diff --cached --no-renames --name-only "$gated" -- :/) || paths='paths unavailable'
+      git -C "$dir" reset -q || { echo "✗ Task $tid commit failed: could not unstage $paths"; return 1; }
+      echo "✗ Task $tid commit failed: paths differ from gated tree: $paths"
+      return 1
+    fi
+    ref=$(git -C "$dir" symbolic-ref -q HEAD) || ref=detached
+    [ "$ref" = "refs/heads/$CODING_DISPATCH_WORKTREE" ] || {
+      echo "✗ Task $tid commit failed: HEAD is $ref; expected refs/heads/$CODING_DISPATCH_WORKTREE"; return 1;
+    }
+    git -C "$dir" commit -q -m "$subject" || { echo "✗ Task $tid commit failed"; return 1; }
     echo "✓ Task $tid committed ($(git -C "$dir" rev-parse --short HEAD))"
   else
     head="$(git -C "$dir" rev-parse HEAD)"
@@ -284,12 +311,17 @@ kind_code() {
   esac
 }
 phase_branch() {
-  if [ "$WORKTREE" -eq 1 ]; then printf '%s\n' "$CODING_DISPATCH_WORKTREE"
+  if [ "$WORKTREE" -eq 1 ]; then
+    if git -C "$repo" show-ref --verify --quiet "refs/heads/$CODING_DISPATCH_WORKTREE"; then printf '%s\n' "$CODING_DISPATCH_WORKTREE"; else echo none; fi
   else git -C "$repo" symbolic-ref --quiet --short HEAD || git -C "$repo" rev-parse HEAD; fi
 }
 cleanup_worktree() {
   local gd base status count
   [ "$WORKTREE" -eq 1 ] && [ "$CREATED" -eq 1 ] && [ "$CHANGED" -eq 0 ] && [ -d "$WT_DIR" ] || return 0
+  case "${kind:-}" in rejected|build-unverified) return 0 ;; esac
+  local rescues
+  rescues=$(git -C "$repo" for-each-ref --format='%(refname)' "refs/coding-dispatch/rescue/$CODING_DISPATCH_WORKTREE/") || return 0
+  [ -z "$rescues" ] || return 0
   gd=$(git -C "$WT_DIR" rev-parse --absolute-git-dir) || return 0
   [ ! -e "$gd/locked" ] && [ -f "$gd/coding-dispatch/base" ] || return 0
   if git -C "$repo" show-ref --verify --quiet "refs/coding-dispatch/snapshots/$CODING_DISPATCH_WORKTREE"; then return 0; fi
@@ -324,9 +356,17 @@ stop_phase() {
 }
 FIRST=1
 
-for tid in ${task_ids[@]+"${task_ids[@]}"}; do
+# Validate and capture every task before the first worker can run.
+task_bodies=()
+for tid in "${task_ids[@]}"; do
   body="$(extract_task "$tid")"
-  if [ -z "$body" ]; then echo "PHASE=error: Task $tid not found in plan"; exit 2; fi
+  [ -n "$body" ] || usage_error "Task $tid not found in plan"
+  task_bodies+=("$body")
+done
+task_index=0
+for tid in ${task_ids[@]+"${task_ids[@]}"}; do
+  body=${task_bodies[$task_index]}
+  task_index=$((task_index + 1))
   pf="$tmp/task-$tid.prompt"
   {
     echo "You are implementing ONE task from an implementation plan, EXACTLY as written."
@@ -387,12 +427,8 @@ for tid in ${task_ids[@]+"${task_ids[@]}"}; do
     if [ -n "$code" ] && [ "$_dispatch_rc" -eq "$code" ]; then kind="$candidate"; reason="$candidate_reason"; fi
   fi
   if [ "$kind" != ok ]; then stop_phase "$tid" "$kind" "$reason"; fi
-  if [ "$reason" = noop ]; then
-    echo "✓ Task $tid made no changes"
-  else
-    CHANGED=1
-    commit_task_if_changed "$task_dir" "$commit_subject" "$tid" "$pre_head" || stop_phase "$tid" error commit-failed
-  fi
+  [ "$reason" = noop ] || CHANGED=1
+  commit_task_if_changed "$task_dir" "$commit_subject" "$tid" "$pre_head" || stop_phase "$tid" error commit-failed
 done
 
 cleanup_worktree

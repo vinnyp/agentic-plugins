@@ -139,7 +139,7 @@ for outcome in worker failure residue noop; do
         ! printf '%s\n' "$out" | grep -qF 'dispatching Task 2' ||
         { echo "$out"; echo 'FAIL: worktree commit failure stops the phase'; exit 1; } ;;
     noop)
-      [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'PHASE=ok branch=' &&
+      [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'PHASE=ok branch=none' &&
         printf '%s\n' "$out" | grep -qF 'worktree=none' ||
         { echo "$out"; echo 'FAIL: all tasks no-op'; exit 1; } ;;
     worker|residue)
@@ -279,6 +279,12 @@ mkdir -p "$TMP/inplacebin"
 cat > "$TMP/inplacebin/coding-dispatch.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "change" >> "$2/agent_made_this.txt"
+subject=''
+repo=$2
+while [ $# -gt 0 ]; do
+  if [ "$1" = --commit-subject ]; then subject=$2; shift 2; else shift; fi
+done
+git -C "$repo" add -A && git -C "$repo" commit -qm "$subject" || exit 1
 echo "DISPATCH_RESULT kind=ok reason=changes"
 STUB
 chmod +x "$TMP/inplacebin/coding-dispatch.sh"
@@ -762,3 +768,114 @@ unset CODING_DISPATCH_WORKTREE
 echo 'test first-call provisioning, dirty/base reuse, resume and owned cleanup PASS'
 
 echo "ALL PASS"
+
+# Every requested id is validated before any dispatch.
+: > "$CD_ARGS_FILE"
+out=$("$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$NOOP" 1 missing --build-cmd true 2>&1); rc=$?
+[ "$rc" = 2 ] && [ ! -s "$CD_ARGS_FILE" ] || { echo "$out"; echo 'FAIL: missing id dispatched earlier task'; exit 1; }
+echo 'test missing id before dispatch PASS'
+
+empty_repo="$TMP/empty-env-noop"; new_phase_repo "$empty_repo"
+out=$(CODING_DISPATCH_WORKTREE= CODING_BUILD_PHASE_DISPATCH="$SELF_DIR/coding-dispatch.sh" PATH="$TMP/outcome-worker:$PATH" OUTCOME=noop "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$empty_repo" 1 --build-cmd true 2>&1); rc=$?
+[ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q 'PHASE=ok branch=none worktree=none' || { echo "$out"; exit 1; }
+echo 'test empty worktree environment cleanup PASS'
+
+mkdir "$TMP/tree-worker"
+cat > "$TMP/tree-worker/codex" <<'WORKER'
+#!/usr/bin/env bash
+set -eu
+while [ $# -gt 0 ]; do if [ "$1" = -C ]; then cd "$2"; shift 2; else shift; fi; done
+case "$TREE_CASE" in
+ rewrite) git reset --hard HEAD~1; printf '{"status":"complete"}' > _coding-result.json; exit 0 ;;
+esac
+echo worker > added.txt
+case "$TREE_CASE" in
+ unfinished|locked|inplace|gate-committed)
+ git add added.txt; git commit -qm worker ;;
+esac
+case "$TREE_CASE" in
+ unfinished) exit 1 ;;
+ locked) git worktree lock "$(git rev-parse --show-toplevel)"; exit 1 ;;
+esac
+printf '{"status":"complete"}' > _coding-result.json
+WORKER
+chmod +x "$TMP/tree-worker/codex"
+for tree_case in unfinished locked rewrite add gate gate-committed inplace; do
+ tree_repo="$TMP/tree-$tree_case"; new_phase_repo "$tree_repo"
+ git -C "$tree_repo" commit --allow-empty -qm caller
+ tree_head=$(git -C "$tree_repo" rev-parse HEAD)
+ if [ "$tree_case" = add ]; then git -C "$tree_repo" -c core.hooksPath=/dev/null config status.showUntrackedFiles no; fi
+ gate=true; mode=--worktree
+ case "$tree_case" in gate|gate-committed|inplace) gate='echo gate > gate-extra';; esac
+ [ "$tree_case" != inplace ] || mode=--in-place
+ env_args=(env -u CODING_DISPATCH_WORKTREE)
+ case "$tree_case" in add|inplace) env_args=(env CODING_DISPATCH_WORKTREE=) ;; esac
+ out=$("${env_args[@]}" CODING_BUILD_PHASE_DISPATCH="$SELF_DIR/coding-dispatch.sh" PATH="$TMP/tree-worker:$PATH" TREE_CASE="$tree_case" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$tree_repo" 1 "$mode" --build-cmd "$gate" 2>&1); rc=$?
+ case "$tree_case" in
+ unfinished|locked|rewrite)
+   expected=10; [ "$tree_case" != rewrite ] || expected=13
+   path=$(printf '%s\n' "$out" | sed -n 's/^PHASE=stopped-at:.* worktree=//p')
+   [ "$rc" = "$expected" ] && [ -d "$path" ] || { echo "$out"; echo "FAIL: recovery tree $tree_case"; exit 1; }
+   if [ "$tree_case" != rewrite ]; then [ "$(git -C "$path" log -1 --format=%s)" = worker ] || exit 1; fi ;;
+ add)
+   [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q 'Task 1 committed (' || { echo "$out"; exit 1; } ;;
+ gate|gate-committed|inplace)
+   [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -q 'kind=error reason=commit-failed' && printf '%s\n' "$out" | grep -q gate-extra || { echo "$out"; exit 1; }
+   if [ "$tree_case" != inplace ]; then
+     path=$(printf '%s\n' "$out" | sed -n 's/^PHASE=stopped-at:.* worktree=//p')
+     if [ "$tree_case" = gate ]; then [ "$(git -C "$path" rev-parse HEAD)" = "$tree_head" ] || exit 1
+     else [ "$(git -C "$path" log -1 --format=%s)" = worker ] || exit 1; fi
+     [ -z "$(git -C "$path" diff --cached --name-only)" ] || exit 1
+   else [ "$(git -C "$tree_repo" log -1 --format=%s)" = worker ] || exit 1; fi ;;
+ esac
+ echo "test gated tree $tree_case PASS"
+done
+
+# A post-dispatch branch move and a failed status cannot become commits.
+mkdir "$TMP/phase-guard"
+cat > "$TMP/phase-guard/coding-dispatch.sh" <<'DISPATCH'
+#!/usr/bin/env bash
+set -eu
+repo=$2
+. "$PHASE_GUARD_LIB/hash.sh"
+. "$PHASE_GUARD_LIB/snapshot.sh"
+root=$(git -C "$repo" rev-parse --show-toplevel)
+snapshot_layout "$root" "$CODING_DISPATCH_WORKTREE"
+mkdir -p "$(dirname "$SNAPSHOT_PATH")"
+git -C "$repo" worktree add -qb "$CODING_DISPATCH_WORKTREE" "$SNAPSHOT_PATH" HEAD
+printf '%s\n' "$SNAPSHOT_PATH" > "$PHASE_GUARD_SEEN"
+state=$(git -C "$SNAPSHOT_PATH" rev-parse --absolute-git-dir)/coding-dispatch
+mkdir -p "$state"
+git -C "$SNAPSHOT_PATH" rev-parse HEAD > "$state/base"
+case "$PHASE_GUARD_CASE" in
+ unverified) echo 'DISPATCH_RESULT kind=build-unverified reason=no-gate'; exit 12 ;;
+ rescue)
+  git -C "$repo" update-ref "refs/coding-dispatch/rescue/$CODING_DISPATCH_WORKTREE/run" HEAD
+  echo 'DISPATCH_RESULT kind=error reason=environment'; exit 2 ;;
+esac
+echo added > "$SNAPSHOT_PATH/added"
+if [ "$PHASE_GUARD_CASE" = branch ]; then git -C "$SNAPSHOT_PATH" switch -qc other; fi
+echo 'DISPATCH_EVIDENCE snapshot=none gated=none'
+echo 'DISPATCH_RESULT kind=ok reason=changes'
+DISPATCH
+cat > "$TMP/phase-guard/git" <<'GIT'
+#!/usr/bin/env bash
+case " $* " in
+ *' status --porcelain --untracked-files=all -- :/ '*)
+  if [ "$PHASE_GUARD_CASE" = status ] && [ -f "$PHASE_GUARD_SEEN" ]; then exit 128; fi ;;
+esac
+exec "$PHASE_GUARD_GIT" "$@"
+GIT
+chmod +x "$TMP/phase-guard/"*
+for guard in branch status unverified rescue; do
+ guard_repo="$TMP/guard-$guard"; new_phase_repo "$guard_repo"
+ guard_head=$(git -C "$guard_repo" rev-parse HEAD)
+ out=$(PHASE_GUARD_GIT="$(command -v git)" PHASE_GUARD_CASE="$guard" PHASE_GUARD_LIB="$SELF_DIR/lib" PHASE_GUARD_SEEN="$TMP/seen-$guard" PATH="$TMP/phase-guard:$PATH" CODING_BUILD_PHASE_DISPATCH="$TMP/phase-guard/coding-dispatch.sh" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$guard_repo" 1 --build-cmd true 2>&1); rc=$?
+ case "$guard" in
+ unverified) [ "$rc" = 12 ] || { echo "$out"; exit 1; } ;;
+ rescue) [ "$rc" = 2 ] || { echo "$out"; exit 1; } ;;
+ *) [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -q 'kind=error reason=commit-failed' || { echo "$out"; exit 1; } ;;
+ esac
+ [ "$(git -C "$(cat "$TMP/seen-$guard")" rev-parse HEAD)" = "$guard_head" ] || exit 1
+ echo "test phase $guard guard PASS"
+done

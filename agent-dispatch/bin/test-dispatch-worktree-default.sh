@@ -73,24 +73,35 @@ run codex "$repo/pkg" "$scratch/prompt" true; pair error needs-setup; absent
 for setup in false 'sleep 3' 'touch untracked' "ln -s '$repo/pkg/.venv' .venv"; do
  CODING_DISPATCH_SETUP_TIMEOUT=1s run --setup "$setup" codex "$repo/pkg" "$scratch/prompt" true
  pair error setup-failed; absent
+ case "$setup" in
+ false) expected='setup command exited nonzero' ;;
+ 'sleep 3') expected='setup timed out' ;;
+ 'touch untracked') expected='setup left changed paths' ;;
+ *) expected='dependency outside worktree' ;;
+ esac
+ grep -q "$expected" "$scratch/err" || fail "setup message: $expected"
 done
-run --setup "printf x >> '$scratch/count'" codex "$repo/pkg" "$scratch/prompt" true; pair ok changes
+run --base HEAD --setup "pwd -P > '$scratch/setup-pwd'; printf x >> '$scratch/count'" codex "$repo/pkg" "$scratch/prompt" true; pair ok changes
 wt=$(dirname "$(cat "$SEEN")")
+[ "$(cat "$scratch/setup-pwd")" = "$wt/pkg" ] || fail 'setup directory'
 state=$(git -C "$wt" rev-parse --absolute-git-dir)/coding-dispatch
 [ -f "$state/base" ] && [ -f "$state/setup-done" ] || fail state
 run --setup true codex "$repo/pkg" "$scratch/prompt" true; pair error worktree-dirty
 git -C "$wt" add pkg/file; git -C "$wt" commit -qm worker
-run --setup false --base "$(cat "$state/base")" codex "$repo/pkg" "$scratch/prompt" true; pair ok changes
+run --setup false --base HEAD codex "$repo/pkg" "$scratch/prompt" true; pair ok changes
 grep -q -- '--setup skipped' "$scratch/err" || fail 'reuse setup note'
 [ "$(cat "$scratch/count")" = x ] || fail 'setup reran'
 git -C "$wt" add pkg/file; git -C "$wt" commit -qm worker
 run --base "$CODING_DISPATCH_WORKTREE" codex "$repo/pkg" "$scratch/prompt" true; pair error usage
+grep -q "recorded creation base $(cat "$state/base"); omit --base" "$scratch/err" || fail 'base mismatch guidance'
 recorded_base=$(cat "$state/base")
 rm "$state/base"
 run --base "$recorded_base" codex "$repo/pkg" "$scratch/prompt" true; pair error usage
+grep -q 'no recorded creation base; omit --base' "$scratch/err" || fail 'missing base guidance'
 printf '%s\n' "$recorded_base" > "$state/base"
 rm "$state/setup-done"
 run codex "$repo/pkg" "$scratch/prompt" true; pair error needs-setup
+grep -q "finish setup and create $state/setup-done" "$scratch/err" || fail 'setup recovery guidance'
 unset CODING_DISPATCH_WORKTREE
 for exemption in flag env true; do
  new_repo "exempt-$exemption"; mkdir "$repo/pkg/.venv"
@@ -110,4 +121,18 @@ export CODING_DISPATCH_WORKTREE=orphan
 git -C "$repo" branch orphan
 run codex "$repo" "$scratch/prompt" true; pair error branch-exists
 grep -q 'git .*worktree add' "$scratch/err" || fail reattach
+unset CODING_DISPATCH_WORKTREE
+for dependency in .venv node_modules; do
+ new_repo "tracked-$dependency"
+ mkdir "$repo/pkg/$dependency"
+ echo tracked > "$repo/pkg/$dependency/file"
+ git -C "$repo" add -f "pkg/$dependency/file"
+ git -C "$repo" commit -qm dependency
+ run codex "$repo/pkg" "$scratch/prompt" true; pair ok changes
+done
+new_repo setup-commit
+export CODING_DISPATCH_WORKTREE=setup-commit
+run --setup 'echo setup > setup-file; git add setup-file; git commit -qm setup; exit 1' codex "$repo/pkg" "$scratch/prompt" true
+pair error setup-failed
+[ "$(git -C "$repo" log -1 --format=%s setup-commit)" = setup ] || fail 'setup commit lost'
 echo 'worktree default and setup PASS'

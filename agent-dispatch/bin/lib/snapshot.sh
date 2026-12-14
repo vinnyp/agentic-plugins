@@ -119,7 +119,7 @@ snapshot_make() {
       snapshot_restore || return 3
     else
       [ "$locked" = 1 ] || SNAPSHOT_SHA=none
-      [ "$recorded" = 0 ] || _snapshot_git -C "$1" update-ref -d "$SNAPSHOT_REF" "$SNAPSHOT_SHA" || return 1
+      [ "$recorded" = 0 ] || snapshot_delete_record "$1" "$SNAPSHOT_REF" "$SNAPSHOT_SHA" || return 3
       if [ "$locked" = 1 ] && ! _snapshot_git -C "$1" worktree unlock "$1"; then
         _snapshot_git -C "$1" update-ref "$SNAPSHOT_REF" "$SNAPSHOT_SHA" '' || :
         return 3
@@ -175,7 +175,11 @@ snapshot_scan() {
           fi
           if [ "$first" = 0 ] && [ "$match" = 0 ]; then
             if [ -d "$wt" ]; then
-              dir=$(_snapshot_git -C "$wt" rev-parse --absolute-git-dir) || return 1
+              if ! dir=$(_snapshot_git -C "$wt" rev-parse --absolute-git-dir); then
+                printf 'snapshot scan skipped unrelated broken worktree: %s\n' "$wt" >&2
+                first=0 wt='' head='' branch='' locked=0
+                continue
+              fi
               if [ -f "$dir/coding-dispatch/slug" ] && [ "$(cat "$dir/coding-dispatch/slug")" = "$slug" ]; then
                 if { [ -z "$branch" ] && [ "$head" = "$sha" ]; } ||
                    { [ "$locked" = 1 ] && [ -f "$dir/coding-dispatch/head.saved" ]; }; then match=1; fi

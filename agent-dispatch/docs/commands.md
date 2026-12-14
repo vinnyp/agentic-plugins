@@ -156,7 +156,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `10` | worker unfinished: non-zero exit or missing/invalid marker |
 | `11` | worker timed out, with or without changes |
 | `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |
-| `13` | marker, scope, required-file, mutation-marker or history-rewritten rejection |
+| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |
 | `143` | interrupted by HUP, INT or TERM; tree disposition below |
 
 For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch
@@ -240,7 +240,7 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 | unfinished | worker-exit, no-marker, invalid-marker |
 | hung | timeout |
 | build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
-| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten |
+| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched |
 | interrupted | signal |
 
 ### The 3-strike rule
@@ -272,7 +272,7 @@ means stop and fix unless its reason is `uncommitted`.
 | error | internal | **stop and fix**; do not re-dispatch |
 | error | no-result | **stop and fix**; do not re-dispatch |
 | error | commit-failed | **stop and fix**; do not re-dispatch |
-| unavailable | capacity | **stop and fix**; do not re-dispatch |
+| unavailable | capacity | finish the task yourself; do not retry the agent |
 | refused | review-pin | **stop and fix**; do not re-dispatch |
 | refused | review-pin-unknown | **stop and fix**; do not re-dispatch |
 | unfinished | worker-exit | **strike** |
@@ -289,7 +289,8 @@ means stop and fix unless its reason is `uncommitted`.
 | rejected | mutation-marker | **strike** |
 | rejected | scope | **strike** |
 | rejected | missing-file | **strike** |
-| rejected | history-rewritten | **strike** |
+| rejected | history-rewritten | **stop and fix**; recover before re-dispatch |
+| rejected | branch-switched | **stop and fix**; recover before re-dispatch |
 | interrupted | signal | **stop and fix**; do not re-dispatch |
 
 ### Reading a result
@@ -299,7 +300,7 @@ result line. Worker and gate output goes to stderr. Read the LAST line of stdout
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. Match the kind to the exit table above.
 An unknown kind, a missing verdict, or an exit that does not match the kind is non-ok.
 A new reason may appear in a minor release; read it as its kind. All reasons of
-unfinished, hung and rejected are strikes; other new reasons require inspection.
+unfinished and hung are strikes; new rejected reasons require inspection.
 Exit 3, a broken installation, and SIGKILL produce no result line.
 
 ```bash
@@ -335,10 +336,14 @@ with elapsed seconds reaching the limit (one second of slack). An early 137 is
 `worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits
 are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes. Exact non-empty lines of the effective prompt echoed in the log are ignored.
 A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.
-A worker history rewrite overrides every worker classification except `interrupted`.
-Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<run slug>`
+A worker branch switch is `rejected branch-switched`, taking precedence over a history rewrite.
+It saves the worker HEAD in a rescue ref and prints where HEAD was left and a `switch` recovery command
+returning to the starting branch. A history rewrite overrides other worker classifications except `interrupted`.
+Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<slug>/<run id>`
 (create-only), reports if creation fails, and prints a `reset --keep` recovery command.
-A rewritten worktree stays available even when removal on failure was requested.
+A rewritten or branch-switched worktree stays available even when removal on failure was requested.
+Reuse refuses while any rescue ref for the slug exists: recover the saved work using the printed
+command, then delete each ref with `git update-ref -d <ref>` before re-dispatch.
 Exit zero requires a regular JSON object marker with status `complete`:
 missing is `no-marker`, directories, symlinks and malformed objects are `invalid-marker`.
 These outcomes apply with or without changes. Worker commits are always preserved.
@@ -497,28 +502,35 @@ and exits with the printed kind's code; see the [dispatch exit table](#coding-di
 A missing, malformed or mismatched result stops as `kind=error reason=no-result`;
 a phase commit failure stops as `kind=error reason=commit-failed`.
 
+The phase validates all task ids before dispatching. In worktree mode it commits only the gated
+snapshot tree on the run’s branch; gate-created paths cause `error commit-failed` and are unstaged.
+In place the worker commits; any remaining paths cause `error commit-failed` without a phase commit.
+
 Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,
-`--allow-stale-base`, and a set `CODING_DISPATCH_WORKTREE` (clear it with
+`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with
 `env -u CODING_DISPATCH_WORKTREE`). Unknown `--options` and contradictions are usage errors
 before any task runs. `--setup <cmd>`, `--base <ref>` and `--allow-stale-base` are passed only
 to the first dispatch of each invocation, including resumed worktrees. Resume by setting
 `CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks
-that `--base` matches its recorded creation base, and skips `--setup` on reuse with a note.
+that `--base` resolves in the parent to its recorded creation base, and skips `--setup` on reuse with a note.
+A mismatch reports that recorded SHA; omit `--base` when resuming if no comparison is needed.
 
-The final stdout line is the phase result (review-pin refusals retain `PHASE=refused: …`
-on stderr). Stopped and unavailable results put the worktree path last, so it may contain spaces:
+The final stdout line is the phase result, except review-pin refusals, which print `PHASE=refused: …`
+on stderr. Stopped and unavailable results put the worktree path last, so it may contain spaces:
 
 ```text
 PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>
 PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>
-PHASE=ok branch=<branch> worktree=none tasks=[…]
+PHASE=ok worktree=<path> branch=<branch> tasks=[…] — land with: …
+PHASE=ok branch=<branch|none> worktree=none tasks=[…]
 ```
 
+In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.
 In place, branch is the current branch and worktree is `none`. A removed worktree also prints
 `worktree=none`. Worktree success prints the path and a land command as shown below.
 On success or stop, the phase removes its own worktree and branch only if no task succeeded
-with changes, the worktree exists, is unlocked, has no snapshot record, has a readable creation
-base, has a successful empty status including untracked files, and has no commits beyond that
+with changes, the worktree exists, is unlocked, has no snapshot or rescue record, has a readable creation
+base, the stopping kind is neither `rejected` nor `build-unverified`, has a successful empty status including untracked files, and has no commits beyond that
 base. Branch deletion follows successful worktree removal and another commit-count check.
 Caller-named worktrees are always kept; stopped edits and commits are kept.
 Dispatch is resolved beside the phase script. `CODING_BUILD_PHASE_DISPATCH` is a test-only

@@ -3,4 +3,4 @@ DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=codex rc=1 elaps
 DISPATCH=fail: agent unavailable (capacity/rate limit) — rc=1, no work attempted: Selected model is at capacity — worktree kept at <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
 DISPATCH_RESULT kind=unavailable reason=capacity
 ✗ Task 1 BLOCKED: agent unavailable (capacity/rate limit) — per AGENTS.md, finish this task locally, then resume the phase at the next task.
-PHASE=blocked-unavailable:1 kind=unavailable reason=capacity branch=phase-repo-<TS>-<PID> worktree=none
+PHASE=blocked-unavailable:1 kind=unavailable reason=capacity branch=none worktree=none
