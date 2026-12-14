@@ -10,8 +10,9 @@ cat > "$TMP/bin/coding-dispatch.sh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$CD_ARGS_FILE"
 printf '%s %s\n' "${1:-}" "${CODING_DISPATCH_TIMEOUT:-}" >> "$CD_TIMEOUT_FILE"
+echo "DISPATCH_RESULT kind=ok reason=noop"
 STUB
-chmod +x "$TMP/bin/coding-dispatch.sh"; export PATH="$TMP/bin:$PATH"; export CD_ARGS_FILE="$TMP/cd-args"; export CD_TIMEOUT_FILE="$TMP/cd-timeouts"
+chmod +x "$TMP/bin/coding-dispatch.sh"; export CODING_BUILD_PHASE_DISPATCH="$TMP/bin/coding-dispatch.sh"; export PATH="$TMP/bin:$PATH"; export CD_ARGS_FILE="$TMP/cd-args"; export CD_TIMEOUT_FILE="$TMP/cd-timeouts"
 printf '### Task 1: x\nimplement x\n' > "$TMP/plan.md"
 git -C "$TMP" init -q
 : > "$CD_TIMEOUT_FILE"
@@ -52,10 +53,11 @@ echo change >> "$2/tracked.txt"
 if [ "${WORKER_COMMITS:-0}" -eq 1 ]; then
   git -C "$2" add -A && git -C "$2" commit -qm worker
 fi
+echo "DISPATCH_RESULT kind=ok reason=changes"
 STUB
 chmod +x "$TMP/outcomebin/coding-dispatch.sh"
 OWN="$TMP/worker-commit"; new_phase_repo "$OWN"
-out="$(PATH="$TMP/outcomebin:$PATH" WORKER_COMMITS=1 "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$OWN" 1 --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/outcomebin/coding-dispatch.sh" PATH="$TMP/outcomebin:$PATH" WORKER_COMMITS=1 "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$OWN" 1 --in-place --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'Task 1 committed by the worker (' &&
   ! printf '%s\n' "$out" | grep -qF 'made no changes' ||
   { echo "$out"; echo 'FAIL: worker committed its own work'; exit 1; }
@@ -66,8 +68,8 @@ printf '#!/usr/bin/env bash\nexit 1\n' > "$FAIL_COMMIT/.git/hooks/pre-commit"
 chmod +x "$FAIL_COMMIT/.git/hooks/pre-commit"
 printf '### Task 1: change\nchange\n### Task 2: later\nlater\n' > "$TMP/fail-plan.md"
 fail_head="$(git -C "$FAIL_COMMIT" rev-parse HEAD)"
-out="$(PATH="$TMP/outcomebin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/fail-plan.md" "$FAIL_COMMIT" 1 2 --build-cmd true 2>&1)"; rc=$?
-[ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qF 'PHASE=stopped-at:1' &&
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/outcomebin/coding-dispatch.sh" PATH="$TMP/outcomebin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/fail-plan.md" "$FAIL_COMMIT" 1 2 --in-place --build-cmd true 2>&1)"; rc=$?
+[ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'PHASE=stopped-at:1 kind=error reason=commit-failed' &&
   printf '%s\n' "$out" | grep -qF 'commit failed' &&
   ! printf '%s\n' "$out" | grep -qF 'dispatching Task 2' &&
   [ "$(git -C "$FAIL_COMMIT" rev-parse HEAD)" = "$fail_head" ] ||
@@ -93,7 +95,7 @@ chmod +x "$TMP/noopbin/codex"
 NEXT="$TMP/noop-next"; new_phase_repo "$NEXT"
 next_head="$(git -C "$NEXT" rev-parse HEAD)"
 printf '### Task 1: noop\nnoop\n### Task 2: change\nchange\n' > "$TMP/noop-next.md"
-out="$(PATH="$SELF_DIR:$TMP/noopbin:$PATH" NOOP_SEEN="$TMP/noop-seen" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/noop-next.md" "$NEXT" 1 2 --worktree --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$SELF_DIR/coding-dispatch.sh" PATH="$SELF_DIR:$TMP/noopbin:$PATH" NOOP_SEEN="$TMP/noop-seen" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/noop-next.md" "$NEXT" 1 2 --worktree --build-cmd true 2>&1)"; rc=$?
 next_branch="$(printf '%s\n' "$out" | sed -n 's/.*PHASE=ok worktree=[^ ]* branch=\([^ ]*\) .*/\1/p')"
 [ "$rc" -eq 0 ] && [ -n "$next_branch" ] &&
   printf '%s\n' "$out" | grep -qF 'DISPATCH=ok-noop' &&
@@ -129,16 +131,16 @@ for outcome in worker failure residue noop; do
     printf '#!/usr/bin/env bash\nexit 1\n' > "$outcome_repo/.git/hooks/pre-commit"
     chmod +x "$outcome_repo/.git/hooks/pre-commit"
   fi
-  out="$(PATH="$SELF_DIR:$TMP/outcome-worker:$PATH" OUTCOME="$outcome" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/fail-plan.md" "$outcome_repo" 1 2 --worktree --build-cmd true 2>&1)"; rc=$?
+  out="$(CODING_BUILD_PHASE_DISPATCH="$SELF_DIR/coding-dispatch.sh" PATH="$SELF_DIR:$TMP/outcome-worker:$PATH" OUTCOME="$outcome" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/fail-plan.md" "$outcome_repo" 1 2 --worktree --build-cmd true 2>&1)"; rc=$?
   case "$outcome" in
     failure)
-      [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -qF 'PHASE=stopped-at:1' &&
+      [ "$rc" -eq 2 ] && printf '%s\n' "$out" | grep -qF 'PHASE=stopped-at:1 kind=error reason=commit-failed' &&
         printf '%s\n' "$out" | grep -qF 'commit failed' &&
         ! printf '%s\n' "$out" | grep -qF 'dispatching Task 2' ||
         { echo "$out"; echo 'FAIL: worktree commit failure stops the phase'; exit 1; } ;;
     noop)
-      [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'PHASE=ok worktree=' &&
-        printf '%s\n' "$out" | grep -qF 'worktree kept at' ||
+      [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'PHASE=ok branch=' &&
+        printf '%s\n' "$out" | grep -qF 'worktree=none' ||
         { echo "$out"; echo 'FAIL: all tasks no-op'; exit 1; } ;;
     worker|residue)
       outcome_branch="$(printf '%s\n' "$out" | sed -n 's/.*PHASE=ok worktree=[^ ]* branch=\([^ ]*\) .*/\1/p')"
@@ -155,7 +157,7 @@ done
 mkdir -p "$TMP/reattachbin"
 cat > "$TMP/reattachbin/coding-dispatch.sh" <<'STUB'
 #!/usr/bin/env bash
-repo="$3"
+repo="$2"
 slug="$CODING_DISPATCH_WORKTREE"
 if ! git -C "$repo" show-ref --verify --quiet "refs/heads/$slug"; then
   git -C "$repo" worktree add -q -b "$slug" "$REATTACH_DIR" HEAD || exit 1
@@ -172,10 +174,11 @@ else
   mkdir -p "$(dirname "$target")"
   git -C "$repo" worktree add -q "$target" "$slug" || exit 1
 fi
+echo "DISPATCH_RESULT kind=ok reason=noop"
 STUB
 chmod +x "$TMP/reattachbin/coding-dispatch.sh"
 BRANCH_NOOP="$TMP/branch-noop"; new_phase_repo "$BRANCH_NOOP"
-out="$(PATH="$TMP/reattachbin:$PATH" PHASE_TEST_LIB="$SELF_DIR/lib" REATTACH_DIR="$TMP/prior-wt" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/fail-plan.md" "$BRANCH_NOOP" 1 2 --worktree --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/reattachbin/coding-dispatch.sh" PATH="$TMP/reattachbin:$PATH" PHASE_TEST_LIB="$SELF_DIR/lib" REATTACH_DIR="$TMP/prior-wt" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/fail-plan.md" "$BRANCH_NOOP" 1 2 --worktree --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'Task 2 made no changes' &&
   ! printf '%s\n' "$out" | grep -qF 'committed by the worker' ||
   { echo "$out"; echo 'FAIL: no-op on a branch with commits'; exit 1; }
@@ -254,7 +257,7 @@ PARENT="$TMP/parentWT"; mkdir -p "$PARENT"; git -C "$PARENT" init -q
 echo base > "$PARENT/tracked.txt"; git -C "$PARENT" add -A; git -C "$PARENT" commit -qm base
 parent_head="$(git -C "$PARENT" rev-parse HEAD)"
 printf '### Task 1: a\nimplement a\n### Task 2: b\nimplement b\n' > "$TMP/plan2.md"
-out="$(PATH="$SELF_DIR:$TMP/uniqbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan2.md" "$PARENT" 1 2 --worktree --build-cmd "true" 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$SELF_DIR/coding-dispatch.sh" PATH="$SELF_DIR:$TMP/uniqbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan2.md" "$PARENT" 1 2 --build-cmd "true" 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] || { echo "$out"; echo "FAIL: phase --worktree should exit 0, got $rc"; exit 1; }
 [ "$(git -C "$PARENT" rev-parse HEAD)" = "$parent_head" ] || { echo "FAIL: parent main moved (commits should be on the worktree branch)"; exit 1; }
 SLUG="$(printf '%s\n' "$out" | sed -n 's/.*PHASE=ok worktree=[^ ]* branch=\([^ ]*\) .*/\1/p')"
@@ -276,10 +279,11 @@ mkdir -p "$TMP/inplacebin"
 cat > "$TMP/inplacebin/coding-dispatch.sh" <<'STUB'
 #!/usr/bin/env bash
 echo "change" >> "$2/agent_made_this.txt"
+echo "DISPATCH_RESULT kind=ok reason=changes"
 STUB
 chmod +x "$TMP/inplacebin/coding-dispatch.sh"
 INPLACE="$TMP/inplace242"; new_phase_repo "$INPLACE"
-out="$(PATH="$TMP/inplacebin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$INPLACE" 1 --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/inplacebin/coding-dispatch.sh" PATH="$TMP/inplacebin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$INPLACE" 1 --in-place --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] || { echo "$out"; echo "FAIL: #242 in-place phase should exit 0, got $rc"; exit 1; }
 [ "$(git -C "$INPLACE" log -1 --format=%s)" = "feat(inplace242): task 1 via codex" ] || { git -C "$INPLACE" log -1 --format=%s; echo "FAIL: #242 in-place commit subject should be lower-case conventional"; exit 1; }
 echo "test #242 commit subjects PASS"
@@ -292,6 +296,7 @@ mkdir -p "$TMP/ctxbin"
 cat > "$TMP/ctxbin/coding-dispatch.sh" <<'STUB'
 #!/usr/bin/env bash
 for a in "$@"; do case "$a" in *.prompt) n=$(( $(find "$CTX_DIR" -type f | wc -l) + 1 )); cp "$a" "$CTX_DIR/$n";; esac; done
+echo "DISPATCH_RESULT kind=ok reason=noop"
 STUB
 chmod +x "$TMP/ctxbin/coding-dispatch.sh"
 cat > "$TMP/plan-ctx.md" <<'PLAN'
@@ -332,7 +337,7 @@ BODY-TWO
 PLAN
 repo237="$TMP/phase237"; new_phase_repo "$repo237"
 export CTX_DIR="$TMP/ctx237"; mkdir -p "$CTX_DIR"
-out="$(PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-ctx.md" "$repo237" 1 2 --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-ctx.md" "$repo237" 1 2 --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] || { echo "$out"; echo "FAIL: #237 phase should exit 0, got $rc"; exit 1; }
 [ -f "$CTX_DIR/1" ] && [ -f "$CTX_DIR/2" ] || { ls "$CTX_DIR"; echo "FAIL: #237 expected two captured prompts"; exit 1; }
 for n237 in 1 2; do
@@ -353,21 +358,21 @@ done
 grep -qF "BODY-ONE" "$CTX_DIR/1" && ! grep -qF "BODY-TWO" "$CTX_DIR/1" || { echo "FAIL: #237 task 1 prompt should carry only its own body"; exit 1; }
 grep -qF "BODY-TWO" "$CTX_DIR/2" && ! grep -qF "BODY-ONE" "$CTX_DIR/2" || { echo "FAIL: #237 task 2 prompt should carry only its own body"; exit 1; }
 rm -f "$CTX_DIR"/*
-out="$(PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$repo237" 1 --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$repo237" 1 --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && [ -f "$CTX_DIR/1" ] || { echo "$out"; echo "FAIL: #237 no-preamble phase should dispatch"; exit 1; }
 ! grep -qF "PLAN CONTEXT" "$CTX_DIR/1" || { cat "$CTX_DIR/1"; echo "FAIL: #237 a plan with no preamble must not get a PLAN CONTEXT block"; exit 1; }
 rm -f "$CTX_DIR"/*
-out="$(PATH="$TMP/ctxbin:$PATH" CODING_BUILD_PLAN_CONTEXT_MAX=40 "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-ctx.md" "$repo237" 1 --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" CODING_BUILD_PLAN_CONTEXT_MAX=40 "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-ctx.md" "$repo237" 1 --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && [ -f "$CTX_DIR/1" ] || { echo "$out"; echo "FAIL: #237 capped phase should dispatch"; exit 1; }
 grep -qF "[plan context truncated: first 40 of" "$CTX_DIR/1" || { cat "$CTX_DIR/1"; echo "FAIL: #237 over-cap preamble needs a truncation note"; exit 1; }
 ! grep -qF "RULE-237" "$CTX_DIR/1" || { cat "$CTX_DIR/1"; echo "FAIL: #237 cap was not applied"; exit 1; }
-out="$(PATH="$TMP/ctxbin:$PATH" CODING_BUILD_PLAN_CONTEXT_MAX=lots "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-ctx.md" "$repo237" 1 --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" CODING_BUILD_PLAN_CONTEXT_MAX=lots "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-ctx.md" "$repo237" 1 --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 2 ] || { echo "$out"; echo "FAIL: #237 a non-numeric cap should exit 2, got $rc"; exit 1; }
 # Boundary and decimal parsing use a preamble with an exact, known length.
 printf 'abcdefghij\n### Task 1: x\nbody\n### Task 2: y\nbody two\n' > "$TMP/boundary.md"
 for cap237 in 10 9 08; do
   rm -f "$CTX_DIR"/*
-  out="$(cd "$TMP" && PATH="$TMP/ctxbin:$PATH" CODING_BUILD_PLAN_CONTEXT_MAX="$cap237" "$SELF_DIR/coding-build-phase.sh" codex boundary.md "$repo237" 1 2 --build-cmd true)"; rc=$?
+  out="$(cd "$TMP" && CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" CODING_BUILD_PLAN_CONTEXT_MAX="$cap237" "$SELF_DIR/coding-build-phase.sh" codex boundary.md "$repo237" 1 2 --build-cmd true)"; rc=$?
   [ "$rc" -eq 0 ] && [ -f "$CTX_DIR/1" ] && [ -f "$CTX_DIR/2" ] || { echo "FAIL: cap $cap237 did not dispatch task 1: $out"; exit 1; }
   if [ "$cap237" = 10 ]; then
     ! grep -qF 'plan context truncated' "$CTX_DIR/1" || { echo 'FAIL: exact cap truncated'; exit 1; }
@@ -385,7 +390,7 @@ out="$(CODING_BUILD_PLAN_CONTEXT_MAX=0 "$SELF_DIR/coding-build-phase.sh" codex "
 printf '%s\n' "$out" | grep -qF 'PHASE=error: CODING_BUILD_PLAN_CONTEXT_MAX must be a positive whole number of characters' || { echo "$out"; echo 'FAIL: zero cap diagnostic missing'; exit 1; }
 printf '  \n\t\n### Task 1: x\nbody\n' > "$TMP/whitespace.md"
 rm -f "$CTX_DIR"/*
-PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/whitespace.md" "$repo237" 1 --build-cmd true >/dev/null
+CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/whitespace.md" "$repo237" 1 --build-cmd true >/dev/null
 [ -f "$CTX_DIR/1" ] || { echo 'FAIL: whitespace prompt not captured'; exit 1; }
 ! grep -qF 'PLAN CONTEXT' "$CTX_DIR/1" || { echo 'FAIL: whitespace context emitted'; exit 1; }
 for front237 in unclosed crlf; do
@@ -395,7 +400,7 @@ for front237 in unclosed crlf; do
   else
     printf '%s\r\n' '---' 'HIDE-CRLF' '---' 'KEEP-CRLF' '### Task 1: x' body > "$TMP/front.md"
   fi
-  PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/front.md" "$repo237" 1 --build-cmd true >/dev/null
+  CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/front.md" "$repo237" 1 --build-cmd true >/dev/null
   [ -f "$CTX_DIR/1" ] || { echo 'FAIL: frontmatter prompt not captured'; exit 1; }
   if [ "$front237" = unclosed ]; then
     grep -qxF KEEP-UNCLOSED "$CTX_DIR/1" || { cat "$CTX_DIR/1"; echo 'FAIL: unclosed frontmatter swallowed preamble'; exit 1; }
@@ -467,21 +472,21 @@ expect_261() { # <prompt file> <want|deny> <literal>...
     fi
   done
 }
-out="$(PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-261.md" "$repo261" 1 2 --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-261.md" "$repo261" 1 2 --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] || { echo "$out"; echo "FAIL: #261 phase should exit 0, got $rc"; exit 1; }
 expect_261 "$CTX_DIR/1" want BEFORE-FENCE '## Quoted heading' QUOTED-BODY AFTER-FENCE '#### Subheading' SUB-BODY
 expect_261 "$CTX_DIR/1" deny STAGE-TEXT NESTED-BODY
 expect_261 "$CTX_DIR/2" want '## Nested heading' NESTED-BODY '## Tilde heading' '## Backtick inside tilde' TILDE-AFTER '```inline``` is not a fence'
 expect_261 "$CTX_DIR/2" deny '## Orchestrator steps' ORCH-TEXT SELF-TEXT
 rm -f "$CTX_DIR"/*
-out="$(PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-261-unclosed.md" "$repo261" 1 2 --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-261-unclosed.md" "$repo261" 1 2 --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] || { echo "$out"; echo "FAIL: #261 unclosed-fence phase should exit 0, got $rc"; exit 1; }
 expect_261 "$CTX_DIR/1" want OPEN-FENCE-BODY INSIDE-UNCLOSED
 expect_261 "$CTX_DIR/1" deny NEXT-BODY
 expect_261 "$CTX_DIR/2" want NEXT-BODY
 expect_261 "$CTX_DIR/2" deny CLOSING-TEXT
 rm -f "$CTX_DIR"/*
-out="$(PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-261-crlf.md" "$repo261" 1 --build-cmd true 2>&1)"; rc=$?
+out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-261-crlf.md" "$repo261" 1 --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] || { echo "$out"; echo "FAIL: #261 CRLF phase should exit 0, got $rc"; exit 1; }
 expect_261 "$CTX_DIR/1" want '## Quoted crlf' CRLF-AFTER
 expect_261 "$CTX_DIR/1" deny CRLF-TRAILING
@@ -503,7 +508,7 @@ printf '%s\n' '### Task 1: heredoc' '```bash' "cat > f <<'EOF'" '```sh' 'inner' 
 printf '%s\n' '### Task 1: heredoc variants' '```' 'cat <<-"END"' '```' '## Dash quoted' '	END' 'python3 - <<PY' '## Python quoted' 'PY' '```' 'VARIANTS-AFTER' '## Trailing' 'VARIANTS-TRAILING' > "$TMP/plan-261-heredoc2.md"
 run_261() { # <plan> <task id>
   rm -f "$CTX_DIR"/*
-  out="$(PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$1" "$repo261" "$2" --build-cmd true 2>&1)"; rc=$?
+  out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$1" "$repo261" "$2" --build-cmd true 2>&1)"; rc=$?
   [ "$rc" -eq 0 ] && [ -f "$CTX_DIR/1" ] || { echo "$out"; echo "FAIL: #261 $1 phase should dispatch and exit 0, got $rc"; exit 1; }
 }
 run_261 "$TMP/plan-261-closers.md" 1
@@ -592,15 +597,168 @@ unset CTX_DIR
 echo "test #261 task block ends at a level-2 heading outside a fence PASS"
 
 # #234: unavailable agents block either phase mode without committing.
-printf '#!/usr/bin/env bash\nexit 6\n' > "$TMP/bin/coding-dispatch.sh"
+printf '#!/usr/bin/env bash\necho "DISPATCH_RESULT kind=unavailable reason=capacity"\nexit 6\n' > "$TMP/bin/coding-dispatch.sh"
 for mode234 in in-place worktree; do
   repo234="$TMP/phase234-$mode234"; new_phase_repo "$repo234"
   head234="$(git -C "$repo234" rev-parse HEAD)"
-  args234=(); [ "$mode234" != worktree ] || args234=(--worktree)
+  args234=(--in-place); [ "$mode234" != worktree ] || args234=(--worktree)
   out="$(PATH="$TMP/bin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$repo234" 1 ${args234[@]+"${args234[@]}"} --build-cmd true 2>&1)"; rc=$?
   [ "$rc" -eq 6 ] && printf '%s\n' "$out" | grep -qF 'PHASE=blocked-unavailable:1' || { echo "FAIL: #234 $mode234 rc=$rc $out"; exit 1; }
   [ "$(git -C "$repo234" rev-parse HEAD)" = "$head234" ] && [ "$(git -C "$repo234" rev-list --all --count)" -eq 1 ] || { echo 'FAIL: #234 phase committed'; exit 1; }
   echo "test #234 $mode234 PASS"
 done
+
+# Typed result validation and in-place completion ownership.
+mkdir -p "$TMP/typed"
+cat > "$TMP/typed/dispatch" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$TYPED_ARGS"
+cp "$3" "$TYPED_PROMPT"
+if [ "${TYPED_EDIT:-0}" = 1 ]; then echo residue >> "$2/tracked.txt"; fi
+[ "${TYPED_LINE:-missing}" = missing ] || printf '%s\n' "$TYPED_LINE"
+exit "$TYPED_RC"
+STUB
+chmod +x "$TMP/typed/dispatch"
+export TYPED_ARGS="$TMP/typed/args" TYPED_PROMPT="$TMP/typed/prompt"
+TYPED_REPO="$TMP/typed-repo"; new_phase_repo "$TYPED_REPO"
+phase_typed() {
+  out=$(CODING_BUILD_PHASE_DISPATCH="$TMP/typed/dispatch" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$TYPED_REPO" 1 --in-place --build-cmd true "$@" 2> "$TMP/typed/stderr"); rc=$?
+  last=$(printf '%s\n' "$out" | tail -n 1)
+}
+for row in 'ok noop 0' 'build-failed gate 1' 'error usage 2' 'unavailable capacity 6' 'refused review-pin 9' 'unfinished no-marker 10' 'hung timeout 11' 'build-unverified no-gate 12' 'rejected scope 13' 'interrupted signal 143'; do
+  read -r k r expected <<< "$row"
+  export TYPED_RC="$expected" TYPED_LINE="DISPATCH_RESULT kind=$k reason=$r"
+  phase_typed
+  [ "$rc" -eq "$expected" ] || { echo "$out"; echo "FAIL: typed $k exit"; exit 1; }
+  if [ "$k" = refused ]; then
+    grep -q '^PHASE=refused:' "$TMP/typed/stderr" || { echo 'FAIL: refused stderr'; exit 1; }
+  elif [ "$k" = ok ]; then
+    [[ "$last" = PHASE=ok*worktree=none* ]] || { echo "$out"; exit 1; }
+  else
+    [[ "$last" = PHASE=*kind=$k*reason=$r*branch=*worktree=none ]] || { echo "$out"; echo 'FAIL: last typed phase line'; exit 1; }
+  fi
+done
+for pair in '0 missing' '1 ok' '0 trailing' '0 malformed' '0 unknown'; do
+  read -r TYPED_RC variant <<< "$pair"; export TYPED_RC
+  case "$variant" in
+    missing) TYPED_LINE=missing ;;
+    ok) TYPED_LINE='DISPATCH_RESULT kind=ok reason=changes' ;;
+    trailing) TYPED_LINE=$(printf 'DISPATCH_RESULT kind=ok reason=changes\ntrailing output') ;;
+    malformed) TYPED_LINE='DISPATCH_RESULT kind=ok reason=changes extra' ;;
+    unknown) TYPED_LINE='DISPATCH_RESULT kind=other reason=unknown' ;;
+  esac
+  export TYPED_LINE
+  TYPED_REPO="$TMP/invalid-$variant"; new_phase_repo "$TYPED_REPO"
+  before=$(git -C "$TYPED_REPO" rev-parse HEAD)
+  export TYPED_EDIT=1
+  phase_typed
+  unset TYPED_EDIT
+  [ "$rc" -eq 2 ] && [[ "$last" = *'kind=error reason=no-result'* ]] && [ "$(git -C "$TYPED_REPO" rev-parse HEAD)" = "$before" ] || { echo "$out"; echo 'FAIL: invalid result accepted'; exit 1; }
+done
+TYPED_REPO="$TMP/typed-repo"
+export TYPED_RC=10 TYPED_LINE='DISPATCH_RESULT kind=unfinished reason=no-marker'
+phase_typed
+[ "$rc" -eq 10 ] && grep -qx -- --in-place "$TYPED_ARGS" && grep -qx -- --commit-subject "$TYPED_ARGS" && grep -qxF "feat(typed-repo): task 1 via codex" "$TYPED_ARGS" || { echo 'FAIL: in-place subject forwarding'; exit 1; }
+if grep -E 'git commit|_coding-result.json' "$TYPED_PROMPT"; then echo 'FAIL: phase owns completion instructions'; exit 1; fi
+grep -qF "$TMP/typed/dispatch" "$TMP/typed/stderr" || { echo 'FAIL: override disclosure'; exit 1; }
+if grep -E '(^|[[:space:]])coding-dispatch.sh[[:space:]]' "$SELF_DIR/coding-build-phase.sh" | grep -v '^#'; then echo 'FAIL: PATH dispatch'; exit 1; fi
+echo 'test all typed kinds, invalid results, in-place ownership and override PASS'
+
+# Usage contradictions must not reach dispatch.
+for option in --worktree --setup --base --allow-stale-base --unknown; do
+  rm -f "$TYPED_ARGS"
+  extra=("$option")
+  case "$option" in --setup|--base) extra+=(true) ;; esac
+  phase_typed "${extra[@]}"
+  [ "$rc" -eq 2 ] && [[ "$last" = PHASE=error:* ]] && [ ! -e "$TYPED_ARGS" ] || { echo "$out"; echo "FAIL: contradiction $option"; exit 1; }
+done
+rm -f "$TYPED_ARGS"
+out=$(CODING_DISPATCH_WORKTREE=resume CODING_BUILD_PHASE_DISPATCH="$TMP/typed/dispatch" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$TYPED_REPO" 1 --in-place --build-cmd true); rc=$?
+[ "$rc" -eq 2 ] && [[ "$out" = *'env -u CODING_DISPATCH_WORKTREE'* ]] && [ ! -e "$TYPED_ARGS" ] || { echo 'FAIL: caller slug contradiction'; exit 1; }
+rm -f "$TYPED_ARGS"
+out=$(CODING_BUILD_PHASE_DISPATCH="$TMP/typed/dispatch" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$TYPED_REPO" 1 --unknown --build-cmd true); rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$TYPED_ARGS" ] || { echo 'FAIL: unknown option'; exit 1; }
+echo 'test contradictory and unknown options PASS'
+
+# Real dispatch provisions once, refuses dirty reuse, and resumes the same worktree.
+mkdir -p "$TMP/resume-worker"
+cat > "$TMP/resume-worker/codex" <<'STUB'
+#!/usr/bin/env bash
+wd=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -C ]; then wd="$2"; shift 2; else shift; fi
+done
+cat > "$RESUME_LOG/prompt"
+printf '%s\n' "$wd" >> "$RESUME_LOG/paths"
+n=0; [ ! -f "$RESUME_LOG/count" ] || n=$(cat "$RESUME_LOG/count")
+n=$((n + 1)); echo "$n" > "$RESUME_LOG/count"
+case "$RESUME_MODE:$n" in
+  provision:1) ;;
+  unfinished:2) echo unfinished >> "$wd/tracked.txt"; exit 0 ;;
+  unavailable:*) echo 'Selected model is at capacity'; exit 0 ;;
+  *) echo changed >> "$wd/tracked.txt" ;;
+esac
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
+STUB
+cat > "$TMP/resume-worker/dispatch" <<'STUB'
+#!/usr/bin/env bash
+n=0; [ ! -f "$RESUME_LOG/calls" ] || n=$(cat "$RESUME_LOG/calls")
+n=$((n + 1)); echo "$n" > "$RESUME_LOG/calls"
+printf '%s\n' "$@" > "$RESUME_LOG/argv.$n"
+exec "$REAL_DISPATCH" "$@"
+STUB
+chmod +x "$TMP/resume-worker/codex" "$TMP/resume-worker/dispatch"
+export REAL_DISPATCH="$SELF_DIR/coding-dispatch.sh" RESUME_LOG="$TMP/resume-log"
+mkdir -p "$RESUME_LOG"
+RESUME_REPO="$TMP/with space/resume-repo"; new_phase_repo "$RESUME_REPO"
+creation_base=$(git -C "$RESUME_REPO" rev-parse HEAD)
+git -C "$RESUME_REPO" branch creation-base "$creation_base"
+echo caller >> "$RESUME_REPO/tracked.txt"; git -C "$RESUME_REPO" add -A; git -C "$RESUME_REPO" commit -qm caller
+caller_head=$(git -C "$RESUME_REPO" rev-parse HEAD)
+printf '### Task 1: first\nfirst\n### Task 2: second\nsecond\n### Task 3: third\nthird\n' > "$TMP/resume-plan"
+run_resume() {
+  out=$(PATH="$TMP/resume-worker:$PATH" CODING_BUILD_PHASE_DISPATCH="$TMP/resume-worker/dispatch" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/resume-plan" "$RESUME_REPO" "$@" --build-cmd true 2> "$RESUME_LOG/stderr"); rc=$?
+  last=$(printf '%s\n' "$out" | tail -n 1)
+}
+export RESUME_MODE=provision
+run_resume 1 2 --allow-stale-base --base creation-base --setup "echo setup >> '$RESUME_LOG/setup'"
+[ "$rc" -eq 0 ] && [[ "$last" = PHASE=ok*'— land with:'* ]] || { echo "$out"; cat "$RESUME_LOG/stderr"; echo 'FAIL: provision'; exit 1; }
+[ "$(wc -l < "$RESUME_LOG/setup" | tr -d ' ')" = 1 ] && [ "$(sort -u "$RESUME_LOG/paths" | wc -l | tr -d ' ')" = 1 ] || { echo 'FAIL: setup or worktree count'; exit 1; }
+for flag in --base --setup --allow-stale-base; do
+  grep -qx -- "$flag" "$RESUME_LOG/argv.1" || { echo "FAIL: first $flag"; exit 1; }
+  if grep -qx -- "$flag" "$RESUME_LOG/argv.2"; then echo "FAIL: repeated $flag"; exit 1; fi
+done
+provision_path=$(head -n 1 "$RESUME_LOG/paths")
+[ "$(git -C "$provision_path" rev-parse HEAD^)" = "$creation_base" ] && [ "$(git -C "$RESUME_REPO" rev-parse HEAD)" = "$caller_head" ] || { echo 'FAIL: base or caller moved'; exit 1; }
+# A separate invocation creates a fresh branch, then leaves task two's edit uncommitted.
+rm -f "$RESUME_LOG/count" "$RESUME_LOG/paths"
+export RESUME_MODE=unfinished
+run_resume 1 2
+[ "$rc" -eq 10 ] && [[ "$last" = 'PHASE=stopped-at:2 kind=unfinished reason=no-marker branch='*' worktree='* ]] || { echo "$out"; echo 'FAIL: unfinished stop'; exit 1; }
+kept_path=${last#* worktree=}
+[ -d "$kept_path" ] && grep -q unfinished "$kept_path/tracked.txt" || { echo 'FAIL: stopped edits lost'; exit 1; }
+slug=$(git -C "$kept_path" symbolic-ref --short HEAD)
+export CODING_DISPATCH_WORKTREE="$slug"
+count_before=$(cat "$RESUME_LOG/count")
+run_resume 3
+[ "$rc" -eq 2 ] && [[ "$last" = *'kind=error reason=worktree-dirty'* ]] && [ "$(cat "$RESUME_LOG/count")" = "$count_before" ] || { echo "$out"; echo 'FAIL: dirty resume'; exit 1; }
+git -C "$kept_path" add -A; git -C "$kept_path" commit -qm salvage
+run_resume 3 --base creation-base
+[ "$rc" -eq 2 ] && [[ "$last" = *'kind=error reason=usage'* ]] && [ "$(cat "$RESUME_LOG/count")" = "$count_before" ] || { echo "$out"; echo 'FAIL: mismatched base'; exit 1; }
+run_resume 3 --setup true
+[ "$rc" -eq 0 ] && [ "$(tail -n 1 "$RESUME_LOG/paths")" = "$kept_path" ] && grep -q -- '--setup skipped' "$RESUME_LOG/stderr" || { echo "$out"; echo 'FAIL: clean resume'; exit 1; }
+unset CODING_DISPATCH_WORKTREE
+# First-task capacity leaves an empty owned worktree, so phase cleans it.
+export RESUME_MODE=unavailable
+run_resume 1
+[ "$rc" -eq 6 ] && [[ "$last" = 'PHASE=blocked-unavailable:1 kind=unavailable reason=capacity branch='*' worktree=none' ]] || { echo "$out"; echo 'FAIL: capacity cleanup'; exit 1; }
+removed_slug=${last#* branch=}; removed_slug=${removed_slug% worktree=*}
+if git -C "$RESUME_REPO" show-ref --verify --quiet "refs/heads/$removed_slug"; then echo 'FAIL: empty branch retained'; exit 1; fi
+# A caller-named empty worktree must survive even on capacity.
+export CODING_DISPATCH_WORKTREE=caller-named
+run_resume 1
+[ "$rc" -eq 6 ] && [[ "$last" = *'branch=caller-named worktree='* ]] && [[ "$last" != *'worktree=none' ]] && [ -d "${last#* worktree=}" ] || { echo "$out"; echo 'FAIL: caller worktree removed'; exit 1; }
+unset CODING_DISPATCH_WORKTREE
+echo 'test first-call provisioning, dirty/base reuse, resume and owned cleanup PASS'
 
 echo "ALL PASS"

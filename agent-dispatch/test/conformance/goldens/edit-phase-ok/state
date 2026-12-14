@@ -1,14 +1,29 @@
 review-pinned 0
-HEAD dd6e78b8ce19f6df5e827643081d0a3abc1b7798
+HEAD 22d655def6c92ac5944765a9910bf86566ea8d86
 branches
 * main
++ phase-repo-<TS>-<PID>
 worktrees
 worktree <SCN_TMP>/repo
-HEAD dd6e78b8ce19f6df5e827643081d0a3abc1b7798
+HEAD 22d655def6c92ac5944765a9910bf86566ea8d86
 branch refs/heads/main
+
+worktree <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
+HEAD 17835a27a657f6a68ef042352edfe0b4fc8c564b
+branch refs/heads/phase-repo-<TS>-<PID>
 tree <SCN_TMP>/repo
 status
 
 result 0
 fail-patches
+tree <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
+status
+
+result 0
+fail-patches
 worktree-directories
+repo__<HASH>
+repo__<HASH>/phase-repo-<TS>-<PID>
+repo__<HASH>/phase-repo-<TS>-<PID>/.git
+repo__<HASH>/phase-repo-<TS>-<PID>/.gitignore
+repo__<HASH>/phase-repo-<TS>-<PID>/tracked.txt

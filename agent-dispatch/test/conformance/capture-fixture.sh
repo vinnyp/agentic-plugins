@@ -28,7 +28,7 @@ STUB
     ! grep -q 'DISPATCH=ok' "$SCN_TMP/output" || exit 1
     # Exercise the actual phase consumer's routing, rather than infer it from rc.
     observe "$IMPL_BIN/coding-build-phase.sh" agy "$SCN_TMP/plan" "$SCN_REPO" 1 --build-cmd true
-    [ "$observed_rc" = 1 ]
+    [ "$observed_rc" = 10 ]
     grep -q 'PHASE=stopped-at:1' "$SCN_TMP/output"
     grep -q 'Opus takes this task' "$SCN_TMP/output"
     ! grep -q 'PHASE=ok\|PHASE=blocked-unavailable' "$SCN_TMP/output" || exit 1

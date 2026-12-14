@@ -372,7 +372,7 @@ Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.
 ## `coding-build-phase.sh`
 
 ```
-coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd "<gate>"
+coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"
 ```
 
 Drives a coding agent through a set of plan tasks. For each id it extracts that task's block
@@ -396,9 +396,41 @@ clarifies that orchestrator instructions are not for the worker and requires it 
 report conflicts between plan context and task spec instead of guessing or claiming success. Stops at the first failure
 (the dispatch has already reverted or salvaged). `--build-cmd` is required — set `CODING_BUILD_CMD`
 instead if you prefer. Commit scope defaults to the repo directory's basename
-(`CODING_COMMIT_SCOPE` overrides). Exit codes: `0` phase complete, `1` a task failed
-(`PHASE=stopped-at:<id>`), `2` usage/plan error, `6` agent unavailable
-(`PHASE=blocked-unavailable:<id>`), `9` review pin active.
+(`CODING_COMMIT_SCOPE` overrides). The default runs the entire invocation in one isolated
+worktree; `--worktree` remains accepted and `--in-place` selects the original checkout.
+Dispatch owns completion-marker instructions and in-place worker commits; the phase commits
+remaining changes only after a validated `kind=ok` result. A no-op advances without a commit.
+The phase replays dispatch stdout, validates its final typed result against the exit code,
+and exits with the printed kind's code; see the [dispatch exit table](#coding-dispatchsh).
+A missing, malformed or mismatched result stops as `kind=error reason=no-result`;
+a phase commit failure stops as `kind=error reason=commit-failed`.
+
+Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,
+`--allow-stale-base`, and a set `CODING_DISPATCH_WORKTREE` (clear it with
+`env -u CODING_DISPATCH_WORKTREE`). Unknown `--options` and contradictions are usage errors
+before any task runs. `--setup <cmd>`, `--base <ref>` and `--allow-stale-base` are passed only
+to the first dispatch of each invocation, including resumed worktrees. Resume by setting
+`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks
+that `--base` matches its recorded creation base, and skips `--setup` on reuse with a note.
+
+The final stdout line is the phase result (review-pin refusals retain `PHASE=refused: …`
+on stderr). Stopped and unavailable results put the worktree path last, so it may contain spaces:
+
+```text
+PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>
+PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>
+PHASE=ok branch=<branch> worktree=none tasks=[…]
+```
+
+In place, branch is the current branch and worktree is `none`. A removed worktree also prints
+`worktree=none`. Worktree success prints the path and a land command as shown below.
+On success or stop, the phase removes its own worktree and branch only if no task succeeded
+with changes, the worktree exists, is unlocked, has no snapshot record, has a readable creation
+base, has a successful empty status including untracked files, and has no commits beyond that
+base. Branch deletion follows successful worktree removal and another commit-count check.
+Caller-named worktrees are always kept; stopped edits and commits are kept.
+Dispatch is resolved beside the phase script. `CODING_BUILD_PHASE_DISPATCH` is a test-only
+executable override; setting it prints a stderr note naming the override.
 
 Given a plan with `### Task 1: …`, `### Task 2: …` headings, run a whole phase — one dispatch per
 task, each committed in the worktree on success, stopping at the first failure:
@@ -1501,6 +1533,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent's environment, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |
 | `PEER_REVIEW_LOG_ARCHIVE` | `review-log-status --archive` | existing directory outside the log repository for ignored-log snapshots; unset leaves the log local-only |
 | `CODING_DISPATCH_PREAMBLE` | `coding-dispatch.sh` | path to the file holding the dispatch-preamble block (default: the plugin's `docs/dispatch-preamble.md`). A missing or empty block is a hard refusal (exit 2) before any side effect — a brief without the ground rules is the failure this exists to prevent. |
+| `CODING_BUILD_PHASE_DISPATCH` | `coding-build-phase.sh` | test-only dispatch executable override; stderr names it |
 | `CODING_BUILD_CMD` | `coding-build-phase.sh` | default for `--build-cmd` |
 | `CODING_BUILD_PLAN_CONTEXT_MAX` | `coding-build-phase.sh` | `12000` — character cap on the plan-preamble `PLAN CONTEXT` block sent with every task; positive decimal integer (leading zeros accepted; zero rejected with exit 2). A longer preamble is cut with a worker note naming the absolute plan path and one stdout warning per phase |
 | `CODING_COMMIT_SCOPE` | `coding-build-phase.sh` | conventional-commit scope (default: repo dir basename) |

@@ -1,16 +1,16 @@
 ════════ dispatching Task 1 → codex ════════
-DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 snapshot=none gated=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-DISPATCH=ok: codex completed; files: tracked.txt; work committed by the worker at dd6e78b8ce19
+DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=4954e2ad340e88f94efbe2b4a1aa6f7798c8f100 gated=4954e2ad340e88f94efbe2b4a1aa6f7798c8f100 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH=ok worktree_ns=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> worktree=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> branch=phase-repo-<TS>-<PID> base_sha=22d655d head=22d655def6c92ac5944765a9910bf86566ea8d86 files=tracked.txt
 DISPATCH_RESULT kind=ok reason=changes
-✓ Task 1 committed by the worker (dd6e78b)
+✓ Task 1 committed (17835a2)
 ════════ dispatching Task 2 → codex ════════
-DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 head_after_worker=4a0f7d78ef9210ccf805c615f8a32fe9c8fb24fd snapshot=none gated=4a0f7d78ef9210ccf805c615f8a32fe9c8fb24fd gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-DISPATCH=ok: codex completed; files: tracked.txt; work committed by the worker at 4a0f7d78ef92
+DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=17835a27a657f6a68ef042352edfe0b4fc8c564b head_after_worker=17835a27a657f6a68ef042352edfe0b4fc8c564b snapshot=f7ebb91988f12ea141d0a0aef165e2425db358a9 gated=f7ebb91988f12ea141d0a0aef165e2425db358a9 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH=ok worktree_ns=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> worktree=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> branch=phase-repo-<TS>-<PID> base_sha=17835a2 head=17835a27a657f6a68ef042352edfe0b4fc8c564b files=tracked.txt
 DISPATCH_RESULT kind=ok reason=changes
-✓ Task 2 committed by the worker (4a0f7d7)
+✓ Task 2 committed (ef80206)
 ════════ dispatching Task 3 → codex ════════
-DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=4a0f7d78ef9210ccf805c615f8a32fe9c8fb24fd head_after_worker=73fbaccd8bdca8e6f4db43d936301ed958fe6f07 snapshot=none gated=73fbaccd8bdca8e6f4db43d936301ed958fe6f07 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-DISPATCH=ok: codex completed; files: tracked.txt; work committed by the worker at 73fbaccd8bdc
+DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=ef80206c53f33f0c720d4d87bde3e84ce92743d2 head_after_worker=ef80206c53f33f0c720d4d87bde3e84ce92743d2 snapshot=981fd088354c4961e3ed40bef92155c490123d8f gated=981fd088354c4961e3ed40bef92155c490123d8f gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH=ok worktree_ns=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> worktree=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> branch=phase-repo-<TS>-<PID> base_sha=ef80206 head=ef80206c53f33f0c720d4d87bde3e84ce92743d2 files=tracked.txt
 DISPATCH_RESULT kind=ok reason=changes
-✓ Task 3 committed by the worker (73fbacc)
-PHASE=ok: tasks [1 2 3] complete
+✓ Task 3 committed (5ee2490)
+PHASE=ok worktree=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> branch=phase-repo-<TS>-<PID> tasks=[1 2 3] — land with: git -C '<SCN_TMP>/repo' merge --ff-only 'phase-repo-<TS>-<PID>' && git -C '<SCN_TMP>/repo' worktree remove '<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>'

@@ -12,3 +12,4 @@ status
 result 0
 fail-patches
 worktree-directories
+repo__<HASH>

@@ -1,14 +1,8 @@
-coding-build-phase.sh	exit	0	(`CODING_COMMIT_SCOPE` overrides). Exit codes: `0` phase complete, `1` a task failed	docs/commands.md	edit-phase-ok	rc=0
-coding-build-phase.sh	exit	1	(`CODING_COMMIT_SCOPE` overrides). Exit codes: `0` phase complete, `1` a task failed	docs/commands.md	edit-phase-stopped	rc=1
-coding-build-phase.sh	exit	1	literal exit 1	bin/coding-build-phase.sh	edit-phase-stopped	rc=1
 coding-build-phase.sh	exit	2	literal exit 2	bin/coding-build-phase.sh	edit-phase-usage	rc=2
-coding-build-phase.sh	exit	6	literal exit 6	bin/coding-build-phase.sh	edit-phase-blocked	rc=6
 coding-build-phase.sh	exit	9	literal exit 9	bin/coding-build-phase.sh	edit-phase-refused	rc=9
 coding-build-phase.sh	line	text	PHASE=ok worktree=… branch=phase-myrepo-20260830131500-4821 tasks=[1 2 3] — land with: git -C '…' merge --ff-only 'phase-…' && git -C '…' worktree remove '…'	docs/commands.md	edit-phase-worktree	PHASE=ok worktree=
 coding-build-phase.sh	line	text	════════ dispatching Task 1 → codex ════════	docs/commands.md	edit-phase-three	════════ dispatching Task 2
 coding-build-phase.sh	line	text	════════ dispatching Task 2 → codex ════════	docs/commands.md	edit-phase-three	════════ dispatching Task 2
-coding-build-phase.sh	line	text	✓ Task 1 committed (4c9ab12)	docs/commands.md	edit-phase-three	✓ Task 2 committed by the worker (
-coding-build-phase.sh	line	text	✓ Task 2 committed (8ee01f7)	docs/commands.md	edit-phase-three	✓ Task 2 committed by the worker (
 coding-dispatch.sh	exit	0	literal exit 0	bin/coding-dispatch.sh	edit-ok	rc=0
 coding-dispatch.sh	exit	1	literal exit 1	bin/coding-dispatch.sh	edit-build-fail	rc=1
 coding-dispatch.sh	exit	143	literal exit 143	bin/coding-dispatch.sh	edit-signal	rc=143
@@ -26,10 +20,8 @@ coding-dispatch.sh	line	text	▶ dispatching to codex in ~/code/.worktrees/myrep
 coding-build-phase.sh	flag	--build-cmd	"  --worktree --build-cmd ""make lint && make test"""	docs/commands.md	edit-phase-build-fail	rc=1
 coding-build-phase.sh	flag	--build-cmd	(the dispatch has already reverted or salvaged). `--build-cmd` is required — set `CODING_BUILD_CMD`	docs/commands.md	edit-phase-build-fail	rc=1
 coding-build-phase.sh	flag	--build-cmd	Set `--build-cmd` to the repo's **full** ship gate (lint *and* tests), not just tests. A	docs/commands.md	edit-phase-build-fail	rc=1
-coding-build-phase.sh	flag	--build-cmd	"coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd ""<gate>"""	docs/commands.md	edit-phase-build-fail	rc=1
 coding-build-phase.sh	flag	--worktree	"  --worktree --build-cmd ""make lint && make test"""	docs/commands.md	edit-ok-worktree	rc=0
 coding-build-phase.sh	flag	--worktree	**Flags go after the positionals.** `coding-build-phase.sh --worktree codex …` fails with a	docs/commands.md	edit-ok-worktree	rc=0
-coding-build-phase.sh	flag	--worktree	"coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd ""<gate>"""	docs/commands.md	edit-ok-worktree	rc=0
 coding-dispatch.sh	env	AGY_MODEL	| `AGY_MODEL` | `coding-dispatch.sh` | agy model for edit dispatches (default: coding pin in `bin/lib/agy-models.sh`) |	docs/commands.md	edit-agy	rc=0
 coding-dispatch.sh	env	CODING_DISPATCH_MUT_EXEMPT	| `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |	docs/commands.md	edit-mut-exempt	rc=0
 coding-dispatch.sh	env	CODING_DISPATCH_RM_ON_FAIL	| `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |	docs/commands.md	edit-rm-fail-worktree	rc=1
@@ -78,3 +70,8 @@ coding-dispatch.sh	exit	11	For exits 1, 10, 11, 12, 13 and post-worker 143, in-p
 coding-dispatch.sh	exit	12	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-no-gate	rc=12
 coding-dispatch.sh	exit	13	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-scope	rc=13
 coding-dispatch.sh	exit	143	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-signal	rc=143
+coding-build-phase.sh	line	text	PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>	docs/commands.md	edit-phase-blocked	PHASE=blocked-unavailable:1 kind=unavailable reason=capacity
+coding-build-phase.sh	line	text	PHASE=ok branch=<branch> worktree=none tasks=[…]	docs/commands.md	edit-phase-blocked	worktree=none
+coding-build-phase.sh	line	text	PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>	docs/commands.md	edit-phase-stopped	PHASE=stopped-at:1 kind=unfinished reason=no-marker
+coding-build-phase.sh	line	text	✓ Task 1 committed (4c9ab12)	docs/commands.md	edit-phase-three	committed (
+coding-build-phase.sh	line	text	✓ Task 2 committed (8ee01f7)	docs/commands.md	edit-phase-three	committed (

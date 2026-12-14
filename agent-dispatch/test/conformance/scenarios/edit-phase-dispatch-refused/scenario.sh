@@ -9,6 +9,7 @@ mkdir "$SCN_TMP/phase-bin"
 cp "$IMPL_BIN/coding-build-phase.sh" "$SCN_TMP/phase-bin/"
 ln -s "$IMPL_BIN/lib" "$SCN_TMP/phase-bin/lib"
 printf '#!/usr/bin/env bash
+echo "DISPATCH_RESULT kind=refused reason=review-pin"
 exit 9
 ' > "$SCN_TMP/phase-bin/coding-dispatch.sh"
 chmod +x "$SCN_TMP/phase-bin/coding-dispatch.sh"

@@ -42,6 +42,7 @@ DISPATCH_ENV_VARS=(
   # copy would change what every brief in a test run carries.
   CODING_DISPATCH_PREAMBLE
   CODING_BUILD_CMD
+  CODING_BUILD_PHASE_DISPATCH
   CODING_COMMIT_SCOPE
   AGY_MODEL
   AGENT

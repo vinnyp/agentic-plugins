@@ -3,7 +3,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CBP_SRC="$ROOT/bin/coding-build-phase.sh"
-TMP="$(mktemp -d)"
+TMP="$(set -eu; p=$(mktemp -d "${TMPDIR:-/tmp}/phase-prompts.XXXXXX"); [ -n "$p" ]; printf '%s\n' "$p")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 fail() { echo "FAIL: $1"; exit 1; }
@@ -16,6 +16,9 @@ export RECALL_CAPTURE_FILE="$TMP/$recall_cmd.capture"
 mkdir -p "$CD_CAPTURE_DIR"
 cp "$CBP_SRC" "$TMP/plugin-bin/coding-build-phase.sh"
 CBP="$TMP/plugin-bin/coding-build-phase.sh"
+mkdir -p "$TMP/plugin-bin/lib"
+cp "$ROOT/bin/lib/hash.sh" "$TMP/plugin-bin/lib/"
+export CODING_BUILD_PHASE_DISPATCH="$TMP/bin/coding-dispatch.sh"
 
 cat > "$TMP/bin/coding-dispatch.sh" <<'STUB'
 #!/usr/bin/env bash
@@ -27,6 +30,7 @@ idx=$((idx + 1))
 printf '%s' "$idx" > "$idx_file"
 cp "$prompt" "$CD_CAPTURE_DIR/$idx.prompt"
 printf '%s\n' "$agent|$repo|$gate" > "$CD_CAPTURE_DIR/$idx.args"
+echo "DISPATCH_RESULT kind=ok reason=noop"
 exit 0
 STUB
 chmod +x "$TMP/bin/coding-dispatch.sh"
