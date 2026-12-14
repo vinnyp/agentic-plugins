@@ -137,8 +137,8 @@ for outcome in worker failure residue noop; do
         ! printf '%s\n' "$out" | grep -qF 'dispatching Task 2' ||
         { echo "$out"; echo 'FAIL: worktree commit failure stops the phase'; exit 1; } ;;
     noop)
-      [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'PHASE=ok: tasks' &&
-        ! printf '%s\n' "$out" | grep -qF 'land with:' ||
+      [ "$rc" -eq 0 ] && printf '%s\n' "$out" | grep -qF 'PHASE=ok worktree=' &&
+        printf '%s\n' "$out" | grep -qF 'worktree kept at' ||
         { echo "$out"; echo 'FAIL: all tasks no-op'; exit 1; } ;;
     worker|residue)
       outcome_branch="$(printf '%s\n' "$out" | sed -n 's/.*PHASE=ok worktree=[^ ]* branch=\([^ ]*\) .*/\1/p')"

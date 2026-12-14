@@ -22,7 +22,7 @@ from pathlib import Path
 import runpy
 import sys
 repo = Path(os.environ['SCN_REPO'])
-patch = repo / '.git/coding-dispatch-last-fail.patch'
+patch = repo / '.git/coding-dispatch-fail-patches/first.patch'
 archive = repo / '.git/coding-dispatch-fail-patches/synthetic.patch'
 archive.parent.mkdir()
 def capture(data):
@@ -61,12 +61,12 @@ for name in ('edit-tdd-fail', 'edit-tdd-signal'):
     directory = Path(sys.argv[1]) / name
     output = (directory / 'stdout').read_text() + (directory / 'stderr').read_text()
     state = (directory / 'state').read_text()
-    assert 'TDD commits SALVAGED' in output, name
+    assert 'worker commits kept:' in output, name
     assert 'tree reverted' not in output and 'unwound' not in output, name
     head = re.search(r'^HEAD ([0-9a-f]{40})$', state, re.M)[1]
     base = re.search(r'fixture-base=([0-9a-f]+)', output)[1]
     assert not head.startswith(base), name
-    assert re.search(r'^patch .* 1 [1-9][0-9]* sha256=[0-9a-f]{64}$', state, re.M), name
+    assert re.search(r'^coding-dispatch-fail-patches/.* [1-9][0-9]* sha256=[0-9a-f]{64}$', state, re.M), name
     assert 'status\n\nresult 0' in state, name
 PYTHON
 # Compare only this slice; other capture tasks share goldens/.

@@ -41,7 +41,7 @@ STUB
       [ "$observed_rc" = 13 ]
       grep -q 'scope gate' "$SCN_TMP/output"
       grep -q edited "$SCN_REPO/tracked.txt"
-      grep -q 'TDD commits SALVAGED' "$SCN_TMP/output"
+      grep -q 'worker commits kept:' "$SCN_TMP/output"
     else
       observe "$IMPL_BIN/coding-dispatch.sh" --worktree codex "$SCN_REPO" "$SCN_TMP/brief" true
       [ "$observed_rc" = 0 ]

@@ -100,7 +100,7 @@ repository, so its result says nothing about the one under dispatch.
 
 **Where did my work go?** `git -C <repo> worktree list`. A failed dispatch salvages the diff in
 the worktree by default; a removed worktree still leaves the patch under
-`<common git dir>/coding-dispatch-fail-patches/<slug>.patch`. See the rc table in each command's
+`<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`. See the rc table in each command's
 section of the [command reference](commands.md) for which path applies.
 
 **cmux: `Failed to write to socket (Broken pipe)`.** You are running outside the live cmux
@@ -183,7 +183,9 @@ the source repo's worktree command and left alone if that fails.
 | `could not remove worktree` | The worktree and branch remain. Inspect them, run the quoted removal command, then independently try the printed `git branch -d` command. |
 
 `nothing to revert` is the in-place branch; `nothing to save` is used by salvage,
-keep-on-fail, TDD and RM_ON_FAIL. Both mean capture succeeded with an empty diff.
+keep-on-fail and RM_ON_FAIL when capture succeeds with an empty diff. A run
+with worker commits alone has nothing uncommitted to revert, but still saves its
+non-empty patch from the base.
 
 Salvage and RM_ON_FAIL patches live under `<common git dir>/coding-dispatch-fail-patches/` and survive worktree removal.
 
@@ -208,3 +210,14 @@ installed runner without replacing its shell or changing its verdict inputs.
 For `head-moved`, move commit creation out of the gate: the gate must check the
 worker's recorded commit. Inspect the printed patch or salvaged tree using the
 same recovery steps as a failed build before retrying.
+
+Use the `patch:` path printed by the failed run. Archives from both modes live in
+`$(git rev-parse --git-common-dir)/coding-dispatch-fail-patches/` and are never
+replaced by later failures. Apply an archive to a clean checkout of the reported
+base with `git apply --check <patch>` followed by `git apply <patch>`.
+In-place failures keep worker commits and reset only uncommitted changes to HEAD.
+If the patch could not be captured or saved, inspect the retained working tree.
+After recovering a kept worktree branch, remove its worktree with
+`git worktree remove <path>` and drop the branch with `git branch -d <slug>`.
+Use `git branch -D <slug>` only after deciding its unmerged commits can be discarded.
+Named empty worktrees are retained; unnamed empty runs are cleaned automatically.

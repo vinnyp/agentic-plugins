@@ -104,7 +104,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 |---|---|
 | `0` | success: worker committed in place, worktree changes left for review, or a valid no-op |
 | `1` | build gate failed; tree disposition below |
-| `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created clean worktree; empty-run cleanup removes a fresh empty worktree; post-worker `die internal` leaves changes intact |
+| `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |
 | `3` | broken installation before libraries load; no result record |
 | `6` | agent unavailable (capacity/rate limit) |
 | `9` | review pin active or its status could not be determined |
@@ -114,14 +114,13 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `13` | marker, scope, required-file or mutation-marker rejection |
 | `143` | interrupted by HUP, INT or TERM; tree disposition below |
 
-For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch
-under `<git-dir>/coding-dispatch-last-fail.patch`, or left intact by
-`--keep-on-fail`. TDD commits are salvaged. Worktree changes are salvaged with a
-remove command, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path
-under `<common git dir>/coding-dispatch-fail-patches/<slug>.patch` is printed.
+For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch
+under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`, or left intact by
+`--keep-on-fail`. Worker commits stay on the branch and are named in the failure line. Worktree changes are retained, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path
+under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch` is printed.
 If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty
 patches do not overwrite an earlier patch. In place, a successful empty capture says
-`nothing to revert`; salvage, keep-on-fail, TDD and RM_ON_FAIL say `nothing to save`.
+`nothing to revert`; salvage, keep-on-fail and RM_ON_FAIL say `nothing to save`.
 Both phrases mean capture succeeded and the diff was empty.
 `patch capture FAILED (<step>: <first stderr line or failed>)` means the snapshot could not be read reliably; the tree stays intact.
 `patch write FAILED (<path>)` means saving failed; the tree stays intact and no `patch: `
@@ -213,7 +212,7 @@ Every failure snapshots the pre-revert diff directly to a private scratch file u
 index copy. The binary diff pins relative paths, prefixes, context, color, external diff, textconv
 and submodule output. A second index checks `git apply --cached --check` against the base
 before any revert or removal. This covers untracked files and per-task commits without mutating
-your real index. Worktree patches live under `<common git dir>/coding-dispatch-fail-patches/<slug>.patch`
+your real index. Worktree patches live under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`
 and survive worktree removal; the result prints the saved path.
 
 One dispatch with a build gate, in an isolated worktree:
@@ -266,6 +265,21 @@ Before a gate runs, commands containing `git diff` without
 `pre-commit run` without `--all-files` print this advisory on stderr:
 `⚠ WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing: <cmd>`.
 It does not affect the verdict. The existing HEAD-derived warning still applies.
+
+
+Failure recovery saves a checked binary patch from the run's base commit to the full
+working tree, including untracked files, before discarding anything. Both modes use
+`<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`;
+collisions add `-2`, `-3`, and so on. Each failure prints its own patch path.
+In place, uncommitted changes revert to HEAD, while worker commits remain and
+are listed (newest first, up to five hashes). Capture or write failures leave work intact.
+With `--keep-on-fail`, the working tree stays intact.
+Worktree removal deletes a branch created by the run only when it has zero commits
+since its worktree base. Otherwise the branch is kept with its commit count.
+Named worktrees stay after empty failures and successful no-ops; unnamed empty
+runs are cleaned. A gate that moves HEAD always leaves the worktree intact.
+
+Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.
 
 ## `coding-build-phase.sh`
 

@@ -3,7 +3,7 @@ import csv
 from pathlib import Path
 import sys
 
-root = Path(sys.argv[1])
+root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
 actual = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 
 def rows(name):
@@ -47,8 +47,8 @@ if actual:
         'timeout': (11, 'rc=124'),
         'committed-fail-worktree': (1, 'diff SALVAGED'),
         'committed-fail': (1, 'build/vet failed'),
-        'tdd-fail': (1, 'TDD commits SALVAGED'),
-        'tdd-signal': (143, 'TDD commits SALVAGED'),
+        'tdd-fail': (1, 'worker commits kept:'),
+        'tdd-signal': (143, 'worker commits kept:'),
         'keep-fail': (1, 'build/vet failed'),
         'rm-fail-worktree': (1, 'build/vet failed'),
         'base': (0, 'base_ref=main'),

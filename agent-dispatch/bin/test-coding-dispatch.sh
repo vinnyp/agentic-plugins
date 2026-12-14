@@ -449,12 +449,10 @@ if kill -0 "$(cat "$TMP/early.pid")" 2>/dev/null; then
 fi
 [ "$early_orphan" = 0 ] || fail "early interruption orphaned fingerprint"
 [ "$rc" -eq 143 ] || fail "early signal exit was $rc"
-[ ! -d "$WT" ] || fail "early trap left worktree directory"
-if git -C "$P" worktree list --porcelain | grep -Fxq "worktree $WT"; then
-  fail "early trap left worktree registration"
-fi
-grep -Fq "DISPATCH=fail: interrupted (signal) — removed empty worktree $WT" "$TMP/early.out" || fail "early cleanup message missing"
-echo "test early-window TERM removes empty worktree PASS"
+[ -d "$WT" ] || fail "named early worktree must remain"
+git -C "$P" worktree list --porcelain | grep -Fxq "worktree $WT" || fail "named registration missing"
+grep -Fq "worktree kept at $WT" "$TMP/early.out" || fail "early retention message missing"
+echo "test early-window TERM keeps named empty worktree PASS"
 
 # Private PATH deliberately excludes timeout/gtimeout on every platform.
 mkdir -p "$TMP/no-timeout-bin"
@@ -485,8 +483,8 @@ grep -q "dispatching to codex" "$TMP/out_wtD" || { cat "$TMP/out_wtD"; fail "(d)
 kill -TERM "$disp_pid" 2>/dev/null
 wait "$disp_pid"; rc=$?
 [ "$rc" -eq 143 ] || fail "(d) dispatch should exit 143 on TERM, got $rc"
-[ ! -d "$WT" ] || fail "(d) trap should remove the fresh empty worktree (no test-side prune)"
-echo "test (d) TERM fires trap, removes empty worktree PASS"
+[ -d "$WT" ] || fail "(d) named empty worktree must remain"
+echo "test (d) TERM fires trap, keeps named empty worktree PASS"
 
 # TERM must stop the live worker before reverting or salvaging its output.
 mkdir -p "$TMP/signalbin"
@@ -618,7 +616,7 @@ for signal_mode in inplace worktree tdd worktree-commit fallback worktree-commit
       fail "$signal_mode removed committed worktree"
     fi
   else
-    signal_patch=$(sed -n 's/.*; patch: //p' "$TMP/signal.out" | tail -1)
+    signal_patch=$(sed -n '/; patch: / { s/.*; patch: //; s/; worker commits kept:.*//; p; }' "$TMP/signal.out" | tail -1)
     grep -q '+interrupted' "$signal_patch" || fail "$signal_mode missing salvaged patch"
     if [ "$signal_mode" = worktree ] || [ "$signal_mode" = worktree-commit ]; then
       git -C "$signal_target" add -N .
@@ -680,8 +678,8 @@ PATH="$TMP/uniqbin:$PATH" CODING_DISPATCH_WORKTREE="slugN" bash "$CD" --worktree
 WTN="$(expected_wt "$P" slugN)"
 ( cd "$WTN" && git add -A && git commit -qm task1 )
 git -C "$WTN" status --porcelain | grep -q "_coding-result.json" && fail "(reuse-noop) marker leaked into the worktree commit"
-PATH="$TMP/noopbin:$PATH" CODING_DISPATCH_WORKTREE="slugN" bash "$CD" --worktree codex "$P" "$TMP/prompt" "true" >/dev/null 2>&1; rc=$?
-[ "$rc" -eq 10 ] || fail "(reuse-noop) no-op on reused worktree should exit 10 (empty diff), got $rc"
+PATH="$TMP/noopbin:$PATH" CODING_DISPATCH_WORKTREE="slugN" bash "$CD" --worktree codex "$P" "$TMP/prompt" "true" >"$TMP/reuse-noop.out" 2>&1; rc=$?
+[ "$rc" -eq 10 ] || { cat "$TMP/reuse-noop.out"; fail "(reuse-noop) no-op on reused worktree should exit 10 (empty diff), got $rc"; }
 [ -z "$(git -C "$WTN" status --porcelain)" ] || fail "(reuse-noop) no-op left churn in the worktree"
 echo "test (reuse no-op correctly rejected) PASS"
 
@@ -1136,7 +1134,7 @@ bash "$CD" codex "$P_patchA" "$TMP/prompt" "false" >"$TMP/out_patchA" 2>&1; rc=$
 [ "$rc" -eq 12 ] || { cat "$TMP/out_patchA"; fail "uncommitted patch capture should exit 12, got $rc"; }
 # The patch is stashed inside .git/ on EVERY path (invisible to `git status`, never in the
 # working tree — see coding-dispatch.sh report_fail comment).
-PATCH_A="$(git -C "$P_patchA" rev-parse --absolute-git-dir)/coding-dispatch-last-fail.patch"
+PATCH_A=$(printf '%s\n' "$(git -C "$P_patchA" rev-parse --absolute-git-dir)/coding-dispatch-fail-patches"/*.patch)
 [ -s "$PATCH_A" ] || fail "#118 patch file missing or empty (uncommitted shape): $PATCH_A"
 grep -q "agent_made_this.txt" "$PATCH_A" || fail "#118 patch file (uncommitted) should contain the agent's change"
 grep -qF "$PATCH_A" "$TMP/out_patchA" || { cat "$TMP/out_patchA"; fail "#118 fail message should print the patch path (uncommitted shape)"; }
@@ -1161,13 +1159,13 @@ STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_patchB" "$TMP/prompt" "false" >"$TMP/out_patchB" 2>&1; rc=$?
 [ "$rc" -eq 1 ] || { cat "$TMP/out_patchB"; fail "#118 patch test (TDD/committed) failing gate should exit 1, got $rc"; }
-PATCH_B="$(git -C "$P_patchB" rev-parse --absolute-git-dir)/coding-dispatch-last-fail.patch"
-[ ! -e "$P_patchB/.coding-dispatch-last-fail.patch" ] || fail "TDD/committed salvage must not leave the patch in the working tree"
-[ ! -e "$P_patchB/coding-dispatch-last-fail.patch" ] || fail "TDD/committed salvage must not leave the patch in the working tree"
+PATCH_B=$(printf '%s\n' "$(git -C "$P_patchB" rev-parse --absolute-git-dir)/coding-dispatch-fail-patches"/*.patch)
+[ ! -e "$P_patchB/.failure-patch" ] || fail "TDD/committed salvage must not leave the patch in the working tree"
+[ ! -e "$(printf '%s\n' "$P_patchB/coding-dispatch-fail-patches"/*.patch)" ] || fail "TDD/committed salvage must not leave the patch in the working tree"
 [ ! -e "$P_patchB/_coding-result.json" ] || fail "TDD/committed salvage must not leave the scratch marker in the working tree"
 [ -s "$PATCH_B" ] || fail "#118 patch file missing or empty (TDD/committed shape): $PATCH_B — a bare 'git diff' would show nothing for committed work"
 grep -q "agent_made_this.txt" "$PATCH_B" || fail "#118 patch file (TDD/committed) should contain the committed change"
-grep -q "TDD commits SALVAGED" "$TMP/out_patchB" || { cat "$TMP/out_patchB"; fail "#118 TDD-mode fail message should still say SALVAGED (commits must NOT be reverted)"; }
+grep -q "worker commits kept:" "$TMP/out_patchB" || { cat "$TMP/out_patchB"; fail "#118 TDD-mode fail message should still say SALVAGED (commits must NOT be reverted)"; }
 grep -qF "$PATCH_B" "$TMP/out_patchB" || { cat "$TMP/out_patchB"; fail "#118 fail message should print the patch path (TDD/committed shape)"; }
 echo "test #118 pre-revert patch snapshot (TDD/committed shape) PASS"
 
@@ -1315,7 +1313,7 @@ echo "test #128b DISPATCH=fail still on genuine rc=0 no-marker failure PASS"
 # _coding-result.json is gitignored in every real caller repo (see new_parent_gitignoring_marker
 # above / #128b), so a worker that commits per task AND leaves the marker produces a byte-clean
 # `git status` with HEAD moved off BASE — the exact shape the "stray self-commit" branch used to
-# unwind unconditionally via `git reset --soft`. The completion marker (parsed into
+# unwind unconditionally via `git reset to HEAD`. The completion marker (parsed into
 # $marker_status independently of git's view of the tree) must gate that decision: present +
 # parseable + complete ⇒ legitimate TDD, do not unwind.
 P_tdd="$TMP/tdd_legit_parent"; new_parent_gitignoring_marker "$P_tdd"
@@ -1373,9 +1371,9 @@ CODING_DISPATCH_WORKTREE="slugFailRM0" bash "$CD" --worktree codex "$P_wtfail0" 
 [ "$rc" -eq 1 ] || { cat "$TMP/out_wtfail_rm0"; fail "FINDING4 --worktree report_fail RM_ON_FAIL=0 should exit 1, got $rc"; }
 WT_FAIL0="$(expected_wt "$P_wtfail0" slugFailRM0)"
 [ -d "$WT_FAIL0" ] || fail "FINDING4 --worktree report_fail RM_ON_FAIL=0 should salvage (leave) the worktree"
-PATCH_WT0="$P_wtfail0/.git/coding-dispatch-fail-patches/slugFailRM0.patch"
-[ ! -e "$WT_FAIL0/.coding-dispatch-last-fail.patch" ] || fail "worktree salvage must not leave the patch in the worktree's working tree"
-[ ! -e "$WT_FAIL0/coding-dispatch-last-fail.patch" ] || fail "worktree salvage must not leave the patch in the worktree's working tree"
+PATCH_WT0=$(printf '%s\n' "$P_wtfail0/.git/coding-dispatch-fail-patches/"slugFailRM0-*.patch)
+[ ! -e "$WT_FAIL0/.failure-patch" ] || fail "worktree salvage must not leave the patch in the worktree's working tree"
+[ ! -e "$(printf '%s\n' "$WT_FAIL0/coding-dispatch-fail-patches"/*.patch)" ] || fail "worktree salvage must not leave the patch in the worktree's working tree"
 [ -s "$PATCH_WT0" ] || fail "FINDING4 --worktree report_fail RM_ON_FAIL=0 patch missing or empty: $PATCH_WT0"
 grep -q "wt_fail.txt" "$PATCH_WT0" || fail "FINDING4 --worktree RM_ON_FAIL=0 patch should contain the agent's change"
 # FINDING2 also applies to the worktree salvage path: the untracked file's status must stay `??`.
@@ -1408,17 +1406,18 @@ CODING_DISPATCH_WORKTREE="slugNoopWT" bash "$CD" --worktree codex "$P_wtnoop" "$
 [ "$rc" -eq 0 ] || { cat "$TMP/out_wtnoop"; fail "FINDING4 --worktree ok-noop should exit 0, got $rc"; }
 grep -q "DISPATCH=ok-noop" "$TMP/out_wtnoop" || { cat "$TMP/out_wtnoop"; fail "FINDING4 --worktree ok-noop should emit DISPATCH=ok-noop"; }
 WT_NOOP="$(expected_wt "$P_wtnoop" slugNoopWT)"
-[ ! -d "$WT_NOOP" ] || fail "FINDING4 --worktree ok-noop should remove the worktree directory"
-git -C "$P_wtnoop" worktree list --porcelain | grep -Fq "worktree $WT_NOOP" && fail "FINDING4 --worktree ok-noop worktree must not appear in 'git worktree list'"
-! git -C "$P_wtnoop" show-ref --verify --quiet refs/heads/slugNoopWT || fail "FINDING4 no-op branch survived"
-git -C "$P_wtnoop" worktree add -q -b reusedNoop "$WT_NOOP" HEAD
+[ -d "$WT_NOOP" ] || fail "named no-op worktree must remain"
+git -C "$P_wtnoop" worktree list --porcelain | grep -Fq "worktree $WT_NOOP" || fail "named no-op registration missing"
+git -C "$P_wtnoop" show-ref --verify --quiet refs/heads/slugNoopWT || fail "named no-op branch missing"
+grep -q 'worktree kept at' "$TMP/out_wtnoop" || fail "named no-op retention message missing"
+git -C "$P_wtnoop" worktree add -q -b reusedNoop "$(expected_wt "$P_wtnoop" reusedNoop)" HEAD
 # Reuse requires the dispatcher's exact slug-derived path.
-git -C "$P_wtnoop" worktree move "$WT_NOOP" "$(expected_wt "$P_wtnoop" reusedNoop)"
+
 CODING_DISPATCH_WORKTREE=reusedNoop bash "$CD" --worktree codex "$P_wtnoop" "$TMP/prompt" true >"$TMP/out_reusednoop" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_reusednoop"; fail "FINDING4 reused no-op failed"; }
 grep -q 'DISPATCH=ok-noop' "$TMP/out_reusednoop" || fail "FINDING4 reused no-op missing marker"
 git -C "$P_wtnoop" show-ref --verify --quiet refs/heads/reusedNoop || fail "FINDING4 reused branch deleted"
-echo "test FINDING4 --worktree + ok-noop removes the worktree PASS"
+echo "test FINDING4 --worktree + ok-noop keeps named worktree PASS"
 
 # ============================ FINDING 5: slow-gate heuristic negative cases must NOT warn ============================
 P_slowneg1="$TMP/slow_gate_neg1_parent"; new_parent "$P_slowneg1"
@@ -1846,10 +1845,10 @@ chmod +x "$TMP/bin/codex"
 bash "$CD" --keep-on-fail codex "$P_art" "$TMP/prompt" "false" >"$TMP/out_art" 2>&1; rc=$?
 [ "$rc" -eq 12 ] || { cat "$TMP/out_art"; fail "fail artifacts: uncommitted kept work should exit 12, got $rc"; }
 [ -f "$P_art/agent_made_this.txt" ] || fail "fail artifacts: --keep-on-fail must still leave the agent's file"
-[ ! -e "$P_art/.coding-dispatch-last-fail.patch" ] || fail "fail artifacts: the patch must not be written into the working tree"
-[ ! -e "$P_art/coding-dispatch-last-fail.patch" ] || fail "fail artifacts: the patch must not be written into the working tree"
+[ ! -e "$P_art/.failure-patch" ] || fail "fail artifacts: the patch must not be written into the working tree"
+[ ! -e "$(printf '%s\n' "$P_art/coding-dispatch-fail-patches"/*.patch)" ] || fail "fail artifacts: the patch must not be written into the working tree"
 [ ! -e "$P_art/_coding-result.json" ] || fail "fail artifacts: the scratch marker must be removed from the working tree on failure"
-PATCH_ART="$(git -C "$P_art" rev-parse --absolute-git-dir)/coding-dispatch-last-fail.patch"
+PATCH_ART=$(printf '%s\n' "$(git -C "$P_art" rev-parse --absolute-git-dir)/coding-dispatch-fail-patches"/*.patch)
 [ -s "$PATCH_ART" ] || fail "fail artifacts: the patch must still exist under the git dir: $PATCH_ART"
 grep -qF "$PATCH_ART" "$TMP/out_art" || { cat "$TMP/out_art"; fail "fail artifacts: the fail message must print the patch path"; }
 grep -q "_coding-result.json" "$PATCH_ART" && fail "fail artifacts: the scratch marker must not appear in the captured patch"
@@ -1862,7 +1861,7 @@ P_art2="$TMP/fail_artifacts_revert_parent"; new_parent "$P_art2"
 bash "$CD" codex "$P_art2" "$TMP/prompt" "false" >"$TMP/out_art2" 2>&1; rc=$?
 [ "$rc" -eq 12 ] || { cat "$TMP/out_art2"; fail "fail artifacts (revert): uncommitted work should exit 12, got $rc"; }
 [ -z "$(git -C "$P_art2" status --porcelain)" ] || fail "fail artifacts (revert): tree should be byte-clean, got: $(git -C "$P_art2" status --porcelain)"
-[ -s "$(git -C "$P_art2" rev-parse --absolute-git-dir)/coding-dispatch-last-fail.patch" ] || fail "fail artifacts (revert): patch missing under the git dir"
+[ -s "$(printf '%s\n' "$(git -C "$P_art2" rev-parse --absolute-git-dir)/coding-dispatch-fail-patches"/*.patch)" ] || fail "fail artifacts (revert): patch missing under the git dir"
 echo "test fail artifacts (revert path leaves a byte-clean tree) PASS"
 
 # ============ md5_hex is portable and agrees across the two path-deriving callers ============

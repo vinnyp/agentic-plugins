@@ -15,14 +15,12 @@ tree <SCN_TMP>/repo
 status
 
 result 0
-patch <SCN_TMP>/repo/.git/coding-dispatch-last-fail.patch 0 0 -
 fail-patches
-coding-dispatch-fail-patches/cd-<TS>-<PID>.patch 7 sha256=d7edb13b28bf02aa4fad67832f6b188d6384bceb36a09f52daf9cf1a113addac
+coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch 7 sha256=d7edb13b28bf02aa4fad67832f6b188d6384bceb36a09f52daf9cf1a113addac
 tree <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>
 status
  M tracked.txt
 result 0
-patch <SCN_TMP>/repo/.git/worktrees/cd-<TS>-<PID>/coding-dispatch-last-fail.patch 0 0 -
 fail-patches
 worktree-directories
 repo__<HASH>

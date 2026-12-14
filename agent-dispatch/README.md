@@ -71,7 +71,7 @@ repository before reporting ready. Shell failures and hangs fail closed; see the
 opt-out, and code-mode-host troubleshooting.
 
 So an edit through `coding-dispatch.sh` either leaves reviewable changes in the tree (or a salvaged
-diff in `--worktree` mode) or hard-resets to the pre-dispatch commit. Anything through
+diff in `--worktree` mode) or resets uncommitted changes to HEAD after saving a checked patch. Anything through
 `dispatch-worker` is bounded and classified, but **never reverted**: a partial or failed edit stays
 exactly where the agent left it. See
 [What this does NOT protect](docs/safety-and-data-flow.md#what-this-does-not-protect) for what a
@@ -80,9 +80,9 @@ git-level revert cannot undo.
 On INT/TERM, `coding-dispatch.sh` stops its worker before cleanup and reports
 `DISPATCH=fail: interrupted (signal)`. HUP is handled alongside INT/TERM; with timeout
 available, cleanup escalates TERM to KILL for the worker process group after about five seconds.
-Foreground build gates defer trapped signals until they return. In-place changes are reverted unless
-`--keep-on-fail` applies or the worker committed changes; worktree changes and
-commits are salvaged with a failure patch. Fresh empty worktrees are removed.
+Foreground build gates defer trapped signals until they return. In-place uncommitted changes revert to HEAD unless
+`--keep-on-fail` applies; worker commits remain and are named. Worktree changes
+are retained with a failure patch. Fresh unnamed empty worktrees are removed.
 
 It is **not** an agent, a model, or a sandbox. It does not write code, choose a model for you, or
 contain the agent it launches.
@@ -317,3 +317,10 @@ workers still leave changes uncommitted. Changes without a gate, uncommitted
 in-place work, untrusted gate trees and gate HEAD movement return exit 12.
 Gates receive `CODING_DISPATCH_BASE_SHA` for selecting the worker's changed files.
 See [command contracts](docs/commands.md) for verdict records and advisories.
+
+Failed coding runs save unique binary patches under the common Git directory's
+`coding-dispatch-fail-patches/` directory before discarding uncommitted work.
+In-place rollback targets HEAD and preserves worker commits, which the failure
+line names. Worktree cleanup deletes only branches with no commits since their
+base; named empty worktrees remain available for reuse. See
+[commands](docs/commands.md) for the failure recovery contract.

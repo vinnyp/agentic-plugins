@@ -1,5 +1,5 @@
 LOG_PATH=<SCN_TMP>/short.log
-pid=32131
+pid=<PID>
 observed_rc=0
 detached=True
 GATE_EXIT=0

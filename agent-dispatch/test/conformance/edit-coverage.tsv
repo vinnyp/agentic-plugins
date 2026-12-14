@@ -19,7 +19,7 @@ coding-dispatch.sh	exit	4	`# agent-dispatch-run-tests: partial runs exit 4`. A s
 coding-dispatch.sh	exit	4	literal exit 4	bin/coding-dispatch.sh	edit-partial	rc=2
 coding-dispatch.sh	exit	9	literal exit 9	bin/coding-dispatch.sh	edit-refused	rc=9
 coding-dispatch.sh	line	text	DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821 (branch cd-20260830131500-4821); remove with: git -C ~/code/myrepo worktree remove --force --force ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821; then: git -C ~/code/myrepo branch -d cd-20260830131500-4821; patch: ~/code/myrepo/.git/coding-dispatch-fail-patches/cd-20260830131500-4821.patch	docs/commands.md	edit-build-fail-worktree	DISPATCH=fail: build/vet failed
-coding-dispatch.sh	line	text	DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go	docs/commands.md	edit-ok-worktree	DISPATCH=ok 
+coding-dispatch.sh	line	text	DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go	docs/commands.md	edit-ok-worktree	DISPATCH=ok worktree_ns=
 coding-dispatch.sh	line	text	DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8	docs/commands.md	edit-ok-worktree	DISPATCH_BASE base_ref=HEAD
 coding-dispatch.sh	line	text	▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…	docs/commands.md	edit-ok	▶ brief fingerprint:
 coding-dispatch.sh	line	text	▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…	docs/commands.md	edit-ok-worktree	▶ dispatching to codex
@@ -67,12 +67,14 @@ coding-dispatch.sh	exit	127	`worker-exec-failed` means rc 126/127, or 125 under 
 coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file or mutation-marker rejection |	docs/commands.md	edit-scope	rc=13
 coding-dispatch.sh	exit	137	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md	edit-timeout	rc=11
 coding-dispatch.sh	exit	11	| `11` | worker timed out, with or without changes |	docs/commands.md	edit-hung-edits	rc=11
-coding-dispatch.sh	exit	2	| `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created clean worktree; empty-run cleanup removes a fresh empty worktree; post-worker `die internal` leaves changes intact |	docs/commands.md	edit-usage	rc=2
+coding-dispatch.sh	exit	2	| `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	line	text	| unfinished | worker-exit, no-marker, invalid-marker |	docs/commands.md	edit-worker-exit	DISPATCH_RESULT kind=unfinished reason=worker-exit
 coding-dispatch.sh	exit	0	| `0` | success: worker committed in place, worktree changes left for review, or a valid no-op |	docs/commands.md	edit-ok	rc=0
-coding-dispatch.sh	exit	1	For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-build-fail	rc=1
-coding-dispatch.sh	exit	12	For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-no-gate	rc=12
 coding-dispatch.sh	exit	12	literal exit 12	bin/coding-dispatch.sh	edit-no-gate	rc=12
 coding-dispatch.sh	exit	12	| `12` | build unverified: uncommitted, no-gate, untrusted-tree or head-moved; tree disposition below |	docs/commands.md	edit-no-gate	rc=12
-coding-dispatch.sh	exit	13	For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-scope	rc=13
-coding-dispatch.sh	exit	143	For exits 1, 12, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md	edit-signal	rc=143
+coding-dispatch.sh	exit	1	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-build-fail	rc=1
+coding-dispatch.sh	exit	10	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-empty	rc=10
+coding-dispatch.sh	exit	11	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-timeout	rc=11
+coding-dispatch.sh	exit	12	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-no-gate	rc=12
+coding-dispatch.sh	exit	13	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-scope	rc=13
+coding-dispatch.sh	exit	143	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-signal	rc=143

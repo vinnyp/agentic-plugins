@@ -1,7 +1,7 @@
 ▶ brief fingerprint: 3a2c9bfff601 (18B); first line: Edit tracked.txt.
 ▶ dispatching to codex in <SCN_TMP>/repo (timeout 5s, base 22d655def6c9)…
 DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-DISPATCH=fail: scope gate: out-of-scope file changed: tracked.txt — TDD commits SALVAGED at HEAD dd6e78b8ce19 (revert manually if needed); patch: <SCN_TMP>/repo/.git/coding-dispatch-last-fail.patch
+DISPATCH=fail: scope gate: out-of-scope file changed: tracked.txt — nothing to revert; patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch; worker commits kept: 1 (dd6e78b)
 DISPATCH_RESULT kind=rejected reason=scope
 observed_rc=13
 injected prompt removed

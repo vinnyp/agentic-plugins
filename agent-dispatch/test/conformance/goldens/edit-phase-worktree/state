@@ -15,13 +15,11 @@ tree <SCN_TMP>/repo
 status
 
 result 0
-patch <SCN_TMP>/repo/.git/coding-dispatch-last-fail.patch 0 0 -
 fail-patches
 tree <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
 status
 
 result 0
-patch <SCN_TMP>/repo/.git/worktrees/phase-repo-<TS>-<PID>/coding-dispatch-last-fail.patch 0 0 -
 fail-patches
 worktree-directories
 repo__<HASH>
