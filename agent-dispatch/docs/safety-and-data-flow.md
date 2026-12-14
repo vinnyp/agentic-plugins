@@ -139,3 +139,5 @@ A failed patch capture or write leaves the worker tree intact and prevents failu
 `nothing to revert` (in place) and `nothing to save` (salvage, keep-on-fail, TDD,
 RM_ON_FAIL) both require a successful empty capture. `revert FAILED` means reset or
 clean failed, so the tree may be partly reverted; the printed patch is the recovery source.
+
+Failure patches use Git's binary-safe `--binary` format with pinned diff settings and apply with `git apply`.

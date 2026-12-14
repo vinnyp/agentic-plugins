@@ -300,3 +300,5 @@ Failure cleanup requires a successful patch capture and write. Capture or write 
 leave work intact; failed reverts and removals are reported explicitly. Interrupted final
 results record the reached outcome in the results log. See [command details](docs/commands.md)
 and [recovery steps](docs/operating-and-troubleshooting.md).
+
+Failure patches are binary-safe and apply with `git apply`. A capture failure names the step that failed.

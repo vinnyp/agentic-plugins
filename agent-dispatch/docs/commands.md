@@ -95,7 +95,7 @@ synthesized marker rather than a false failure.
 |---|---|
 | `0` | success: changes left for review, or a valid no-op |
 | `1` | build gate failed; tree disposition below |
-| `2` | usage, environment, guard, worker-exec-failed or internal error; after the worker, leaves changes intact; empty-run and pre-launch paths remove a fresh empty worktree; post-worker `die internal` does not |
+| `2` | usage, environment, guard, worker-exec-failed or internal error; after the worker, leaves changes intact; empty-run cleanup removes a fresh empty worktree; `die` between worktree add and worker launch removes nothing, as does post-worker `die internal` |
 | `3` | broken installation before libraries load; no result record |
 | `6` | agent unavailable (capacity/rate limit) |
 | `9` | review pin active or its status could not be determined |
@@ -113,15 +113,16 @@ If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty
 patches do not overwrite an earlier patch. In place, a successful empty capture says
 `nothing to revert`; salvage, keep-on-fail, TDD and RM_ON_FAIL say `nothing to save`.
 Both phrases mean capture succeeded and the diff was empty.
-`patch capture FAILED` means the snapshot could not be read reliably; the tree stays intact.
+`patch capture FAILED (<step>: <first stderr line or failed>)` means the snapshot could not be read reliably; the tree stays intact.
 `patch write FAILED (<path>)` means saving failed; the tree stays intact and no `patch: `
 token is emitted. `revert FAILED` means reset or clean failed; the tree may be partly reverted,
 so recover from the printed patch. Removal is claimed only after Git confirms it.
 Only a branch this run created that still points at its base is deleted on empty cleanup.
-A pre-worker interruption removes a fresh empty worktree and writes no evidence or log.
-If a signal arrives during or after the final tree action, the result is interrupted and the
-single compatibility line on stderr is
+A pre-worker signal removes a fresh empty worktree once the worktree-add signal trap is installed and writes no evidence or log; a pre-launch `die` does not remove it.
+A signal during failure cleanup re-enters with `interrupted (signal) during <label>`.
+A pending signal after the final tree action demotes the outcome; its single compatibility line on stderr is
 `DISPATCH=fail: interrupted (signal) after the run reached <kind> <reason>; tree left as that outcome left it: <prior compatibility line without its leading DISPATCH prefix>`.
+Both forms log `reached=<kind>/<reason>` for the observed outcome; stdout remains the interrupted signal result.
 An undetermined review pin starts its compatibility line with `DISPATCH=refused:`.
 
 Every exit except a broken installation ends stdout with exactly one
@@ -170,7 +171,7 @@ symlinks and everything else are invalid; none means not observed. Timeout value
 with fractional values rounded up (within 1e-6 of an integer uses that integer); positive values always have a minimum limit of 1s; limit is none for zero or without a timer binary.
 Invalid values fail with usage exit 2 before launch. The gate
 hash covers the exact command text and falls back to a non-md5 checksum where md5
-is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate ran, and is `none` on empty-diff and rejected runs. Snapshot is currently always none.
+is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate started. `gated=none` means the gate never started: no gate command, an empty run without a valid marker, timeout/capacity/exec-failed empty runs, or mutation-marker and scope rejections. Gated no-ops (`ok noop`, `build-failed noop-gate`) and gated `rejected missing-file` runs carry the gated SHA. Snapshot is currently always none.
 
 A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing
 the gate text with newlines replaced by spaces (or none), and its result to

@@ -173,7 +173,10 @@ the source repo's worktree command and left alone if that fails.
 
 | Diagnostic | Meaning and recovery |
 |---|---|
-| `patch capture FAILED` | Snapshot creation or reading failed. The tree stays intact; repair file permissions or disk space, then manually capture its diff before cleanup. |
+| `patch capture FAILED (<step>: ...)` | Snapshot creation or reading failed; the step is mktemp, index copy, add, or diff, with the first Git stderr line when available. Known triggers include unreadable files and a worker running `git init` in a subdirectory: an embedded repo without a commit can make Git fail with "cannot hash". The tree stays intact; repair the cause and save its work before cleanup. |
+| `no worktree was registered` | The add was interrupted before registration. A kept branch is named with its deletion command only if it exists. |
+| `worktree left at ...; branch ... kept` | Early signal cleanup found work it must preserve. Both removal commands are printed. |
+| `worktree kept; save its work before removing it` | Saving the failure patch failed. The worktree holds the only copy; save its work before removal. |
 | `patch write FAILED (<path>)` | The snapshot could not be saved. The tree stays intact; repair the destination or disk space and save the diff before cleanup. No `patch: ` token is emitted. |
 | `revert FAILED` | Reset or clean failed and the tree may be partly reverted. Inspect status and recover using the printed patch before retrying. |
 | `worker could not be executed (rc=N)` | Check the worker executable, permissions and timer installation, then retry. Empty-run cleanup may remove a fresh worktree. |

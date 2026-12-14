@@ -811,6 +811,12 @@ PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" agy "$P_to" "$TMP/prompt" "true
 grep -q -- '-k 30s 25m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: agy default timeout should be 25m"; }
 grep -q "agy model: $AGY_MODEL_CODING_DEFAULT" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "timer defaults: agy model note missing"; }
 grep -q "agy exited rc=124 (killed or exited 124 itself) before the limit" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "timer defaults: agy timeout hint missing"; }
+PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=1s bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_hung" 2>&1; rc=$?
+[ "$rc" -eq 11 ] || fail "agy hung classification"
+grep -q 'agy timed out (rc=124)' "$TMP/out_to_agy_hung" || fail "agy hung note missing"
+PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=0 bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_unlimited" 2>&1; rc=$?
+[ "$rc" -eq 10 ] || fail "agy unlimited classification"
+grep -q 'agy exited rc=124 with no time limit in effect' "$TMP/out_to_agy_unlimited" || fail "agy unlimited note missing"
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=10m bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_explicit" 2>&1; rc=$?
 [ "$rc" -eq 10 ] || fail "timer defaults: explicit timeout agy path should fail empty diff with rc 10, got $rc"
