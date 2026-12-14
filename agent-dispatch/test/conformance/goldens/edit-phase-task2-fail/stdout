@@ -5,7 +5,7 @@ DISPATCH_RESULT kind=ok reason=changes
 ✓ Task 1 committed (17835a2)
 ════════ dispatching Task 2 → codex ════════
 DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=124 elapsed=<ELAPSED> limit=5s marker=absent base=17835a27a657f6a68ef042352edfe0b4fc8c564b head_after_worker=17835a27a657f6a68ef042352edfe0b4fc8c564b snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-DISPATCH=fail: TIMEOUT — agent exceeded the 5s cap (CODING_DISPATCH_TIMEOUT), rc=124, no changes produced — nothing to revert
-DISPATCH_RESULT kind=hung reason=timeout
+DISPATCH=fail: empty diff (agent changed nothing, rc=124) — nothing to revert
+DISPATCH_RESULT kind=unfinished reason=worker-exit
 ✗ Task 2 FAILED (dispatch reverted the tree). Stopping phase — Opus takes this task.
 PHASE=stopped-at:2

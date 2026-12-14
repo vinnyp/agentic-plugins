@@ -65,11 +65,23 @@ for args in '' '--only' '--only unknown' '--only edit-ok,unknown' '--only ,edit-
   if bash "$real/rerecord.sh" $args > "$work/rerecord-out" 2> "$work/rerecord-error"; then
     fail "rerecord invalid request: $args"
   fi
+  case "$args" in *unknown*) grep -Fq "invalid scenario id: 'unknown'" "$work/rerecord-error" || fail 'unknown id named' ;; esac
   grep -q usage "$work/rerecord-error" || fail 'rerecord usage diagnostic'
   assert_goldens_identical
 done
 bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail
 assert_goldens_identical
+python3 - "$real/goldens" <<'MODES'
+from pathlib import Path
+import sys
+assert not list(Path(sys.argv[1]).rglob('retry.log')), 'retry log under goldens'
+for ident in ['edit-ok', 'edit-ok-worktree', 'edit-noop', 'edit-empty-worktree',
+              'edit-build-fail', 'edit-phase-ok', 'edit-phase-worktree', 'edit-phase-task2-fail']:
+    for path in (Path(sys.argv[1]) / ident).rglob('*'):
+        if path.is_file():
+            assert path.stat().st_mode & 0o777 == 0o644, path
+            assert path.name != 'retry.log', path
+MODES
 # A stale file must disappear, while the prefix sibling must remain untouched.
 printf 'stale\n' > "$real/goldens/edit-ok/stale"
 printf 'sibling sentinel\n' > "$real/goldens/edit-ok-worktree/prefix-sentinel"

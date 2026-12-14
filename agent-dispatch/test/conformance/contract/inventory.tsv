@@ -171,7 +171,7 @@ coding-dispatch.sh	exit	143	literal exit 143	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	143	| `143` | interrupted by HUP, INT or TERM; tree disposition below |	docs/commands.md
 coding-dispatch.sh	exit	2	The refusal exits 2 before agent launch and is never deduplicated. Other	docs/commands.md
 coding-dispatch.sh	exit	2	literal exit 2	bin/coding-dispatch.sh
-coding-dispatch.sh	exit	2	| `2` | usage, environment, guard or internal error; after the worker, leaves the tree as the worker left it |	docs/commands.md
+coding-dispatch.sh	exit	2	| `2` | usage, environment, guard, worker-exec-failed or internal error; after the worker, leaves changes intact; a worktree this dispatch created is removed when empty |	docs/commands.md
 coding-dispatch.sh	exit	3	literal exit 3	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	3	| `3` | broken installation before libraries load; no result record |	docs/commands.md
 coding-dispatch.sh	exit	4	`# agent-dispatch-run-tests: partial runs exit 4`. A simple command (split on	docs/commands.md
@@ -210,14 +210,15 @@ coding-dispatch.sh	line	text	(see [Worktree isolation](worktree-isolation.md)).	
 coding-dispatch.sh	line	text	**Validation order** (all after the agent returns): non-empty change → scope gate → build gate →	docs/commands.md
 coding-dispatch.sh	line	text	A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing	docs/commands.md
 coding-dispatch.sh	line	text	A pre-worker interruption removes a fresh empty worktree and writes no evidence or log.	docs/commands.md
+coding-dispatch.sh	line	text	A run ID with evidence but no result (for example SIGKILL during the gate) has no verdict and must not be counted.	docs/commands.md
 coding-dispatch.sh	line	text	Add a --json flag to cmd/report that prints the same summary as JSON.	docs/commands.md
 coding-dispatch.sh	line	text	Allowed result pairs (phase-only reasons are reserved for the phase command):	docs/commands.md
 coding-dispatch.sh	line	text	An undetermined review pin starts its compatibility line with `DISPATCH=refused:`.	docs/commands.md
-coding-dispatch.sh	line	text	Compatibility `DISPATCH=` messages retain their text and streams; each failure	docs/commands.md
+coding-dispatch.sh	line	text	Compatibility messages keep the `DISPATCH=ok`, `DISPATCH=ok-noop` and `DISPATCH=fail:` prefixes and each path’s 1.9.7 stream. Each failure prints one line: rejection causes are folded into the disposition, removal names `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr.	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in …/cd-20260830131500-4821 (branch cd-…); remove with: git -C ~/code/myrepo worktree remove --force …; patch: …/.git/worktrees/cd-…/coding-dispatch-last-fail.patch	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8	docs/commands.md
-coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc> elapsed=<N>s limit=<Ns|none> marker=<valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>	docs/commands.md
+coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=none gated=… gate=given gate_hash=…	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=build-failed reason=gate	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=ok reason=changes	docs/commands.md
@@ -228,11 +229,13 @@ coding-dispatch.sh	line	text	Every launched worker produces exactly one stdout e
 coding-dispatch.sh	line	text	Every log line starts `v=1 run=<slug>-<pid>-<start epoch seconds> ts=<UTC YYYY-MM-DDTHH:MM:SSZ> `.	docs/commands.md
 coding-dispatch.sh	line	text	Fields appear in this order without spaces in values. In-place slugs use	docs/commands.md
 coding-dispatch.sh	line	text	For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch	docs/commands.md
-coding-dispatch.sh	line	text	If a signal arrives after the final tree action, the result is interrupted and the	docs/commands.md
+coding-dispatch.sh	line	text	If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty	docs/commands.md
+coding-dispatch.sh	line	text	If a signal arrives during or after the final tree action, the result is interrupted and the	docs/commands.md
 coding-dispatch.sh	line	text	On failure instead:	docs/commands.md
 coding-dispatch.sh	line	text	On success ONLY, write _coding-result.json in the repo root:	docs/commands.md
 coding-dispatch.sh	line	text	One dispatch with a build gate, in an isolated worktree:	docs/commands.md
 coding-dispatch.sh	line	text	One task: snapshot → delegate → validate → revert. **You** author the prompt; this owns the	docs/commands.md
+coding-dispatch.sh	line	text	Operationally, `hung timeout` means a timer is present, rc is 124/137, elapsed	docs/commands.md
 coding-dispatch.sh	line	text	Pre-worker failures append nothing. Log write failures produce a stderr note	docs/commands.md
 coding-dispatch.sh	line	text	Reasons and rows marked `(reserved)` are not yet emitted. A `build-unverified`	docs/commands.md
 coding-dispatch.sh	line	text	Refusal applies only to runner files containing the exact signature line	docs/commands.md
@@ -246,7 +249,7 @@ coding-dispatch.sh	line	text	Write the test first. Do NOT run git commit / git p
 coding-dispatch.sh	line	text	`# agent-dispatch-run-tests: partial runs exit 4`. A simple command (split on	docs/commands.md
 coding-dispatch.sh	line	text	`&&`, `||`, `;`, or `|`) must invoke that runner and contain a whole `--only`	docs/commands.md
 coding-dispatch.sh	line	text	`--keep-on-fail`. TDD commits are salvaged. Worktree changes are salvaged with a	docs/commands.md
-coding-dispatch.sh	line	text	`DISPATCH=fail: interrupted (signal) after the run reached <kind> <reason>; tree left as that outcome left it`.	docs/commands.md
+coding-dispatch.sh	line	text	`DISPATCH=fail: interrupted (signal) after the run reached <kind> <reason>; tree left as that outcome left it: <prior compatibility line without its leading DISPATCH prefix>`.	docs/commands.md
 coding-dispatch.sh	line	text	`DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.	docs/commands.md
 coding-dispatch.sh	line	text	`_coding-result.json` in the workdir on success only.	docs/commands.md
 coding-dispatch.sh	line	text	```	docs/commands.md
@@ -258,6 +261,9 @@ coding-dispatch.sh	line	text	`coding-dispatch-results.log` in the workdir's abso
 coding-dispatch.sh	line	text	`git status`/`git diff`, while the build gate executes what the agent just wrote.	docs/commands.md
 coding-dispatch.sh	line	text	`kind=error reason=internal`.	docs/commands.md
 coding-dispatch.sh	line	text	`no build gate ran` for a valid no-op. No-op required files must be tracked blobs	docs/commands.md
+coding-dispatch.sh	line	text	`noop-gate` means the gate failed on a run with no changes.	docs/commands.md
+coding-dispatch.sh	line	text	`worker-exec-failed` means rc 126/127, or 125 under a timer (the worker’s own	docs/commands.md
+coding-dispatch.sh	line	text	`{"status":"partial"}`. `worker-exit` means any other non-zero rc with no changes.	docs/commands.md
 coding-dispatch.sh	line	text	and prints where it landed.	docs/commands.md
 coding-dispatch.sh	line	text	build gate if one runs, otherwise before the compatibility and result lines:	docs/commands.md
 coding-dispatch.sh	line	text	cat > /tmp/task.md <<'EOF'	docs/commands.md
@@ -275,17 +281,20 @@ coding-dispatch.sh	line	text	is unavailable. Gated identifies HEAD when the gate
 coding-dispatch.sh	line	text	mechanics. The prompt must tell the agent not to run `git commit/push/add`, and to write	docs/commands.md
 coding-dispatch.sh	line	text	or `--changed` token (including `--only=…`). Nested paths such as	docs/commands.md
 coding-dispatch.sh	line	text	pair currently produces an internal error. Unknown pairs also become	docs/commands.md
-coding-dispatch.sh	line	text	prints one. Worker output and gate output go to stderr.	docs/commands.md
+coding-dispatch.sh	line	text	patches do not overwrite an earlier patch; the line says `nothing to revert`.	docs/commands.md
+coding-dispatch.sh	line	text	present marker that is not a regular file holding a complete object, including	docs/commands.md
+coding-dispatch.sh	line	text	rc 125 cannot be distinguished). `invalid-marker` means rc 0, no changes, and a	docs/commands.md
 coding-dispatch.sh	line	text	remove command, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path	docs/commands.md
 coding-dispatch.sh	line	text	runners receive a non-blocking, TTL-deduped `gate-target advisory` when their	docs/commands.md
+coding-dispatch.sh	line	text	seconds reach the whole-second limit (one second of slack), and no changes exist.	docs/commands.md
 coding-dispatch.sh	line	text	single compatibility line on stderr is	docs/commands.md
-coding-dispatch.sh	line	text	symlinks and everything else are invalid. Timeout values are converted to seconds	docs/commands.md
+coding-dispatch.sh	line	text	symlinks and everything else are invalid; none means not observed. Timeout values matching `^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$` are converted to seconds	docs/commands.md
 coding-dispatch.sh	line	text	synthesized marker rather than a false failure.	docs/commands.md
 coding-dispatch.sh	line	text	the gate text with newlines replaced by spaces (or none), and its result to	docs/commands.md
 coding-dispatch.sh	line	text	trigger refusal or a partial-gate advisory.	docs/commands.md
 coding-dispatch.sh	line	text	under `<git-dir>/coding-dispatch-last-fail.patch`, or left intact by	docs/commands.md
 coding-dispatch.sh	line	text	under `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch` is printed.	docs/commands.md
-coding-dispatch.sh	line	text	with fractional values rounded up; limit is none without a timer binary. The gate	docs/commands.md
+coding-dispatch.sh	line	text	with fractional values rounded up (within 1e-6 of an integer uses that integer); limit is none for zero, invalid values or without a timer binary. The gate	docs/commands.md
 coding-dispatch.sh	line	text	without changing the result. If no build gate runs, stderr reports	docs/commands.md
 coding-dispatch.sh	line	text	| Exit | Meaning |	docs/commands.md
 coding-dispatch.sh	line	text	| Flag | Effect |	docs/commands.md
@@ -302,7 +311,7 @@ coding-dispatch.sh	line	text	| `11` | worker timed out without changes |	docs/co
 coding-dispatch.sh	line	text	| `13` | scope, required-file or mutation-marker rejection |	docs/commands.md
 coding-dispatch.sh	line	text	| `143` | interrupted by HUP, INT or TERM; tree disposition below |	docs/commands.md
 coding-dispatch.sh	line	text	| `1` | build gate failed; tree disposition below |	docs/commands.md
-coding-dispatch.sh	line	text	| `2` | usage, environment, guard or internal error; after the worker, leaves the tree as the worker left it |	docs/commands.md
+coding-dispatch.sh	line	text	| `2` | usage, environment, guard, worker-exec-failed or internal error; after the worker, leaves changes intact; a worktree this dispatch created is removed when empty |	docs/commands.md
 coding-dispatch.sh	line	text	| `3` | broken installation before libraries load; no result record |	docs/commands.md
 coding-dispatch.sh	line	text	| `6` | agent unavailable (capacity/rate limit) |	docs/commands.md
 coding-dispatch.sh	line	text	| `9` | review pin active or its status could not be determined |	docs/commands.md

@@ -807,25 +807,25 @@ P_to="$TMP/timeout_parent"; new_parent "$P_to"
 export TIMEOUT_ARGS_FILE="$TMP/timeout-args"
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy" 2>&1; rc=$?
-[ "$rc" -eq 11 ] || fail "#20 agy timeout/no-op path should fail empty diff with rc 11, got $rc"
-grep -q -- '-k 30s 25m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "#20 agy default timeout should be 25m"; }
-grep -q "agy model: $AGY_MODEL_CODING_DEFAULT" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "#20 agy model note missing"; }
-grep -q "agy timed out (rc=124)" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "#20 agy timeout hint missing"; }
+[ "$rc" -eq 10 ] || fail "timer defaults: agy timeout/no-op path should fail empty diff with rc 10, got $rc"
+grep -q -- '-k 30s 25m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: agy default timeout should be 25m"; }
+grep -q "agy model: $AGY_MODEL_CODING_DEFAULT" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "timer defaults: agy model note missing"; }
+grep -q "agy timed out (rc=124)" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "timer defaults: agy timeout hint missing"; }
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=10m bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_explicit" 2>&1; rc=$?
-[ "$rc" -eq 11 ] || fail "#20 explicit timeout agy path should fail empty diff with rc 11, got $rc"
-grep -q -- '-k 30s 10m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "#20 explicit CODING_DISPATCH_TIMEOUT should override agy default"; }
+[ "$rc" -eq 10 ] || fail "timer defaults: explicit timeout agy path should fail empty diff with rc 10, got $rc"
+grep -q -- '-k 30s 10m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: explicit CODING_DISPATCH_TIMEOUT should override agy default"; }
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" codex "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_codex" 2>&1; rc=$?
-[ "$rc" -eq 11 ] || fail "#20 codex timeout/no-op path should fail empty diff with rc 11, got $rc"
-grep -q -- '-k 30s 15m codex' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "#20 codex default timeout should remain 15m"; }
-! grep -q "agy timed out" "$TMP/out_to_codex" || { cat "$TMP/out_to_codex"; fail "#20 codex run must not print agy timeout hint"; }
+[ "$rc" -eq 10 ] || fail "timer defaults: codex timeout/no-op path should fail empty diff with rc 10, got $rc"
+grep -q -- '-k 30s 15m codex' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: codex default timeout should remain 15m"; }
+! grep -q "agy timed out" "$TMP/out_to_codex" || { cat "$TMP/out_to_codex"; fail "timer defaults: codex run must not print agy timeout hint"; }
 for slow_model in gemini-pro-test gemini-argon-test; do
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" AGY_MODEL="$slow_model" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_pro" 2>&1; rc=$?
-[ "$rc" -eq 11 ] || fail "#20 Pro warning run should fail empty diff with rc 11, got $rc"
-grep -q "deep/slow agy model (Pro/Argon)" "$TMP/out_to_pro" || { cat "$TMP/out_to_pro"; fail "#20 Pro model warning missing"; }
+[ "$rc" -eq 10 ] || fail "timer defaults: Pro warning run should fail empty diff with rc 10, got $rc"
+grep -q "deep/slow agy model (Pro/Argon)" "$TMP/out_to_pro" || { cat "$TMP/out_to_pro"; fail "timer defaults: Pro model warning missing"; }
 done
-echo "test #20 agy timeout defaults, hint, and model surfacing PASS"
+echo "test timer defaults: agy timeout defaults, hint, and model surfacing PASS"
 
 # #21 (regression): the agy invocation must use BARE STDIN, in BOTH dispatch branches.
 # agy 1.1.22 rejects `exec` and a bare `-` as unexpected positionals, and `--print` takes the
@@ -1179,9 +1179,9 @@ echo "test #128a slow-gate warning suppressed when timeout explicit PASS"
 # (B3) rc=124 (the external timeout tripped) must say TIMEOUT explicitly and name the cap,
 # never a generic empty-diff fail.
 mkdir -p "$TMP/timeoutbin2"
-printf '#!/usr/bin/env bash\nif [ "${4:-}" = bash ]; then shift 3; exec "$@"; fi\nexit 124\n' > "$TMP/timeoutbin2/timeout"; chmod +x "$TMP/timeoutbin2/timeout"
+printf '#!/usr/bin/env bash\nif [ "${4:-}" = bash ]; then shift 3; exec "$@"; fi\nsleep 2\nexit 124\n' > "$TMP/timeoutbin2/timeout"; chmod +x "$TMP/timeoutbin2/timeout"
 P_rc124="$TMP/rc124_parent"; new_parent "$P_rc124"
-PATH="$TMP/timeoutbin2:$TMP/bin:$PATH" bash "$CD" codex "$P_rc124" "$TMP/prompt" "true" >"$TMP/out_rc124" 2>&1; rc=$?
+PATH="$TMP/timeoutbin2:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=1s bash "$CD" codex "$P_rc124" "$TMP/prompt" "true" >"$TMP/out_rc124" 2>&1; rc=$?
 [ "$rc" -eq 11 ] || { cat "$TMP/out_rc124"; fail "#128a rc=124 should report a worker timeout, got $rc"; }
 grep -q "TIMEOUT" "$TMP/out_rc124" || { cat "$TMP/out_rc124"; fail "#128a rc=124 fail message must say TIMEOUT explicitly"; }
 grep -qi "15m\|CODING_DISPATCH_TIMEOUT" "$TMP/out_rc124" || { cat "$TMP/out_rc124"; fail "#128a TIMEOUT message should name the cap that was hit"; }
@@ -1900,11 +1900,12 @@ STUB
   path234="$TMP/bin:$PATH"
   if [ "$case234" = f ]; then
     mkdir -p "$TMP/timeout234"
-    printf '#!/usr/bin/env bash\nif [ "${4:-}" = bash ]; then shift 3; exec "$@"; fi\nshift 3\n"$@"\nexit 124\n' > "$TMP/timeout234/timeout"
+    printf '#!/usr/bin/env bash\nif [ "${4:-}" = bash ]; then shift 3; exec "$@"; fi\nshift 3\n"$@"\nsleep 2\nexit 124\n' > "$TMP/timeout234/timeout"
     chmod +x "$TMP/timeout234/timeout"
     path234="$TMP/timeout234:$path234"
   fi
-  TMPDIR="$TMP/cap234" CASE234="$case234" PATH="$path234" bash "$CD" codex "$p234" "$TMP/prompt" true ${extra234[@]+"${extra234[@]}"} > "$TMP/out234" 2> "$TMP/err234"; rc=$?
+  timeout234=15m; [ "$case234" != f ] || timeout234=1s
+  CODING_DISPATCH_TIMEOUT="$timeout234" TMPDIR="$TMP/cap234" CASE234="$case234" PATH="$path234" bash "$CD" codex "$p234" "$TMP/prompt" true ${extra234[@]+"${extra234[@]}"} > "$TMP/out234" 2> "$TMP/err234"; rc=$?
   [ -z "$(find "$TMP/cap234" -name 'coding-dispatch-cap.*')" ] || fail "#234$case234 leaked capture dir"
   out="$(cat "$TMP/out234" "$TMP/err234")"
   case "$case234" in

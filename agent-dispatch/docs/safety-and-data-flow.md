@@ -26,8 +26,9 @@ What the `coding-dispatch.sh` net covers:
    `git status --porcelain` is non-empty, because the revert hard-resets to HEAD and would take
    your uncommitted work with it.
 2. **An external timeout owns the clock.** The bound uses `timeout`, `gtimeout`, or the bundled `perl` helper, never the
-   agent's own `--print-timeout` (agy has hung hours past its own setting). A kill is exit 124 —
-   a *blocked phase*, not a result. The run is unbounded only if none is usable, and
+   agent's own `--print-timeout` (agy has hung hours past its own setting). coding-dispatch returns 11 (`hung`) only for timer-bound rc 124/137 with elapsed
+   seconds reaching the whole-second limit (one second of slack) and no changes. Other worker exits
+   without changes are unfinished unless classified as execution errors. The run is unbounded only if none is usable, and
    the script says so. Coreutils is not required for a bound.
 3. **A failure restores the tree.** The revert is `git reset --hard <pre-dispatch-commit>` +
    `git clean -fd` — **not** `git checkout -- .`, and note there is no `-x`, so ignored files
@@ -111,6 +112,7 @@ Local artifacts, where they land, and how long they live:
 |---|---|---|
 | Codex exec probe repository, prompt and output | `${XDG_CACHE_HOME:-~/.cache}/agent-dispatch/codex-probe.*` | removed on return or INT/TERM; SIGKILL leftovers removed after a day |
 | Codex probe rollout | `~/.codex/sessions` | probably retained by codex; not removed by probe cleanup |
+| Dispatch results | `<git-common-dir>/coding-dispatch-results.log` | evidence, gate command text and result per run; grows without rotation |
 | Failure diff | `<git-dir>/coding-dispatch-last-fail.patch` | overwritten by the next failure; delete when done |
 | Failure diff (worktree removed) | `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch` | kept, keyed by slug |
 | Gate advisory marker | `<git-dir>/gate-advisory` | rewritten; TTL-based dedupe only |

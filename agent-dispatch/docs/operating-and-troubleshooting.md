@@ -21,9 +21,11 @@ After three, stop delegating it and do it yourself. A fourth attempt on a task t
 failed three times is almost always cheaper to write by hand — and the failures are usually the
 brief's fault, not the agent's.
 
-**Distinguish blocked from failed.** Exit 5, 6, 7 and 11 are *environment* conditions, not build
-failures. Do not count them toward the 3 strikes and do not retry them as builds: fix auth, wait
-for the limit to reset, or raise the timeout.
+**Distinguish blocked from failed.** dispatch-worker exits 5, 6, 7 and 124 are
+environment conditions. coding-dispatch exits 6 (`unavailable`) and 11 (`hung`)
+do not count as strikes. Fix auth, wait for capacity, or raise the timeout.
+A coding-dispatch auth failure matching no capacity pattern is exit 10
+(`unfinished worker-exit`); judge it by its stderr.
 
 **The dirty-tree rule.** Never dispatch into a shared checkout without `--worktree`. If you are
 not certain the tree is clean and will stay clean for the whole dispatch, use `--worktree`. This

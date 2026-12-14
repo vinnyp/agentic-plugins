@@ -95,7 +95,7 @@ synthesized marker rather than a false failure.
 |---|---|
 | `0` | success: changes left for review, or a valid no-op |
 | `1` | build gate failed; tree disposition below |
-| `2` | usage, environment, guard or internal error; after the worker, leaves the tree as the worker left it |
+| `2` | usage, environment, guard, worker-exec-failed or internal error; after the worker, leaves changes intact; a worktree this dispatch created is removed when empty |
 | `3` | broken installation before libraries load; no result record |
 | `6` | agent unavailable (capacity/rate limit) |
 | `9` | review pin active or its status could not be determined |
@@ -109,16 +109,17 @@ under `<git-dir>/coding-dispatch-last-fail.patch`, or left intact by
 `--keep-on-fail`. TDD commits are salvaged. Worktree changes are salvaged with a
 remove command, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path
 under `<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch` is printed.
+If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty
+patches do not overwrite an earlier patch; the line says `nothing to revert`.
 A pre-worker interruption removes a fresh empty worktree and writes no evidence or log.
-If a signal arrives after the final tree action, the result is interrupted and the
+If a signal arrives during or after the final tree action, the result is interrupted and the
 single compatibility line on stderr is
-`DISPATCH=fail: interrupted (signal) after the run reached <kind> <reason>; tree left as that outcome left it`.
+`DISPATCH=fail: interrupted (signal) after the run reached <kind> <reason>; tree left as that outcome left it: <prior compatibility line without its leading DISPATCH prefix>`.
 An undetermined review pin starts its compatibility line with `DISPATCH=refused:`.
 
 Every exit except a broken installation ends stdout with exactly one
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
-Compatibility `DISPATCH=` messages retain their text and streams; each failure
-prints one. Worker output and gate output go to stderr.
+Compatibility messages keep the `DISPATCH=ok`, `DISPATCH=ok-noop` and `DISPATCH=fail:` prefixes and each path’s 1.9.7 stream. Each failure prints one line: rejection causes are folded into the disposition, removal names `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr.
 
 Allowed result pairs (phase-only reasons are reserved for the phase command):
 
@@ -135,6 +136,14 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 | rejected | marker-committed (reserved), mutation-marker, scope, missing-file |
 | interrupted | signal |
 
+Operationally, `hung timeout` means a timer is present, rc is 124/137, elapsed
+seconds reach the whole-second limit (one second of slack), and no changes exist.
+`worker-exec-failed` means rc 126/127, or 125 under a timer (the worker’s own
+rc 125 cannot be distinguished). `invalid-marker` means rc 0, no changes, and a
+present marker that is not a regular file holding a complete object, including
+`{"status":"partial"}`. `worker-exit` means any other non-zero rc with no changes.
+`noop-gate` means the gate failed on a run with no changes.
+
 Reasons and rows marked `(reserved)` are not yet emitted. A `build-unverified`
 pair currently produces an internal error. Unknown pairs also become
 `kind=error reason=internal`.
@@ -143,15 +152,15 @@ Every launched worker produces exactly one stdout evidence record, before the
 build gate if one runs, otherwise before the compatibility and result lines:
 
 ```text
-DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc> elapsed=<N>s limit=<Ns|none> marker=<valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
+DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
 ```
 
 Fields appear in this order without spaces in values. In-place slugs use
 `cd-<YYYYmmddHHMMSS>-<pid>`. Elapsed seconds measure the worker wait. Marker state
 is read after the worker and before marker synthesis: newly tracked in HEAD is
 committed, a regular JSON object with status complete is valid, missing is absent,
-symlinks and everything else are invalid. Timeout values are converted to seconds
-with fractional values rounded up; limit is none without a timer binary. The gate
+symlinks and everything else are invalid; none means not observed. Timeout values matching `^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$` are converted to seconds
+with fractional values rounded up (within 1e-6 of an integer uses that integer); limit is none for zero, invalid values or without a timer binary. The gate
 hash covers the exact command text and falls back to a non-md5 checksum where md5
 is unavailable. Gated identifies HEAD when the gate ran. Snapshot is currently always none.
 
@@ -160,6 +169,7 @@ the gate text with newlines replaced by spaces (or none), and its result to
 `coding-dispatch-results.log` in the workdir's absolute Git common directory.
 Every log line starts `v=1 run=<slug>-<pid>-<start epoch seconds> ts=<UTC YYYY-MM-DDTHH:MM:SSZ> `.
 The run ID is minted once. The gate command text is logged, so it must not carry secrets.
+A run ID with evidence but no result (for example SIGKILL during the gate) has no verdict and must not be counted.
 Pre-worker failures append nothing. Log write failures produce a stderr note
 without changing the result. If no build gate runs, stderr reports
 `no build gate ran` for a valid no-op. No-op required files must be tracked blobs
