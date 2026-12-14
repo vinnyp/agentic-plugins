@@ -1,1 +1,1 @@
-DISPATCH=error: usage: coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] <codex|agy> <workdir> <prompt-file> [build-cmd]
+DISPATCH=error: usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] <codex|agy> <workdir> <prompt-file> [build-cmd]

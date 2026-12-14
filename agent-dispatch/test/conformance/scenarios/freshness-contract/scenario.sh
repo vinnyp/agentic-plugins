@@ -15,6 +15,7 @@ while [ $# -gt 0 ]; do
 done
 : "${wd:=$PWD}"
 printf 'agent change\n' > "$wd/agent_made_this.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 

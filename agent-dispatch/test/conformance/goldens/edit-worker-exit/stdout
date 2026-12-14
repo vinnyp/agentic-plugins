@@ -1,0 +1,3 @@
+DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=1 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH=fail: worker exited rc=1 without completing — tree reverted to 22d655def6c9; patch: <SCN_TMP>/repo/.git/coding-dispatch-last-fail.patch
+DISPATCH_RESULT kind=unfinished reason=worker-exit

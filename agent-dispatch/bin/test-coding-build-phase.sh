@@ -86,6 +86,7 @@ if [ ! -e "$NOOP_SEEN" ]; then
   printf '{"status":"complete","files_written":[],"timestamp":"2026-01-01T00:00:00Z"}\n' > "$wd/_coding-result.json"
 else
   echo change >> "$wd/agent_made_this.txt"
+  printf '{"status":"complete"}' > "$wd/_coding-result.json"
 fi
 STUB
 chmod +x "$TMP/noopbin/codex"
@@ -246,6 +247,7 @@ cat > "$TMP/uniqbin/codex" <<'STUB'
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"
 echo "change $(date +%s)$RANDOM" >> "$wd/agent_made_this.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/uniqbin/codex"
 PARENT="$TMP/parentWT"; mkdir -p "$PARENT"; git -C "$PARENT" init -q

@@ -27,6 +27,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 : "${wd:=$PWD}"
 [ -z "${CD_TEST_AGENT_MARKER:-}" ] || touch "$CD_TEST_AGENT_MARKER"
 echo "changed line" > "$wd/agent_made_this.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"; export PATH="$TMP/bin:$PATH"
 
@@ -48,7 +49,7 @@ bash "$CD" codex "$REPO" "$TMP/prompt" "false" >/dev/null 2>&1; rc=$?
 [ -f "$REPO/agent_made_this.txt" ] && fail "failing build should have reverted the agent's file"
 echo "test 1 (non-Go failing gate reverts) PASS"
 
-# 2. PASSING build-cmd on a non-Go repo keeps the work (rc 0) and writes the marker.
+# 2. A passing build on a non-Go repo keeps completed worker changes.
 git -C "$REPO" reset --hard -q HEAD; git -C "$REPO" clean -fdq
 bash "$CD" codex "$REPO" "$TMP/prompt" "true" >/dev/null 2>&1; rc=$?
 [ "$rc" -eq 0 ] || fail "passing --build-cmd should exit 0, got $rc"
@@ -117,6 +118,7 @@ printf 'invoked\n' >> "$AGENT_INVOKED_FILE"
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"
 echo "pin guard change" > "$wd/pin_guard_change.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
   chmod +x "$d/codex"
 }
@@ -203,6 +205,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 : "${wd:=$PWD}"
 env > "$CAPTURE_ENV"
 echo "env capture change $(date +%s)$RANDOM" >> "$wd/env_capture.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
   chmod +x "$d/codex"
 }
@@ -646,6 +649,7 @@ cat > "$TMP/uniqbin/codex" <<'STUB'
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"
 echo "change $(date +%s)$RANDOM" >> "$wd/agent_made_this.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/uniqbin/codex"
 P="$TMP/wtR"; new_parent "$P"; parent_head="$(git -C "$P" rev-parse HEAD)"
@@ -684,6 +688,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "allowed" > "$wd/agent_made_this.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" --allow-path "agent_made_this.txt" codex "$P_ap" "$TMP/prompt" "true" >"$TMP/out_ap" 2>/dev/null; rc=$?
@@ -700,6 +705,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "out of scope" > "$wd/sneaky.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" --allow-path "allowed_only.txt" codex "$P_deny" "$TMP/prompt" "true" 2>/dev/null; rc=$?
@@ -730,6 +736,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "fingerprint $(date +%s)$RANDOM" >> "$wd/fingerprint.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 printf 'first brief line\nbody\n' > "$TMP/prompt-fp-a"
@@ -807,7 +814,7 @@ P_to="$TMP/timeout_parent"; new_parent "$P_to"
 export TIMEOUT_ARGS_FILE="$TMP/timeout-args"
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy" 2>&1; rc=$?
-[ "$rc" -eq 10 ] || fail "timer defaults: agy timeout/no-op path should fail empty diff with rc 10, got $rc"
+[ "$rc" -eq 11 ] || fail "timer defaults: agy timeout/no-op path should report timeout with rc 11, got $rc"
 grep -q -- '-k 30s 25m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: agy default timeout should be 25m"; }
 grep -q "agy model: $AGY_MODEL_CODING_DEFAULT" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "timer defaults: agy model note missing"; }
 grep -q "agy exited rc=124 (killed or exited 124 itself) before the limit" "$TMP/out_to_agy" || { cat "$TMP/out_to_agy"; fail "timer defaults: agy timeout hint missing"; }
@@ -815,20 +822,20 @@ PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=1s bash "$CD" agy 
 [ "$rc" -eq 11 ] || fail "agy hung classification"
 grep -q 'agy timed out (rc=124)' "$TMP/out_to_agy_hung" || fail "agy hung note missing"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=0 bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_unlimited" 2>&1; rc=$?
-[ "$rc" -eq 10 ] || fail "agy unlimited classification"
+[ "$rc" -eq 11 ] || fail "agy unlimited classification"
 grep -q 'agy exited rc=124 with no time limit in effect' "$TMP/out_to_agy_unlimited" || fail "agy unlimited note missing"
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=10m bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_explicit" 2>&1; rc=$?
-[ "$rc" -eq 10 ] || fail "timer defaults: explicit timeout agy path should fail empty diff with rc 10, got $rc"
+[ "$rc" -eq 11 ] || fail "timer defaults: explicit timeout agy path should report timeout with rc 11, got $rc"
 grep -q -- '-k 30s 10m agy' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: explicit CODING_DISPATCH_TIMEOUT should override agy default"; }
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" bash "$CD" codex "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_codex" 2>&1; rc=$?
-[ "$rc" -eq 10 ] || fail "timer defaults: codex timeout/no-op path should fail empty diff with rc 10, got $rc"
+[ "$rc" -eq 11 ] || fail "timer defaults: codex timeout/no-op path should report timeout with rc 11, got $rc"
 grep -q -- '-k 30s 15m codex' "$TIMEOUT_ARGS_FILE" || { cat "$TIMEOUT_ARGS_FILE"; fail "timer defaults: codex default timeout should remain 15m"; }
 ! grep -q "agy timed out" "$TMP/out_to_codex" || { cat "$TMP/out_to_codex"; fail "timer defaults: codex run must not print agy timeout hint"; }
 for slow_model in gemini-pro-test gemini-argon-test; do
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" AGY_MODEL="$slow_model" bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_pro" 2>&1; rc=$?
-[ "$rc" -eq 10 ] || fail "timer defaults: Pro warning run should fail empty diff with rc 10, got $rc"
+[ "$rc" -eq 11 ] || fail "timer defaults: Pro warning run should report timeout with rc 11, got $rc"
 grep -q "deep/slow agy model (Pro/Argon)" "$TMP/out_to_pro" || { cat "$TMP/out_to_pro"; fail "timer defaults: Pro model warning missing"; }
 done
 echo "test timer defaults: agy timeout defaults, hint, and model surfacing PASS"
@@ -897,6 +904,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; printf '%s\n' 'x := 1 // MUT: collide' >> "$wd/tracked.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_mut" "$TMP/prompt" "true" >"$TMP/out_mut_tracked" 2>&1; rc=$?
@@ -908,6 +916,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; printf '%s\n' '# MUT: untracked sentinel' > "$wd/new_mutation.py"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_mut_u" "$TMP/prompt" "true" >"$TMP/out_mut_untracked" 2>&1; rc=$?
@@ -927,6 +936,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; printf '%s\n' 'normal permutation logic with MUTEX wording' > "$wd/permutation.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_perm" "$TMP/prompt" "true" >"$TMP/out_perm" 2>&1; rc=$?
@@ -937,6 +947,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; printf '%s\n' 'normal permutation logic with MUTEX wording' >> "$wd/tracked.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_perm_t" "$TMP/prompt" "true" >"$TMP/out_perm_t" 2>&1; rc=$?
@@ -960,6 +971,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 : "${wd:=$PWD}"
 printf '%s\n' "mutant 'new' body.sh 's/echo/true # MUT echo/'" >> "$wd/hooks/test-mutants.sh"
 printf '%s\n' "mutant 'x' body.sh 's/b/c # MUT b/'" > "$wd/hooks/test-mutants-extra.sh"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_ms" "$TMP/prompt" "true" >"$TMP/out_ms" 2>&1; rc=$?
@@ -972,6 +984,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 : "${wd:=$PWD}"
 printf '%s\n' "mutant 'new' body.sh 's/echo/true # MUT echo/'" >> "$wd/hooks/test-mutants.sh"
 printf '%s\n' 'true || : # MUT' >> "$wd/hooks/body.sh"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_ms2" "$TMP/prompt" "true" >"$TMP/out_ms2" 2>&1; rc=$?
@@ -983,6 +996,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"
 printf '%s\n' "mutant 'new' body.sh 's/echo/true # MUT echo/'" >> "$wd/hooks/test-mutants.sh"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 CODING_DISPATCH_MUT_EXEMPT="" bash "$CD" codex "$P_ms3" "$TMP/prompt" "true" >"$TMP/out_ms3" 2>&1; rc=$?
@@ -1029,6 +1043,7 @@ case "$GUARD_SCENARIO" in
     printf '# MUT b\n' > "$root/suite-beta.sh" ;;
   *) printf '# MUT new\n' >> "$root/$GUARD_NAME" ;;
 esac
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
   chmod +x "$TMP/bin/codex"
   guard_workdir="$P_guard"
@@ -1100,6 +1115,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "uncommitted change" > "$wd/agent_made_this.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" codex "$P_patchA" "$TMP/prompt" "false" >"$TMP/out_patchA" 2>&1; rc=$?
@@ -1147,6 +1163,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "keep me" > "$wd/agent_made_this.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 bash "$CD" --keep-on-fail codex "$P_keep" "$TMP/prompt" "false" >"$TMP/out_keep" 2>&1; rc=$?
@@ -1308,9 +1325,7 @@ git -C "$P_tdd" log -1 --format=%s "$after_head" | grep -q "tdd task commit" || 
 ! grep -q "stray commit" "$TMP/out_tdd_legit" || { cat "$TMP/out_tdd_legit"; fail "FINDING1 legitimate TDD commit must not be reported/treated as a stray commit"; }
 echo "test FINDING1 legitimate TDD commit with gitignored marker is not unwound PASS"
 
-# FINDING1 regression guard: a GENUINE stray self-commit (worker committed without being asked,
-# no marker at all) must still be unwound exactly as before — the marker gate must not weaken
-# the existing stray-commit protection.
+# A worker commit without a marker is unfinished, and its commit stays on the branch.
 P_stray="$TMP/stray_commit_parent"; new_parent "$P_stray"
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
@@ -1323,12 +1338,12 @@ STUB
 chmod +x "$TMP/bin/codex"
 before_head="$(git -C "$P_stray" rev-parse HEAD)"
 bash "$CD" codex "$P_stray" "$TMP/prompt" "true" >"$TMP/out_stray" 2>&1; rc=$?
-[ "$rc" -eq 0 ] || { cat "$TMP/out_stray"; fail "FINDING1-regression stray commit (no marker) should still complete via synthesized marker, got rc=$rc"; }
-[ "$(git -C "$P_stray" rev-parse HEAD)" = "$before_head" ] || fail "FINDING1-regression a genuine stray self-commit (no marker) must still be unwound (soft-reset) onto BASE"
-grep -q "stray commit" "$TMP/out_stray" || { cat "$TMP/out_stray"; fail "FINDING1-regression genuine stray commit should still be reported as such"; }
-[ -f "$P_stray/stray.txt" ] || fail "FINDING1-regression the stray content should survive as an uncommitted change after unwinding"
+[ "$rc" -eq 10 ] || { cat "$TMP/out_stray"; fail "worker commit without a marker must be unfinished, got rc=$rc"; }
+[ "$(git -C "$P_stray" rev-parse HEAD)" != "$before_head" ] || fail "worker commit without a marker must remain past BASE"
+grep -q "no completion marker" "$TMP/out_stray" || { cat "$TMP/out_stray"; fail "missing marker must be reported"; }
+[ -f "$P_stray/stray.txt" ] || fail "worker content must survive in its commit"
 git -C "$P_stray" reset --hard -q HEAD >/dev/null 2>&1; git -C "$P_stray" clean -fdq >/dev/null 2>&1   # test cleanup only
-echo "test FINDING1-regression genuine stray commit (no marker) still unwound PASS"
+echo "test worker commit without a marker preserved PASS"
 
 # ============================ FINDING 3 + 4: --worktree report_fail patch survives
 # CODING_DISPATCH_RM_ON_FAIL, in both settings ============================
@@ -1337,6 +1352,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "wt fail change" > "$wd/wt_fail.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 CODING_DISPATCH_WORKTREE="slugFailRM0" bash "$CD" --worktree codex "$P_wtfail0" "$TMP/prompt" "false" >"$TMP/out_wtfail_rm0" 2>&1; rc=$?
@@ -1416,6 +1432,7 @@ wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }
 : "${wd:=$PWD}"
 [ -z "${CD_TEST_AGENT_MARKER:-}" ] || touch "$CD_TEST_AGENT_MARKER"
 echo "changed line" > "$wd/agent_made_this.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 
@@ -1627,7 +1644,12 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$repo/scripts/test.sh"
 git -C "$repo" add .
 git -C "$repo" commit -qm fixture
 export CD_TEST_AGENT_MARKER="$repo/agent-marker"
-printf '#!/usr/bin/env bash\n[ -z "${CD_TEST_AGENT_MARKER:-}" ] || touch "$CD_TEST_AGENT_MARKER"\necho changed >> agent_made_this.txt\n' > "$TMP/wave5-tools/codex"
+cat > "$TMP/wave5-tools/codex" <<'STUB'
+#!/usr/bin/env bash
+[ -z "${CD_TEST_AGENT_MARKER:-}" ] || touch "$CD_TEST_AGENT_MARKER"
+echo changed >> agent_made_this.txt
+printf '{"status":"complete"}' > _coding-result.json
+STUB
 chmod +x "$TMP/wave5-tools/codex"
 for cmd in 'bash bin/run-tests.sh --only x' 'bash bin/run-tests.sh --changed' 'bash plugin/bin/run-tests.sh --only x' 'bash bin/run-tests.sh "--only" x' "bash bin/run-tests.sh '--changed'"; do
  rc=0
@@ -1763,6 +1785,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "out of scope" > "$wd/not_allowed.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 BUILD_RAN="$TMP/gate_order.build_ran"; rm -f "$BUILD_RAN"
@@ -1778,6 +1801,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"; echo "in scope" > "$wd/allowed_only.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 BUILD_RAN2="$TMP/gate_order2.build_ran"; rm -f "$BUILD_RAN2"
@@ -1855,6 +1879,7 @@ cat > "$TMP/bin/codex" <<'STUB'
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 : "${wd:=$PWD}"
 printf 'changed line\n' > "$wd/agent_made_this.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
 chmod +x "$TMP/bin/codex"
 P_187_head="$TMP/head_gate_parent"; new_parent "$P_187_head"
@@ -1928,6 +1953,7 @@ STUB
     h|b) [ "$rc" -eq 10 ] && grep -qF 'empty diff (agent changed nothing, rc=1)' "$TMP/out234" || fail "#234$case234 negative: $out" ;;
     c) [ "$rc" -eq 6 ] || fail "#234c expected 6, got $rc"
       grep -qF 'rc=0, no work attempted: Too many requests. Please try again later. — nothing to revert' "$TMP/out234" || fail "#234c first trimmed diagnostic: $out" ;;
+
     d)
       grep -qx OUT-LINE "$TMP/err234" && ! grep -q ERR-LINE "$TMP/out234" && grep -qx ERR-LINE "$TMP/err234" && ! grep -q OUT-LINE "$TMP/out234" || fail '#234d streams crossed' ;;
     e) [ "$rc" -eq 0 ] && grep -q 'DISPATCH=ok' "$TMP/out234" || fail "#234e changes must win: $out" ;;

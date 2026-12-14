@@ -186,3 +186,14 @@ the source repo's worktree command and left alone if that fails.
 keep-on-fail, TDD and RM_ON_FAIL. Both mean capture succeeded with an empty diff.
 
 Salvage and RM_ON_FAIL patches live under `<common git dir>/coding-dispatch-fail-patches/` and survive worktree removal.
+
+### Completion failures
+
+- `error marker-tracked`: untrack `_coding-result.json` with `git rm --cached _coding-result.json` and add it to `.gitignore` before retrying.
+- `rejected marker-committed`: remove the marker from the worker commit and ignore it. Dispatch preserves the commit, marker and index.
+- `unfinished no-marker`: the worker did not report success. A passing build cannot supply its completion marker.
+- `unfinished invalid-marker`: the marker must be a regular file containing a JSON object with status `complete`; directories and symlinks are invalid.
+- `unfinished worker-exit`: the worker exited non-zero. Even a valid marker cannot turn this into success. Inspect `rc=` in the evidence line.
+
+The injected completion block is last in the brief. In-place workers commit before writing
+the marker; worktree workers leave changes uncommitted. The marker is always written last.

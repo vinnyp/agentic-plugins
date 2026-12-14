@@ -64,14 +64,14 @@ and check macOS quarantine/Gatekeeper on the codex cask binaries.
 ## `coding-dispatch.sh`
 
 ```
-coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] [--keep-on-fail]
+coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]
                    [--no-venv] [--allow-path <glob>]... [--require-file <path>]...
                    <codex|agy> <workdir> <prompt-file> [build-cmd]
 ```
 
 One task: snapshot → delegate → validate → revert. **You** author the prompt; this owns the
-mechanics. The prompt must tell the agent not to run `git commit/push/add`, and to write
-`_coding-result.json` in the workdir on success only.
+mechanics. Dispatch appends a completion block last in every prompt that tells the worker when and
+how to write `_coding-result.json`, and whether to commit; your prompt need not repeat it.
 
 | Flag | Effect |
 |---|---|
@@ -84,24 +84,33 @@ mechanics. The prompt must tell the agent not to run `git commit/push/add`, and 
 | `--require-file <path>` | repeatable. Fail if the named file was not delivered. |
 | `build-cmd` | the gate. If given it always runs. With none, falls back to `go build ./... && go vet ./...` only when `go.mod` is present. |
 
-**Validation order** (all after the agent returns): non-empty change → scope gate → build gate →
-completion marker. The scope gate runs **before** the build gate on purpose: it is pure
-`git status`/`git diff`, while the build gate executes what the agent just wrote.
+**Validation order:** worker exit code → completion marker → mutation-marker guard →
+scope → required files → build gate. A clean tree with HEAD past the base has changes.
 
-The marker is belt-and-braces, not required — a non-empty change that passes the gates gets a
-synthesized marker rather than a false failure.
+The worker must write `_coding-result.json` containing `{"status":"complete"}` as its
+very last step, after committing in place or leaving changes uncommitted in worktree mode.
+Dispatch never synthesizes it. Dispatch removes the marker before launch and reads it once
+when the worker exits. A marker tracked at the base is an error (`marker-tracked`);
+a marker committed by the worker is rejected (`marker-committed`) and left intact.
+Other markers are removed and unstaged before policy checks or gates. A gate cannot
+rescue a missing marker. Changed paths in `files=` come from Git, never the marker.
+
+| Option | Meaning |
+|---|---|
+| `--in-place` | Explicit default mode; conflicts with `--worktree` and non-empty `CODING_DISPATCH_WORKTREE`. |
+| `--commit-subject <text>` | Single line of at most 200 characters, quoted into the final completion instruction. In-place only. |
 
 | Exit | Meaning |
 |---|---|
-| `0` | success: changes left for review, or a valid no-op |
+| `0` | success: worker committed in place, changes left for review, or a valid no-op |
 | `1` | build gate failed; tree disposition below |
-| `2` | usage, environment, guard, worker-exec-failed or internal error; after the worker, leaves changes intact; empty-run cleanup removes a fresh empty worktree; `die` between worktree add and worker launch removes nothing, as does post-worker `die internal` |
+| `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created clean worktree; empty-run cleanup removes a fresh empty worktree; post-worker `die internal` leaves changes intact |
 | `3` | broken installation before libraries load; no result record |
 | `6` | agent unavailable (capacity/rate limit) |
 | `9` | review pin active or its status could not be determined |
-| `10` | worker unfinished: empty diff without a valid completion marker |
-| `11` | worker timed out without changes |
-| `13` | scope, required-file or mutation-marker rejection |
+| `10` | worker unfinished: non-zero exit or missing/invalid marker |
+| `11` | worker timed out, with or without changes |
+| `13` | marker, scope, required-file or mutation-marker rejection |
 | `143` | interrupted by HUP, INT or TERM; tree disposition below |
 
 For exits 1, 13 and post-worker 143, in-place changes are reverted with a patch
@@ -135,21 +144,24 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 |---|---|
 | ok | changes, noop |
 | build-failed | gate, noop-gate |
-| error | usage, environment, stale-base, partial-gate, marker-tracked (reserved), worktree-dirty, worktree-failed, branch-exists, snapshot-stranded (reserved), needs-setup (reserved), setup-failed (reserved), worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
+| error | usage, environment, stale-base, partial-gate, marker-tracked, worktree-dirty, worktree-failed, branch-exists, snapshot-stranded (reserved), needs-setup (reserved), setup-failed (reserved), worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
 | unavailable | capacity |
 | refused | review-pin, review-pin-unknown |
 | unfinished | worker-exit, no-marker, invalid-marker |
 | hung | timeout |
 | build-unverified (reserved) | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
-| rejected | marker-committed (reserved), mutation-marker, scope, missing-file |
+| rejected | marker-committed, mutation-marker, scope, missing-file |
 | interrupted | signal |
 
-Operationally, `hung timeout` means a timer is present, rc is 124/137, elapsed
-seconds reach the whole-second limit (one second of slack), and no changes exist.
-`worker-exec-failed` means rc 126/127, or 125 under a timer (the worker’s own
-rc 125 cannot be distinguished). `invalid-marker` means rc 0, no changes, and a
-present marker that is not a regular file holding a complete object, including
-`{"status":"partial"}`. `worker-exit` means any other non-zero rc with no changes.
+Operationally, `hung timeout` means a timer is present and rc is 124, or rc is 137
+with elapsed seconds reaching the limit (one second of slack). An early 137 is
+`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.
+`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits
+are `unfinished worker-exit`. A capacity message with no changes is `unavailable`
+whatever the exit code, unless the run is a valid no-op.
+Exit zero requires a regular JSON object marker with status `complete`:
+missing is `no-marker`, directories, symlinks and malformed objects are `invalid-marker`.
+These outcomes apply with or without changes. Worker commits are always preserved.
 `noop-gate` means the gate failed on a run with no changes.
 
 Reasons and rows marked `(reserved)` are not yet emitted. A `build-unverified`
@@ -165,13 +177,13 @@ DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<work
 
 Fields appear in this order without spaces in values. In-place slugs use
 `cd-<YYYYmmddHHMMSS>-<pid>`. Elapsed seconds measure the worker wait. Marker state
-is read after the worker and before marker synthesis: newly tracked in HEAD is
+is read once after the worker: newly tracked in HEAD is
 committed, a regular JSON object with status complete is valid, missing is absent,
 symlinks and everything else are invalid; none means not observed. Timeout values matching `^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$` are converted to seconds
 with fractional values rounded up (within 1e-6 of an integer uses that integer); positive values always have a minimum limit of 1s; limit is none for zero or without a timer binary.
 Invalid values fail with usage exit 2 before launch. The gate
 hash covers the exact command text and falls back to a non-md5 checksum where md5
-is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate started. `gated=none` means the gate never started: no gate command, an empty run without a valid marker, timeout/capacity/exec-failed empty runs, or mutation-marker and scope rejections. Gated no-ops (`ok noop`, `build-failed noop-gate`) and gated `rejected missing-file` runs carry the gated SHA. Snapshot is currently always none.
+is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate started. `gated=none` means the gate never started: no gate command, an empty run without a valid marker, timeout/capacity/exec-failed empty runs, or mutation-marker and scope rejections. Gated no-ops (`ok noop`, `build-failed noop-gate`) carry the gated SHA; required-file rejection precedes the gate. Snapshot is currently always none.
 
 A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing
 the gate text with newlines replaced by spaces (or none), and its result to
@@ -211,9 +223,7 @@ coding-preflight.sh codex          # once per session, when you opt into a runti
 
 cat > /tmp/task.md <<'EOF'
 Add a --json flag to cmd/report that prints the same summary as JSON.
-Write the test first. Do NOT run git commit / git push / git add.
-On success ONLY, write _coding-result.json in the repo root:
-  {"status":"complete","files_written":["..."],"timestamp":"<ISO8601Z>"}
+Write the test first.
 EOF
 
 coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
@@ -221,7 +231,7 @@ coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
 
 ```
 DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8
-▶ brief fingerprint: 9f1c4b2ae0d1 (243B); first line: Add a --json flag to cmd/report…
+▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…
 ▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…
 DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=none gated=… gate=given gate_hash=…
 DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go

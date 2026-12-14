@@ -3,7 +3,9 @@
 # for ONE coding task. The PROMPT (real code + constraints + marker instruction) is
 # authored by the caller (Opus); this script owns only the mechanics + safety net.
 #
-# Usage: coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] <codex|agy> <workdir> <prompt-file> [build-cmd]
+# Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] <codex|agy> <workdir> <prompt-file> [build-cmd]
+#   --in-place: explicit default mode; conflicts with --worktree and CODING_DISPATCH_WORKTREE.
+#   --commit-subject <text>: in-place completion instruction; single line, at most 200 characters.
 #   --worktree: run the whole cycle inside an isolated git worktree placed OUTSIDE the
 #     parent checkout (<repo>/../.worktrees/<slug>), so the hard-revert can NEVER touch a
 #     concurrent session's uncommitted work in the shared checkout. The parent need NOT be
@@ -39,13 +41,12 @@
 #   env AGY_MODEL                  overrides agy model for agy dispatches (default in bin/lib/agy-models.sh)
 #   env DISPATCH_NO_VENV           1 = same as --no-venv (see above; #180)
 #
-# The prompt MUST instruct the agent to:
-#   - NOT run git commit / git push / git add
-#   - on success ONLY, write _coding-result.json in the workdir:
-#       {"status":"complete","files_written":[...],"timestamp":"<ISO8601Z>"}
+# The prompt MUST instruct the agent to complete the task successfully. The final
+# injected completion block requires a worker-written marker as its last step,
+# after committing in place, or leaving changes uncommitted in worktree mode.
 #
-# Exit 0   = success: changes left in the tree (or worktree) for the caller to review + commit.
-#            (also covers a legitimate no-op — DISPATCH=ok-noop — see below.)
+# Exit 0   = success: worker completed with a valid marker and passing policy/gates.
+#            Also covers a legitimate no-op — DISPATCH=ok-noop — see below.
 # Exit 1   = build gate failure: non-worktree → tree hard-reset to pre-dispatch HEAD (unless
 #            patch capture/write failed or --keep-on-fail leaves the tree intact); worktree →
 #            diff SALVAGED in the worktree, OR — with CODING_DISPATCH_RM_ON_FAIL=1 — the worktree
@@ -59,16 +60,15 @@
 # revert FAILED means the tree may be partly reverted and the saved patch is needed.
 # gate=given names the command source; gated=none means the gate never ran.
 # Final signal demotion appends reached=<kind>/<reason> to the logged result only.
-# Exit 2   = usage / environment error; post-worker errors leave the worker tree intact.
+# Exit 2   = usage / environment error; worker execution failures use report_fail.
 # Exit 6   = agent unavailable (capacity/rate limit), no work attempted.
 # Exit 9   = review pin active or undetermined.
-# Exit 10  = unfinished worker with no changes.
-# Exit 11  = worker timeout with no changes.
-# Exit 13  = scope, required-file or mutation-marker rejection; same tree disposition as 1.
+# Exit 10  = unfinished worker (with or without changes).
+# Exit 11  = worker timeout (with or without changes).
+# Exit 13  = marker, scope, required-file or mutation-marker rejection; tree disposition as 1.
 #
-# DISPATCH=ok-noop (exit 0): a RESUME dispatch found the prior work already complete — rc=0,
-# empty diff, but a present + parseable _coding-result.json marker. Distinct from
-# DISPATCH=fail: empty diff, which still fires for a genuine no-marker no-op/failure (#128b).
+# DISPATCH=ok-noop (exit 0): rc=0, no changes, and a valid worker completion
+# marker, after policy checks and the noop build gate pass.
 # Exit 143 = interrupted by HUP/INT/TERM. Stop the worker before reverting in-place
 #            changes or salvaging worktree/TDD changes; remove a fresh empty worktree.
 #            Foreground build gates defer trapped signals until the gate returns.
@@ -391,6 +391,10 @@ matches_allowlist() {
 }
 
 WORKTREE=0
+IN_PLACE=0
+COMMIT_SUBJECT=""
+COMMIT_SUBJECT_SET=0
+_marker_handled=0
 KEEP_ON_FAIL=0
 BASE_REF=""
 ALLOW_STALE_BASE=0
@@ -401,6 +405,14 @@ _args=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --worktree) WORKTREE=1; shift ;;
+    --in-place) IN_PLACE=1; shift ;;
+    --commit-subject)
+      [ $# -ge 2 ] || die usage "--commit-subject requires text"
+      COMMIT_SUBJECT=$2; COMMIT_SUBJECT_SET=1
+      case "$COMMIT_SUBJECT" in *$'\n'*|*$'\r'*) die usage "--commit-subject must be a single line" ;; esac
+      [ "${#COMMIT_SUBJECT}" -le 200 ] || die usage "--commit-subject exceeds 200 characters"
+      shift 2 ;;
+
     --base) [ $# -ge 2 ] || die usage "--base requires a ref argument"; BASE_REF="$2"; shift 2 ;;
     --allow-stale-base) ALLOW_STALE_BASE=1; shift ;;
     --keep-on-fail) KEEP_ON_FAIL=1; shift ;;
@@ -410,6 +422,8 @@ while [ $# -gt 0 ]; do
     *) _args+=("$1"); shift ;;
   esac
 done
+[ "$IN_PLACE" -eq 0 ] || { [ "$WORKTREE" -eq 0 ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; } || die usage "--in-place conflicts with --worktree or CODING_DISPATCH_WORKTREE"
+[ "$COMMIT_SUBJECT_SET" -eq 0 ] || [ "$WORKTREE" -eq 0 ] || die usage "--commit-subject requires in-place mode"
 set -- ${_args[@]+"${_args[@]}"}
 
 agent="${1:-}"; workdir="${2:-}"; prompt_file="${3:-}"
@@ -418,7 +432,7 @@ TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 [[ "$TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_TIMEOUT: $TIMEOUT"
 
 command -v jq >/dev/null 2>&1 || die environment "jq is required"
-[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] <codex|agy> <workdir> <prompt-file> [build-cmd]"
+[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] <codex|agy> <workdir> <prompt-file> [build-cmd]"
 case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|agy)";; esac
 [ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
 [ "$WORKTREE" -eq 1 ] || [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--allow-stale-base requires --worktree"
@@ -701,6 +715,12 @@ else
   fi
   BASE="$(git rev-parse HEAD)"
 fi
+if git cat-file -e "$BASE:./_coding-result.json" 2>/dev/null; then
+  if [ "$WORKTREE" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ]; then
+    cd "$PARENT_ROOT" && { remove_empty_worktree || true; }
+  fi
+  die marker-tracked "the completion marker _coding-result.json is tracked in the repository — untrack it (git rm --cached _coding-result.json) and add it to .gitignore"
+fi
 rm -f _coding-result.json
 
 # The preamble was read and validated during argument checking, above. Only the
@@ -733,6 +753,15 @@ _injected_prompt="$(mktemp -t coding-dispatch-brief.XXXXXX)"
     echo ""
   fi
   cat "$prompt_file"
+  printf '\n## Completion (REQUIRED — this overrides any earlier instruction about committing or the completion marker)\n'
+  printf 'Write the completion marker only if the task succeeded, and as the very last step: create %s/_coding-result.json containing exactly {"status":"complete"}. If the task did not succeed, do not write it.\n' "$(pwd -P)"
+  if [ "$WORKTREE" -eq 1 ]; then
+    echo 'Leave your changes uncommitted: do not run git commit.'
+  else
+    _subject=""
+    [ "$COMMIT_SUBJECT_SET" -eq 0 ] || _subject=" with the commit subject: $COMMIT_SUBJECT"
+    printf 'Commit your work before writing the marker%s. Never stage or commit the marker itself.\n' "$_subject"
+  fi
 } > "$_injected_prompt"
 _effective_prompt="$_injected_prompt"
 trap _dispatch_exit EXIT
@@ -828,7 +857,9 @@ report_fail() {
   # The scratch completion marker is a dispatch artifact, not the agent's deliverable: remove it
   # before the snapshot so it never reaches the patch, and never survives into a salvaged tree
   # for a caller's `git add -A` to commit.
-  rm -f _coding-result.json
+  if [ "${_marker_handled:-0}" -ne 1 ] && ! git cat-file -e HEAD:./_coding-result.json 2>/dev/null; then
+    rm -rf _coding-result.json
+  fi
   _fail_git_dir="$(git rev-parse --absolute-git-dir 2>/dev/null)"
   [ -n "$_fail_git_dir" ] || _fail_git_dir="$PWD/.git"
   local capture_ok=1 capture_step="" capture_error="" saved_patch="$_failure_patch_path"
@@ -972,6 +1003,10 @@ run_final_gates() {
     note "no build gate ran"
   fi
 
+}
+
+check_required_files() {
+  local mode="$1"
   # FM4: a no-op must already contain each required file as a tracked blob.
   if [ "$mode" = noop ]; then
     for _req in ${require_files[@]+"${require_files[@]}"}; do
@@ -987,11 +1022,7 @@ run_final_gates() {
 
   # FM4: partial-delivery check — verify all required files were delivered
   if [ ${#require_files[@]} -gt 0 ]; then
-    _fm4_committed=$(git -c diff.relative=false diff --name-only "$BASE"..HEAD 2>/dev/null || true)
-    _fm4_added_intermediate=$(git log --diff-filter=A --format= --name-only "$BASE"..HEAD 2>/dev/null || true)
-    # split on tab first to handle rename records (type 2): "newPath\toldPath" → emit only newPath
-    _fm4_status=$(git status --porcelain=v2 2>/dev/null | awk '/^[12?] / {split($NF,a,"\t"); print a[1]}' || true)
-    _fm4_changed=$(printf '%s\n%s\n%s\n' "$_fm4_committed" "$_fm4_added_intermediate" "$_fm4_status" | sed '/^$/d' | sort -u)
+    _fm4_changed=$( { git -c diff.relative=false diff --name-only "$BASE" -- :/; git ls-files --others --exclude-standard --full-name -- :/; } | sed '/^$/d' | sort -u)
     for _req in "${require_files[@]}"; do
       if ! grep -xF "$_req" <<< "$_fm4_changed" >/dev/null; then
         printf -v _compat 'DISPATCH=fail: FM4: required file %q not delivered (not in diff since %s)\n' "$_req" "${BASE:0:12}"
@@ -1160,98 +1191,58 @@ fi
 
 observe_worker
 
-# Validation order (authoritative gates first; marker is belt-and-suspenders, NOT required):
-#   1. non-empty change: either uncommitted diff OR HEAD advanced past BASE (TDD commits)
-#   2. scope: every changed path matches --allow-path (pure git inspection, no execution)
-#   3. build/vet pass (a broken build is a failure regardless of marker)
-#   4. marker: if present+complete, great; if 1-3 passed, SYNTHESIZE it ourselves.
-# (Regression guard: the marker-first order once hard-reverted a build that actually passed.)
-# (Regression guard: a clean tree + HEAD != BASE is a TDD-commit success, not a no-op.)
-
-# 1. A no-op is a failure (whether or not a marker was written).
-# A clean working tree is NOT a failure when the worker committed its own work (TDD
-# per-task commits advance HEAD past BASE). Distinguish two cases:
-#   • clean tree + HEAD == BASE  → true no-op → fail
-#   • clean tree + HEAD != BASE  → worker committed per-task (TDD) → continue to build gate
-if [ -z "$(git status --porcelain)" ]; then
-  current_head="$(git rev-parse HEAD)"
-  if [ "$current_head" = "$BASE" ]; then
-    # #128b: rc=0 + empty diff + a present, PARSEABLE completion marker is a legitimate no-op —
-    # a RESUME dispatch found the prior work already done — not a failure. _coding-result.json
-    # is gitignored in every real caller repo, so `git status --porcelain` above never saw it;
-    # marker_status was already parsed (above, before this block) directly off the file, so this
-    # check is independent of git's view of the tree. Keep it narrow: only rc=0 qualifies, so a
-    # timed-out/crashed agent that happens to leave a stale marker never masquerades as ok-noop.
-    if [ "$agent_rc" -eq 0 ] && [ -f _coding-result.json ] && [ "$_marker_state" = valid ]; then
-      run_final_gates noop
-      rm -f _coding-result.json
-      if [ "$WORKTREE" -eq 1 ]; then
-        trap '_sig_pending=1' HUP INT TERM
-        _worktree_cleanup="worktree left at $WT_DIR"
-        if [ "$CREATED_HERE" -eq 1 ]; then
-          cd "$PARENT_ROOT" && { remove_empty_worktree || true; }
-        fi
-        _compat_stream=out; printf -v _compat 'DISPATCH=ok-noop base_sha=%s: %s found prior work already complete (no changes needed) — %s\n' "${WORKTREE_BASE_SHORT:-unknown}" "$agent" "$_worktree_cleanup"
-        finish ok noop
-      fi
-      trap '_sig_pending=1' HUP INT TERM
-      _compat_stream=out; printf -v _compat 'DISPATCH=ok-noop: %s found prior work already complete (no changes needed)\n' "$agent"
-      finish ok noop
-    fi
-    # True no-op: no uncommitted changes, HEAD has not moved, and no valid completion marker.
-    rm -f _coding-result.json
-    _empty_kind=unfinished
-    _empty_result_reason=worker-exit
-    if [ "$agent_rc" -eq 0 ]; then
-      if [ "$_marker_state" = invalid ]; then _empty_result_reason=invalid-marker; else _empty_result_reason=no-marker; fi
-    fi
-    _empty_reason="empty diff (agent changed nothing, rc=$agent_rc)"
-    if [ "$_limit" != none ] && [ $((_elapsed + 1)) -ge "${_limit%s}" ] && { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
-      _empty_kind=hung _empty_result_reason=timeout
-      _empty_reason="TIMEOUT — agent exceeded the $TIMEOUT cap (CODING_DISPATCH_TIMEOUT), rc=$agent_rc, no changes produced"
-    fi
-    if { [ -n "$TIMEOUT_BIN" ] && [ "$agent_rc" -eq 125 ]; } || [ "$agent_rc" -eq 126 ] || [ "$agent_rc" -eq 127 ]; then
-      _empty_kind=error _empty_result_reason=worker-exec-failed
-      _empty_reason="worker could not be executed (rc=$agent_rc)"
-    fi
-    if [ "$_empty_kind" = unfinished ] && [ "$agent_rc" -ne 124 ] && [ "$agent_rc" -ne 137 ] && _unavail_line="$(agent_unavailable_match "$_cap_dir/out.log" "$_cap_dir/err.log")"; then
-      _empty_reason="agent unavailable (capacity/rate limit) — rc=$agent_rc, no work attempted: $_unavail_line"
-      _empty_kind=unavailable _empty_result_reason=capacity
-    fi
-    if [ "$WORKTREE" -eq 1 ]; then
-      trap '_sig_pending=1' HUP INT TERM
-      _worktree_cleanup="worktree left at $WT_DIR"
-      if [ "$CREATED_HERE" -eq 1 ]; then
-        cd "$PARENT_ROOT" && { remove_empty_worktree || true; }
-      fi
-      _compat_stream=out; printf -v _compat 'DISPATCH=fail: %s — %s\n' "$_empty_reason" "$_worktree_cleanup"
-      finish "$_empty_kind" "$_empty_result_reason"
-    fi
-    trap '_sig_pending=1' HUP INT TERM
-    _compat_stream=out; printf -v _compat 'DISPATCH=fail: %s — nothing to revert\n' "$_empty_reason"
-    finish "$_empty_kind" "$_empty_result_reason"
+# Observe once, then remove only uncommitted marker artifacts before inspecting changes.
+if [ "$_marker_state" != committed ]; then
+  rm -rf _coding-result.json
+  git rm --cached -q --ignore-unmatch -- ./_coding-result.json
+fi
+_marker_handled=1
+_has_changes=0
+if [ "$(git rev-parse HEAD)" != "$BASE" ] || [ -n "$(git status --porcelain --untracked-files=all -- :/)" ]; then
+  _has_changes=1
+fi
+_kind=unfinished _reason=worker-exit
+_label="worker exited rc=$agent_rc without completing"
+_empty_reason="empty diff (agent changed nothing, rc=$agent_rc)"
+if [ -n "$TIMEOUT_BIN" ] && { [ "$agent_rc" -eq 124 ] || { [ "$agent_rc" -eq 137 ] && [ "$_limit" != none ] && [ $((_elapsed + 1)) -ge "${_limit%s}" ]; }; }; then
+  _kind=hung _reason=timeout
+  _label="TIMEOUT — agent exceeded the $TIMEOUT cap (CODING_DISPATCH_TIMEOUT), rc=$agent_rc"
+  _empty_reason="$_label, no changes produced"
+elif { [ -n "$TIMEOUT_BIN" ] && [ "$agent_rc" -eq 125 ]; } || [ "$agent_rc" -eq 126 ] || [ "$agent_rc" -eq 127 ]; then
+  _kind=error _reason=worker-exec-failed
+  _label="worker could not be executed (rc=$agent_rc)"
+  _empty_reason=$_label
+elif [ "$agent_rc" -ne 0 ]; then
+  :
+else
+  case "$_marker_state" in
+    committed) _kind=rejected _reason=marker-committed
+      _label="completion marker committed by the worker — remove it from the commit and add _coding-result.json to .gitignore" ;;
+    absent) _reason=no-marker; _label="no completion marker (the worker did not report success)" ;;
+    invalid) _reason=invalid-marker; _label="invalid completion marker" ;;
+    valid) _kind=ok ;;
+  esac
+fi
+# A capacity signature with no substantive work is unavailable, whatever the exit code:
+# no changes, and not a valid no-op (a valid marker with exit 0).
+if [ "$_kind" = unfinished ] && [ "$_has_changes" -eq 0 ] && { [ -z "$TIMEOUT_BIN" ] || [ "$agent_rc" -ne 137 ]; } && _unavail_line="$(agent_unavailable_match "$_cap_dir/out.log" "$_cap_dir/err.log")"; then
+  _kind=unavailable _reason=capacity
+  _empty_reason="agent unavailable (capacity/rate limit) — rc=$agent_rc, no work attempted: $_unavail_line"
+fi
+if [ "$_kind" != ok ]; then
+  if [ "$_has_changes" -eq 1 ]; then
+    report_fail "$_label"
   else
-    # Clean tree AND HEAD moved off BASE: either a genuine stray self-commit, OR legitimate
-    # TDD work. These are NOT distinguishable by git status alone: _coding-result.json is
-    # gitignored in every real caller repo (#128b), so a worker that commits per task AND
-    # leaves the marker ALSO produces a byte-clean `git status` here — the marker file's
-    # presence is invisible to git, not absent. (An earlier version of this comment claimed
-    # TDD mode always leaves the tree dirty; that was false and contradicted #128b in this
-    # same file.) So consult the completion marker (already observed above,
-    # independently of git's view of the tree): present + parseable + complete ⇒ legitimate
-    # TDD, leave the commit(s) intact. Only unwind when no valid marker backs the commit(s) —
-    # that is the real stray-commit case.
-    marker_committed_since_base="$(git diff --name-only "$BASE".."$current_head" -- _coding-result.json)"
-    if [ "$_marker_state" = valid ] && [ -z "$marker_committed_since_base" ]; then
-      note "ℹ clean tree + HEAD moved off BASE, backed by a valid completion marker — legitimate TDD commit(s), not unwinding (#118/#128b)"
-    else
-      commit_count="$(git rev-list "$BASE".."$current_head" --count)"
-      note "⚠ worker self-committed $commit_count commit(s) without leaving working-tree changes and an independently valid marker — stray commit — unwinding via git reset --soft ${BASE:0:12}"
-      git reset --soft "$BASE" >&2
-      git reset HEAD -- . >&2 2>/dev/null || true
-      note "↩ stray commit(s) unwound; $commit_count commit(s) collapsed to uncommitted changes for caller review"
+    trap '_sig_pending=1' HUP INT TERM
+    _worktree_cleanup="nothing to revert"
+    if [ "$WORKTREE" -eq 1 ]; then
+      _worktree_cleanup="worktree left at $WT_DIR"
+      if [ "$CREATED_HERE" -eq 1 ]; then cd "$PARENT_ROOT" && { remove_empty_worktree || true; }; fi
     fi
+    _compat_stream=out
+    _compat="DISPATCH=fail: $_empty_reason — $_worktree_cleanup"
   fi
+  finish "$_kind" "$_reason"
 fi
 
 # Scan one repo-wide diff so rename pairing and subdirectory workdirs stay intact.
@@ -1373,6 +1364,27 @@ if [ ${#allow_paths[@]} -gt 0 ]; then
   done <<< "$_gate_out"
 fi
 
+if [ "$_has_changes" -eq 0 ]; then
+  check_required_files noop
+  run_final_gates noop
+  if [ "$WORKTREE" -eq 1 ]; then
+    trap '_sig_pending=1' HUP INT TERM
+    _worktree_cleanup="worktree left at $WT_DIR"
+    if [ "$CREATED_HERE" -eq 1 ]; then
+      cd "$PARENT_ROOT" && { remove_empty_worktree || true; }
+    fi
+    _compat_stream=out; printf -v _compat 'DISPATCH=ok-noop base_sha=%s: %s found prior work already complete (no changes needed) — %s\n' "${WORKTREE_BASE_SHORT:-unknown}" "$agent" "$_worktree_cleanup"
+    finish ok noop
+  fi
+  trap '_sig_pending=1' HUP INT TERM
+  _compat_stream=out; printf -v _compat 'DISPATCH=ok-noop: %s found prior work already complete (no changes needed)\n' "$agent"
+  finish ok noop
+fi
+check_required_files diff
+
+# Capture worker paths before a gate can create its own artifacts.
+files="$( { git -c diff.relative=false diff --name-only "$BASE" -- :/; git ls-files --others --exclude-standard --full-name -- :/; } | sed '/^$/d' | sort -u | awk 'BEGIN { sep="" } { printf "%s%s", sep, $0; sep=", " }')"
+
 # A gate that materializes files from HEAD cannot see the normal uncommitted
 # coding-dispatch result. Warn only for the known HEAD-derived command shapes;
 # the tree is expected to be dirty here, so dirtiness alone is not actionable.
@@ -1386,28 +1398,7 @@ fi
 
 run_final_gates diff
 
-# 4. Marker: synthesize it ourselves if the passing build lacks one.
-if [ "$_marker_state" != valid ]; then
-  [ ! -L _coding-result.json ] || rm -f _coding-result.json
-  # For a clean tree with per-task commits, git status is empty — read committed files instead.
-  if [ -z "$(git status --porcelain)" ] && [ "$(git rev-parse HEAD)" != "$BASE" ]; then
-    diff_files="$(git -c diff.relative=false diff --name-only "$BASE"..HEAD | jq -R . | jq -s -c .)"
-    note "ℹ no/incomplete marker, build passed (TDD commits) — marker synthesized from committed diff"
-  else
-    diff_files="$(git status --porcelain | sed 's/^...//' | jq -R . | jq -s -c .)"
-    note "ℹ no/incomplete marker, but diff + build passed — marker synthesized from the diff"
-  fi
-  jq -n --argjson files "$diff_files" \
-     '{status:"complete", files_written:$files, timestamp:(now|todateiso8601), synthesized_by:"coding-dispatch.sh"}' \
-     > _coding-result.json
-fi
 
-files="$(jq -r '.files_written // [] | join(", ")' _coding-result.json 2>/dev/null || true)"
-# Remove the scratch marker now that files= is read: the exit code (0) is the success
-# signal. Leaving it would let the caller's `git add -A` commit it into the landed branch,
-# and on a REUSED worktree the next dispatch's `rm -f` of a now-tracked marker would make a
-# genuine no-op look like a change (defeating the empty-diff guard + the 3-strike breaker).
-rm -f _coding-result.json
 if [ "$WORKTREE" -eq 1 ]; then
   trap '_sig_pending=1' HUP INT TERM
   _compat_stream=out; printf -v _compat 'DISPATCH=ok worktree_ns=%s worktree=%s branch=%s base_sha=%s head=%s files=%s\n' "$WT_DIR" "$WT_DIR" "$SLUG" "${WORKTREE_BASE_SHORT:-unknown}" "$(git rev-parse HEAD)" "${files:-unknown}"
@@ -1415,4 +1406,7 @@ if [ "$WORKTREE" -eq 1 ]; then
 fi
 trap '_sig_pending=1' HUP INT TERM
 _compat_stream=out; printf -v _compat 'DISPATCH=ok: %s completed; files: %s; changes left for caller to review + commit\n' "$agent" "${files:-unknown}"
+if [ -z "$(git status --porcelain --untracked-files=all -- :/)" ] && [ "$(git rev-parse HEAD)" != "$BASE" ]; then
+  printf -v _compat 'DISPATCH=ok: %s completed; files: %s; work committed by the worker at %s\n' "$agent" "${files:-unknown}" "$(git rev-parse --short=12 HEAD)"
+fi
 finish ok changes

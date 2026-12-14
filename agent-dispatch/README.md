@@ -304,3 +304,9 @@ and [recovery steps](docs/operating-and-troubleshooting.md).
 Failure patches are binary-safe and apply with `git apply`. A capture failure names the step that failed.
 
 Before any revert or removal, the binary-safe patch is checked with `git apply --cached --check` against the base in a throwaway index.
+
+Completion requires worker exit zero and a worker-written `_coding-result.json` with
+`{"status":"complete"}`, written last. Dispatch never synthesizes completion. In-place
+remains the default (`--in-place`); its final prompt asks the worker to commit first,
+optionally using `--commit-subject`. Worktree workers leave changes uncommitted.
+See [commands](docs/commands.md) for marker rejection and exit-code details.

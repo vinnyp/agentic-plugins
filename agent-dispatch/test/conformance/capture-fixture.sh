@@ -35,6 +35,7 @@ STUB
     ;;
   capture-scope-cleanup|capture-alias-cleanup)
     export EDIT_MODE=edit
+    export STUB_RECORDING="$here/scenarios/edit-ok/recording"
     if [ "$id" = capture-scope-cleanup ]; then
       observe "$IMPL_BIN/coding-dispatch.sh" --allow-path other.txt codex "$SCN_REPO" "$SCN_TMP/brief" true
       [ "$observed_rc" = 13 ]
@@ -66,6 +67,7 @@ cat >/dev/null
 common=$(git -C "$wd" rev-parse --path-format=absolute --git-common-dir)
 printf '\n[conformance]\n sharedWorkerWrite = true\n' >> "$common/config"
 printf 'worker edit\n' >> "$wd/tracked.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
     observe "$IMPL_BIN/coding-dispatch.sh" --worktree codex "$SCN_REPO" "$SCN_TMP/brief" true
     [ "$observed_rc" = 0 ]
