@@ -110,7 +110,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `9` | review pin active or its status could not be determined |
 | `10` | worker unfinished: non-zero exit or missing/invalid marker |
 | `11` | worker timed out, with or without changes |
-| `12` | build unverified: uncommitted, no-gate, untrusted-tree or head-moved; tree disposition below |
+| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |
 | `13` | marker, scope, required-file or mutation-marker rejection |
 | `143` | interrupted by HUP, INT or TERM; tree disposition below |
 
@@ -138,18 +138,46 @@ Every exit except a broken installation ends stdout with exactly one
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
 Compatibility messages keep the `DISPATCH=ok`, `DISPATCH=ok-noop` and `DISPATCH=fail:` prefixes and each path’s 1.9.7 stream. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr.
 
+In worktree mode, uncommitted worker changes are temporarily committed for a gate.
+The snapshot uses a private index and fixed identity and dates, bypasses hooks and
+signing, and leaves working files untouched. Evidence records `snapshot=<sha>` and
+`gated=<sha>` before HEAD moves. After the gate, dispatch restores the saved HEAD
+form and exact index bytes. Worker commits remain on their branch. In-place stays
+the default and still requires the worker to commit.
+
+Before moving HEAD, dispatch locks the linked worktree and records the snapshot in
+`refs/coding-dispatch/snapshots/<slug>`. Stderr prints a shell-quoted recovery
+command. If no `DISPATCH_RESULT` appears, inspect the worktree and use that command.
+Its `reset -q` keeps working files but returns the index to HEAD, losing worker
+staging. State backups live in the worktree's own Git directory under
+`coding-dispatch/` and survive signal cleanup.
+
+Every dispatch scans these records using the main checkout's worktree namespace,
+including when started from another linked checkout. It lists stranded or still
+running snapshots with recovery commands, and lists locked records whose HEAD moved
+with the saved patch directory. It clears stale records for missing worktree
+directories or unlocked worktrees off their snapshot. It never matches the main
+checkout entry. Reusing a locked recorded worktree, or one detached at its recorded
+snapshot, returns `error snapshot-stranded` before launching the worker.
+
+`snapshot-failed` means preparation failed and the gate did not run.
+`restore-failed` preserves the record, lock and worktree for recovery. A gate that
+moves HEAD returns `head-moved` and also preserves the worktree, even under
+`CODING_DISPATCH_RM_ON_FAIL=1`. Failure patches for these outcomes cover base to
+snapshot, or base to the worker's final HEAD when no snapshot was needed.
+
 Allowed result pairs (phase-only reasons are reserved for the phase command):
 
 | kind | reasons |
 |---|---|
 | ok | changes, noop |
 | build-failed | gate, noop-gate |
-| error | usage, environment, stale-base, partial-gate, marker-tracked, worktree-dirty, worktree-failed, branch-exists, snapshot-stranded (reserved), needs-setup (reserved), setup-failed (reserved), worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
+| error | usage, environment, stale-base, partial-gate, marker-tracked, worktree-dirty, worktree-failed, branch-exists, snapshot-stranded, needs-setup (reserved), setup-failed (reserved), worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
 | unavailable | capacity |
 | refused | review-pin, review-pin-unknown |
 | unfinished | worker-exit, no-marker, invalid-marker |
 | hung | timeout |
-| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed (reserved), restore-failed (reserved), head-moved |
+| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
 | rejected | marker-committed, mutation-marker, scope, missing-file |
 | interrupted | signal |
 
@@ -164,14 +192,14 @@ missing is `no-marker`, directories, symlinks and malformed objects are `invalid
 These outcomes apply with or without changes. Worker commits are always preserved.
 `noop-gate` means the gate failed on a run with no changes.
 
-Reasons marked `(reserved)` are not yet emitted. Unknown or reserved pairs become
+Reasons marked `(reserved)` are not yet emitted. Unknown pairs become
 `kind=error reason=internal`.
 
 Every launched worker produces exactly one stdout evidence record, before the
 build gate if one runs, otherwise before the compatibility and result lines:
 
 ```text
-DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=none gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
+DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=<full sha or none> gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
 ```
 
 Fields appear in this order without spaces in values. In-place slugs use
@@ -232,7 +260,7 @@ coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
 DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8
 ▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…
 ▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…
-DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=none gated=… gate=given gate_hash=…
+DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=…
 DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go
 DISPATCH_RESULT kind=ok reason=changes
 ```
@@ -264,7 +292,7 @@ Before a gate runs, commands containing `git diff` without
 `CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or
 `pre-commit run` without `--all-files` print this advisory on stderr:
 `⚠ WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing: <cmd>`.
-It does not affect the verdict. The existing HEAD-derived warning still applies.
+It does not affect the verdict. The HEAD-derived warning applies in place; a worktree snapshot lets these gates see worker changes.
 
 
 Failure recovery saves a checked binary patch from the run's base commit to the full

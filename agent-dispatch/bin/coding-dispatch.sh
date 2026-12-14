@@ -61,7 +61,7 @@
 # Exit 9   = review pin active or undetermined.
 # Exit 10  = unfinished worker (with or without changes).
 # Exit 11  = worker timeout (with or without changes).
-# Exit 12  = build unverified: uncommitted, no-gate, untrusted-tree or head-moved;
+# Exit 12  = build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved;
 #            tree disposition as 1.
 # Exit 13  = marker, scope, required-file or mutation-marker rejection; tree disposition as 1.
 #
@@ -91,6 +91,10 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 . "$SCRIPT_DIR/lib/agy-models.sh"
 # shellcheck disable=SC1091  # dynamic source path ($SCRIPT_DIR); resolved at runtime
 . "$SCRIPT_DIR/lib/hash.sh"
+# shellcheck source=lib/snapshot.sh
+. "$SCRIPT_DIR/lib/snapshot.sh"
+SNAPSHOT_SHA=none
+SNAPSHOT_REF=""
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/agent-unavailable.sh"
 
@@ -173,25 +177,43 @@ print_evidence() {
   [ "$_worker_reached" -eq 1 ] && [ "$_evidence_printed" -eq 0 ] || return 0
   local line mode=in-place command_text
   [ "$WORKTREE" -eq 0 ] || mode=worktree
-  printf -v line 'DISPATCH_EVIDENCE mode=%s slug=%s tool=%s rc=%s elapsed=%ss limit=%s marker=%s base=%s head_after_worker=%s snapshot=none gated=%s gate=%s gate_hash=%s' \
-    "$mode" "${_evidence_slug:-none}" "$agent" "${agent_rc:-none}" "$_elapsed" "${_limit:-none}" "${_marker_state:-none}" "${BASE:-none}" "${_head_after_worker:-none}" "${_gated:-none}" "${_gate_kind:-none}" "${_gate_hash:-none}"
+  printf -v line 'DISPATCH_EVIDENCE mode=%s slug=%s tool=%s rc=%s elapsed=%ss limit=%s marker=%s base=%s head_after_worker=%s snapshot=%s gated=%s gate=%s gate_hash=%s' \
+    "$mode" "${_evidence_slug:-none}" "$agent" "${agent_rc:-none}" "$_elapsed" "${_limit:-none}" "${_marker_state:-none}" "${BASE:-none}" "${_head_after_worker:-none}" "${SNAPSHOT_SHA:-none}" "${_gated:-none}" "${_gate_kind:-none}" "${_gate_hash:-none}"
   _stdout_line "$line"
   _evidence_printed=1
   _log_line "$line"
   command_text=$(printf '%s' "${build_cmd:-none}" | tr '\n' ' ')
   _log_line "DISPATCH_GATE_CMD ${command_text:-none}"
 }
+dispatch_snapshot_evidence() {
+  _gated=$SNAPSHOT_SHA
+  print_evidence
+}
+dispatch_restore_snapshot() {
+  [ -n "${SNAPSHOT_REF:-}" ] || return 0
+  local rc=0
+  snapshot_restore || rc=$?
+  if [ "$rc" = 1 ]; then snapshot_warn; fi
+  return "$rc"
+}
 finish() {
   trap '' HUP INT TERM
   [ "$_result_printed" -eq 0 ] || return 0
   local kind="$1" reason="$2" row candidate allowed=0 line reached=""
+  local final_restore=0
+  dispatch_restore_snapshot || final_restore=$?
+  if [ "$final_restore" = 1 ]; then
+    kind=build-unverified reason=restore-failed
+    _compat="DISPATCH=fail: build unverified: snapshot restore failed; worktree kept at ${WT_DIR:-unknown}${_failure_patch_path:+; patch: $_failure_patch_path}"
+    _compat_stream=err
+  fi
   while read -r row candidate; do
     [ "$row" = "$kind" ] || continue
     for row in $candidate; do
       [ "$row" != "$reason" ] || allowed=1
     done
   done <<< "$_result_pairs"
-  if [ "$allowed" -ne 1 ] || { [ "$kind" = build-unverified ] && case "$reason" in snapshot-failed|restore-failed) true ;; *) false ;; esac; }; then
+  if [ "$allowed" -ne 1 ]; then
     kind=error reason=internal
   fi
   if [ "$_sig_pending" -eq 1 ] && [ "$kind" != interrupted ]; then
@@ -636,16 +658,20 @@ if [ -n "$build_cmd" ]; then
   fi
 fi
 
+snapshot_parent "$workdir" || die environment "cannot resolve main worktree"
+PARENT_ROOT=$SNAPSHOT_MAIN
+snapshot_scan "$PARENT_ROOT" "${CODING_DISPATCH_WORKTREE:-}" || die internal "snapshot scan failed"
+[ "$SNAPSHOT_BLOCKED" = 0 ] || die snapshot-stranded "snapshot-stranded: recover the worktree before reuse"
+
 if [ "$WORKTREE" -eq 1 ]; then
   # Isolated-worktree mode: the parent may be DIRTY (a concurrent session's uncommitted
   # work) and must survive untouched. Resolve the worktree path the SAME way the caller
   # (coding-build-phase.sh) does — physical (pwd -P) off the repo toplevel — or a symlinked
   # repo path diverges and strands the work (B2).
-  PARENT_ROOT="$(git rev-parse --show-toplevel)" || die environment "cannot resolve parent repo root"
+  # PARENT_ROOT is the main worktree, including when called from a linked checkout.
   SLUG="${CODING_DISPATCH_WORKTREE:-cd-$(date +%Y%m%d%H%M%S)-$$}"
-  _repo_basename=$(basename "$PARENT_ROOT" | tr -cs 'A-Za-z0-9_-' '_')
-  _repo_hash=$(printf '%s' "$PARENT_ROOT" | md5_hex | cut -c1-8)
-  WT_DIR="$(cd "$PARENT_ROOT/.." && pwd -P)/.worktrees/${_repo_basename}_${_repo_hash}/$SLUG"
+  snapshot_layout "$PARENT_ROOT" "$SLUG" || die internal "cannot resolve worktree layout"
+  WT_DIR=$SNAPSHOT_PATH
   git worktree prune
   CREATED_HERE=0
   ADD_SUCCEEDED=0
@@ -865,7 +891,13 @@ report_fail() {
       fi
       if [ "$capture_ok" -eq 1 ]; then
         capture_step=add
-        GIT_INDEX_FILE="$_capture_tmp/index" git add -A -- :/ > /dev/null 2>"$_capture_tmp/err" || capture_ok=0
+        if [ "$WORKTREE" = 1 ] && { [ "$_reached_pending" = build-unverified/head-moved ] || [ "$_reached_pending" = build-unverified/restore-failed ]; }; then
+          local patch_head=${SNAPSHOT_SHA:-none}
+          [ "$patch_head" != none ] || patch_head=$_head_after_worker
+          GIT_INDEX_FILE="$_capture_tmp/index" git -c core.hooksPath=/dev/null read-tree "$patch_head" 2>"$_capture_tmp/err" || capture_ok=0
+        else
+          GIT_INDEX_FILE="$_capture_tmp/index" git add -A -- :/ > /dev/null 2>"$_capture_tmp/err" || capture_ok=0
+        fi
       fi
       if [ "$capture_ok" -eq 1 ]; then
         capture_step="diff"
@@ -925,7 +957,7 @@ report_fail() {
   if [ "$WORKTREE" -eq 1 ]; then
     [ "$from_signal" = 1 ] || trap '_sig_pending=1' HUP INT TERM
     if _save_patch; then
-      if [ "${CODING_DISPATCH_RM_ON_FAIL:-0}" = 1 ] && [ "$CREATED_HERE" -eq 1 ] && [ "$_reached_pending" != build-unverified/head-moved ]; then
+      if [ "${CODING_DISPATCH_RM_ON_FAIL:-0}" = 1 ] && [ "$CREATED_HERE" -eq 1 ] && [ "$_reached_pending" != build-unverified/head-moved ] && [ "$_reached_pending" != build-unverified/restore-failed ]; then
         if cd "$PARENT_ROOT" && remove_empty_worktree; then
           _emit "DISPATCH=fail: $label — worktree removed (RM_ON_FAIL); $_worktree_cleanup; $patch_note"
         else
@@ -969,6 +1001,8 @@ run_final_gates() {
     finish build-unverified no-gate
   fi
   if [ -z "$build_cmd" ]; then note "no build gate ran"; return; fi
+  local gate_saved_head
+  gate_saved_head=$(_snapshot_git symbolic-ref -q HEAD) || gate_saved_head=$(_snapshot_git rev-parse HEAD)
   _gate_run_args=(--expect-root "$target" --verdict-file "$verdict")
   [ "$NO_VENV" -eq 1 ] && _gate_run_args+=(--no-venv)
   if sha=$(git rev-parse HEAD); then _gated=$sha; else die internal "cannot resolve gate HEAD"; fi
@@ -982,13 +1016,26 @@ run_final_gates() {
         note "⚠ WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing: $build_cmd"
       fi ;;
   esac
-  print_evidence
+  # Defer signals through preparation so a lock without its record cannot escape.
+  trap '_sig_pending=1' HUP INT TERM
+  if [ "$WORKTREE" -eq 1 ] && [ -n "$(_snapshot_git status --porcelain --untracked-files=all -- :/)" ]; then
+    if ! snapshot_make "$WT_DIR" "$PARENT_ROOT" "$SLUG" dispatch_snapshot_evidence; then
+      _reached_pending=build-unverified/snapshot-failed
+      report_fail "build unverified: snapshot failed"
+      finish build-unverified snapshot-failed
+    fi
+  else
+    print_evidence
+  fi
+  [ "$_sig_pending" -eq 0 ] || cleanup_signal
   rm -f "$verdict"
   trap '_sig_pending=1' HUP INT TERM
   CODING_DISPATCH_BASE_SHA="$BASE" "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
   if [ "$_sig_pending" -eq 1 ]; then
     case "$gate_rc" in 129|130|137|143) cleanup_signal ;; esac
   fi
+  local restore_rc=0
+  dispatch_restore_snapshot || restore_rc=$?
   # Require one complete record, including its final newline; reject trailing bytes.
   local verdict_re='^GATE_VERDICT tree=(trusted|untrusted) code=([0-9]+) pre_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>) post_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>)$'
   if [ -f "$verdict" ] && [ -r "$verdict" ] &&
@@ -1001,9 +1048,20 @@ run_final_gates() {
   else
     reason=untrusted-tree
   fi
+  if [ "$restore_rc" = 2 ]; then reason=head-moved
+  elif [ "$restore_rc" != 0 ]; then reason=restore-failed; fi
   if [ -n "$reason" ]; then
     label="build unverified: the gate's tree could not be trusted ($build_cmd)"
     [ "$reason" != head-moved ] || label="build unverified: the gate moved HEAD ($build_cmd)"
+    [ "$reason" != restore-failed ] || label="build unverified: snapshot restore failed"
+    if [ "$reason" = head-moved ] || [ "$reason" = restore-failed ]; then
+      if [ "$WORKTREE" = 1 ]; then
+        if [ "${SNAPSHOT_SHA:-none}" = none ]; then
+          snapshot_recovery "$gate_saved_head" "$WT_DIR" "$PARENT_ROOT" "$SLUG"
+        fi
+        snapshot_warn
+      fi
+    fi
     _reached_pending="build-unverified/$reason"
   elif [ "$gate_rc" -ne 0 ]; then
     reason=gate
@@ -1057,6 +1115,17 @@ _tee_out=""
 _tee_err=""
 # shellcheck disable=SC2329 # invoked by the signal trap
 cleanup_signal() {
+  local signal_restore=0
+  dispatch_restore_snapshot || signal_restore=$?
+  if [ "$signal_restore" = 2 ]; then
+    _reached_pending=build-unverified/head-moved
+    snapshot_warn
+  fi
+  if [ "$signal_restore" = 1 ]; then
+    _reached_pending=build-unverified/restore-failed
+    report_fail "build unverified: snapshot restore failed" err 1
+    finish build-unverified restore-failed
+  fi
   # Recover the worker if a signal arrived between its fork and child assignment.
   if [ -z "$child" ] && [ -n "$_tee_err" ] && [ "${!:-}" != "$_tee_err" ]; then child=$!; fi
   trap '' HUP INT TERM
@@ -1409,7 +1478,7 @@ files="$( { git -c diff.relative=false diff --name-only "$BASE" -- :/; git ls-fi
 # A gate that materializes files from HEAD cannot see the normal uncommitted
 # coding-dispatch result. Warn only for the known HEAD-derived command shapes;
 # the tree is expected to be dirty here, so dirtiness alone is not actionable.
-if [ -n "$build_cmd" ] && [ -n "$(git status --porcelain)" ]; then
+if [ "$WORKTREE" -eq 0 ] && [ -n "$build_cmd" ] && [ -n "$(git status --porcelain)" ]; then
   case "$build_cmd" in
     *"git archive"*HEAD*|*"worktree add"*HEAD*)
       note "⚠ WARNING: HEAD-derived build command will not include the worker's uncommitted changes: $build_cmd"

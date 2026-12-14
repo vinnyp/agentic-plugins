@@ -324,3 +324,9 @@ In-place rollback targets HEAD and preserves worker commits, which the failure
 line names. Worktree cleanup deletes only branches with no commits since their
 base; named empty worktrees remain available for reuse. See
 [commands](docs/commands.md) for the failure recovery contract.
+
+Worktree gates see a temporary snapshot commit containing the worker's uncommitted
+files, then restore HEAD and the index without changing working files. Dispatch
+prints recovery commands before moving HEAD, keeps crashed snapshots locked, and
+checks for stranded snapshots on every run. See [recovery guidance](docs/operating-and-troubleshooting.md#recovering-a-gate-snapshot).
+In-place remains the default.

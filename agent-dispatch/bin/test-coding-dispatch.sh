@@ -1905,8 +1905,8 @@ chmod +x "$TMP/bin/codex"
 P_187_head="$TMP/head_gate_parent"; new_parent "$P_187_head"
 bash "$CD" --worktree codex "$P_187_head" "$TMP/prompt" "git archive HEAD >/dev/null" >"$TMP/out_187_head" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_187_head"; fail "#187 HEAD-derived gate should still run, got rc $rc"; }
-grep -qF "HEAD-derived build command will not include the worker's uncommitted changes" "$TMP/out_187_head" \
-  || { cat "$TMP/out_187_head"; fail "#187 dirty tree + git archive HEAD did not warn"; }
+! grep -qF "HEAD-derived build command will not include the worker's uncommitted changes" "$TMP/out_187_head" \
+  || { cat "$TMP/out_187_head"; fail "#187 snapshot-backed git archive HEAD warned"; }
 
 P_187_working="$TMP/working_gate_parent"; new_parent "$P_187_working"
 bash "$CD" --worktree codex "$P_187_working" "$TMP/prompt" "true # make test" >"$TMP/out_187_working" 2>&1; rc=$?

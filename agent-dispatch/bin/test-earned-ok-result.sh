@@ -49,7 +49,7 @@ if [ "${1:-}" != --case ]; then
       post-head) label='post-worker HEAD lookup failure' ;;
       gate-signal) label='TERM during gate is deferred to one result' ;;
       unknown-pair) label='unknown result pair becomes internal error' ;;
-      reserved-pair) label='reserved build result becomes internal error' ;;
+      reserved-pair) label='snapshot failure result is emitted' ;;
       unset-crash) label='unset variable crash gets a final result' ;;
       reason-table) label='script and documentation reason tables agree' ;;
       gate-lines) label='multiline gate log is one command entry' ;;
@@ -185,7 +185,8 @@ STUB
       [ -d "$wt" ]
       grep -q edited "$wt/file.txt"
       [ -f "$wt/gate.txt" ]
-      grep -q gate.txt "$patches"/*.patch
+      ! grep -q gate.txt "$patches"/*.patch
+      grep -q edited "$patches"/*.patch
       grep -q 'DISPATCH_RESULT kind=build-unverified reason=head-moved' "$scratch/out" ;;
     leftover-commit)
       [ "$(git -C "$repo" log -1 --format=%s)" = worker ]
@@ -749,7 +750,8 @@ STUB
       mv "$case_dir/crash-env" "$case_dir/bash-env"
     fi
     export BASH_ENV="$case_dir/bash-env"
-    expected_rc=2; expected='error reason=internal'; reached=0 ;;
+    expected_rc=2; expected='error reason=internal'; reached=0
+    if [ "$test_case" = reserved-pair ]; then expected_rc=12; expected='build-unverified reason=snapshot-failed'; fi ;;
   gate-lines) gate=$'printf "gate output\\n"\ntrue' ;;
   pre-signal) expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
   gate-fail-signal) gate='kill -TERM "$RESULT_DISPATCH_PID"; sleep 1; false'; expected_rc=143; expected='interrupted reason=signal' ;;
@@ -813,6 +815,7 @@ FRACTION_TIMER
       empty-keeps-patch) expected='build-failed reason=noop-gate'; mkdir -p "$repo/.git/coding-dispatch-fail-patches"; printf sentinel > "$repo/.git/coding-dispatch-fail-patches/sentinel.patch"; cp "$repo/.git/coding-dispatch-fail-patches"/*.patch "$case_dir/patch-before" ;;
       capture-fail-rm|rm-patch-fail)
         args=(--worktree); export CODING_DISPATCH_RM_ON_FAIL=1 CODING_DISPATCH_WORKTREE=failure
+        if [ "$test_case" = capture-fail-rm ]; then expected_rc=12; expected='build-unverified reason=snapshot-failed'; fi
         if [ "$test_case" = rm-patch-fail ]; then touch "$repo/.git/coding-dispatch-fail-patches"; fi ;;
       keep-write-fail) args=(--keep-on-fail); touch "$repo/.git/coding-dispatch-fail-patches" ;;
       tdd-write-fail) touch "$repo/.git/coding-dispatch-fail-patches" ;;

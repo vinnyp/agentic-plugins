@@ -221,3 +221,25 @@ After recovering a kept worktree branch, remove its worktree with
 `git worktree remove <path>` and drop the branch with `git branch -d <slug>`.
 Use `git branch -D <slug>` only after deciding its unmerged commits can be discarded.
 Named empty worktrees are retained; unnamed empty runs are cleaned automatically.
+
+### Recovering a gate snapshot
+
+A worktree gate temporarily sees a snapshot commit of the worker's uncommitted
+files. Dispatch normally restores the original branch (or detached commit) and
+index after the gate. If dispatch crashes, find the `recover with:` command in
+stderr. A later dispatch lists stranded snapshots and repeats that command.
+Confirm the original run has stopped before recovering; a locked snapshot may
+still be running its gate.
+
+Run the printed commands in order. They restore HEAD's saved form, run `reset -q`,
+delete the snapshot record and unlock the worktree. Working files are kept;
+`reset -q` discards staging and rebuilds the index from HEAD. The exact saved index
+is also available as `coding-dispatch/index.saved` in the linked worktree's own Git
+directory if staging must be preserved. A detached starting HEAD stays detached.
+
+For `head-moved`, inspect the gate's new commit before recovery. Dispatch keeps the
+worktree and saves a binary patch of the worker's tree in the common Git directory's
+`coding-dispatch-fail-patches/`. For `restore-failed`, fix the reported Git or file
+error and run the recovery command. Do not remove a live run's record or lock.
+Stale records for missing worktrees are cleared on the next dispatch; their branch
+is retained and may cause `error branch-exists` when the same slug is requested.
