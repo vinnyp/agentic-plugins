@@ -337,13 +337,16 @@ with elapsed seconds reaching the limit (one second of slack). An early 137 is
 are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes. Exact non-empty lines of the effective prompt echoed in the log are ignored.
 A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.
 A worker branch switch is `rejected branch-switched`, taking precedence over a history rewrite.
-It saves the worker HEAD in a rescue ref and prints where HEAD was left and a `switch` recovery command
+It saves the worker HEAD in `refs/coding-dispatch/rescue/<slug>/<run id>/branch` and prints a `switch` recovery command
 returning to the starting branch. A history rewrite overrides other worker classifications except `interrupted`.
-Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<slug>/<run id>`
+Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<slug>/<run id>/history`
 (create-only), reports if creation fails, and prints a `reset --keep` recovery command.
 A rewritten or branch-switched worktree stays available even when removal on failure was requested.
 Reuse refuses while any rescue ref for the slug exists: recover the saved work using the printed
-command, then delete each ref with `git update-ref -d <ref>` before re-dispatch.
+commands: for `/history`, `git -C <wt> reset --keep <ref>`; for `/branch`, switch to the slug
+if needed, then `git -C <wt> merge --ff-only <ref>` when the slug is an ancestor; otherwise
+`git -C <wt> cherry-pick <slug>..<ref>` replays commits absent from the slug.
+Only after recovery, delete each ref with `git update-ref -d <ref>` before re-dispatch.
 Exit zero requires a regular JSON object marker with status `complete`:
 missing is `no-marker`, directories, symlinks and malformed objects are `invalid-marker`.
 These outcomes apply with or without changes. Worker commits are always preserved.
@@ -503,7 +506,10 @@ A missing, malformed or mismatched result stops as `kind=error reason=no-result`
 a phase commit failure stops as `kind=error reason=commit-failed`.
 
 The phase validates all task ids before dispatching. In worktree mode it commits only the gated
-snapshot tree on the run’s branch; gate-created paths cause `error commit-failed` and are unstaged.
+snapshot tree on the run’s branch, even when the gate leaves status empty. A gate must not write
+non-ignored paths: ignore its outputs or remove them in the gate. Differing staged paths cause
+`error commit-failed` and worker staging is reset. After its own commit the phase checks the tree
+again; a hook that changes it stops the phase, naming the commit and paths without undoing the commit.
 In place the worker commits; any remaining paths cause `error commit-failed` without a phase commit.
 
 Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,

@@ -252,11 +252,22 @@ Prune old patches under `<git common dir>/coding-dispatch-fail-patches/` and old
 lines of `<git common dir>/coding-dispatch-results.log` when no longer needed.
 An old `coding-dispatch-last-fail.patch` is stale and can be deleted; it is no
 longer written. After recovering dropped history, delete its rescue ref with
-`git update-ref -d refs/coding-dispatch/rescue/<slug>/<run id>`; these refs are never removed
+`git update-ref -d refs/coding-dispatch/rescue/<slug>/<run id>/history`; these refs are never removed
 automatically. Reuse refuses while a rescue ref for the slug exists. Recover the saved work
 with the printed command, then delete the ref before re-dispatch. For `branch-switched`,
 the rescue ref preserves the worker HEAD; the printed `switch` command returns to the run’s
-branch (or the caller’s starting branch in place). Inspect and recover those commits before retrying.
+branch (or the caller’s starting branch in place). Branch refs end in `<run id>/branch`;
+history refs end in `<run id>/history`. On reuse, recover history with
+`git -C <wt> reset --keep <ref>`. For a branch ref, switch to the slug if needed, then run
+`git -C <wt> merge --ff-only <ref>` when the slug is an ancestor (including an unchanged tip).
+For divergent history, use `git -C <wt> cherry-pick <slug>..<ref>` to replay absent commits.
+Delete each ref only after recovering its commits.
+
+The phase commits exactly the gated snapshot tree, including when status becomes empty.
+A gate must not write non-ignored paths: ignore its outputs or remove them in the gate.
+A staging mismatch resets worker staging and stops with `error commit-failed`.
+A hook that changes the phase commit also stops the phase; the diagnostic names the commit
+and differing paths. The commit is retained because a post-commit hook may have published it.
 
 A stranded snapshot refuses reuse with `DISPATCH_RESULT kind=error reason=snapshot-stranded`
 and a `stranded snapshot in <worktree>` diagnostic. Once the original run has stopped,

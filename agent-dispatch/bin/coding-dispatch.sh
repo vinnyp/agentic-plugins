@@ -733,8 +733,24 @@ if [ "$WORKTREE" -eq 1 ]; then
     # Reuse (a prior task this phase). Fixed-string match (B1).
     pending_rescues=$(git -C "$PARENT_ROOT" for-each-ref --format='%(refname)' "refs/coding-dispatch/rescue/$SLUG/") || die internal "cannot list rescue refs"
     if [ -n "$pending_rescues" ]; then
-      printf 'recover with: git -C %q switch %q\n' "$WT_DIR" "$SLUG" >&2
-      die worktree-failed "pending rescue ref(s): $pending_rescues; recover the saved work with the printed command, then delete each ref with git update-ref -d <ref>"
+      rescue_list=
+      while IFS= read -r rescue; do
+        rescue_list="${rescue_list:+$rescue_list }$rescue"
+        case "$rescue" in
+          */history) printf 'recover with: git -C %q reset --keep %q\n' "$WT_DIR" "$rescue" >&2 ;;
+          */branch)
+            current_ref=$(git -C "$WT_DIR" symbolic-ref -q HEAD) || current_ref=detached
+            if [ "$current_ref" != "refs/heads/$SLUG" ]; then
+              printf 'recover with: git -C %q switch %q\n' "$WT_DIR" "$SLUG" >&2
+            fi
+            if git -C "$WT_DIR" merge-base --is-ancestor "$SLUG" "$rescue"; then
+              printf 'recover with: git -C %q merge --ff-only %q\n' "$WT_DIR" "$rescue" >&2
+            else
+              printf 'recover with: git -C %q cherry-pick %q\n' "$WT_DIR" "$SLUG..$rescue" >&2
+            fi ;;
+        esac
+      done <<< "$pending_rescues"
+      die worktree-failed "pending rescue ref(s): $rescue_list; recover the saved work with the printed command, then delete each ref with git update-ref -d <ref>"
     fi
     cd "$WT_DIR" || die internal "cannot enter reused worktree $WT_DIR"
     reuse_head=$(git symbolic-ref -q HEAD) || reuse_head=$(git rev-parse HEAD)
@@ -1478,9 +1494,10 @@ fi
 # History loss overrides marker and worker-exit classification.
 if [ "$_branch_switched" -eq 1 ]; then
   _kind=rejected _reason=branch-switched
-  _rescue_ref="refs/coding-dispatch/rescue/$_evidence_slug/$_run_id"
-  git update-ref "$_rescue_ref" "$_head_after_worker" '' || die internal "cannot create rescue ref $_rescue_ref"
-  _label="worker left HEAD at $_worker_ref commit $_head_after_worker; rescue ref: $_rescue_ref"
+  _rescue_ref="refs/coding-dispatch/rescue/$_evidence_slug/$_run_id/branch"
+  _rescue_note="rescue ref: $_rescue_ref"
+  git update-ref "$_rescue_ref" "$_head_after_worker" '' || _rescue_note="could not create rescue ref $_rescue_ref"
+  _label="worker left HEAD at $_worker_ref commit $_head_after_worker; $_rescue_note"
   note "$_label"
   _recovery_top=$(git rev-parse --show-toplevel) || die internal "cannot resolve recovery directory"
   case "$_starting_ref" in
@@ -1491,7 +1508,7 @@ if [ "$_branch_switched" -eq 1 ]; then
   _empty_reason=$_label
 elif [ "$_history_rewritten" -eq 1 ]; then
   _kind=rejected _reason=history-rewritten
-  _rescue_ref="refs/coding-dispatch/rescue/$_evidence_slug/$_run_id"
+  _rescue_ref="refs/coding-dispatch/rescue/$_evidence_slug/$_run_id/history"
   _rescue_note="rescue ref: $_rescue_ref"
   git update-ref "$_rescue_ref" "$BASE" '' || _rescue_note="could not create rescue ref $_rescue_ref"
   _label="starting commit $BASE was dropped; $_rescue_note"
@@ -1514,7 +1531,7 @@ if [ "$_kind" != ok ]; then
     _worktree_cleanup="nothing to revert"
     if [ "$WORKTREE" -eq 1 ]; then
       _worktree_cleanup="worktree kept at $WT_DIR"
-      if [ "$CREATED_HERE" -eq 1 ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ] && [ "$_branch_switched" -eq 0 ] && [ "$_history_rewritten" -eq 0 ]; then cd "$PARENT_ROOT" && { remove_empty_worktree || true; }; fi
+      if [ "$CREATED_HERE" -eq 1 ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ] && [ "$_branch_switched" -eq 0 ]; then cd "$PARENT_ROOT" && { remove_empty_worktree || true; }; fi
     fi
     _compat_stream=out
     _compat="DISPATCH=fail: $_empty_reason — $_worktree_cleanup"

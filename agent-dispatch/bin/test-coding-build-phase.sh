@@ -767,7 +767,6 @@ run_resume 1
 unset CODING_DISPATCH_WORKTREE
 echo 'test first-call provisioning, dirty/base reuse, resume and owned cleanup PASS'
 
-echo "ALL PASS"
 
 # Every requested id is validated before any dispatch.
 : > "$CD_ARGS_FILE"
@@ -800,13 +799,18 @@ esac
 printf '{"status":"complete"}' > _coding-result.json
 WORKER
 chmod +x "$TMP/tree-worker/codex"
-for tree_case in unfinished locked rewrite add gate gate-committed inplace; do
+for tree_case in unfinished locked rewrite add gate gate-committed inplace delete hook; do
  tree_repo="$TMP/tree-$tree_case"; new_phase_repo "$tree_repo"
  git -C "$tree_repo" commit --allow-empty -qm caller
  tree_head=$(git -C "$tree_repo" rev-parse HEAD)
  if [ "$tree_case" = add ]; then git -C "$tree_repo" -c core.hooksPath=/dev/null config status.showUntrackedFiles no; fi
+ if [ "$tree_case" = hook ]; then
+   mkdir -p "$tree_repo/.git/hooks"
+   printf '#!/bin/sh\necho hook > added.txt\ngit add added.txt\n' > "$tree_repo/.git/hooks/pre-commit"
+   chmod +x "$tree_repo/.git/hooks/pre-commit"
+ fi
  gate=true; mode=--worktree
- case "$tree_case" in gate|gate-committed|inplace) gate='echo gate > gate-extra';; esac
+ case "$tree_case" in delete) gate="rm added.txt" ;; gate|gate-committed|inplace) gate='echo gate > gate-extra';; esac
  [ "$tree_case" != inplace ] || mode=--in-place
  env_args=(env -u CODING_DISPATCH_WORKTREE)
  case "$tree_case" in add|inplace) env_args=(env CODING_DISPATCH_WORKTREE=) ;; esac
@@ -819,9 +823,15 @@ for tree_case in unfinished locked rewrite add gate gate-committed inplace; do
    if [ "$tree_case" != rewrite ]; then [ "$(git -C "$path" log -1 --format=%s)" = worker ] || exit 1; fi ;;
  add)
    [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q 'Task 1 committed (' || { echo "$out"; exit 1; } ;;
+ delete|hook)
+   [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -q 'kind=error reason=commit-failed' && printf '%s\n' "$out" | grep -q added.txt || { echo "$out"; exit 1; }
+   path=$(printf '%s\n' "$out" | sed -n 's/^PHASE=stopped-at:.* worktree=//p')
+   if [ "$tree_case" = delete ]; then [ "$(git -C "$path" rev-parse HEAD)" = "$tree_head" ] || exit 1
+   else printf '%s\n' "$out" | grep -F "commit $(git -C "$path" rev-parse HEAD) is not the gated tree" || exit 1; fi ;;
  gate|gate-committed|inplace)
    [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -q 'kind=error reason=commit-failed' && printf '%s\n' "$out" | grep -q gate-extra || { echo "$out"; exit 1; }
    if [ "$tree_case" != inplace ]; then
+     printf '%s\n' "$out" | grep -q 'worker staging was reset; ignore gate outputs or remove them in the gate' || { echo "$out"; exit 1; }
      path=$(printf '%s\n' "$out" | sed -n 's/^PHASE=stopped-at:.* worktree=//p')
      if [ "$tree_case" = gate ]; then [ "$(git -C "$path" rev-parse HEAD)" = "$tree_head" ] || exit 1
      else [ "$(git -C "$path" log -1 --format=%s)" = worker ] || exit 1; fi
@@ -855,7 +865,7 @@ case "$PHASE_GUARD_CASE" in
 esac
 echo added > "$SNAPSHOT_PATH/added"
 if [ "$PHASE_GUARD_CASE" = branch ]; then git -C "$SNAPSHOT_PATH" switch -qc other; fi
-echo 'DISPATCH_EVIDENCE snapshot=none gated=none'
+echo 'DISPATCH_EVIDENCE mode=worktree slug=fixture tool=codex rc=0 elapsed=0s limit=none marker=valid base=none head_after_worker=none snapshot=none gated=none gate=given gate_hash=none'
 echo 'DISPATCH_RESULT kind=ok reason=changes'
 DISPATCH
 cat > "$TMP/phase-guard/git" <<'GIT'
@@ -876,6 +886,9 @@ for guard in branch status unverified rescue; do
  rescue) [ "$rc" = 2 ] || { echo "$out"; exit 1; } ;;
  *) [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -q 'kind=error reason=commit-failed' || { echo "$out"; exit 1; } ;;
  esac
+ if [ "$guard" = branch ]; then printf '%s\n' "$out" | grep -q 'HEAD is refs/heads/other' || exit 1; fi
  [ "$(git -C "$(cat "$TMP/seen-$guard")" rev-parse HEAD)" = "$guard_head" ] || exit 1
  echo "test phase $guard guard PASS"
 done
+
+echo "ALL PASS"

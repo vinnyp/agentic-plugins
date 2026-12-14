@@ -272,18 +272,27 @@ commit_task_if_changed() {
       echo "✗ Task $tid commit failed: HEAD is $ref; expected refs/heads/$CODING_DISPATCH_WORKTREE"; return 1;
     }
   fi
-  if [ -n "$status" ]; then
+  if [ "$WORKTREE" -eq 1 ]; then
     gated=$(sed -n 's/^DISPATCH_EVIDENCE .* snapshot=\([^ ]*\).*/\1/p' "$tmp/dispatch.out" | tail -n 1)
-    [ "$gated" != none ] || gated=HEAD
-    gated=$(git -C "$dir" rev-parse --verify "${gated}^{tree}") || {
-      echo "✗ Task $tid commit failed: missing gated tree"; return 1;
-    }
+    if [ -n "$status" ] || { [ -n "$gated" ] && [ "$gated" != none ]; }; then
+      [ "$gated" != none ] || gated=HEAD
+      gated=$(git -C "$dir" rev-parse --verify "${gated}^{tree}") || {
+        echo "✗ Task $tid commit failed: missing gated tree"; return 1;
+      }
+      if [ -z "$status" ] && [ "$(git -C "$dir" rev-parse 'HEAD^{tree}')" != "$gated" ]; then
+        paths=$(git -C "$dir" diff --no-renames --name-only HEAD "$gated" -- :/) || paths='paths unavailable'
+        echo "✗ Task $tid commit failed: HEAD differs from gated tree: $paths"
+        return 1
+      fi
+    fi
+  fi
+  if [ -n "$status" ]; then
     git -C "$dir" add -A || { echo "✗ Task $tid commit failed: git add failed"; return 1; }
     staged=$(git -C "$dir" write-tree) || { echo "✗ Task $tid commit failed: git write-tree failed"; return 1; }
     if [ "$staged" != "$gated" ]; then
       paths=$(git -C "$dir" diff --cached --no-renames --name-only "$gated" -- :/) || paths='paths unavailable'
       git -C "$dir" reset -q || { echo "✗ Task $tid commit failed: could not unstage $paths"; return 1; }
-      echo "✗ Task $tid commit failed: paths differ from gated tree: $paths"
+      echo "✗ Task $tid commit failed: paths differ from gated tree: $paths; worker staging was reset; ignore gate outputs or remove them in the gate"
       return 1
     fi
     ref=$(git -C "$dir" symbolic-ref -q HEAD) || ref=detached
@@ -291,6 +300,12 @@ commit_task_if_changed() {
       echo "✗ Task $tid commit failed: HEAD is $ref; expected refs/heads/$CODING_DISPATCH_WORKTREE"; return 1;
     }
     git -C "$dir" commit -q -m "$subject" || { echo "✗ Task $tid commit failed"; return 1; }
+    head=$(git -C "$dir" rev-parse HEAD) || return 1
+    if [ "$(git -C "$dir" rev-parse 'HEAD^{tree}')" != "$gated" ]; then
+      paths=$(git -C "$dir" diff --no-renames --name-only "$gated" HEAD -- :/) || paths='paths unavailable'
+      echo "✗ Task $tid commit failed: commit $head is not the gated tree: $paths"
+      return 1
+    fi
     echo "✓ Task $tid committed ($(git -C "$dir" rev-parse --short HEAD))"
   else
     head="$(git -C "$dir" rev-parse HEAD)"
