@@ -3,7 +3,7 @@
 # for ONE coding task. The PROMPT (real code + constraints + marker instruction) is
 # authored by the caller (Opus); this script owns only the mechanics + safety net.
 #
-# Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] <codex|agy> <workdir> <prompt-file> [build-cmd]
+# Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]
 #   --in-place: explicit default mode; conflicts with --worktree and CODING_DISPATCH_WORKTREE.
 #   --commit-subject <text>: in-place completion instruction; single line, at most 200 characters.
 #   --worktree: run the whole cycle inside an isolated git worktree placed OUTSIDE the
@@ -107,7 +107,7 @@ refused review-pin review-pin-unknown
 unfinished worker-exit no-marker invalid-marker
 hung timeout
 build-unverified uncommitted no-gate untrusted-tree snapshot-failed restore-failed head-moved
-rejected marker-committed mutation-marker scope missing-file
+rejected marker-committed mutation-marker scope missing-file history-rewritten
 interrupted signal'
 _result_printed=0
 _evidence_printed=0
@@ -127,6 +127,16 @@ _results_log=""
 _run_start=$(date +%s)
 _evidence_slug="cd-$(date +%Y%m%d%H%M%S)-$$"
 _run_id=""
+dispatch_status() {
+  local status_output status_git=${1:-git}
+  if status_output=$("$status_git" status --porcelain --untracked-files=all -- :/); then
+    printf '%s' "$status_output"
+  else
+    printf '%s' 'status unavailable'
+    return 1
+  fi
+}
+
 _limit=none
 _failure_patch_path=""
 _failure_label=""
@@ -442,6 +452,7 @@ while [ $# -gt 0 ]; do
     --commit-subject)
       [ $# -ge 2 ] || die usage "--commit-subject requires text"
       COMMIT_SUBJECT=$2; COMMIT_SUBJECT_SET=1
+      [[ "$COMMIT_SUBJECT" = *[![:space:]]* ]] || die usage "--commit-subject must not be blank"
       case "$COMMIT_SUBJECT" in *$'\n'*|*$'\r'*) die usage "--commit-subject must be a single line" ;; esac
       [ "${#COMMIT_SUBJECT}" -le 200 ] || die usage "--commit-subject exceeds 200 characters"
       shift 2 ;;
@@ -465,7 +476,7 @@ TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 [[ "$TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_TIMEOUT: $TIMEOUT"
 
 command -v jq >/dev/null 2>&1 || die environment "jq is required"
-[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] <codex|agy> <workdir> <prompt-file> [build-cmd]"
+[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]"
 case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|agy)";; esac
 [ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
 [ "$WORKTREE" -eq 1 ] || [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--allow-stale-base requires --worktree"
@@ -671,7 +682,9 @@ if [ -n "$build_cmd" ]; then
 fi
 
 PARENT_ROOT="$(git rev-parse --show-toplevel)" || die environment "cannot resolve parent repo root"
-snapshot_scan "$PARENT_ROOT" "${CODING_DISPATCH_WORKTREE:-}" || die internal "snapshot scan failed: ${SNAPSHOT_SCAN_CONTEXT:-unknown record}"
+_scan_slug=""
+[ "$WORKTREE" -eq 0 ] || _scan_slug=${CODING_DISPATCH_WORKTREE:-}
+snapshot_scan "$PARENT_ROOT" "$_scan_slug" || die internal "snapshot scan failed: ${SNAPSHOT_SCAN_CONTEXT:-unknown record}"
 [ "$SNAPSHOT_BLOCKED" = 0 ] || die snapshot-stranded "snapshot-stranded: recover the worktree before reuse"
 
 if [ "$WORKTREE" -eq 1 ]; then
@@ -691,7 +704,7 @@ if [ "$WORKTREE" -eq 1 ]; then
     cd "$WT_DIR" || die internal "cannot enter reused worktree $WT_DIR"
     reuse_head=$(git symbolic-ref -q HEAD) || reuse_head=$(git rev-parse HEAD)
     [ "$reuse_head" = "refs/heads/$SLUG" ] || die worktree-failed "reused worktree $WT_DIR has HEAD $reuse_head; expected refs/heads/$SLUG"
-    [ -z "$(git status --porcelain)" ] || die worktree-dirty "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"  # (B3)
+    [ -z "$(dispatch_status)" ] || die worktree-dirty "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"  # (B3)
     # A reused worktree's base was fixed when it was CREATED; honoring --base here would be a
     # lie. Refuse rather than silently ignore the caller's explicit base.
     [ -z "$BASE_REF" ] || die usage "--base cannot apply to the reused worktree '$SLUG' (its base was set at creation); use a new CODING_DISPATCH_WORKTREE slug"
@@ -713,7 +726,7 @@ if [ "$WORKTREE" -eq 1 ]; then
       # The _fresh_slug guards are defensive: this trap is installed after _fresh_slug=1.
       local early_status early_list branch_count
       early_list=$(git worktree list --porcelain)
-      if [ "$_fresh_slug" -eq 1 ] && grep -Fxq "worktree $WT_DIR" <<< "$early_list" && early_status=$(git -C "$WT_DIR" status --porcelain) && [ -z "$early_status" ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
+      if [ "$_fresh_slug" -eq 1 ] && grep -Fxq "worktree $WT_DIR" <<< "$early_list" && early_status=$(git -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) && [ -z "$early_status" ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
         if remove_empty_worktree; then _worktree_cleanup="removed empty worktree $WT_DIR${_worktree_cleanup#worktree cleaned}"; fi
       else
         if grep -Fxq "worktree $WT_DIR" <<< "$early_list"; then
@@ -748,7 +761,7 @@ if [ "$WORKTREE" -eq 1 ]; then
 else
   # In-place mode: require a clean tree — the revert net hard-resets to HEAD, which would
   # also nuke pre-existing uncommitted work. Plan execution commits per task, so this holds.
-  if [ -n "$(git status --porcelain)" ]; then
+  if [ -n "$(dispatch_status)" ]; then
     die worktree-dirty "working tree not clean — commit or stash before dispatch (the revert net hard-resets to HEAD), or use --worktree"
   fi
   BASE="$(git rev-parse HEAD)"
@@ -765,7 +778,7 @@ rm -f _coding-result.json
 # {{DIRTY_PATHS}} substitution happens here, because it must be read from the
 # TARGET tree — a brief dispatched into a worktree must name that worktree's
 # files, not the caller's. We are already inside it.
-_dirty="$(git status --porcelain 2>/dev/null | sed 's/^...//' | sed 's/^/`/; s/$/`/' | paste -sd ' ' -)"
+_dirty="$(git status --porcelain --untracked-files=all -- :/ 2>/dev/null | sed 's/^...//' | sed 's/^/`/; s/$/`/' | paste -sd ' ' -)"
 [ -n "$_dirty" ] || _dirty='none'
 _preamble="${_preamble//\{\{DIRTY_PATHS\}\}/$_dirty}"
 case "$_preamble" in
@@ -947,7 +960,7 @@ report_fail() {
     [ "$count" -le 5 ] || shas="$shas, …"
     commits="; worker commits kept: $count ($shas)"
   fi
-  [ -z "$(git status --porcelain --untracked-files=all -- :/)" ] || uncommitted=1
+  [ -z "$(dispatch_status)" ] || uncommitted=1
   _save_patch() {
     local tmp candidate counter=1
     if [ -n "$saved_patch" ]; then patch_note="patch: $saved_patch"; return 0; fi
@@ -1043,7 +1056,7 @@ run_final_gates() {
   esac
   # Defer signals through preparation so a lock without its record cannot escape.
   trap '_sig_pending=1' HUP INT TERM
-  if [ "$WORKTREE" -eq 1 ] && [ -n "$(_snapshot_git status --porcelain --untracked-files=all -- :/)" ]; then
+  if [ "$WORKTREE" -eq 1 ] && [ -n "$(dispatch_status _snapshot_git)" ]; then
     _gated=none
     local make_rc=0
     snapshot_make "$WT_DIR" "$PARENT_ROOT" "$SLUG" dispatch_snapshot_evidence || make_rc=$?
@@ -1198,7 +1211,7 @@ cleanup_signal() {
   [ -z "$_tee_err" ] || kill "$_tee_err" 2>/dev/null || true
   [ -z "$_cap_dir" ] || rm -rf "$_cap_dir"
   if [ "$WORKTREE" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ] \
-     && [ -z "$(git status --porcelain 2>/dev/null)" ] && [ "$(git rev-parse HEAD)" = "$BASE" ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
+     && [ -z "$(dispatch_status 2>/dev/null)" ] && [ "$(git rev-parse HEAD)" = "$BASE" ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
     cd "$PARENT_ROOT" || { _compat="DISPATCH=fail: interrupted (signal) — cannot enter parent; worktree left at $WT_DIR"; _compat_stream=err; finish interrupted signal; }
     if remove_empty_worktree; then _worktree_cleanup="removed empty worktree $WT_DIR${_worktree_cleanup#worktree cleaned}"; fi
     _compat_stream=err; _compat="DISPATCH=fail: interrupted (signal) — $_worktree_cleanup"
@@ -1309,6 +1322,8 @@ if { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
 fi
 
 observe_worker
+_history_rewritten=0
+git merge-base --is-ancestor "$BASE" HEAD || _history_rewritten=1
 
 # Observe once, then remove only uncommitted marker artifacts before inspecting changes.
 if [ "$_marker_state" != committed ]; then
@@ -1317,13 +1332,13 @@ if [ "$_marker_state" != committed ]; then
 fi
 _marker_handled=1
 _has_changes=0
-if [ "$(git rev-parse HEAD)" != "$BASE" ] || [ -n "$(git status --porcelain --untracked-files=all -- :/)" ]; then
+if [ "$(git rev-parse HEAD)" != "$BASE" ] || [ -n "$(dispatch_status)" ]; then
   _has_changes=1
 fi
 _kind=unfinished _reason=worker-exit
 _label="worker exited rc=$agent_rc without completing"
 _empty_reason="empty diff (agent changed nothing, rc=$agent_rc)"
-if [ -n "$TIMEOUT_BIN" ] && { [ "$agent_rc" -eq 124 ] || { [ "$agent_rc" -eq 137 ] && [ "$_limit" != none ] && [ $((_elapsed + 1)) -ge "${_limit%s}" ]; }; }; then
+if [ -n "$TIMEOUT_BIN" ] && [ "$_limit" != none ] && { [ "$agent_rc" -eq 124 ] || { [ "$agent_rc" -eq 137 ] && [ "$_limit" != none ] && [ $((_elapsed + 1)) -ge "${_limit%s}" ]; }; }; then
   _kind=hung _reason=timeout
   _label="TIMEOUT — agent exceeded the $TIMEOUT cap (CODING_DISPATCH_TIMEOUT), rc=$agent_rc"
   _empty_reason="$_label, no changes produced"
@@ -1342,9 +1357,14 @@ else
     valid) _kind=ok ;;
   esac
 fi
-# A capacity signature with no substantive work is unavailable, whatever the exit code:
-# no changes, and not a valid no-op (a valid marker with exit 0).
-if [ "$_kind" = unfinished ] && [ "$_has_changes" -eq 0 ] && { [ -z "$TIMEOUT_BIN" ] || [ "$agent_rc" -ne 137 ]; } && _unavail_line="$(agent_unavailable_match "$_cap_dir/out.log" "$_cap_dir/err.log")"; then
+# History loss overrides marker and worker-exit classification.
+if [ "$_history_rewritten" -eq 1 ]; then
+  _kind=rejected _reason=history-rewritten
+  _label="starting commit $BASE is no longer in the branch history"
+  _empty_reason=$_label
+fi
+# Capacity applies only to an otherwise unfinished run without changes.
+if [ "$_kind" = unfinished ] && [ "$_has_changes" -eq 0 ] && { [ -z "$TIMEOUT_BIN" ] || [ "$agent_rc" -ne 137 ]; } && _unavail_line="$(AGENT_UNAVAILABLE_PROMPT="$_effective_prompt" agent_unavailable_match "$_cap_dir/out.log" "$_cap_dir/err.log")"; then
   _kind=unavailable _reason=capacity
   _empty_reason="agent unavailable (capacity/rate limit) — rc=$agent_rc, no work attempted: $_unavail_line"
 fi
@@ -1501,7 +1521,7 @@ if [ "$_has_changes" -eq 0 ]; then
 fi
 check_required_files diff
 
-if [ "$WORKTREE" -eq 0 ] && [ -n "$(git status --porcelain --untracked-files=all -- :/)" ]; then
+if [ "$WORKTREE" -eq 0 ] && [ -n "$(dispatch_status)" ]; then
   _reached_pending=build-unverified/uncommitted
   report_fail "build unverified: changes left uncommitted in place; the worker must commit its work"
   finish build-unverified uncommitted
@@ -1509,17 +1529,6 @@ fi
 
 # Capture worker paths before a gate can create its own artifacts.
 files="$( { git -c diff.relative=false diff --name-only "$BASE" -- :/; git ls-files --others --exclude-standard --full-name -- :/; } | sed '/^$/d' | sort -u | awk 'BEGIN { sep="" } { printf "%s%s", sep, $0; sep=", " }')"
-
-# A gate that materializes files from HEAD cannot see the normal uncommitted
-# coding-dispatch result. Warn only for the known HEAD-derived command shapes;
-# the tree is expected to be dirty here, so dirtiness alone is not actionable.
-if [ "$WORKTREE" -eq 0 ] && [ -n "$build_cmd" ] && [ -n "$(git status --porcelain)" ]; then
-  case "$build_cmd" in
-    *"git archive"*HEAD*|*"worktree add"*HEAD*)
-      note "⚠ WARNING: HEAD-derived build command will not include the worker's uncommitted changes: $build_cmd"
-      ;;
-  esac
-fi
 
 run_final_gates diff
 

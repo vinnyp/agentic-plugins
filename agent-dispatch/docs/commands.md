@@ -154,7 +154,7 @@ staging. State backups live in the worktree's own Git directory under
 
 Every dispatch scans records against every registered checkout's layout. If the
 creating checkout is gone, it also recognizes linked entries detached at the
-recorded SHA, or locked with coding-dispatch/head.saved in their Git directory. It lists stranded or still
+recorded SHA, or locked with coding-dispatch/head.saved in their Git directory and a lock reason containing the record ref name. It lists stranded or still
 running snapshots with recovery commands, and lists locked records whose HEAD moved
 with the saved patch directory. It clears stale records for missing worktree
 directories or unlocked worktrees off their snapshot. It never matches the main
@@ -194,15 +194,15 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 | unfinished | worker-exit, no-marker, invalid-marker |
 | hung | timeout |
 | build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
-| rejected | marker-committed, mutation-marker, scope, missing-file |
+| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten |
 | interrupted | signal |
 
-Operationally, `hung timeout` means a timer is present and rc is 124, or rc is 137
+Operationally, `hung timeout` means a timer and a finite limit are present and rc is 124, or rc is 137
 with elapsed seconds reaching the limit (one second of slack). An early 137 is
 `unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.
 `worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits
-are `unfinished worker-exit`. A capacity message with no changes is `unavailable`
-whatever the exit code, unless the run is a valid no-op.
+are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes. Exact non-empty lines of the effective prompt echoed in the log are ignored.
+A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.
 Exit zero requires a regular JSON object marker with status `complete`:
 missing is `no-marker`, directories, symlinks and malformed objects are `invalid-marker`.
 These outcomes apply with or without changes. Worker commits are always preserved.
@@ -284,7 +284,7 @@ DISPATCH_RESULT kind=ok reason=changes
 On failure instead:
 
 ```
-DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821 (branch cd-20260830131500-4821); remove with: git -C ~/code/myrepo worktree remove --force --force ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821; then: git -C ~/code/myrepo branch -d cd-20260830131500-4821; patch: ~/code/myrepo/.git/coding-dispatch-fail-patches/cd-20260830131500-4821.patch
+DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821 (branch cd-20260830131500-4821); remove with: git -C ~/code/myrepo worktree remove --force --force ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821; then: git -C ~/code/myrepo branch -d cd-20260830131500-4821; patch: ~/code/myrepo/.git/coding-dispatch-fail-patches/cd-20260830131500-4821-<timestamp>-<pid>.patch
 DISPATCH_RESULT kind=build-failed reason=gate
 ```
 
@@ -308,7 +308,7 @@ Before a gate runs, commands containing `git diff` without
 `CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or
 `pre-commit run` without `--all-files` print this advisory on stderr:
 `⚠ WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing: <cmd>`.
-It does not affect the verdict. The HEAD-derived warning applies in place; a worktree snapshot lets these gates see worker changes.
+In both modes, after a worktree snapshot or an in-place worker commit, `git diff`, `git diff --cached`, `git status --porcelain` and `pre-commit run` without `--all-files` see no changes. A gate selecting changed files must diff against `$CODING_DISPATCH_BASE_SHA`. This advisory is the only warning and does not affect the verdict.
 
 
 Failure recovery saves a checked binary patch from the run's base commit to the full

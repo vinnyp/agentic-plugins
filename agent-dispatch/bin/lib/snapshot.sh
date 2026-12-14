@@ -121,7 +121,7 @@ snapshot_layout() {
 # Scan context and blocked status are consumed by the dispatcher.
 # shellcheck disable=SC2034
 snapshot_scan() {
-  local parent=$1 selected=${2:-} refs list ref sha slug expected creator match wt='' head='' branch='' locked=0 first=1 saved dir found line common
+  local parent=$1 selected=${2:-} refs list ref sha slug expected creator match wt='' head='' branch='' locked=0 lock_reason='' first=1 saved dir found line common
   # Public result read by the sourcing dispatcher.
   # shellcheck disable=SC2034
   SNAPSHOT_BLOCKED=0
@@ -132,13 +132,13 @@ snapshot_scan() {
     [ -n "$ref" ] || continue
     SNAPSHOT_SCAN_CONTEXT="$ref"
     slug=${ref#refs/coding-dispatch/snapshots/}
-    found=0 first=1 wt='' head='' branch='' locked=0
+    found=0 first=1 wt='' head='' branch='' locked=0 lock_reason=''
     while IFS= read -r line; do
       case "$line" in
         'worktree '*) wt=${line#worktree } ;;
         'HEAD '*) head=${line#HEAD } ;;
         'branch '*) branch=${line#branch } ;;
-        locked|locked\ *) locked=1 ;;
+        locked|locked\ *) locked=1; lock_reason=${line#locked} ;;
         '')
           SNAPSHOT_SCAN_CONTEXT="$ref (worktree $wt)"
           match=0
@@ -158,7 +158,7 @@ snapshot_scan() {
           if [ "$first" = 0 ] && [ "$match" = 0 ]; then
             if [ -z "$branch" ] && [ "$head" = "$sha" ]; then
               match=1
-            elif [ "$locked" = 1 ] && [ -d "$wt" ]; then
+            elif [ "$locked" = 1 ] && [[ "$lock_reason" = *"$ref"* ]] && [ -d "$wt" ]; then
               dir=$(_snapshot_git -C "$wt" rev-parse --absolute-git-dir) || return 1
               [ ! -f "$dir/coding-dispatch/head.saved" ] || match=1
             fi
@@ -190,7 +190,7 @@ snapshot_scan() {
               printf 'stale snapshot record cleared: %s (unlocked and off snapshot)\n' "$slug" >&2
             fi
           fi
-          first=0 wt='' head='' branch='' locked=0 ;;
+          first=0 wt='' head='' branch='' locked=0 lock_reason='' ;;
       esac
     done <<< "$list
 

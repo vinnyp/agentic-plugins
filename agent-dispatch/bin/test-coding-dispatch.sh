@@ -830,7 +830,8 @@ PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=1s bash "$CD" agy 
 [ "$rc" -eq 11 ] || fail "agy hung classification"
 grep -q 'agy timed out (rc=124)' "$TMP/out_to_agy_hung" || fail "agy hung note missing"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=0 bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_unlimited" 2>&1; rc=$?
-[ "$rc" -eq 11 ] || fail "agy unlimited classification"
+[ "$rc" -eq 10 ] || fail "agy unlimited classification"
+grep -q 'kind=unfinished reason=worker-exit' "$TMP/out_to_agy_unlimited" || fail "agy unlimited result pair"
 grep -q 'agy exited rc=124 with no time limit in effect' "$TMP/out_to_agy_unlimited" || fail "agy unlimited note missing"
 : > "$TIMEOUT_ARGS_FILE"
 PATH="$TMP/timeoutbin:$TMP/bin:$PATH" CODING_DISPATCH_TIMEOUT=10m bash "$CD" agy "$P_to" "$TMP/prompt" "true" >"$TMP/out_to_agy_explicit" 2>&1; rc=$?

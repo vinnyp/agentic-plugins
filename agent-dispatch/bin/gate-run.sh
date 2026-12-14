@@ -41,12 +41,12 @@ while [ $# -gt 0 ]; do
       break
       ;;
     *)
-      die "usage: gate-run.sh [--expect-root <path>] [--no-venv] -- <command...>"
+      die "usage: gate-run.sh [--expect-root <path>] [--no-venv] [--verdict-file <path>] -- <command...>"
       ;;
   esac
 done
 
-[ $# -gt 0 ] || die "usage: gate-run.sh [--expect-root <path>] [--no-venv] -- <command...>"
+[ $# -gt 0 ] || die "usage: gate-run.sh [--expect-root <path>] [--no-venv] [--verdict-file <path>] -- <command...>"
 
 # #180: pin the gate command to the workdir's own venv (if it has one) instead of running
 # with whatever python3/ruff the launching shell happened to have on PATH, and disclose the
