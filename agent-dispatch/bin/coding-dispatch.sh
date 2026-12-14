@@ -734,20 +734,35 @@ if [ "$WORKTREE" -eq 1 ]; then
     pending_rescues=$(git -C "$PARENT_ROOT" for-each-ref --format='%(refname)' "refs/coding-dispatch/rescue/$SLUG/") || die internal "cannot list rescue refs"
     if [ -n "$pending_rescues" ]; then
       rescue_list=
+      current_ref=$(git -C "$WT_DIR" symbolic-ref -q HEAD) || current_ref=detached
+      if [ "$current_ref" != "refs/heads/$SLUG" ]; then
+        printf 'recover with: git -C %q switch %q\n' "$WT_DIR" "$SLUG" >&2
+      fi
       while IFS= read -r rescue; do
         rescue_list="${rescue_list:+$rescue_list }$rescue"
         case "$rescue" in
           */history) printf 'recover with: git -C %q reset --keep %q\n' "$WT_DIR" "$rescue" >&2 ;;
           */branch)
-            current_ref=$(git -C "$WT_DIR" symbolic-ref -q HEAD) || current_ref=detached
-            if [ "$current_ref" != "refs/heads/$SLUG" ]; then
-              printf 'recover with: git -C %q switch %q\n' "$WT_DIR" "$SLUG" >&2
-            fi
-            if git -C "$WT_DIR" merge-base --is-ancestor "$SLUG" "$rescue"; then
-              printf 'recover with: git -C %q merge --ff-only %q\n' "$WT_DIR" "$rescue" >&2
-            else
-              printf 'recover with: git -C %q cherry-pick %q\n' "$WT_DIR" "$SLUG..$rescue" >&2
-            fi ;;
+            ancestry_rc=0
+            git -C "$WT_DIR" merge-base --is-ancestor "$rescue" "refs/heads/$SLUG" || ancestry_rc=$?
+            case "$ancestry_rc" in
+              0)
+                printf 'inspect with: git -C %q log -1 %q\n' "$WT_DIR" "$rescue" >&2
+                note "$rescue is already contained in refs/heads/$SLUG; nothing is missing"
+                continue ;;
+              1) ;;
+              *) die internal "cannot check rescue ancestry for $rescue" ;;
+            esac
+            ancestry_rc=0
+            git -C "$WT_DIR" merge-base --is-ancestor "refs/heads/$SLUG" "$rescue" || ancestry_rc=$?
+            case "$ancestry_rc" in
+              0) printf 'recover with: git -C %q merge --ff-only %q\n' "$WT_DIR" "$rescue" >&2 ;;
+              1) printf 'recover with: git -C %q cherry-pick %q\n' "$WT_DIR" "refs/heads/$SLUG..$rescue" >&2 ;;
+              *) die internal "cannot check rescue ancestry for $rescue" ;;
+            esac ;;
+          *)
+            printf 'inspect with: git -C %q log -1 %q\n' "$WT_DIR" "$rescue" >&2
+            note "$rescue is of unknown kind; inspect it before recovery" ;;
         esac
       done <<< "$pending_rescues"
       die worktree-failed "pending rescue ref(s): $rescue_list; recover the saved work with the printed command, then delete each ref with git update-ref -d <ref>"

@@ -8,7 +8,7 @@ reset_dispatch_env
 
 if [ "${1:-}" != --case ]; then
   failures=0
-  for test_case in branch-ref-fail branch-switch-rm branch-clean branch-place-detached branch-switch branch-detach branch-switch-place branch-switch-rewrite rescue-reuse scope-rename-staged scope-rename-committed scope-unmerged safety-untracked safety-scan safety-stale-slug earned-history earned-history-reuse earned-history-drop earned-history-fresh earned-history-timeout earned-ancestry-error earned-echo earned-echo-capacity earned-unlimited124 earned-subject-empty earned-subject-blank leftover-head-inplace leftover-head-moved leftover-empty-capture leftover-unwritable leftover-unwritable-worktree leftover-reset-signal leftover-early-commit leftover-commit leftover-branch leftover-binary leftover-diff leftover-diff-worktree leftover-repeat leftover-empty leftover-empty-named leftover-noop trusted-uncommitted trusted-no-gate trusted-untracked trusted-noop-none trusted-noop-fail trusted-make trusted-moved trusted-missing trusted-directory trusted-untrusted trusted-code trusted-pre trusted-malformed trusted-extra trusted-assign trusted-exec trusted-base trusted-undone trusted-required trusted-head trusted-advisory trusted-advisory-cached trusted-advisory-status trusted-advisory-precommit trusted-advisory-worktree trusted-noop-advisory trusted-base-worktree trusted-all-files earned-no-marker earned-gate-marker earned-committed earned-tracked earned-staged earned-directory earned-symlink earned-json earned-status earned-hung earned-exit earned-kill-late earned-kill-early earned-exec125 earned-exec126 earned-exec127 earned-commit-no-marker earned-files earned-prompt-worktree earned-prompt-place earned-subject-newline earned-subject-long earned-subject-worktree earned-modes earned-env-mode verify-whitespace verify-subdir racy-index atomic-save branch-exists-first prelaunch-signal-kept changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer no-timer-capacity limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail binary-last binary-last-rm binary-only binary-delete config-pins verify-fail salvage-hint-safe gate-killed-signal prelaunch-dirty missing-file-signal capture-index-copy add-fail-branch; do
+  for test_case in reuse-contained reuse-ahead reuse-diverged reuse-history-switch reuse-unknown reuse-ancestry-error branch-ref-fail branch-switch-rm branch-clean branch-place-detached branch-switch branch-detach branch-switch-place branch-switch-rewrite rescue-reuse scope-rename-staged scope-rename-committed scope-unmerged safety-untracked safety-scan safety-stale-slug earned-history earned-history-reuse earned-history-drop earned-history-fresh earned-history-timeout earned-ancestry-error earned-echo earned-echo-capacity earned-unlimited124 earned-subject-empty earned-subject-blank leftover-head-inplace leftover-head-moved leftover-empty-capture leftover-unwritable leftover-unwritable-worktree leftover-reset-signal leftover-early-commit leftover-commit leftover-branch leftover-binary leftover-diff leftover-diff-worktree leftover-repeat leftover-empty leftover-empty-named leftover-noop trusted-uncommitted trusted-no-gate trusted-untracked trusted-noop-none trusted-noop-fail trusted-make trusted-moved trusted-missing trusted-directory trusted-untrusted trusted-code trusted-pre trusted-malformed trusted-extra trusted-assign trusted-exec trusted-base trusted-undone trusted-required trusted-head trusted-advisory trusted-advisory-cached trusted-advisory-status trusted-advisory-precommit trusted-advisory-worktree trusted-noop-advisory trusted-base-worktree trusted-all-files earned-no-marker earned-gate-marker earned-committed earned-tracked earned-staged earned-directory earned-symlink earned-json earned-status earned-hung earned-exit earned-kill-late earned-kill-early earned-exec125 earned-exec126 earned-exec127 earned-commit-no-marker earned-files earned-prompt-worktree earned-prompt-place earned-subject-newline earned-subject-long earned-subject-worktree earned-modes earned-env-mode verify-whitespace verify-subdir racy-index atomic-save branch-exists-first prelaunch-signal-kept changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer no-timer-capacity limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail binary-last binary-last-rm binary-only binary-delete config-pins verify-fail salvage-hint-safe gate-killed-signal prelaunch-dirty missing-file-signal capture-index-copy add-fail-branch; do
     output=$(bash "$0" --case "$test_case" 2>&1); rc=$?
     # Three runs catch the no-slack mutant when launch and stub do not straddle a second boundary.
     if { [ "$test_case" = timer-fraction ] || [ "$test_case" = racy-index ]; } && [ "$rc" -eq 0 ]; then
@@ -438,6 +438,95 @@ RUNNER
 fi
 
 case "$2" in
+  reuse-*)
+  set -eu
+  scratch=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-reuse.XXXXXX")
+  [ -n "$scratch" ] || exit 1
+  scratch=$(cd "$scratch" && pwd -P)
+  trap 'rm -rf "$scratch"' EXIT
+  repo=$scratch/repo
+  mkdir "$repo" "$scratch/bin"
+  export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@invalid GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@invalid
+  git -C "$repo" init -qb main
+  echo base > "$repo/base"
+  git -C "$repo" add .
+  git -C "$repo" commit -qm base
+  base=$(git -C "$repo" rev-parse HEAD)
+  . "$BIN_DIR/lib/hash.sh"
+  . "$BIN_DIR/lib/snapshot.sh"
+  snapshot_layout "$repo" recovery
+  wt=$SNAPSHOT_PATH
+  git -C "$repo" worktree add -qb recovery "$wt"
+  echo slug > "$wt/slug"
+  git -C "$wt" add .
+  git -C "$wt" commit -qm slug
+  ref=refs/coding-dispatch/rescue/recovery/saved/branch
+  target=$base
+  case "$2" in
+    reuse-ahead|reuse-diverged)
+      parent=$base
+      [ "$2" != reuse-ahead ] || parent=$(git -C "$wt" rev-parse HEAD)
+      git -C "$wt" checkout --detach -q "$parent"
+      echo saved > "$wt/saved"
+      git -C "$wt" add .
+      git -C "$wt" commit -qm saved
+      target=$(git -C "$wt" rev-parse HEAD)
+      git -C "$wt" switch -q recovery ;;
+    reuse-history-switch)
+      ref=refs/coding-dispatch/rescue/recovery/saved/history
+      git -C "$wt" switch -qc other ;;
+    reuse-unknown) ref=refs/coding-dispatch/rescue/recovery/saved/other ;;
+  esac
+  git -C "$repo" update-ref "$ref" "$target"
+  if [ "$2" = reuse-ahead ]; then
+    tree=$(git -C "$repo" rev-parse "$target^{tree}")
+    tag_tip=$(echo tag | git -C "$repo" commit-tree "$tree" -p "$target")
+    git -C "$repo" tag recovery "$tag_tip"
+  fi
+  if [ "$2" = reuse-ancestry-error ]; then
+    export RECOVERY_GIT=$(command -v git)
+    cat > "$scratch/bin/git" <<'GIT'
+#!/usr/bin/env bash
+case "$*" in *'merge-base --is-ancestor'*) exit 128 ;; esac
+exec "$RECOVERY_GIT" "$@"
+GIT
+    chmod +x "$scratch/bin/git"
+  fi
+  echo task > "$scratch/prompt"
+  rc=0
+  PATH="$scratch/bin:$PATH" CODING_DISPATCH_WORKTREE=recovery bash "$BIN_DIR/coding-dispatch.sh" --worktree codex "$repo" "$scratch/prompt" true > "$scratch/out" 2> "$scratch/err" || rc=$?
+  if [ "$2" = reuse-ancestry-error ]; then
+    grep -q 'reason=internal' "$scratch/out" || { cat "$scratch/out" "$scratch/err"; exit 1; }
+    exit 0
+  fi
+  [ "$rc" = 2 ] || { cat "$scratch/out" "$scratch/err"; exit 1; }
+  case "$2" in
+    reuse-contained)
+      ! grep -q 'cherry-pick\|merge --ff-only' "$scratch/err" || exit 1
+      grep -q 'nothing is missing' "$scratch/err" || exit 1
+      printf -v expected 'inspect with: git -C %q log -1 %q' "$wt" "$ref" ;;
+    reuse-ahead) printf -v expected 'recover with: git -C %q merge --ff-only %q' "$wt" "$ref" ;;
+    reuse-diverged)
+      printf -v expected 'recover with: git -C %q cherry-pick %q' "$wt" "refs/heads/recovery..$ref"
+      grep -Fx "$expected" "$scratch/err" || exit 1
+      eval "${expected#recover with: }"
+      [ "$(cat "$wt/saved")" = saved ] && [ "$(cat "$wt/slug")" = slug ] || exit 1 ;;
+    reuse-history-switch)
+      printf -v expected 'recover with: git -C %q switch recovery' "$wt"
+      [ "$(grep -Fc "$expected" "$scratch/err")" = 1 ] || exit 1
+      switch_line=$(grep -nF "$expected" "$scratch/err" | cut -d: -f1)
+      printf -v expected 'recover with: git -C %q reset --keep %q' "$wt" "$ref"
+      reset_line=$(grep -nF "$expected" "$scratch/err" | cut -d: -f1)
+      [ "$switch_line" -lt "$reset_line" ] || exit 1 ;;
+    reuse-unknown)
+      grep -q 'unknown kind' "$scratch/err" || exit 1
+      printf -v expected 'inspect with: git -C %q log -1 %q' "$wt" "$ref" ;;
+  esac
+  grep -Fx "$expected" "$scratch/err" || exit 1
+  exit 0 ;;
+esac
+
+case "$2" in
   branch-ref-fail|branch-switch-rm|branch-clean|branch-place-detached|branch-switch|branch-detach|branch-switch-place|branch-switch-rewrite|rescue-reuse|scope-rename-staged|scope-rename-committed|scope-unmerged)
   set -eu
   scratch=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-recovery.XXXXXX")
@@ -546,7 +635,7 @@ GIT
         [ "$rc" = 2 ] || exit 1
         grep -Fx "$expected" "$scratch/err" || exit 1
         if [ "$2" = branch-switch ]; then printf -v expected 'recover with: git -C %q merge --ff-only %q' "$wt" "$ref"
-        else printf -v expected 'recover with: git -C %q cherry-pick %q' "$wt" "$slug..$ref"; fi
+        else printf -v expected 'recover with: git -C %q cherry-pick %q' "$wt" "refs/heads/$slug..$ref"; fi
         grep -Fx "$expected" "$scratch/err" || exit 1
         git -C "$wt" switch -q "$slug"
         rc=0

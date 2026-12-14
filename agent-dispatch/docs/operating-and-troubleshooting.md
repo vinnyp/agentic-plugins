@@ -257,10 +257,14 @@ automatically. Reuse refuses while a rescue ref for the slug exists. Recover the
 with the printed command, then delete the ref before re-dispatch. For `branch-switched`,
 the rescue ref preserves the worker HEAD; the printed `switch` command returns to the run’s
 branch (or the caller’s starting branch in place). Branch refs end in `<run id>/branch`;
-history refs end in `<run id>/history`. On reuse, recover history with
-`git -C <wt> reset --keep <ref>`. For a branch ref, switch to the slug if needed, then run
-`git -C <wt> merge --ff-only <ref>` when the slug is an ancestor (including an unchanged tip).
-For divergent history, use `git -C <wt> cherry-pick <slug>..<ref>` to replay absent commits.
+history refs end in `<run id>/history`. On reuse, switch to the slug branch once before recovering any refs if HEAD is elsewhere.
+For `/history`, run `git -C <wt> reset --keep <ref>`.
+For `/branch`, if the ref is already an ancestor of `refs/heads/<slug>`, nothing is missing:
+inspect it with `git -C <wt> log -1 <ref>`; no recovery command is needed.
+Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor
+of the ref, or `git -C <wt> cherry-pick refs/heads/<slug>..<ref>` for divergent history.
+An ancestry-check error stops dispatch with an internal error. Unknown ref kinds print
+`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.
 Delete each ref only after recovering its commits.
 
 The phase commits exactly the gated snapshot tree, including when status becomes empty.

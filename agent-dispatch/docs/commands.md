@@ -343,9 +343,14 @@ Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<slug>/<r
 (create-only), reports if creation fails, and prints a `reset --keep` recovery command.
 A rewritten or branch-switched worktree stays available even when removal on failure was requested.
 Reuse refuses while any rescue ref for the slug exists: recover the saved work using the printed
-commands: for `/history`, `git -C <wt> reset --keep <ref>`; for `/branch`, switch to the slug
-if needed, then `git -C <wt> merge --ff-only <ref>` when the slug is an ancestor; otherwise
-`git -C <wt> cherry-pick <slug>..<ref>` replays commits absent from the slug.
+commands: switch to the slug branch once before recovering any refs if HEAD is elsewhere.
+For `/history`, run `git -C <wt> reset --keep <ref>`.
+For `/branch`, if the ref is already an ancestor of `refs/heads/<slug>`, nothing is missing:
+inspect it with `git -C <wt> log -1 <ref>`; no recovery command is needed.
+Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor
+of the ref, or `git -C <wt> cherry-pick refs/heads/<slug>..<ref>` for divergent history.
+An ancestry-check error stops dispatch with an internal error. Unknown ref kinds print
+`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.
 Only after recovery, delete each ref with `git update-ref -d <ref>` before re-dispatch.
 Exit zero requires a regular JSON object marker with status `complete`:
 missing is `no-marker`, directories, symlinks and malformed objects are `invalid-marker`.

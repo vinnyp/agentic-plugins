@@ -481,11 +481,16 @@ coding-build-phase.sh	line	text	`error commit-failed` and worker staging is rese
 coding-build-phase.sh	line	text	again; a hook that changes it stops the phase, naming the commit and paths without undoing the commit.	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	non-ignored paths: ignore its outputs or remove them in the gate. Differing staged paths cause	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	snapshot tree on the run’s branch, even when the gate leaves status empty. A gate must not write	docs/commands.md	Documentation prose, not an emitted output line.
-coding-dispatch.sh	flag	--keep	commands: for `/history`, `git -C <wt> reset --keep <ref>`; for `/branch`, switch to the slug	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	flag	--ff-only	Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	flag	--keep	For `/history`, run `git -C <wt> reset --keep <ref>`.	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	An ancestry-check error stops dispatch with an internal error. Unknown ref kinds print	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	For `/branch`, if the ref is already an ancestor of `refs/heads/<slug>`, nothing is missing:	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	For `/history`, run `git -C <wt> reset --keep <ref>`.	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	commands: switch to the slug branch once before recovering any refs if HEAD is elsewhere.	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	inspect it with `git -C <wt> log -1 <ref>`; no recovery command is needed.	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	of the ref, or `git -C <wt> cherry-pick refs/heads/<slug>..<ref>` for divergent history.	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<slug>/<run id>/history`	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	It saves the worker HEAD in `refs/coding-dispatch/rescue/<slug>/<run id>/branch` and prints a `switch` recovery command	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	Only after recovery, delete each ref with `git update-ref -d <ref>` before re-dispatch.	docs/commands.md	Documentation prose, not an emitted output line.
-coding-dispatch.sh	line	text	commands: for `/history`, `git -C <wt> reset --keep <ref>`; for `/branch`, switch to the slug	docs/commands.md	Documentation prose, not an emitted output line.
-coding-dispatch.sh	flag	--ff-only	if needed, then `git -C <wt> merge --ff-only <ref>` when the slug is an ancestor; otherwise	docs/commands.md	Documentation prose, not an emitted output line.
-coding-dispatch.sh	line	text	`git -C <wt> cherry-pick <slug>..<ref>` replays commits absent from the slug.	docs/commands.md	Documentation prose, not an emitted output line.
-coding-dispatch.sh	line	text	if needed, then `git -C <wt> merge --ff-only <ref>` when the slug is an ancestor; otherwise	docs/commands.md	Documentation prose, not an emitted output line.
