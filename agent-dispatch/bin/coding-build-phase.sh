@@ -252,9 +252,17 @@ json_string() {
   jq -Rs .
 }
 
+check_task_head() {
+  local dir="$1" tid="$2" ref
+  ref=$(git -C "$dir" symbolic-ref -q HEAD) || ref=detached
+  [ "$ref" = "refs/heads/$CODING_DISPATCH_WORKTREE" ] || {
+    echo "✗ Task $tid commit failed: HEAD is $ref; expected refs/heads/$CODING_DISPATCH_WORKTREE"; return 1;
+  }
+}
+
 # A successful dispatch can leave changes, commit them itself, or do nothing.
 commit_task_if_changed() {
-  local dir="$1" subject="$2" tid="$3" pre_head="$4" head status gated staged paths ref
+  local dir="$1" subject="$2" tid="$3" pre_head="$4" head status gated staged paths
   if [ ! -d "$dir" ]; then
     echo "✓ Task $tid made no changes"
     return 0
@@ -267,10 +275,7 @@ commit_task_if_changed() {
     return 1
   fi
   if [ "$WORKTREE" -eq 1 ]; then
-    ref=$(git -C "$dir" symbolic-ref -q HEAD) || ref=detached
-    [ "$ref" = "refs/heads/$CODING_DISPATCH_WORKTREE" ] || {
-      echo "✗ Task $tid commit failed: HEAD is $ref; expected refs/heads/$CODING_DISPATCH_WORKTREE"; return 1;
-    }
+    check_task_head "$dir" "$tid" || return 1
   fi
   if [ "$WORKTREE" -eq 1 ]; then
     gated=$(sed -n 's/^DISPATCH_EVIDENCE .* snapshot=\([^ ]*\).*/\1/p' "$tmp/dispatch.out" | tail -n 1)
@@ -295,10 +300,7 @@ commit_task_if_changed() {
       echo "✗ Task $tid commit failed: paths differ from gated tree: $paths; worker staging was reset; ignore gate outputs or remove them in the gate"
       return 1
     fi
-    ref=$(git -C "$dir" symbolic-ref -q HEAD) || ref=detached
-    [ "$ref" = "refs/heads/$CODING_DISPATCH_WORKTREE" ] || {
-      echo "✗ Task $tid commit failed: HEAD is $ref; expected refs/heads/$CODING_DISPATCH_WORKTREE"; return 1;
-    }
+    check_task_head "$dir" "$tid" || return 1
     git -C "$dir" commit -q -m "$subject" || { echo "✗ Task $tid commit failed"; return 1; }
     head=$(git -C "$dir" rev-parse HEAD) || return 1
     if [ "$(git -C "$dir" rev-parse 'HEAD^{tree}')" != "$gated" ]; then

@@ -775,7 +775,7 @@ if [ "$WORKTREE" -eq 1 ]; then
       reuse_lock=$(cat "$reuse_dir/locked") || die internal "cannot read worktree lock"
       die worktree-failed "reused worktree $WT_DIR was already locked (reason: '$reuse_lock'); unlock it after checking no dispatch is running in it"
     fi
-    [ -z "$(dispatch_status)" ] || die worktree-dirty "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"  # (B3)
+    [ -z "$(dispatch_status)" ] || die worktree-dirty "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"
     STATE_DIR="$(git rev-parse --absolute-git-dir)/coding-dispatch"
     if [ -n "$BASE_REF" ]; then
       requested_base=$(git -C "$PARENT_ROOT" rev-parse --verify "${BASE_REF}^{commit}" 2>/dev/null) || die usage "invalid --base ref: $BASE_REF"
@@ -811,7 +811,6 @@ if [ "$WORKTREE" -eq 1 ]; then
     cleanup_early_worktree() {
       trap '' HUP INT TERM
       cd "$PARENT_ROOT" || { _compat="DISPATCH=fail: interrupted (signal) — cannot enter parent; worktree left at $WT_DIR"; _compat_stream=err; finish interrupted signal; }
-      # The _fresh_slug guards are defensive: this trap is installed after _fresh_slug=1.
       local early_status early_list branch_count
       early_list=$(git worktree list --porcelain)
       if [ "$_fresh_slug" -eq 1 ] && grep -Fxq "worktree $WT_DIR" <<< "$early_list" && early_status=$(git -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) && [ -z "$early_status" ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
@@ -1145,8 +1144,7 @@ report_fail() {
     fi
   elif [ "$KEEP_ON_FAIL" -eq 1 ]; then
     _save_patch || true
-    local keep_note="tree left intact (not reverted)"
-    [ "$KEEP_ON_FAIL" -eq 0 ] || keep_note="--keep-on-fail: $keep_note"
+    local keep_note="--keep-on-fail: tree left intact (not reverted)"
     _emit "DISPATCH=fail: $label — $keep_note; $patch_note"
   elif _save_patch; then
     if [ "$uncommitted" -eq 0 ]; then

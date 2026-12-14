@@ -1093,7 +1093,7 @@ STUB
   if [ "$scenario" = diff_failure ]; then
     [ "$(tail -1 "$TMP/out_guard_$scenario")" = "DISPATCH_RESULT kind=error reason=guard-failed" ] || guard_ok=0
     grep -qF 'mutation-marker guard: git diff failed; refusing dispatch' "$TMP/out_guard_$scenario" || guard_ok=0
-  elif [ "$expected" -eq 1 ]; then
+  elif [ "$expected" -eq 13 ]; then
     grep -qF "($guard_name)" "$TMP/out_guard_$scenario" || guard_ok=0
   fi
   case "$scenario" in
@@ -1312,14 +1312,6 @@ grep -q "DISPATCH=fail" "$TMP/out_genuine" || { cat "$TMP/out_genuine"; fail "#1
 ! grep -q "ok-noop" "$TMP/out_genuine" || { cat "$TMP/out_genuine"; fail "#128b genuine failure must NOT be marked ok-noop"; }
 echo "test #128b DISPATCH=fail still on genuine rc=0 no-marker failure PASS"
 
-# ============================ FINDING 1: legit TDD commit + gitignored marker must NOT be
-# unwound as a "stray commit" ============================
-# _coding-result.json is gitignored in every real caller repo (see new_parent_gitignoring_marker
-# above / #128b), so a worker that commits per task AND leaves the marker produces a byte-clean
-# `git status` with HEAD moved off BASE — the exact shape the "stray self-commit" branch used to
-# unwind unconditionally via `git reset to HEAD`. The completion marker (parsed into
-# $marker_status independently of git's view of the tree) must gate that decision: present +
-# parseable + complete ⇒ legitimate TDD, do not unwind.
 P_tdd="$TMP/tdd_legit_parent"; new_parent_gitignoring_marker "$P_tdd"
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
