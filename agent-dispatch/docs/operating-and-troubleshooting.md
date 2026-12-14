@@ -233,6 +233,9 @@ other worktrees and their recovery commands; those dispatches may still be runni
 Confirm the original run has stopped before recovering; a locked snapshot may
 still be running its gate.
 
+The printed recovery command requires the snapshot worktree directory. If that
+directory is gone, the next dispatch scan clears the record.
+
 Run the printed commands in order. They restore HEAD's saved form, run `reset -q`,
 delete the snapshot record and unlock the worktree. Working files are kept;
 `reset -q` discards staging and rebuilds the index from HEAD. The exact saved index

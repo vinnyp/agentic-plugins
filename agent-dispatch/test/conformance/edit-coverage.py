@@ -77,7 +77,7 @@ if actual:
         'build-fail': (1, 'build/vet failed'),
         'build-fail-worktree': (1, 'diff SALVAGED'),
         'scope': (13, 'scope gate: out-of-scope file changed: tracked.txt'),
-        'newdir': (13, 'scope gate: out-of-scope file changed: new/'),
+        'newdir': (12, 'changes left uncommitted in place'),
         'fm4': (13, 'FM4: required file'),
         'marker': (13, 'mutation marker'),
         'usage': (2, 'DISPATCH=error:'),
@@ -102,12 +102,10 @@ if actual:
         assert fragment in text, (scenario, fragment)
         if name in ('scope', 'marker', 'fm4', 'noop-missing', 'newdir'):
             assert text.count('DISPATCH=fail:') == 1, scenario
-            assert (directory / 'stdout').read_text().count('DISPATCH=fail:') == (1 if name == 'marker' else 0), scenario
-            assert (directory / 'stderr').read_text().count('DISPATCH=fail:') == (0 if name == 'marker' else 1), scenario
+            assert (directory / 'stdout').read_text().count('DISPATCH=fail:') == (1 if name in ('marker', 'newdir') else 0), scenario
+            assert (directory / 'stderr').read_text().count('DISPATCH=fail:') == (0 if name in ('marker', 'newdir') else 1), scenario
             assert 'patch:' in text or 'nothing to revert' in text, scenario
-            if name != 'newdir':
-                assert tags[scenario][1:3] == ['preserve', ''], scenario
-    assert tags['edit-newdir'][1:3] == ['known-defect', 'vinnyp/foundry#275']
+            assert tags[scenario][1:3] == ['preserve', ''], scenario
     assert sum(int(row[3]) * (1 + int(row[4])) for row in tags.values()
                if row[0].startswith('edit-')) < 420
 

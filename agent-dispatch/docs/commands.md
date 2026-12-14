@@ -151,7 +151,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `10` | worker unfinished: non-zero exit or missing/invalid marker |
 | `11` | worker timed out, with or without changes |
 | `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |
-| `13` | marker, scope, required-file or mutation-marker rejection |
+| `13` | marker, scope, required-file, mutation-marker or history-rewritten rejection |
 | `143` | interrupted by HUP, INT or TERM; tree disposition below |
 
 For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch
@@ -194,7 +194,7 @@ staging. State backups live in the worktree's own Git directory under
 
 Every dispatch scans records against every registered checkout's layout. If the
 creating checkout is gone, it also recognizes linked entries detached at the
-recorded SHA, or locked with coding-dispatch/head.saved in their Git directory and a lock reason containing the record ref name. It lists stranded or still
+recorded SHA, or locked with coding-dispatch/head.saved in their Git directory. Both fallback matches require coding-dispatch/slug to equal the record slug exactly. It lists stranded or still
 running snapshots with recovery commands, and lists locked records whose HEAD moved
 with the saved patch directory. It clears stale records for missing worktree
 directories or unlocked worktrees off their snapshot. It never matches the main
@@ -243,6 +243,10 @@ with elapsed seconds reaching the limit (one second of slack). An early 137 is
 `worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits
 are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes. Exact non-empty lines of the effective prompt echoed in the log are ignored.
 A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.
+A worker history rewrite overrides every worker classification except `interrupted`.
+Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<run slug>`
+(create-only), reports if creation fails, and prints a `reset --keep` recovery command.
+A rewritten worktree stays available even when removal on failure was requested.
 Exit zero requires a regular JSON object marker with status `complete`:
 missing is `no-marker`, directories, symlinks and malformed objects are `invalid-marker`.
 These outcomes apply with or without changes. Worker commits are always preserved.

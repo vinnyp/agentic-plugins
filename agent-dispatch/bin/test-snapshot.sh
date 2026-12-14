@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 if [ "${1:-}" != --case ]; then
-  for c in library archive missing-ref caller-gone prelocked late-fail scan-fail ref-error kill detached term closed restore-fail head-moved committed-moved make-fail stale unlocked branch-locked concurrent main-collision linked-layout linked-kill; do
+  for c in prompt-safe slug-prefix slug-reverse slug-identical slug-no-saved scan-delete scan-repoint unlock-gate lock-fail make-unlock-fail committed-restore-fail signal-moved status-signal status-place scope-hidden scope-space scope-error library archive missing-ref caller-gone prelocked late-fail scan-fail ref-error kill detached term closed restore-fail head-moved committed-moved make-fail stale unlocked branch-locked concurrent main-collision linked-layout linked-kill; do
     bash "$0" --case "$c"
     echo "PASS: snapshot-$c"
   done
@@ -112,23 +112,47 @@ dir=$(git rev-parse --absolute-git-dir)
 [ -f "$SNAP_TEST_SCRATCH/index" ] || cp "$dir/index" "$SNAP_TEST_SCRATCH/index"
 echo edited > file.txt
 echo new > new.txt
-if [ "$SNAP_TEST_CASE" = committed-moved ]; then
+touch "$SNAP_TEST_SCRATCH/worker-ran"
+if [ "$SNAP_TEST_CASE" = scope-space ]; then echo outside > "has space.txt"; fi
+if [ "$SNAP_TEST_CASE" = status-signal ]; then touch "$SNAP_TEST_SCRATCH/ready"; sleep 3; fi
+if [ "$SNAP_TEST_CASE" = committed-moved ] || [ "$SNAP_TEST_CASE" = committed-restore-fail ]; then
   git add .
   git -C "$PWD" -c user.name=Fixture -c user.email=fixture@invalid commit -qm worker
   git rev-parse HEAD > "$SNAP_TEST_SCRATCH/worker-head"
 fi
+[ "$SNAP_TEST_CASE" != committed-restore-fail ] || echo leftover >> file.txt
 printf '{"status":"complete"}' > _coding-result.json
 WORKER
 cat > "$scratch/bin/git" <<'GIT'
 #!/usr/bin/env bash
 set -eu
 case " $* " in
+  *' update-ref -d refs/coding-dispatch/snapshots/'*)
+    if [ "$SNAP_TEST_CASE" = scan-delete ] || [ "$SNAP_TEST_CASE" = scan-repoint ]; then
+      args=("$@")
+      for ((i=0;i<${#args[@]};i++)); do
+        if [ "${args[$i]}" = update-ref ]; then
+          ref=${args[$((i+2))]}
+          if [ "$SNAP_TEST_CASE" = scan-delete ]; then "$SNAP_TEST_REAL_GIT" -C "$SNAP_TEST_SCRATCH/repo" update-ref -d "$ref"
+          else "$SNAP_TEST_REAL_GIT" -C "$SNAP_TEST_SCRATCH/repo" update-ref "$ref" "$SNAP_TEST_OTHER"; fi
+          exit 1
+        fi
+      done
+    fi ;;
+esac
+case " $* " in
+  *' worktree lock '*) [ "$SNAP_TEST_CASE" != lock-fail ] || exit 1 ;;
   *' update-ref -d refs/coding-dispatch/snapshots/'*) [ "$SNAP_TEST_CASE" != scan-fail ] || exit 1 ;;
   *' show-ref --verify --quiet refs/coding-dispatch/snapshots/'*) [ "$SNAP_TEST_CASE" != ref-error ] || exit 128 ;;
+  *' status --porcelain=v2 -z --untracked-files=all -- :/ '*) [ "$SNAP_TEST_CASE" != scope-error ] || exit 128 ;;
+  *' status --porcelain --untracked-files=all -- :/ '*)
+    if [ "$SNAP_TEST_CASE" = status-place ] || { [ "$SNAP_TEST_CASE" = status-signal ] && [ -f "$SNAP_TEST_SCRATCH/worker-ran" ]; }; then exit 128; fi ;;
+  *' worktree unlock '*) [ "$SNAP_TEST_CASE" != make-unlock-fail ] || exit 1 ;;
+  *' update-ref --no-deref HEAD '*) [ "$SNAP_TEST_CASE" != make-unlock-fail ] || exit 1 ;;
   *' commit-tree '*) [ "$SNAP_TEST_CASE" != make-fail ] || exit 1 ;;
 esac
 for arg in "$@"; do
-  if [ "$arg" = symbolic-ref ] && { [ "$SNAP_TEST_CASE" = restore-fail ] || [ "$SNAP_TEST_CASE" = late-fail ]; }; then
+  if [ "$arg" = symbolic-ref ] && { [ "$SNAP_TEST_CASE" = restore-fail ] || [ "$SNAP_TEST_CASE" = committed-restore-fail ] || [ "$SNAP_TEST_CASE" = late-fail ]; }; then
     # The save probe has -q; only restoration has HEAD as its next argument.
     case " $* " in *' symbolic-ref HEAD '*) exit 1 ;; esac
   fi
@@ -197,6 +221,92 @@ recover() {
 }
 gate='true'
 case "$c" in
+  prompt-safe)
+    . "$BIN_DIR/lib/agent-unavailable.sh"
+    cd "$scratch"
+    prompt_path="$scratch/prompt\\name"
+    echo 'rate limit example' > "$prompt_path"
+    echo 'rate limit example' > "$scratch/log=name"
+    if AGENT_UNAVAILABLE_PROMPT="$prompt_path" agent_unavailable_match log=name; then exit 1; fi
+    echo 'overloaded server' >> "$scratch/log=name"
+    [ "$(AGENT_UNAVAILABLE_PROMPT="$prompt_path" agent_unavailable_match log=name)" = 'overloaded server' ] ;;
+  slug-prefix|slug-reverse|slug-identical|slug-no-saved)
+    git -C "$repo" worktree add -qb maker "$scratch/maker" HEAD
+    snapshot_layout "$scratch/maker" alpha
+    first_wt=$SNAPSHOT_PATH
+    git -C "$repo" worktree add -qb alpha "$first_wt" HEAD
+    snapshot_make "$first_wt" "$repo" alpha 2> "$scratch/err"
+    first_sha=$SNAPSHOT_SHA
+    if [ "$c" = slug-identical ]; then
+      snapshot_layout "$scratch/maker" alpha-2
+      second_wt=$SNAPSHOT_PATH
+      git -C "$repo" worktree add -qb alpha-2 "$second_wt" "$base"
+      snapshot_make "$second_wt" "$repo" alpha-2 2> "$scratch/err"
+      [ "$first_sha" = "$SNAPSHOT_SHA" ]
+    elif [ "$c" = slug-reverse ]; then
+      dir=$(git -C "$first_wt" rev-parse --absolute-git-dir)
+      echo alpha-2 > "$dir/coding-dispatch/slug"
+      git -C "$repo" update-ref refs/coding-dispatch/snapshots/alpha-2 "$first_sha"
+    elif [ "$c" = slug-no-saved ]; then
+      dir=$(git -C "$first_wt" rev-parse --absolute-git-dir)
+      rm "$dir/coding-dispatch/head.saved"
+      git -C "$first_wt" symbolic-ref HEAD refs/heads/alpha
+    else
+      git -C "$repo" update-ref refs/coding-dispatch/snapshots/alpha-2 "$first_sha"
+    fi
+    git -C "$repo" worktree remove --force "$scratch/maker"
+    selected=alpha-2
+    if [ "$c" = slug-reverse ] || [ "$c" = slug-no-saved ]; then selected=alpha; fi
+    snapshot_scan "$repo" "$selected" 2> "$scratch/scan"
+    if [ "$c" = slug-identical ]; then
+      [ "$SNAPSHOT_BLOCKED" = 1 ]
+      [ "$(grep -c '^snapshot stranded' "$scratch/scan")" = 2 ]
+    else
+      [ "$SNAPSHOT_BLOCKED" = 0 ]
+      if git -C "$repo" show-ref --verify --quiet "refs/coding-dispatch/snapshots/$selected"; then exit 1; fi
+    fi ;;
+  scan-delete|scan-repoint)
+    git -C "$repo" -c user.name=Fixture -c user.email=fixture@invalid commit --allow-empty -qm other
+    export SNAP_TEST_OTHER=$(git -C "$repo" rev-parse HEAD)
+    git -C "$repo" update-ref "$ref" "$base"
+    snapshot_scan "$repo" ''
+    if [ "$c" = scan-repoint ]; then [ "$(git -C "$repo" rev-parse "$ref")" = "$SNAP_TEST_OTHER" ]
+    elif git -C "$repo" show-ref --verify --quiet "$ref"; then exit 1; fi ;;
+  unlock-gate)
+    gate='git worktree unlock "$(git rev-parse --show-toplevel)"'; run
+    [ "$rc" = 0 ]; assert_restored ;;
+  make-unlock-fail)
+    run
+    [ "$rc" = 12 ]; grep -q 'reason=restore-failed' "$scratch/out"
+    git -C "$repo" show-ref --verify --quiet "$ref"
+    [ "$(grep -c '^recover with:' "$scratch/err")" = 1 ] ;;
+  lock-fail)
+    run
+    [ "$rc" = 12 ]; grep -q 'snapshot=none gated=none' "$scratch/out" ;;
+  scope-hidden|scope-space|scope-error|status-place)
+    git -C "$repo" -c core.hooksPath=/dev/null config status.showUntrackedFiles no
+    rc=0
+    args=(--worktree --allow-path file.txt)
+    expected=13; reason=scope
+    if [ "$c" = scope-error ]; then expected=2; reason=internal; fi
+    if [ "$c" = status-place ]; then args=(--in-place); expected=2; reason=worktree-dirty; fi
+    bash "$BIN_DIR/coding-dispatch.sh" "${args[@]}" codex "$repo" "$scratch/prompt" true > "$scratch/out" 2> "$scratch/err" || rc=$?
+    [ "$rc" = "$expected" ]; grep -q "reason=$reason" "$scratch/out"
+    [ "$c" != scope-space ] || grep -q 'has space.txt' "$scratch/err" ;;
+  status-signal)
+    bash "$BIN_DIR/coding-dispatch.sh" --worktree codex "$repo" "$scratch/prompt" true > "$scratch/out" 2> "$scratch/err" &
+    pid=$!; wait_ready; kill -TERM "$pid"
+    rc=0; await_dispatch || rc=$?
+    [ "$rc" = 143 ]
+    kept_slug=$(sed -n 's/^DISPATCH_EVIDENCE .*slug=\([^ ]*\).*/\1/p' "$scratch/out")
+    snapshot_layout "$repo" "$kept_slug"
+    [ -f "$SNAPSHOT_PATH/new.txt" ] ;;
+  signal-moved)
+    gate="git -c user.name=Fixture -c user.email=fixture@invalid commit --allow-empty -qm gate; touch '$scratch/ready'; sleep 2; exit 143"
+    CODING_DISPATCH_WORKTREE=$slug bash "$BIN_DIR/coding-dispatch.sh" --worktree codex "$repo" "$scratch/prompt" "$gate" > "$scratch/out" 2> "$scratch/err" &
+    pid=$!; wait_ready; kill -TERM "$pid"
+    rc=0; await_dispatch || rc=$?
+    [ "$rc" = 143 ]; [ "$(grep -c '^recover with:' "$scratch/err")" = 1 ] ;;
   linked-layout)
     # Independently mirror coding-build-phase's public layout formula.
     name=$(basename "$caller" | tr -cs 'A-Za-z0-9_-' '_')
@@ -223,9 +333,9 @@ case "$c" in
     else
       git -C "$repo" worktree lock --reason x "$wt"
       run
-      [ "$rc" = 12 ]; grep -q 'reason=snapshot-failed' "$scratch/out"
-      grep -q 'already.*locked' "$scratch/err"
-      grep -q 'DISPATCH_EVIDENCE.*gated=none' "$scratch/out"
+      [ "$rc" = 2 ]; grep -q 'reason=worktree-failed' "$scratch/out"
+      grep -q 'was already locked' "$scratch/err"
+      [ ! -f "$scratch/worker-ran" ]
       if grep -Eq 'diff SALVAGED|remove --force --force' "$scratch/out" "$scratch/err"; then exit 1; fi
     fi ;;
   scan-fail)
@@ -241,6 +351,8 @@ case "$c" in
     "$SNAP_TEST_REAL_GIT" -C "$repo" show-ref --verify --quiet "$ref" ;;
   late-fail)
     run
+    [ "$(cat "$scratch/out" "$scratch/err" | grep -c '^recover with:')" = 1 ]
+    grep -q 'DISPATCH=fail: build unverified: snapshot restore failed — patch' "$scratch/out" "$scratch/err"
     [ "$rc" = 12 ]; grep -q 'reason=restore-failed' "$scratch/out"
     [ -d "$wt" ]
     git -C "$repo" show-ref --verify --quiet "$ref"
@@ -253,7 +365,6 @@ case "$c" in
     run
     [ "$rc" = 0 ]; grep -q 'kind=ok reason=changes' "$scratch/out"
     grep -Eq 'snapshot=[0-9a-f]+ gated=[0-9a-f]+' "$scratch/out"
-    ! grep -q 'HEAD-derived' "$scratch/err" || exit 1
     assert_restored ;;
   make-fail)
     gate="touch '$scratch/ran'"; run
@@ -261,13 +372,16 @@ case "$c" in
     [ ! -e "$scratch/ran" ]
     ! git -C "$repo" show-ref --verify --quiet "$ref" || exit 1
     ! git -C "$repo" worktree list --porcelain | grep -q '^locked' || exit 1 ;;
-  restore-fail)
+  restore-fail|committed-restore-fail)
     run
     [ "$rc" = 12 ]; grep -q 'reason=restore-failed' "$scratch/out"
-    [ "$(grep -c 'recover with:' "$scratch/err")" -ge 2 ]
+    [ "$(cat "$scratch/out" "$scratch/err" | grep -c '^recover with:')" = 1 ]
     git -C "$repo" show-ref --verify --quiet "$ref"
     git -C "$repo" worktree list --porcelain | grep -q '^locked'
-    [ -f "$wt/new.txt" ]; recover; assert_restored ;;
+    [ -f "$wt/new.txt" ]
+    if [ "$c" = committed-restore-fail ]; then
+      grep -q 'DISPATCH=fail:.*patch:.*until recovered.*worker commits kept: 1' "$scratch/out" "$scratch/err"
+    else recover; assert_restored; fi ;;
   head-moved|committed-moved)
     gate='rm new.txt; echo gate-bytes > file.txt; echo gate-only > gate.txt; git add .; git -C "$PWD" -c user.name=Fixture -c user.email=fixture@invalid commit -qm gate'
     run
@@ -275,7 +389,7 @@ case "$c" in
     [ -d "$wt" ]
     if [ "$c" = committed-moved ]; then
       grep -q 'worker commits kept: 1 (' "$scratch/out"
-      grep -q "the gate moved HEAD from" "$scratch/err"
+      grep -q "the gate moved HEAD from" "$scratch/out" "$scratch/err"
       if grep -Eq 'update-ref -d|worktree unlock' "$scratch/err"; then exit 1; fi
     else
       if grep -q 'worker commits kept:' "$scratch/out"; then exit 1; fi
@@ -297,10 +411,6 @@ case "$c" in
       recover
     fi ;;
   kill|term|closed|concurrent|linked-kill)
-    if [ "$c" = detached ]; then
-      git -C "$repo" worktree add -qb worker "$wt" HEAD
-      git -C "$wt" checkout --detach -q "$base"
-    fi
     gate="touch '$scratch/ready'; sleep 3; touch '$scratch/gate-done'"
     if [ "$c" = closed ]; then
       rc=0
@@ -345,10 +455,7 @@ case "$c" in
       [ "$rc" = 2 ]; grep -q 'reason=snapshot-stranded' "$scratch/later-out"
       grep -q 'stranded snapshot in' "$scratch/later-err"
       recover
-      if [ "$c" = detached ]; then
-        ! git -C "$wt" symbolic-ref -q HEAD || exit 1
-        [ "$(git -C "$wt" rev-parse HEAD)" = "$base" ]
-      else assert_restored; fi
+      assert_restored
       # gate child is ours, bounded by its sleep; let it finish before removing fixtures.
       sleep 4
     fi ;;
@@ -366,7 +473,7 @@ case "$c" in
     elif [ "$c" = main-collision ]; then
       git -C "$repo" update-ref refs/coding-dispatch/snapshots/repo "$SNAPSHOT_SHA"
       snapshot_scan "$repo" repo 2> "$scratch/scan-err"
-      [ "$SNAPSHOT_BLOCKED" = 1 ]
+      [ "$SNAPSHOT_BLOCKED" = 0 ]
       ! grep -q "stranded (or still running): $repo$" "$scratch/scan-err" || exit 1
       git -C "$repo" show-ref --verify --quiet "$ref"
       snapshot_restore

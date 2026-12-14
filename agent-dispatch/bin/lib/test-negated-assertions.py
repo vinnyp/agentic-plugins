@@ -10,22 +10,43 @@ from pathlib import Path
 
 
 def tokens(source):
-    pattern = re.compile(r"\\\n|\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|\$\{[^}]*\}|#[^\n]*|&&|\|\||;;|<<<|<<-?|[\n;|(){}]|[^\s;|(){}'\"\\#]+", re.S)
+    pattern = re.compile(r"\\\n|\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|\$\{[^}]*\}|\$\#|#[^\n]*|&&|\|\||;;|<<<|<<-?|[\n;|(){}]|[^\s;|(){}'\"\\#]+", re.S)
     pending = []
     skip_until = 0
     result = []
-    matches = list(pattern.finditer(source))
-    for i, m in enumerate(matches):
-        if m.start() < skip_until:
+    # Consume parameter expansions as one token, including nested expansions.
+    matches = []
+    cursor = 0
+    while cursor < len(source):
+        match = pattern.match(source, cursor)
+        if match is None:
+            cursor += 1
             continue
-        t = m.group()
+        start, end = match.span()
+        if source.startswith('${', start):
+            depth = 1
+            end = start + 2
+            while end < len(source) and depth:
+                if source[end] == '\\':
+                    end += 2
+                    continue
+                if source[end] == '{':
+                    depth += 1
+                elif source[end] == '}':
+                    depth -= 1
+                end += 1
+        matches.append((source[start:end], start, end))
+        cursor = end
+    for i, (t, start, token_end) in enumerate(matches):
+        if start < skip_until:
+            continue
         if t.startswith('#') or t == '\\\n':
             continue
         if t in ('<<', '<<-'):
-            delimiter = matches[i + 1].group().strip("'\"")
+            delimiter = matches[i + 1][0].strip("'\"")
             pending.append((delimiter, t == '<<-'))
         if t == '\n' and pending:
-            end = m.end()
+            end = token_end
             for delimiter, tabs in pending:
                 for line in source[end:].splitlines(True):
                     end += len(line)
@@ -33,7 +54,7 @@ def tokens(source):
                         break
             skip_until = end
             pending = []
-        result.append((t, m.start(), m.end()))
+        result.append((t, start, token_end))
     return result
 
 

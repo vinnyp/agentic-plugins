@@ -44,7 +44,10 @@ case "$EDIT_MODE" in
   task2) if [ -f "$SCN_TMP/task1" ]; then exit 124; else : > "$SCN_TMP/task1"; fi ;;
 esac
 # In-place workers commit deliverables before earning their marker.
-if [ ! -f "$wd/.git" ]; then
+common=$(git -C "$wd" rev-parse --git-common-dir)
+case "$common" in /*) ;; *) common="$wd/$common" ;; esac
+common=$(cd "$common" && pwd -P)
+if [ "$(git -C "$wd" rev-parse --absolute-git-dir)" = "$common" ]; then
   case "$EDIT_MODE" in
     edit|marker|build-fail|keep-fail|task2)
       git -C "$wd" add tracked.txt

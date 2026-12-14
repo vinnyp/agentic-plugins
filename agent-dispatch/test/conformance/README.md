@@ -114,7 +114,7 @@ changes nothing on an unchanged tree, and checks exact-id isolation.
 or output fragment. `edit-line-exemptions.tsv` enumerates documentation
 prose/input rows and out-of-slice flag/environment contracts with individual reasons; new inventory rows fail closed. Exit 4 is a census
 artifact from the partial-runner signature, so `edit-partial` proves the actual
-exit-2 refusal. Task 2 output rows are exercised by a real three-task phase. `edit-newdir` preserves vinnyp/foundry#275; duplicate
+exit-2 refusal. Task 2 output rows are exercised by a real three-task phase. `edit-newdir` checks a file in a new directory by its own path (it was once reported as `new/` and refused); duplicate
 failure verdicts in the scope, newdir, marker, and FM4 captures preserve cutover change
 12. These are observations of the frozen contract, not desired behavior.
 

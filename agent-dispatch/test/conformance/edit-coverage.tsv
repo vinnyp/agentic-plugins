@@ -64,7 +64,7 @@ coding-dispatch.sh	exit	124	`unfinished worker-exit`. Without a timer, 124/137 a
 coding-dispatch.sh	exit	125	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	exit	126	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	exit	127	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
-coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file or mutation-marker rejection |	docs/commands.md	edit-scope	rc=13
+coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker or history-rewritten rejection |	docs/commands.md	edit-scope	rc=13
 coding-dispatch.sh	exit	137	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md	edit-timeout	rc=11
 coding-dispatch.sh	exit	11	| `11` | worker timed out, with or without changes |	docs/commands.md	edit-hung-edits	rc=11
 coding-dispatch.sh	exit	2	| `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |	docs/commands.md	edit-usage	rc=2

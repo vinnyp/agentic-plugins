@@ -65,7 +65,7 @@
 # Exit 11  = worker timeout (with or without changes).
 # Exit 12  = build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved;
 #            tree disposition as 1.
-# Exit 13  = marker, scope, required-file or mutation-marker rejection; tree disposition as 1.
+# Exit 13  = marker, scope, required-file, mutation-marker or history-rewritten rejection; tree disposition as 1.
 #
 # DISPATCH=ok-noop (exit 0): rc=0, no changes, and a valid worker completion
 # marker, after policy checks and the noop build gate pass.
@@ -201,11 +201,21 @@ dispatch_snapshot_evidence() {
   _gated=$SNAPSHOT_SHA
   print_evidence
 }
+_restore_attempted=0
+_recovery_printed=0
+dispatch_recovery() {
+  [ "$_recovery_printed" = 0 ] || return 0
+  printf 'recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2
+  _recovery_printed=1
+}
 dispatch_restore_snapshot() {
   [ -n "${SNAPSHOT_REF:-}" ] || return 0
+  [ "$_restore_attempted" = 0 ] || return 0
+  [ "${SNAPSHOT_SHA:-none}" != none ] || return 0
+  _restore_attempted=1
   local rc=0
   snapshot_restore || rc=$?
-  if [ "$rc" = 1 ]; then printf 'recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2; fi
+  if [ "$rc" = 1 ]; then dispatch_recovery; fi
   return "$rc"
 }
 finish() {
@@ -226,7 +236,7 @@ finish() {
     verify_dir=$(_snapshot_git -C "$SNAPSHOT_WT" rev-parse --absolute-git-dir) || verify_dir=/unreadable
     if [ "$actual_saved" != "$expected_saved" ] || [ -f "$verify_dir/locked" ] || [ ! -d "$verify_dir" ]; then
       kind=build-unverified reason=restore-failed
-      printf 'recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2
+      dispatch_recovery
       _compat="DISPATCH=fail: snapshot restore failed; worktree kept at $SNAPSHOT_WT until recovered"
       _compat_stream=err
     fi
@@ -720,6 +730,11 @@ if [ "$WORKTREE" -eq 1 ]; then
     cd "$WT_DIR" || die internal "cannot enter reused worktree $WT_DIR"
     reuse_head=$(git symbolic-ref -q HEAD) || reuse_head=$(git rev-parse HEAD)
     [ "$reuse_head" = "refs/heads/$SLUG" ] || die worktree-failed "reused worktree $WT_DIR has HEAD $reuse_head; expected refs/heads/$SLUG"
+    reuse_dir=$(git rev-parse --absolute-git-dir) || die internal "cannot resolve reused worktree git directory"
+    if [ -f "$reuse_dir/locked" ]; then
+      reuse_lock=$(cat "$reuse_dir/locked") || die internal "cannot read worktree lock"
+      die worktree-failed "reused worktree $WT_DIR was already locked (reason: '$reuse_lock'); unlock it after checking no dispatch is running in it"
+    fi
     [ -z "$(dispatch_status)" ] || die worktree-dirty "reused worktree $WT_DIR is dirty (salvaged failure?) — inspect/clean before reuse"  # (B3)
     STATE_DIR="$(git rev-parse --absolute-git-dir)/coding-dispatch"
     if [ -n "$BASE_REF" ]; then
@@ -809,7 +824,9 @@ if [ "$WORKTREE" -eq 1 ]; then
     setup_problem=""
     case "$setup_rc" in
       0) ;;
-      124|137) setup_problem="setup timed out after $SETUP_TIMEOUT (rc=$setup_rc)" ;;
+      124|137)
+        if [ -n "$setup_timer" ]; then setup_problem="setup timed out after $SETUP_TIMEOUT (rc=$setup_rc)"
+        else setup_problem="setup command exited nonzero (rc=$setup_rc)"; fi ;;
       *) setup_problem="setup command exited nonzero (rc=$setup_rc)" ;;
     esac
     setup_status=$(dispatch_status) || setup_problem="git status failed"
@@ -1033,14 +1050,14 @@ report_fail() {
     count=$(git rev-list --count "$BASE..$commits_head")
     shas=$(git rev-list --abbrev-commit "$BASE..$commits_head" | sed -n '1,5p' | paste -sd ',' - | sed 's/,/, /g')
     [ "$count" -le 5 ] || shas="$shas, …"
-    commits="; worker commits kept: $count ($shas)"
+    [ "$count" = 0 ] || commits="; worker commits kept: $count ($shas)"
   fi
   [ -z "$(dispatch_status)" ] || uncommitted=1
   _save_patch() {
     local tmp candidate counter=1
     if [ -n "$saved_patch" ]; then patch_note="patch: $saved_patch"; return 0; fi
     if [ "$capture_ok" -ne 1 ]; then patch_note="patch not saved: patch capture FAILED ($capture_step: ${capture_error:-failed})"; return 1; fi
-    if [ "$patch_nonempty" -eq 0 ]; then patch_note="nothing to save"; return 0; fi
+    if [ "$patch_nonempty" -eq 0 ]; then patch_note="nothing to save"; [ "${_history_rewritten:-0}" = 0 ] || patch_note="starting commit dropped; rescue ref: $_rescue_ref"; return 0; fi
     if mkdir -p "$write_dir" && tmp=$(mktemp "$write_dir/.patch.XXXXXX") &&
        cp "$_capture_tmp/patch" "$tmp" && cmp -s "$_capture_tmp/patch" "$tmp"; then
       candidate=$patch_path
@@ -1063,6 +1080,7 @@ report_fail() {
     case "$_reached_pending" in
       build-unverified/head-moved|build-unverified/restore-failed) recovery_needed=1 ;;
     esac
+    [ "${_history_rewritten:-0}" = 0 ] || recovery_needed=1
     [ ! -f "$_fail_git_dir/locked" ] || recovery_needed=1
     if [ -n "${SNAPSHOT_SHA:-}" ] && [ "${SNAPSHOT_SHA:-none}" != none ] &&
        [ "$(git rev-parse HEAD)" = "$SNAPSHOT_SHA" ]; then recovery_needed=1; fi
@@ -1137,8 +1155,9 @@ run_final_gates() {
     snapshot_make "$WT_DIR" "$PARENT_ROOT" "$SLUG" dispatch_snapshot_evidence || make_rc=$?
     if [ "$make_rc" != 0 ]; then
       if [ "$make_rc" = 3 ]; then
+        _restore_attempted=1
         _reached_pending=build-unverified/restore-failed
-        printf 'recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2
+        dispatch_recovery
         report_fail "build unverified: snapshot restore failed"
         finish build-unverified restore-failed
       fi
@@ -1181,7 +1200,7 @@ run_final_gates() {
         if [ "${SNAPSHOT_SHA:-none}" = none ]; then
           note "the gate moved HEAD from $_gated to $(git rev-parse HEAD), and the worker's head was $_head_after_worker"
         else
-          printf 'recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2
+          dispatch_recovery
         fi
       fi
     fi
@@ -1242,7 +1261,7 @@ cleanup_signal() {
   dispatch_restore_snapshot || signal_restore=$?
   if [ "$signal_restore" = 2 ]; then
     _reached_pending=build-unverified/head-moved
-    snapshot_warn
+    dispatch_recovery
   fi
   if [ "$signal_restore" = 1 ]; then
     _reached_pending=build-unverified/restore-failed
@@ -1398,7 +1417,13 @@ fi
 
 observe_worker
 _history_rewritten=0
-git merge-base --is-ancestor "$BASE" HEAD || _history_rewritten=1
+_history_rc=0
+git merge-base --is-ancestor "$BASE" HEAD || _history_rc=$?
+case "$_history_rc" in
+  0) ;;
+  1) _history_rewritten=1 ;;
+  *) die internal "cannot check ancestry of starting commit $BASE (rc=$_history_rc)" ;;
+esac
 
 # Observe once, then remove only uncommitted marker artifacts before inspecting changes.
 if [ "$_marker_state" != committed ]; then
@@ -1413,7 +1438,7 @@ fi
 _kind=unfinished _reason=worker-exit
 _label="worker exited rc=$agent_rc without completing"
 _empty_reason="empty diff (agent changed nothing, rc=$agent_rc)"
-if [ -n "$TIMEOUT_BIN" ] && [ "$_limit" != none ] && { [ "$agent_rc" -eq 124 ] || { [ "$agent_rc" -eq 137 ] && [ "$_limit" != none ] && [ $((_elapsed + 1)) -ge "${_limit%s}" ]; }; }; then
+if [ -n "$TIMEOUT_BIN" ] && [ "$_limit" != none ] && { [ "$agent_rc" -eq 124 ] || { [ "$agent_rc" -eq 137 ] && [ $((_elapsed + 1)) -ge "${_limit%s}" ]; }; }; then
   _kind=hung _reason=timeout
   _label="TIMEOUT — agent exceeded the $TIMEOUT cap (CODING_DISPATCH_TIMEOUT), rc=$agent_rc"
   _empty_reason="$_label, no changes produced"
@@ -1435,7 +1460,14 @@ fi
 # History loss overrides marker and worker-exit classification.
 if [ "$_history_rewritten" -eq 1 ]; then
   _kind=rejected _reason=history-rewritten
-  _label="starting commit $BASE is no longer in the branch history"
+  _rescue_ref="refs/coding-dispatch/rescue/$_evidence_slug"
+  _rescue_note="rescue ref: $_rescue_ref"
+  git update-ref "$_rescue_ref" "$BASE" '' || _rescue_note="could not create rescue ref $_rescue_ref"
+  _label="starting commit $BASE was dropped; $_rescue_note"
+  note "$_label"
+  _recovery_top=$(git rev-parse --show-toplevel) || die internal "cannot resolve recovery directory"
+  printf 'recover with: git -C %q reset --keep %q\n' "$_recovery_top" "$BASE" >&2
+  _reached_pending=rejected/history-rewritten
   _empty_reason=$_label
 fi
 # Capacity applies only to an otherwise unfinished run without changes.
@@ -1561,13 +1593,28 @@ fi
 # execution, while the build gate runs the agent's code. An out-of-scope change must be
 # refused without first executing what the agent wrote.
 if [ ${#allow_paths[@]} -gt 0 ]; then
-  _gate_committed=$(git -c diff.relative=false diff --name-only "$BASE"..HEAD 2>/dev/null || true)
-  _gate_added_intermediate=$(git log --diff-filter=A --format= --name-only "$BASE"..HEAD 2>/dev/null || true)
-  # Use --porcelain=v2 + awk: catch modified (1), renamed (2), and untracked (?) files
-  # split on tab first to handle rename records (type 2): "newPath\toldPath" → emit only newPath
-  _gate_status=$(git status --porcelain=v2 2>/dev/null | awk '/^[12?] / {split($NF,a,"\t"); print a[1]}' || true)
-  _gate_out=$(printf '%s\n%s\n%s\n' "$_gate_committed" "$_gate_added_intermediate" "$_gate_status" | sed '/^$/d' | sort -u)
-  while IFS= read -r _f; do
+  _scope_paths=()
+  _scope_committed="$_cap_dir/scope-committed"
+  _scope_added="$_cap_dir/scope-added"
+  git -c diff.relative=false diff --name-only -z "$BASE"..HEAD -- :/ > "$_scope_committed" || die internal "scope check failed: git diff failed"
+  git log -z --diff-filter=A --format= --name-only "$BASE"..HEAD -- :/ > "$_scope_added" || die internal "scope check failed: git log failed"
+  while IFS= read -r -d '' _f; do [ -z "$_f" ] || _scope_paths+=("$_f"); done < "$_scope_committed"
+  while IFS= read -r -d '' _f; do [ -z "$_f" ] || _scope_paths+=("$_f"); done < "$_scope_added"
+  _scope_status="$_cap_dir/scope-status"
+  if ! git status --porcelain=v2 -z --untracked-files=all -- :/ > "$_scope_status"; then
+    die internal "scope check failed: git status could not enumerate changed paths"
+  fi
+  while IFS= read -r -d '' _record <&3; do
+    case "$_record" in
+      '1 '*) _f=$_record; for _field in 1 2 3 4 5 6 7 8; do _f=${_f#* }; done ;;
+      '2 '*) _f=$_record; for _field in 1 2 3 4 5 6 7 8 9; do _f=${_f#* }; done
+        IFS= read -r -d '' _original <&3 || die internal "scope check failed: incomplete rename record" ;;
+      '? '*) _f=${_record#* } ;;
+      *) continue ;;
+    esac
+    _scope_paths+=("$_f")
+  done 3< "$_scope_status"
+  for _f in ${_scope_paths[@]+"${_scope_paths[@]}"}; do
     [ -z "$_f" ] && continue
     if ! matches_allowlist "$_f" "${allow_paths[@]}"; then
       printf -v _compat 'DISPATCH=fail: scope gate: out-of-scope file changed: %s\n' "$_f"
@@ -1575,7 +1622,7 @@ if [ ${#allow_paths[@]} -gt 0 ]; then
       report_fail "${_compat#DISPATCH=fail: }" err
       finish rejected scope
     fi
-  done <<< "$_gate_out"
+  done
 fi
 
 if [ "$_has_changes" -eq 0 ]; then

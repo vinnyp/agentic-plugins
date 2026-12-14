@@ -1895,9 +1895,7 @@ grep -qFx "If you shipped no new tests, say so explicitly." "$AGY_BRIEF_CAPTURE"
   || fail "#185 generated agy brief does not explicitly cover shipping no new tests"
 echo "test #185 generated non-review agy brief declares author/test overlap PASS"
 
-# #187 guard: once the worker has dirtied the tree, a gate that materializes
-# HEAD must warn that it will evaluate pre-dispatch bytes. A working-tree gate
-# remains silent under the same dirty-tree shape.
+# Snapshot-backed gates can materialize HEAD or inspect working files.
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
@@ -1909,15 +1907,11 @@ chmod +x "$TMP/bin/codex"
 P_187_head="$TMP/head_gate_parent"; new_parent "$P_187_head"
 bash "$CD" --worktree codex "$P_187_head" "$TMP/prompt" "git archive HEAD >/dev/null" >"$TMP/out_187_head" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_187_head"; fail "#187 HEAD-derived gate should still run, got rc $rc"; }
-! grep -qF "HEAD-derived build command will not include the worker's uncommitted changes" "$TMP/out_187_head" \
-  || { cat "$TMP/out_187_head"; fail "#187 snapshot-backed git archive HEAD warned"; }
 
 P_187_working="$TMP/working_gate_parent"; new_parent "$P_187_working"
 bash "$CD" --worktree codex "$P_187_working" "$TMP/prompt" "true # make test" >"$TMP/out_187_working" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_187_working"; fail "#187 working-tree gate should succeed, got rc $rc"; }
-! grep -qF "HEAD-derived build command will not include the worker's uncommitted changes" "$TMP/out_187_working" \
-  || { cat "$TMP/out_187_working"; fail "#187 ordinary working-tree gate warned noisily"; }
-echo "test #187 targeted HEAD-derived gate warning and negative control PASS"
+echo "test snapshot-backed archive and working-tree gates PASS"
 
 
 # #234: capacity verdict, stream capture, timeout priority and signal cleanup.

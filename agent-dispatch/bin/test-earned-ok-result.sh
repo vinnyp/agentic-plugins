@@ -8,7 +8,7 @@ reset_dispatch_env
 
 if [ "${1:-}" != --case ]; then
   failures=0
-  for test_case in safety-untracked safety-scan safety-stale-slug earned-history earned-history-reuse earned-echo earned-echo-capacity earned-unlimited124 earned-subject-empty earned-subject-blank leftover-head-inplace leftover-head-moved leftover-empty-capture leftover-unwritable leftover-unwritable-worktree leftover-reset-signal leftover-early-commit leftover-commit leftover-branch leftover-binary leftover-diff leftover-diff-worktree leftover-repeat leftover-empty leftover-empty-named leftover-noop trusted-uncommitted trusted-no-gate trusted-untracked trusted-noop-none trusted-noop-fail trusted-make trusted-moved trusted-missing trusted-directory trusted-untrusted trusted-code trusted-pre trusted-malformed trusted-extra trusted-assign trusted-exec trusted-base trusted-undone trusted-required trusted-head trusted-advisory trusted-advisory-cached trusted-advisory-status trusted-advisory-precommit trusted-advisory-worktree trusted-noop-advisory trusted-base-worktree trusted-all-files earned-no-marker earned-gate-marker earned-committed earned-tracked earned-staged earned-directory earned-symlink earned-json earned-status earned-hung earned-exit earned-kill-late earned-kill-early earned-exec125 earned-exec126 earned-exec127 earned-commit-no-marker earned-files earned-prompt-worktree earned-prompt-place earned-subject-newline earned-subject-long earned-subject-worktree earned-modes earned-env-mode verify-whitespace verify-subdir racy-index atomic-save branch-exists-first prelaunch-signal-kept changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer no-timer-capacity limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail binary-last binary-last-rm binary-only binary-delete config-pins verify-fail salvage-hint-safe gate-killed-signal prelaunch-dirty missing-file-signal capture-index-copy add-fail-branch; do
+  for test_case in safety-untracked safety-scan safety-stale-slug earned-history earned-history-reuse earned-history-drop earned-history-fresh earned-history-timeout earned-ancestry-error earned-echo earned-echo-capacity earned-unlimited124 earned-subject-empty earned-subject-blank leftover-head-inplace leftover-head-moved leftover-empty-capture leftover-unwritable leftover-unwritable-worktree leftover-reset-signal leftover-early-commit leftover-commit leftover-branch leftover-binary leftover-diff leftover-diff-worktree leftover-repeat leftover-empty leftover-empty-named leftover-noop trusted-uncommitted trusted-no-gate trusted-untracked trusted-noop-none trusted-noop-fail trusted-make trusted-moved trusted-missing trusted-directory trusted-untrusted trusted-code trusted-pre trusted-malformed trusted-extra trusted-assign trusted-exec trusted-base trusted-undone trusted-required trusted-head trusted-advisory trusted-advisory-cached trusted-advisory-status trusted-advisory-precommit trusted-advisory-worktree trusted-noop-advisory trusted-base-worktree trusted-all-files earned-no-marker earned-gate-marker earned-committed earned-tracked earned-staged earned-directory earned-symlink earned-json earned-status earned-hung earned-exit earned-kill-late earned-kill-early earned-exec125 earned-exec126 earned-exec127 earned-commit-no-marker earned-files earned-prompt-worktree earned-prompt-place earned-subject-newline earned-subject-long earned-subject-worktree earned-modes earned-env-mode verify-whitespace verify-subdir racy-index atomic-save branch-exists-first prelaunch-signal-kept changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer no-timer-capacity limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail binary-last binary-last-rm binary-only binary-delete config-pins verify-fail salvage-hint-safe gate-killed-signal prelaunch-dirty missing-file-signal capture-index-copy add-fail-branch; do
     output=$(bash "$0" --case "$test_case" 2>&1); rc=$?
     # Three runs catch the no-slack mutant when launch and stub do not straddle a second boundary.
     if { [ "$test_case" = timer-fraction ] || [ "$test_case" = racy-index ]; } && [ "$rc" -eq 0 ]; then
@@ -468,7 +468,9 @@ touch "$EARNED_SCRATCH/ran"
 case "$EARNED_CASE" in
   earned-echo*) cat "$EARNED_SCRATCH/prompt-seen" >&2; [ "$EARNED_CASE" != earned-echo-capacity ] || echo 'ERROR: stream error: 429 Too Many Requests' >&2; exit 0 ;;
   earned-unlimited124) exit 124 ;;
-  earned-history*) git reset --hard HEAD~1 ;;
+  earned-history*) git reset --hard HEAD~1
+    if [ "$EARNED_CASE" = earned-history-drop ]; then printf '{"status":"complete"}' > _coding-result.json; exit 0; fi ;;
+
 esac
 printf edited >> file.txt
 [ "$EARNED_CASE" != earned-files ] || printf other > "other,name.txt"
@@ -490,6 +492,7 @@ printf '{"status":"complete"}' > _coding-result.json
 case "$EARNED_CASE" in
   earned-committed) git add -A; git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker ;;
   earned-staged) git add _coding-result.json ;;
+  earned-history-timeout) exit 124 ;;
   earned-hung) sleep 3 ;;
   earned-exit) exit 1 ;;
 esac
@@ -509,6 +512,8 @@ WORKER
     earned-prompt-worktree) flags=(--worktree) ;;
     earned-prompt-place) flags+=(--commit-subject 'fix: earned completion') ;;
     earned-history*) expected=13; pair='rejected reason=history-rewritten'
+      [ "$test_case" != earned-history-timeout ] || export CODING_DISPATCH_TIMEOUT=1s
+      if [ "$test_case" = earned-history-fresh ]; then flags=(--worktree); export CODING_DISPATCH_RM_ON_FAIL=1; fi
       if [ "$test_case" = earned-history-reuse ]; then
         flags=(--worktree); export CODING_DISPATCH_WORKTREE=reused
         . "$BIN_DIR/lib/hash.sh"
@@ -516,6 +521,7 @@ WORKER
         snapshot_layout "$repo" reused
         git -C "$repo" worktree add -b reused "$SNAPSHOT_PATH" HEAD
       fi ;;
+    earned-ancestry-error) expected=2; pair='error reason=internal' ;;
     earned-echo) expected=10; pair='unfinished reason=no-marker' ;;
     earned-echo-capacity) expected=6; pair='unavailable reason=capacity' ;;
     earned-unlimited124) export CODING_DISPATCH_TIMEOUT=0; expected=10; pair='unfinished reason=worker-exit' ;;
@@ -538,15 +544,39 @@ WORKER
       chmod +x "$scratch/bin/timeout" ;;
   esac
   printf "Add per-client rate limiting\n" > "$scratch/brief"
+  if [ "$test_case" = earned-ancestry-error ]; then
+    export EARNED_REAL_GIT=$(command -v git)
+    cat > "$scratch/bin/git" <<'GIT'
+#!/usr/bin/env bash
+case " $* " in *' merge-base --is-ancestor '*) exit 128 ;; esac
+exec "$EARNED_REAL_GIT" "$@"
+GIT
+    chmod +x "$scratch/bin/git"
+  fi
+  brief="$scratch/brief"
   rc=0
   PATH="$scratch/bin:$PATH" bash "${EARNED_DISPATCH_SCRIPT:-$BIN_DIR/coding-dispatch.sh}" ${flags[@]+"${flags[@]}"} codex "$repo" "$scratch/brief" "$gate" > "$scratch/out" 2> "$scratch/err" || rc=$?
   if [ "$rc" -ne "$expected" ] || ! grep -q "DISPATCH_RESULT kind=$pair" "$scratch/out"; then cat "$scratch/out" "$scratch/err"; exit 1; fi
   case "$test_case" in
+    earned-ancestry-error) grep -q "starting commit $base (rc=128)" "$scratch/err" ;;
     earned-history*)
-      grep -q "starting commit $base is no longer in the branch history" "$scratch/out" "$scratch/err"
+      grep -q "starting commit $base was dropped" "$scratch/out" "$scratch/err"
       history_target=$repo
       [ "$test_case" != earned-history-reuse ] || history_target=$SNAPSHOT_PATH
-      [ "$(git -C "$history_target" log -1 --format=%s)" = worker ] ;;
+      if [ "$test_case" = earned-history-fresh ]; then
+        history_target=$(sed -n 's/.*worktree kept at \([^;]*\) until recovered.*/\1/p' "$scratch/out" | head -1)
+        [ -d "$history_target" ]
+      fi
+      rescue=$(git -C "$repo" for-each-ref --format='%(objectname)' refs/coding-dispatch/rescue/)
+      [ "$rescue" = "$base" ]
+      [ "$(cat "$scratch/out" "$scratch/err" | grep -c '^recover with:')" = 1 ]
+      if grep -q 'kept: 0' "$scratch/out" "$scratch/err"; then exit 1; fi
+      if [ "$test_case" != earned-history-drop ]; then
+        [ "$(git -C "$history_target" log -1 --format=%s)" = worker ]
+        grep -q 'worker commits kept: 1 (' "$scratch/out" "$scratch/err"
+        grep -q '+baseedited' "$repo/.git/coding-dispatch-fail-patches/"*.patch
+      fi ;;
+
     earned-subject-newline) grep -q 'single line' "$scratch/err" ;;
     earned-subject-long) grep -q '200 characters' "$scratch/err" ;;
     earned-subject-worktree) grep -q 'requires in-place mode' "$scratch/err" ;;

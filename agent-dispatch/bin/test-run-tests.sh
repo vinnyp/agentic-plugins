@@ -247,12 +247,16 @@ echo reached
 { ! cmd
 }
 echo reached
+echo ${arr[@]+"${arr[@]}"}
+! cmd
+echo "reached"
+echo $#; ! cmd; echo reached
 CONTROL
 if python3 "$negation_guard" "$TMP/dead-negation.sh" > "$TMP/negation.out"; then
  echo 'FAIL negation guard accepted a dead assertion'; exit 1
 fi
 check grep -q 'dead-negation.sh:5:' "$TMP/negation.out"
-check test "$(wc -l < "$TMP/negation.out" | tr -d ' ')" = 5
+check test "$(wc -l < "$TMP/negation.out" | tr -d ' ')" = 7
 cat > "$TMP/checked-negation.sh" <<'CONTROL'
 #!/usr/bin/env bash
 set -e

@@ -181,7 +181,7 @@ coding-dispatch.sh	exit	126	`worker-exec-failed` means rc 126/127, or 125 under 
 coding-dispatch.sh	exit	127	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md
 coding-dispatch.sh	exit	13	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
 coding-dispatch.sh	exit	13	literal exit 13	bin/coding-dispatch.sh
-coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file or mutation-marker rejection |	docs/commands.md
+coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker or history-rewritten rejection |	docs/commands.md
 coding-dispatch.sh	exit	137	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md
 coding-dispatch.sh	exit	143	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
 coding-dispatch.sh	exit	143	literal exit 143	bin/coding-dispatch.sh
@@ -223,6 +223,7 @@ coding-dispatch.sh	flag	--in-place	coding-dispatch.sh [--in-place|--worktree] [-
 coding-dispatch.sh	flag	--in-place	| `--in-place` | Select the original checkout; conflicts with `--worktree` and non-empty `CODING_DISPATCH_WORKTREE`. |	docs/commands.md
 coding-dispatch.sh	flag	--json	Add a --json flag to cmd/report that prints the same summary as JSON.	docs/commands.md
 coding-dispatch.sh	flag	--json	▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…	docs/commands.md
+coding-dispatch.sh	flag	--keep	(create-only), reports if creation fails, and prints a `reset --keep` recovery command.	docs/commands.md
 coding-dispatch.sh	flag	--keep-on-fail	With `--keep-on-fail`, the working tree stays intact.	docs/commands.md
 coding-dispatch.sh	flag	--keep-on-fail	`--keep-on-fail`. Worker commits stay on the branch and are named in the failure line. Worktree changes are retained, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path	docs/commands.md
 coding-dispatch.sh	flag	--keep-on-fail	coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]	docs/commands.md
@@ -249,6 +250,7 @@ coding-dispatch.sh	flag	--worktree	| `--worktree` | usage error | accepted | acc
 coding-dispatch.sh	line	text	                   <codex|agy> <workdir> <prompt-file> [build-cmd]	docs/commands.md
 coding-dispatch.sh	line	text	                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
 coding-dispatch.sh	line	text	## `coding-dispatch.sh`	docs/commands.md
+coding-dispatch.sh	line	text	(create-only), reports if creation fails, and prints a `reset --keep` recovery command.	docs/commands.md
 coding-dispatch.sh	line	text	(see [Worktree isolation](worktree-isolation.md)).	docs/commands.md
 coding-dispatch.sh	line	text	**Validation order:** worker exit code → completion marker → mutation-marker guard →	docs/commands.md
 coding-dispatch.sh	line	text	A branch without a worktree returns `error branch-exists` and prints the exact	docs/commands.md
@@ -256,9 +258,11 @@ coding-dispatch.sh	line	text	A launched worker also appends its evidence, a `DIS
 coding-dispatch.sh	line	text	A missing, malformed or untrusted verdict, mismatched exit status or wrong	docs/commands.md
 coding-dispatch.sh	line	text	A pending signal after the final tree action demotes the outcome; its single compatibility line on stderr is	docs/commands.md
 coding-dispatch.sh	line	text	A pre-worker signal removes a fresh empty worktree once the worktree-add signal trap is installed and writes no evidence or log; a pre-launch `die` does not remove it.	docs/commands.md
+coding-dispatch.sh	line	text	A rewritten worktree stays available even when removal on failure was requested.	docs/commands.md
 coding-dispatch.sh	line	text	A run ID with evidence but no result (for example SIGKILL during the gate) has no verdict and must not be counted.	docs/commands.md
 coding-dispatch.sh	line	text	A signal during failure cleanup re-enters with `interrupted (signal) during <label>`.	docs/commands.md
 coding-dispatch.sh	line	text	A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.	docs/commands.md
+coding-dispatch.sh	line	text	A worker history rewrite overrides every worker classification except `interrupted`.	docs/commands.md
 coding-dispatch.sh	line	text	Add a --json flag to cmd/report that prints the same summary as JSON.	docs/commands.md
 coding-dispatch.sh	line	text	After marker, mutation, scope and required-file checks, in-place work must be	docs/commands.md
 coding-dispatch.sh	line	text	Allowed result pairs (phase-only reasons are reserved for the phase command):	docs/commands.md
@@ -278,6 +282,7 @@ coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=build-failed reason=gate	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=ok reason=changes	docs/commands.md
 coding-dispatch.sh	line	text	Dispatch never synthesizes it. Dispatch removes the marker before launch and reads it once	docs/commands.md
+coding-dispatch.sh	line	text	Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<run slug>`	docs/commands.md
 coding-dispatch.sh	line	text	EOF	docs/commands.md
 coding-dispatch.sh	line	text	Every dispatch scans records against every registered checkout's layout. If the	docs/commands.md
 coding-dispatch.sh	line	text	Every exit except a broken installation ends stdout with exactly one	docs/commands.md
@@ -408,7 +413,7 @@ coding-dispatch.sh	line	text	or `--changed` token (including `--only=…`). Nest
 coding-dispatch.sh	line	text	patches do not overwrite an earlier patch. In place, a successful empty capture says	docs/commands.md
 coding-dispatch.sh	line	text	pre-gate HEAD returns `build-unverified untrusted-tree`. A trusted verdict with	docs/commands.md
 coding-dispatch.sh	line	text	reattach command: `git -C <toplevel> worktree add <WT_DIR> <slug>`.	docs/commands.md
-coding-dispatch.sh	line	text	recorded SHA, or locked with coding-dispatch/head.saved in their Git directory and a lock reason containing the record ref name. It lists stranded or still	docs/commands.md
+coding-dispatch.sh	line	text	recorded SHA, or locked with coding-dispatch/head.saved in their Git directory. Both fallback matches require coding-dispatch/slug to equal the record slug exactly. It lists stranded or still	docs/commands.md
 coding-dispatch.sh	line	text	rescue a missing marker. Changed paths in `files=` come from Git, never the marker.	docs/commands.md
 coding-dispatch.sh	line	text	run in the original checkout. Unknown options beginning with `--` and more than	docs/commands.md
 coding-dispatch.sh	line	text	runners receive a non-blocking, TTL-deduped `gate-target advisory` when their	docs/commands.md
@@ -471,7 +476,7 @@ coding-dispatch.sh	line	text	| `0` | success: worker committed in place, worktre
 coding-dispatch.sh	line	text	| `10` | worker unfinished: non-zero exit or missing/invalid marker |	docs/commands.md
 coding-dispatch.sh	line	text	| `11` | worker timed out, with or without changes |	docs/commands.md
 coding-dispatch.sh	line	text	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |	docs/commands.md
-coding-dispatch.sh	line	text	| `13` | marker, scope, required-file or mutation-marker rejection |	docs/commands.md
+coding-dispatch.sh	line	text	| `13` | marker, scope, required-file, mutation-marker or history-rewritten rejection |	docs/commands.md
 coding-dispatch.sh	line	text	| `143` | interrupted by HUP, INT or TERM; tree disposition below |	docs/commands.md
 coding-dispatch.sh	line	text	| `1` | build gate failed; tree disposition below |	docs/commands.md
 coding-dispatch.sh	line	text	| `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |	docs/commands.md

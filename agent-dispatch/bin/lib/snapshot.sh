@@ -12,7 +12,7 @@ _snapshot_git() (
 )
 
 snapshot_recovery() {
-  local saved=$1 wt=$2 slug=$4 first
+  local saved=$1 wt=$2 slug=$3 first
   case "$saved" in
     refs/*) printf -v first 'git -C %q symbolic-ref HEAD %q' "$wt" "$saved" ;;
     *) printf -v first 'git -C %q update-ref --no-deref HEAD %q' "$wt" "$saved" ;;
@@ -23,6 +23,19 @@ snapshot_recovery() {
 snapshot_warn() {
   printf 'if this run prints no DISPATCH_RESULT line, recover with: %s\n' "$SNAPSHOT_RECOVERY" >&2
   printf '%s\n' 'Recovery reset -q returns the index to HEAD and keeps working files; worker staging is lost.' >&2
+}
+
+# A concurrent owner may delete or replace the record before our CAS.
+snapshot_delete_record() {
+  local rc=0 current
+  _snapshot_git -C "$1" update-ref -d "$2" "$3" && return 0
+  _snapshot_git -C "$1" show-ref --verify --quiet "$2" || rc=$?
+  case "$rc" in
+    0) current=$(_snapshot_git -C "$1" rev-parse --verify "$2") || return 1
+      [ "$current" != "$3" ] ;;
+    1) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 snapshot_restore() {
@@ -45,12 +58,12 @@ snapshot_restore() {
     0)
       record=$(_snapshot_git -C "$SNAPSHOT_WT" rev-parse --verify "$SNAPSHOT_REF") || return 1
       if [ "$record" = "$SNAPSHOT_SHA" ]; then
-        _snapshot_git -C "$SNAPSHOT_WT" update-ref -d "$SNAPSHOT_REF" "$SNAPSHOT_SHA" || return 1
+        snapshot_delete_record "$SNAPSHOT_WT" "$SNAPSHOT_REF" "$SNAPSHOT_SHA" || return 1
       fi ;;
     1) ;;
     *) return 1 ;;
   esac
-  if ! _snapshot_git -C "$SNAPSHOT_WT" worktree unlock "$SNAPSHOT_WT"; then
+  if [ -f "$SNAPSHOT_STATE/../locked" ] && ! _snapshot_git -C "$SNAPSHOT_WT" worktree unlock "$SNAPSHOT_WT"; then
     _snapshot_git -C "$SNAPSHOT_WT" update-ref "$SNAPSHOT_REF" "$SNAPSHOT_SHA" '' || :
     return 1
   fi
@@ -60,6 +73,7 @@ snapshot_restore() {
 snapshot_make() {
   SNAPSHOT_WT=$1 SNAPSHOT_REF="refs/coding-dispatch/snapshots/$3"
   SNAPSHOT_RESTORED=0
+  SNAPSHOT_SHA=none
   local dir base saved tree stamp temp locked=0 recorded=0 moved=0 failed=0
   dir=$(_snapshot_git -C "$1" rev-parse --absolute-git-dir) || return 1
   if [ -f "$dir/locked" ]; then
@@ -69,6 +83,7 @@ snapshot_make() {
   fi
   SNAPSHOT_STATE=$dir/coding-dispatch
   mkdir -p "$SNAPSHOT_STATE" || return 1
+  printf '%s\n' "$3" > "$SNAPSHOT_STATE/slug" || return 1
   base=$(_snapshot_git -C "$1" rev-parse HEAD) || return 1
   saved=$(_snapshot_git -C "$1" symbolic-ref -q HEAD) || saved=$base
   printf '%s\n' "$saved" > "$SNAPSHOT_STATE/head.saved" || return 1
@@ -87,7 +102,7 @@ snapshot_make() {
       _snapshot_git -C "$1" -c i18n.commitEncoding=UTF-8 commit-tree "$tree" -p "$base" --no-gpg-sign -m 'coding-dispatch snapshot') || failed=1
   fi
   if [ "$failed" = 0 ]; then
-    snapshot_recovery "$saved" "$1" "$2" "$3"
+    snapshot_recovery "$saved" "$1" "$3"
     _snapshot_git -C "$1" worktree lock --reason "$SNAPSHOT_RECOVERY" "$1" && locked=1 || failed=1
   fi
   if [ "$failed" = 0 ]; then
@@ -103,8 +118,12 @@ snapshot_make() {
     if [ "$moved" = 1 ]; then
       snapshot_restore || return 3
     else
+      [ "$locked" = 1 ] || SNAPSHOT_SHA=none
       [ "$recorded" = 0 ] || _snapshot_git -C "$1" update-ref -d "$SNAPSHOT_REF" "$SNAPSHOT_SHA" || return 1
-      [ "$locked" = 0 ] || _snapshot_git -C "$1" worktree unlock "$1" || return 1
+      if [ "$locked" = 1 ] && ! _snapshot_git -C "$1" worktree unlock "$1"; then
+        _snapshot_git -C "$1" update-ref "$SNAPSHOT_REF" "$SNAPSHOT_SHA" '' || :
+        return 3
+      fi
     fi
     SNAPSHOT_SHA=none
     return 1
@@ -121,7 +140,7 @@ snapshot_layout() {
 # Scan context and blocked status are consumed by the dispatcher.
 # shellcheck disable=SC2034
 snapshot_scan() {
-  local parent=$1 selected=${2:-} refs list ref sha slug expected creator match wt='' head='' branch='' locked=0 lock_reason='' first=1 saved dir found line common
+  local parent=$1 selected=${2:-} refs list ref sha slug expected creator match wt='' head='' branch='' locked=0 first=1 saved dir found line common
   # Public result read by the sourcing dispatcher.
   # shellcheck disable=SC2034
   SNAPSHOT_BLOCKED=0
@@ -132,15 +151,14 @@ snapshot_scan() {
     [ -n "$ref" ] || continue
     SNAPSHOT_SCAN_CONTEXT="$ref"
     slug=${ref#refs/coding-dispatch/snapshots/}
-    found=0 first=1 wt='' head='' branch='' locked=0 lock_reason=''
+    found=0 first=1 wt='' head='' branch='' locked=0
     while IFS= read -r line; do
       case "$line" in
         'worktree '*) wt=${line#worktree } ;;
         'HEAD '*) head=${line#HEAD } ;;
         'branch '*) branch=${line#branch } ;;
-        locked|locked\ *) locked=1; lock_reason=${line#locked} ;;
+        locked|locked\ *) locked=1 ;;
         '')
-          SNAPSHOT_SCAN_CONTEXT="$ref (worktree $wt)"
           match=0
           if [ "$first" = 0 ]; then
             # Any checkout can create a dispatch namespace; refs are shared.
@@ -156,11 +174,12 @@ snapshot_scan() {
             done <<< "$list"
           fi
           if [ "$first" = 0 ] && [ "$match" = 0 ]; then
-            if [ -z "$branch" ] && [ "$head" = "$sha" ]; then
-              match=1
-            elif [ "$locked" = 1 ] && [[ "$lock_reason" = *"$ref"* ]] && [ -d "$wt" ]; then
+            if [ -d "$wt" ]; then
               dir=$(_snapshot_git -C "$wt" rev-parse --absolute-git-dir) || return 1
-              [ ! -f "$dir/coding-dispatch/head.saved" ] || match=1
+              if [ -f "$dir/coding-dispatch/slug" ] && [ "$(cat "$dir/coding-dispatch/slug")" = "$slug" ]; then
+                if { [ -z "$branch" ] && [ "$head" = "$sha" ]; } ||
+                   { [ "$locked" = 1 ] && [ -f "$dir/coding-dispatch/head.saved" ]; }; then match=1; fi
+              fi
             fi
           fi
           if [ "$match" = 1 ]; then
@@ -168,13 +187,13 @@ snapshot_scan() {
             found=1
             if [ ! -d "$wt" ]; then
               _snapshot_git -C "$parent" worktree unlock "$wt" 2>/dev/null || :
-              _snapshot_git -C "$parent" update-ref -d "$ref" "$sha" || return 1
+              snapshot_delete_record "$parent" "$ref" "$sha" || return 1
               printf 'stale snapshot record cleared: %s (worktree directory gone)\n' "$slug" >&2
               _snapshot_git -C "$parent" worktree prune || return 1
             elif [ "$locked" = 1 ] || { [ -z "$branch" ] && [ "$head" = "$sha" ]; }; then
               dir=$(_snapshot_git -C "$wt" rev-parse --absolute-git-dir) || return 1
               saved=$(cat "$dir/coding-dispatch/head.saved" 2>/dev/null) || saved="refs/heads/$slug"
-              snapshot_recovery "$saved" "$wt" "$parent" "$slug"
+              snapshot_recovery "$saved" "$wt" "$slug"
               if [ "$locked" = 1 ] && [ -z "$branch" ] && [ "$head" != "$sha" ]; then
                 common=$(_snapshot_git -C "$parent" rev-parse --git-common-dir) || return 1
                 case "$common" in /*) ;; *) common="$parent/$common" ;; esac
@@ -186,18 +205,19 @@ snapshot_scan() {
               # shellcheck disable=SC2034
               [ "$selected" != "$slug" ] || SNAPSHOT_BLOCKED=1
             else
-              _snapshot_git -C "$parent" update-ref -d "$ref" "$sha" || return 1
+              snapshot_delete_record "$parent" "$ref" "$sha" || return 1
               printf 'stale snapshot record cleared: %s (unlocked and off snapshot)\n' "$slug" >&2
             fi
           fi
-          first=0 wt='' head='' branch='' locked=0 lock_reason='' ;;
+          first=0 wt='' head='' branch='' locked=0 ;;
       esac
     done <<< "$list
 
 "
     if [ "$found" = 0 ]; then
+      SNAPSHOT_SCAN_CONTEXT="$ref"
       # A main-checkout name collision must never identify the main entry.
-      _snapshot_git -C "$parent" update-ref -d "$ref" "$sha" || return 1
+      snapshot_delete_record "$parent" "$ref" "$sha" || return 1
       printf 'stale snapshot record cleared: %s (no linked entry)\n' "$slug" >&2
     fi
   done <<< "$refs"
