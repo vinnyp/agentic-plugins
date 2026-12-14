@@ -14,29 +14,18 @@ the script without cleanup; the next in-place run then fails closed on the dirty
 
 These are the rules the exit codes assume you are following. They are not enforced by code.
 
-**The 3-strike rule.** Count consecutive `build-failed` (1), `unfinished` (10) and `rejected` (13)
-results from `coding-dispatch.sh` for the same task. `unavailable` (6),
-`refused` (9), `hung` (11), `interrupted` (143) and `error` (2) do not count.
-After three, stop delegating it and do it yourself. A fourth attempt on a task the agent has
-failed three times is almost always cheaper to write by hand — and the failures are usually the
-brief's fault, not the agent's.
+**The 3-strike rule.** Use the complete [kind/reason action table](commands.md#the-3-strike-rule).
+After three consecutive strikes on the same task, finish it yourself. For unavailable
+capacity, finish it yourself without retrying the agent.
 
-**Distinguish blocked from failed.** dispatch-worker exits 5, 6, 7 and 124 are
-environment conditions. coding-dispatch exits 6 (`unavailable`) and 11 (`hung`)
-do not count as strikes. Fix auth, wait for capacity, or raise the timeout.
-A coding-dispatch auth failure matching no capacity pattern is exit 10
-(`unfinished worker-exit`); judge it by its stderr.
+**The dirty-tree rule.** Keep the default worktree mode for a shared checkout. Only
+`--in-place` uses the caller's checkout and requires it to be clean.
 
-**The dirty-tree rule.** Never dispatch into a shared checkout without `--worktree`. If you are
-not certain the tree is clean and will stay clean for the whole dispatch, use `--worktree`. This
-is the default posture for any repo more than one session touches.
-
-**Verify commits after `DISPATCH=ok`.** `DISPATCH=ok` means the gates passed, not that the work is
-committed — the contract is that the agent does *not* commit and you review the diff. But agents
-sometimes commit anyway, and sometimes leave work uncommitted where you expected commits. After a
-phase, check `git -C <worktree> log --oneline <base>..HEAD` and `git -C <worktree> status` before
-merging. A stray self-commit with no valid marker is unwound automatically to uncommitted changes
-for you to review — you will see a `stray commit` note when that happens.
+**Verify the delivered work.** Read the final stdout `DISPATCH_RESULT` and matching
+exit code as described in [Reading a result](commands.md#reading-a-result).
+In-place workers commit; worktree workers leave edits uncommitted. Worker commits
+are preserved even on failure. A phase commits only after kind=ok and exit 0.
+Inspect the branch log and status before landing it.
 
 **Set the full ship gate.** `--build-cmd` should be what the repo enforces at ship: lint *and*
 tests. `coding-dispatch.sh` prints an advisory when your build command skips a `Makefile` target
@@ -80,7 +69,8 @@ exceeds the default watchdog — raise `CODING_DISPATCH_TIMEOUT` or use a faster
 may need `pkill -9 -f agy`.
 
 **`DISPATCH=error: working tree not clean`.** The in-place revert net hard-resets to HEAD, so it
-refuses to start on a dirty tree. Commit, stash, or use `--worktree`.
+refuses a dirty in-place checkout or reused worktree. Preserve the existing work
+before retrying; a fresh default worktree does not require a clean parent checkout.
 
 **`DISPATCH=refused: review pin active` (exit 9).** A review is pinned to this repo's HEAD. Wait
 for it, or `review-pin.sh release <workdir>`. A pin left behind by a SIGKILLed review expires
@@ -251,3 +241,24 @@ deleting a snapshot ref or unlocking the worktree.
 Do not remove a live run's record or lock.
 Stale records for missing worktrees are cleared on the next dispatch; their branch
 is retained and may cause `error branch-exists` when the same slug is requested.
+
+## Hung gates, housekeeping and rollback
+
+For a hung foreground gate, kill the gate's process rather than dispatching again.
+Dispatch defers TERM while the foreground gate runs; signalling dispatch alone
+will not stop that gate.
+
+Prune old patches under `<git common dir>/coding-dispatch-fail-patches/` and old
+lines of `<git common dir>/coding-dispatch-results.log` when no longer needed.
+An old `coding-dispatch-last-fail.patch` is stale and can be deleted; it is no
+longer written. After recovering dropped history, delete its rescue ref with
+`git update-ref -d refs/coding-dispatch/rescue/<run>`; these refs are never removed
+automatically.
+
+A stranded snapshot refuses reuse with `DISPATCH_RESULT kind=error reason=snapshot-stranded`
+and a `stranded snapshot in <worktree>` diagnostic. Once the original run has stopped,
+run its printed `recover with:` command before dispatching to that worktree again.
+
+Before rolling back to 1.9.7, run every printed recovery command. That release
+treats a stranded worktree as clean and would reuse it on a detached HEAD.
+The refs, state directories and patch directory are otherwise inert under 1.9.7.

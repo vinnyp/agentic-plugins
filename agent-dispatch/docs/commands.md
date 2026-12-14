@@ -70,7 +70,10 @@ coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <c
 ```
 
 Worktree mode is the default; `--worktree` remains accepted. Use `--in-place` to
-run in the original checkout. Unknown options beginning with `--` and more than
+run in the original checkout. In place, the worker commits on the caller's current branch. These commits run
+the repository's hooks on unchecked work, including a post-commit hook that pushes.
+The build phase's own commit in its worktree also runs repository hooks, as before.
+Unknown options beginning with `--` and more than
 four positional arguments produce `error usage`. Options may appear among positionals.
 
 | Option | In place | Reused worktree | New worktree |
@@ -90,7 +93,8 @@ and removes the worktree and branch created by this run.
 
 Before creation without setup, an existing ignored `.venv` or `node_modules` in
 the workdir or repository root returns `error needs-setup` without creating anything.
-Use `--setup "<cmd>"` to provision dependencies, or `--setup true` to opt out.
+Use lockfile-exact setup commands such as `--setup "npm ci"` or
+`--setup "uv sync --frozen"`; use `--setup true` to opt out.
 `--no-venv` or `DISPATCH_NO_VENV=1` exempts only the virtual environment check.
 
 Setup runs in the target before the worker; both output streams go to stderr.
@@ -111,7 +115,8 @@ reattach command: `git -C <toplevel> worktree add <WT_DIR> <slug>`.
 
 One task: snapshot → delegate → validate → revert. **You** author the prompt; this owns the
 mechanics. Dispatch appends a completion block last in every prompt that tells the worker when and
-how to write `_coding-result.json`, and whether to commit; your prompt need not repeat it.
+how to write `_coding-result.json`, and whether to commit. This final completion
+block overrides conflicting caller instructions; your prompt need not repeat it.
 
 | Flag | Effect |
 |---|---|
@@ -144,7 +149,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 |---|---|
 | `0` | success: worker committed in place, worktree changes left for review, or a valid no-op |
 | `1` | build gate failed; tree disposition below |
-| `2` | usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |
+| `2` | can follow worker edits: usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |
 | `3` | broken installation before libraries load; no result record |
 | `6` | agent unavailable (capacity/rate limit) |
 | `9` | review pin active or its status could not be determined |
@@ -174,9 +179,10 @@ A pending signal after the final tree action demotes the outcome; its single com
 Both forms log `reached=<kind>/<reason>` for the observed outcome; stdout remains the interrupted signal result.
 An undetermined review pin starts its compatibility line with `DISPATCH=refused:`.
 
-Every exit except a broken installation ends stdout with exactly one
+Every normal exit except exit 3 (broken installation) ends stdout with exactly one
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
-Compatibility messages keep the `DISPATCH=ok`, `DISPATCH=ok-noop` and `DISPATCH=fail:` prefixes and each path’s 1.9.7 stream. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr.
+Compatibility success messages use stdout. Ordinary `DISPATCH=fail:` dispositions
+use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr.
 
 In worktree mode, uncommitted worker changes are temporarily committed for a gate.
 The snapshot uses a private index and fixed identity and dates, bypasses hooks and
@@ -228,7 +234,7 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 |---|---|
 | ok | changes, noop |
 | build-failed | gate, noop-gate |
-| error | usage, environment, stale-base, partial-gate, marker-tracked, worktree-dirty, worktree-failed, branch-exists, snapshot-stranded, needs-setup (reserved), setup-failed (reserved), worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
+| error | usage, environment, stale-base, partial-gate, marker-tracked, worktree-dirty, worktree-failed, branch-exists, snapshot-stranded, needs-setup, setup-failed, worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
 | unavailable | capacity |
 | refused | review-pin, review-pin-unknown |
 | unfinished | worker-exit, no-marker, invalid-marker |
@@ -236,6 +242,92 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 | build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
 | rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten |
 | interrupted | signal |
+
+### The 3-strike rule
+
+Count consecutive strikes for the same task. After three, stop delegating and finish
+the task yourself. Every other non-ok result means stop and fix; do not re-dispatch.
+For `unavailable`, finish the task yourself; do not retry the agent. Exit 12 alone
+means stop and fix unless its reason is `uncommitted`.
+
+| kind | reason | Action |
+|---|---|---|
+| ok | changes | ok |
+| ok | noop | ok |
+| build-failed | gate | **strike** |
+| build-failed | noop-gate | **stop and fix**; do not re-dispatch |
+| error | usage | **stop and fix**; do not re-dispatch |
+| error | environment | **stop and fix**; do not re-dispatch |
+| error | stale-base | **stop and fix**; do not re-dispatch |
+| error | partial-gate | **stop and fix**; do not re-dispatch |
+| error | marker-tracked | **stop and fix**; do not re-dispatch |
+| error | worktree-dirty | **stop and fix**; do not re-dispatch |
+| error | worktree-failed | **stop and fix**; do not re-dispatch |
+| error | branch-exists | **stop and fix**; do not re-dispatch |
+| error | snapshot-stranded | **stop and fix**; do not re-dispatch |
+| error | needs-setup | **stop and fix**; do not re-dispatch |
+| error | setup-failed | **stop and fix**; do not re-dispatch |
+| error | worker-exec-failed | **stop and fix**; do not re-dispatch |
+| error | guard-failed | **stop and fix**; do not re-dispatch |
+| error | internal | **stop and fix**; do not re-dispatch |
+| error | no-result | **stop and fix**; do not re-dispatch |
+| error | commit-failed | **stop and fix**; do not re-dispatch |
+| unavailable | capacity | **stop and fix**; do not re-dispatch |
+| refused | review-pin | **stop and fix**; do not re-dispatch |
+| refused | review-pin-unknown | **stop and fix**; do not re-dispatch |
+| unfinished | worker-exit | **strike** |
+| unfinished | no-marker | **strike** |
+| unfinished | invalid-marker | **strike** |
+| hung | timeout | **strike** |
+| build-unverified | uncommitted | **strike** |
+| build-unverified | no-gate | **stop and fix**; do not re-dispatch |
+| build-unverified | untrusted-tree | **stop and fix**; do not re-dispatch |
+| build-unverified | snapshot-failed | **stop and fix**; do not re-dispatch |
+| build-unverified | restore-failed | **stop and fix**; do not re-dispatch |
+| build-unverified | head-moved | **stop and fix**; do not re-dispatch |
+| rejected | marker-committed | **strike** |
+| rejected | mutation-marker | **strike** |
+| rejected | scope | **strike** |
+| rejected | missing-file | **strike** |
+| rejected | history-rewritten | **strike** |
+| interrupted | signal | **stop and fix**; do not re-dispatch |
+
+### Reading a result
+
+Capture stdout separately from stderr: a merged stream lets worker output forge a
+result line. Worker and gate output goes to stderr. Read the LAST line of stdout:
+`DISPATCH_RESULT kind=<kind> reason=<reason>`. Match the kind to the exit table above.
+An unknown kind, a missing verdict, or an exit that does not match the kind is non-ok.
+A new reason may appear in a minor release; read it as its kind. All reasons of
+unfinished, hung and rejected are strikes; other new reasons require inspection.
+Exit 3, a broken installation, and SIGKILL produce no result line.
+
+```bash
+rc=0
+coding-dispatch.sh codex "$repo" "$brief" "$gate" >"$out" 2>"$err" || rc=$?
+verdict=$(tail -n 1 "$out")
+# Accept only a recognized kind with its matching exit; ok requires rc=0.
+case "$rc:$verdict" in
+  '0:DISPATCH_RESULT kind=ok reason='*) : ;; # review the delivered work
+  *) printf '%s\n' "Non-ok dispatch: $rc $verdict" >&2 ;;
+esac
+```
+
+Failure compatibility text keeps the `DISPATCH=fail:` prefix and its existing
+stream: ordinary failure dispositions use stdout; scope and required-file rejections, interruption, and final snapshot restore
+failures use stderr. It names
+`patch: <path>` whenever a patch was written. Do not parse the intervening prose.
+Worker-commit details can follow the patch path, so the path is not necessarily
+at the end of the line. The final stdout verdict remains authoritative.
+
+### What ok does not prove
+
+Ignored files the gate could see are not part of the delivered change. A gate that
+rewrites the tree it checks is not compared with what was delivered. `ok noop`
+means the worker reported done and changed nothing.
+A gate using HEAD or the index to select changed files sees none on the snapshot
+(or worker commits in place); diff against `CODING_DISPATCH_BASE_SHA` instead.
+A gate that `exec`s or exits from its own EXIT trap ends `build-unverified`.
 
 Operationally, `hung timeout` means a timer and a finite limit are present and rc is 124, or rc is 137
 with elapsed seconds reaching the limit (one second of slack). An early 137 is
@@ -252,7 +344,7 @@ missing is `no-marker`, directories, symlinks and malformed objects are `invalid
 These outcomes apply with or without changes. Worker commits are always preserved.
 `noop-gate` means the gate failed on a run with no changes.
 
-Reasons marked `(reserved)` are not yet emitted. Unknown pairs become
+Unknown pairs passed internally to `finish` become
 `kind=error reason=internal`.
 
 Every launched worker produces exactly one stdout evidence record, before the

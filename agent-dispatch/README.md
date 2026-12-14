@@ -124,15 +124,22 @@ coding-preflight.sh codex          # once per session, when you opt into a runti
 
 cat > /tmp/task.md <<'EOF'
 Add a --json flag to cmd/report that prints the same summary as JSON.
-Write the test first. Do NOT run git commit / git push / git add.
-On success ONLY, write _coding-result.json in the repo root:
-  {"status":"complete","files_written":["..."],"timestamp":"<ISO8601Z>"}
+Write the test first. Do not push.
+Follow dispatch's appended completion instructions.
 EOF
 
-coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
+coding-dispatch.sh codex ~/code/myrepo /tmp/task.md "go test ./..."
 ```
 
-On success you get `DISPATCH=ok …` and the changes are left **uncommitted** in the worktree for you
+Worktree mode is the default; `--in-place` opts into the caller's checkout.
+In place, the worker commits on the caller's current branch. These commits run
+the repository's hooks on unchecked work, including a post-commit hook that pushes.
+The build phase's own commit in its worktree also runs repository hooks, as before.
+Use lockfile-exact setup, for example `--setup "npm ci"` or `--setup "uv sync --frozen"`.
+Read the [result and strike rules](docs/commands.md#the-3-strike-rule) before retrying.
+
+On success the final stdout line is `DISPATCH_RESULT kind=ok reason=changes` or
+`DISPATCH_RESULT kind=ok reason=noop` and the changes are left **uncommitted** in the worktree for you
 to review and land; on failure the diff is salvaged (or the tree hard-reset) and the pre-revert
 patch path is printed. The other flows — a plan-driven build phase, a briefed peer review, and
 driving a live tmux/cmux session — are documented per command in the

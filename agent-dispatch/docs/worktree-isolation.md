@@ -12,7 +12,8 @@ there, and runs everything inside it. A `git clean -fd` at the parent level cann
 `coding-build-phase.sh --worktree` reuses one worktree for the whole phase so the tasks accumulate
 on a single branch.
 
-**Landing the work.** Nothing merges automatically. When you are happy with the branch:
+**Landing the work.** Nothing merges automatically. Single-task worktree edits are uncommitted: review and commit them in the worktree
+first. A successful phase already committed its tasks. When you are happy with the branch:
 
 ```bash
 git -C <repo> fetch                                    # your base may have moved
@@ -34,10 +35,10 @@ git -C <repo> worktree remove --force <path>    # drop a salvaged one after insp
 
 ## Untracked content is NOT shared
 
-A worktree shares **tracked** state with the source checkout — commits, branches, the index — but
-**not** untracked files: `git worktree add` gives the new worktree its own independent copy of
-whatever untracked files exist at creation time, not a live view onto the source checkout's
-untracked files.
+A worktree shares commits, branches and objects with the source checkout, but has
+its own index and working files. `git worktree add` checks out tracked files; it
+does not copy the source checkout's untracked or ignored files. Use lockfile-exact
+`--setup` installs such as `npm ci` or `uv sync --frozen` for dependencies.
 
 **If a dispatched task needs to delete untracked content from the source checkout, that deletion
 must run against the source checkout directly — never inside the worktree.** A deletion run in
@@ -66,7 +67,8 @@ and removes the worktree and branch created by this run.
 
 Before creation without setup, an existing ignored `.venv` or `node_modules` in
 the workdir or repository root returns `error needs-setup` without creating anything.
-Use `--setup "<cmd>"` to provision dependencies, or `--setup true` to opt out.
+Use lockfile-exact setup commands such as `--setup "npm ci"` or
+`--setup "uv sync --frozen"`; use `--setup true` to opt out.
 `--no-venv` or `DISPATCH_NO_VENV=1` exempts only the virtual environment check.
 
 Setup runs in the target before the worker; both output streams go to stderr.

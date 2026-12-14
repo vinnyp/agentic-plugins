@@ -97,7 +97,7 @@ Each probe ignores global and system Git configuration. Silent replies fail.
 The edit slice runs with `bash agent-dispatch/test/test-conformance-edit.sh`;
 `IMPL_BIN` can select another implementation. Its fixtures use only synthetic
 Codex and agy recordings plus a small edit wrapper, never a real runtime. Golden files
-come from BASELINE 1.9.5; literal scratch and implementation paths are replaced
+are recorded from the 2.0 dispatch contract; literal scratch and implementation paths are replaced
 with `<SCN_TMP>`, `<RUN>`, and `<IMPL_BIN>` before committing. Metadata uses those
 same placeholders so the ordinary comparator still applies. A fixture Python
 version reply and a fixed clock for review pins keep host versions and pin ages

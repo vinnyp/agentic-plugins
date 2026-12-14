@@ -1,6 +1,6 @@
 ---
 name: dispatching-into-a-worktree
-description: Use coding-dispatch.sh --worktree (and coding-build-phase.sh --worktree) so a coding dispatch's hard-revert runs in an isolated worktree and can never delete a concurrent session's uncommitted work in the shared checkout. Use for any dispatch against a shared/concurrent checkout — the default. Trigger phrases - "dispatch into a worktree", "isolate the coding agent", "concurrent checkout safe dispatch", "coding-dispatch deleted my work", "what did the dispatch leak".
+description: Use coding-dispatch.sh (and coding-build-phase.sh) so a coding dispatch's hard-revert runs in an isolated worktree and can never delete a concurrent session's uncommitted work in the shared checkout. Use for any dispatch against a shared/concurrent checkout — the default. Trigger phrases - "dispatch into a worktree", "isolate the coding agent", "concurrent checkout safe dispatch", "coding-dispatch deleted my work", "what did the dispatch leak".
 ---
 
 # dispatching-into-a-worktree
@@ -9,7 +9,7 @@ description: Use coding-dispatch.sh --worktree (and coding-build-phase.sh --work
 
 Any dispatch against a shared or concurrent checkout — the default for most repos. Our repos are often a single shared checkout that several agent sessions use at once, so a failure-path hard-revert (`git reset --hard && git clean -fd`) in the shared tree can delete a *concurrent* session's uncommitted work (this really happened once — a hard-revert during one session's coding phase removed files a parallel session had written but not committed).
 
-Use `--worktree` for any dispatch where another session may have uncommitted files in the same checkout, or where you cannot guarantee the tree is clean and stays clean for the duration of the dispatch.
+Use the default worktree mode for any dispatch where another session may have uncommitted files in the same checkout, or where you cannot guarantee the tree is clean and stays clean for the duration of the dispatch.
 
 ## How
 
@@ -17,17 +17,17 @@ Use `--worktree` for any dispatch where another session may have uncommitted fil
 
 ```bash
 CODING_DISPATCH_WORKTREE="my-feature-slug" \
-  coding-dispatch.sh --worktree <codex|agy> <repo> <prompt-file> [gate-cmd]
+  coding-dispatch.sh <codex|agy> <repo> <prompt-file> [gate-cmd]
 ```
 
 **Phase** (multiple tasks, all accumulating on one branch):
 
 ```bash
 coding-build-phase.sh <codex|agy> <plan.md> <repo> <task-id...> \
-  --worktree --build-cmd "<gate-cmd>"
+  --build-cmd "<gate-cmd>"
 ```
 
-The worktree lands at `<repo>/../.worktrees/<slug>` — **outside** the parent checkout, resolved to the physical absolute path. A sibling session's `git clean -fd` on the parent cannot reach it.
+The worktree lands at `<repo>/../.worktrees/<repo-basename>_<hash>/<slug>` — **outside** the parent checkout, resolved to the physical absolute path. A sibling session's `git clean -fd` on the parent cannot reach it.
 
 On success both commands leave the worktree and branch in place. **`coding-dispatch.sh` does NOT commit** — a single-task dispatch leaves its edits *uncommitted* in the worktree, so `merge --ff-only` would land nothing and `worktree remove` would refuse the dirty tree (or discard the work if forced). Commit the work in the worktree first, then land it:
 
@@ -55,7 +55,10 @@ The worktree is placed one level above the repo (`<repo>/../.worktrees/`) so eve
 
 ## Untracked content is NOT shared
 
-A worktree shares TRACKED state with the source checkout — commits, branches, the index — but **not** untracked files: `git worktree add` gives the new worktree its own independent copy of whatever untracked files exist at creation time, not a live view onto the source checkout's untracked files. One migration hit this: a step meant to delete untracked content ran inside the worktree instead and silently did nothing — it deleted the worktree's own (disconnected) copy, left the source checkout's untracked files fully intact, and the omission only surfaced at verification time.
+A worktree shares commits, branches and objects with the source checkout, but has
+its own index and working files. `git worktree add` checks out tracked files; it
+does not copy the source checkout's untracked or ignored files. Use lockfile-exact
+`--setup` installs such as `npm ci` or `uv sync --frozen` for dependencies.
 
 **If a migration or dispatch needs to delete untracked content from the source checkout, that deletion must run against the source checkout directly — never inside the worktree.** After any such deletion, verify against the source path itself (not the worktree) before declaring it done.
 
@@ -84,9 +87,38 @@ git -C <repo> worktree remove --force <worktree-path>
 To remove on failure instead of salvaging (opt-in, for throwaway builds):
 
 ```bash
-CODING_DISPATCH_RM_ON_FAIL=1 coding-dispatch.sh --worktree ...
+CODING_DISPATCH_RM_ON_FAIL=1 coding-dispatch.sh ...
 ```
 
 ## Documented limitation
 
 A worktree isolates the working **directory**, not the shared `.git` refs and objects. A hijacked or rogue agent running inside the worktree could still alter refs (branch pointers, tags) visible to every worktree. This is the established, accepted dispatch model — the revert net is scoped to working-dir isolation, not full ref isolation.
+
+## Reading a coding dispatch result
+
+Worktree mode is the default. Use `--in-place` only when the worker should commit
+on the caller's current branch; these commits run hooks on unchecked work.
+Dispatch appends an overriding completion block: commit in place (using
+`--commit-subject` when supplied), leave edits uncommitted in a worktree, and write
+`_coding-result.json` last, only when finished. Missing markers and nonzero worker
+exits are unfinished; a timed-out worker is hung. A changed run without a gate is
+`build-unverified no-gate`.
+
+Capture stdout separately from stderr; merging lets worker output forge a verdict.
+Read the LAST stdout line, `DISPATCH_RESULT kind=<kind> reason=<reason>`, and match
+the kind to its exit code in the [command reference](../../docs/commands.md#reading-a-result).
+Unknown kinds, missing lines and mismatched exits are non-ok. New reasons may
+appear in minor releases and are read as their kind. `DISPATCH=fail:` keeps its
+existing stream: ordinary failures use stdout; scope and required-file rejections, interruption, and final snapshot restore
+failures use stderr. It names a patch path whenever a patch was saved; worker-commit details
+may follow that path. Count strikes using the [action table](../../docs/commands.md#the-3-strike-rule).
+
+```bash
+rc=0
+coding-dispatch.sh codex "$repo" "$brief" "$gate" >"$out" 2>"$err" || rc=$?
+verdict=$(tail -n 1 "$out")
+case "$rc:$verdict" in
+  '0:DISPATCH_RESULT kind=ok reason='*) : ;; # review before landing
+  *) printf '%s\n' "Non-ok dispatch: $rc $verdict" >&2 ;;
+esac
+```

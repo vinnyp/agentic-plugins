@@ -11,8 +11,8 @@ and the classification actually run — and know which tool you are using, becau
 the same thing:
 
 * **`coding-dispatch.sh` / `coding-build-phase.sh` (codex, agy)** give you the whole sequence:
-  preflight → external timeout → change/scope/build gates → completion marker → hard revert on
-  failure. Everything in the numbered list below is theirs.
+  preflight → external timeout → worker completion marker → policy/build gates →
+  failure recovery. Everything in the numbered list below is theirs.
 * **`dispatch-worker` (all runtimes, and the only path for `claude`)** gives you the external
   timeout, the runtime's read-only/permission posture, the agy auth preflight and the agy
   review-evidence gate, and the dedicated exit codes. **It has no build gate and no revert net.**
@@ -22,12 +22,12 @@ concurrent session.
 
 What the `coding-dispatch.sh` net covers:
 
-1. **A dirty tree is refused.** Without `--worktree`, `coding-dispatch.sh` exits 2 if
+1. **A dirty tree is refused.** With `--in-place`, `coding-dispatch.sh` exits 2 if
    `git status --porcelain` is non-empty, because the revert hard-resets to HEAD and would take
    your uncommitted work with it.
 2. **An external timeout owns the clock.** The bound uses `timeout`, `gtimeout`, or the bundled `perl` helper, never the
    agent's own `--print-timeout` (agy has hung hours past its own setting). coding-dispatch returns 11 (`hung`) only for timer-bound rc 124/137 with elapsed
-   seconds reaching the whole-second limit (one second of slack) and no changes. Other worker exits
+   seconds reaching the whole-second limit (one second of slack) with or without changes. Other worker exits
    without changes are unfinished unless classified as execution errors. The run is unbounded only if none is usable, and
    the script says so. Coreutils is not required for a bound.
 3. **In-place failures restore the tree after saving the patch.** Capture or write
@@ -35,9 +35,10 @@ What the `coding-dispatch.sh` net covers:
    `git clean -fd -- :/` — **not** `git checkout -- .`, and note there is no `-x`, so ignored files
    (build caches, `.env`, `.venv`) are left alone. Worktree failure cleanup cannot reach
    the parent checkout.
-4. **Nothing is committed for you.** A successful dispatch leaves changes for you to review. A
-   successful *phase* commits per task inside the worktree, and still never touches your branch.
-5. **Every failure is inspectable.** The pre-revert diff is written to
+4. **Completion instructions depend on mode.** Worktree workers leave changes uncommitted;
+   in-place workers commit on the caller's branch. A successful phase commits per task
+   only on kind=ok and exit 0. Repository hooks run for worker and phase commits.
+5. **Failures preserve recovery evidence.** A nonempty, successfully captured diff is written to
    `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch` in both modes and the path is printed. It is
    never written into your working tree. If capture or writing fails, the diagnostic
    identifies that failure and the work is retained for manual recovery.
@@ -78,11 +79,17 @@ Read this before pointing agent-dispatch at code you did not write.
   a prompt, not a sandbox. Content in a repo or PR under review can attempt to instruct the agent
   (prompt injection), and an agent with permissions can act on it.
 * **The completion marker is a claim, not proof.** It is written by the agent. That is why the
-  build gate and scope gate are authoritative and the marker is not required.
+  build gate and scope gate are authoritative; the worker marker is also required.
 
 **If the repo or PR is untrusted, run agent-dispatch inside a VM or container**, with credentials
 it doesn't mind losing and a network it doesn't mind being used. Nothing here substitutes for
 that.
+
+## Limits of ok
+
+Ignored files the gate could see are not part of the delivered change. A gate that
+rewrites the tree it checks is not compared with what was delivered. `ok noop`
+means the worker reported done and changed nothing.
 
 ## Data flow
 
@@ -123,7 +130,7 @@ Local artifacts, where they land, and how long they live:
 | Review tee file | `$TMPDIR/dispatch-review.XXXXXX.md` | deleted on exit, unless you set `REVIEW_OUTFILE` |
 | Gate log | `${TMPDIR:-/tmp}/<label>-gate.XXXXXX` (or your `--log`) | kept — it is the record you poll |
 | Gate lock | `${TMPDIR:-/tmp}/run-long-gate-<key>.lock` | removed when the gate finishes |
-| Completion marker | `<workdir>/_coding-result.json` | transient; removed on both the success and failure paths |
+| Completion marker | `<workdir>/_coding-result.json` | transient; removed on success and failure unless tracked at the base or committed by the worker |
 
 Recommended `.gitignore` in any repo you dispatch into:
 

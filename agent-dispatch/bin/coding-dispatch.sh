@@ -5,6 +5,8 @@
 #
 # Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]
 #   --in-place: opt into the original checkout; conflicts with --worktree and CODING_DISPATCH_WORKTREE.
+#     The worker commits on the caller's current branch and runs repository hooks on
+#     unchecked work, including any post-commit hook that pushes.
 #   --commit-subject <text>: in-place completion instruction; single line, at most 200 characters.
 #   --worktree: default mode; run the whole cycle inside an isolated git worktree placed OUTSIDE the
 #     parent checkout (<repo>/../.worktrees/<repo-name>_<8-hex>/<slug>), so the hard-revert can NEVER touch a
@@ -58,7 +60,8 @@
 # revert FAILED means the tree may be partly reverted and the saved patch is needed.
 # gate=given names the command source; gated=none means the gate never ran.
 # Final signal demotion appends reached=<kind>/<reason> to the logged result only.
-# Exit 2   = usage / environment error; worker execution failures use report_fail.
+# Exit 2   = usage / environment error; it can follow worker edits.
+#            Worker execution failures use report_fail.
 # Exit 6   = agent unavailable (capacity/rate limit), no work attempted.
 # Exit 9   = review pin active or undetermined.
 # Exit 10  = unfinished worker (with or without changes).
@@ -74,8 +77,8 @@
 #            Foreground build gates defer trapped signals until the gate returns.
 #            Internal agent timeouts instead follow the normal failure/salvage exits.
 #
-# The CALLER counts build-failed (1), unfinished (10), rejected (13) toward 3 strikes.
-# unavailable (6), refused (9), hung (11), interrupted (143), error (2) do not count.
+# Count strikes by kind AND reason using docs/commands.md, "The 3-strike rule".
+# This includes hung and build-unverified uncommitted; other exit 12 reasons stop retries.
 # After 3 consecutive strikes, stop delegating and finish the task yourself.
 set -uo pipefail
 
@@ -500,7 +503,7 @@ TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 SETUP_TIMEOUT="${CODING_DISPATCH_SETUP_TIMEOUT:-10m}"
 [[ "$SETUP_TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_SETUP_TIMEOUT: $SETUP_TIMEOUT"
 command -v jq >/dev/null 2>&1 || die environment "jq is required"
-[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]"
+[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]; --in-place workers commit on the caller's current branch; repository hooks run on unchecked work, including a post-commit hook that pushes"
 case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|agy)";; esac
 [ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
 [ "$WORKTREE" -eq 1 ] || [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--allow-stale-base requires --worktree"
