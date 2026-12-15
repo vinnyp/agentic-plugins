@@ -74,6 +74,7 @@ git -C "$repo" add .
 git -C "$repo" -c user.name=Fixture -c user.email=fixture@invalid commit -qm base
 base=$(git -C "$repo" rev-parse HEAD)
 git -C "$repo" worktree add -qb worker "$wt" HEAD
+installed_hooks=''
 for hook in pre-commit post-commit post-index-change reference-transaction; do
   if [ "$hook" = reference-transaction ]; then
     version=$(git version | awk '{print $3}')
@@ -82,9 +83,21 @@ for hook in pre-commit post-commit post-index-change reference-transaction; do
       echo 'SKIP: reference-transaction hook requires git 2.28'; continue
     fi
   fi
-  printf '#!/bin/sh\necho fired >> "%s"\n' "$scratch/hooks-fired" > "$repo/.git/hooks/$hook"
+  printf '#!/bin/sh\necho %s >> "%s"\n' "$hook" "$scratch/hooks-fired" > "$repo/.git/hooks/$hook"
   chmod +x "$repo/.git/hooks/$hook"
+  installed_hooks="$installed_hooks $hook"
 done
+# Prove the installed hooks run on an ordinary commit before testing suppression.
+echo control > "$repo/file"
+git -C "$repo" -c core.hooksPath=/dev/null add file
+git -C "$repo" -c user.name=Fixture -c user.email=fixture@invalid commit -qm hook-control
+for hook in $installed_hooks; do
+  if ! grep -qx "$hook" "$scratch/hooks-fired"; then
+    echo "FAIL: snapshot hook positive control did not fire $hook" >&2
+    exit 1
+  fi
+done
+rm "$scratch/hooks-fired"
 echo staged > "$wt/file"
 git -C "$wt" -c core.hooksPath=/dev/null add file
 echo edited > "$wt/file"
