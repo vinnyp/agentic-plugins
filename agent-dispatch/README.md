@@ -356,3 +356,6 @@ for provisioning options, result formats, and empty-worktree cleanup.
 Conformance scenario budgets support `DISPATCH_CONFORMANCE_BUDGET_SCALE` (1–99, default 1),
 capped at `max(2x listed, 60s)`. Each timed-out attempt reports its ID and budgets
 to stderr; see [the conformance harness](test/conformance/README.md).
+
+The coding dispatch and build-phase tools share their result-kind exit codes through
+`bin/lib/result-kinds.sh`. Keep this library beside the tools when copying an installation.

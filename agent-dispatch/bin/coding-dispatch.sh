@@ -99,6 +99,8 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 . "$SCRIPT_DIR/lib/hash.sh"
 # shellcheck source=lib/snapshot.sh
 . "$SCRIPT_DIR/lib/snapshot.sh"
+# shellcheck source=lib/result-kinds.sh
+. "$SCRIPT_DIR/lib/result-kinds.sh"
 SNAPSHOT_SHA=none
 SNAPSHOT_REF=""
 # shellcheck disable=SC1091
@@ -279,18 +281,10 @@ finish() {
   _stdout_line "$line"
   _result_printed=1
   _log_line "$line$reached"
-  case "$kind" in
-    ok) exit 0 ;;
-    build-failed) exit 1 ;;
-    error) exit 2 ;;
-    unavailable) exit 6 ;;
-    refused) exit 9 ;;
-    unfinished) exit 10 ;;
-    hung) exit 11 ;;
-    build-unverified) exit 12 ;;
-    rejected) exit 13 ;;
-    interrupted) exit 143 ;;
-  esac
+  local code
+  # Preserve the old case fallthrough for an unknown kind.
+  code=$(result_kind_code "$kind") || return 0
+  exit "$code"
 }
 die() {
   _compat="DISPATCH=error: $2"

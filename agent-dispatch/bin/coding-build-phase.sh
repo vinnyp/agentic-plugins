@@ -31,6 +31,8 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 . "$SCRIPT_DIR/lib/hash.sh"
 # shellcheck source=lib/snapshot.sh
 . "$SCRIPT_DIR/lib/snapshot.sh"
+# shellcheck source=lib/result-kinds.sh
+. "$SCRIPT_DIR/lib/result-kinds.sh"
 
 refuse_if_review_pinned() {
   local dir="$1" status sha="" pinned_at="" label="" line key value now age
@@ -320,12 +322,8 @@ commit_task_if_changed() {
 }
 
 kind_code() {
-  case "$1" in
-    ok) echo 0 ;; build-failed) echo 1 ;; error) echo 2 ;;
-    unavailable) echo 6 ;; refused) echo 9 ;; unfinished) echo 10 ;;
-    hung) echo 11 ;; build-unverified) echo 12 ;; rejected) echo 13 ;;
-    interrupted) echo 143 ;;
-  esac
+  # The phase historically accepts an unknown kind as an empty successful lookup.
+  result_kind_code "$1" || :
 }
 phase_branch() {
   if [ "$WORKTREE" -eq 1 ]; then

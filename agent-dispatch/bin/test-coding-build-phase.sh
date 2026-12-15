@@ -209,7 +209,7 @@ echo "test #140 build phase refuses active review pin before dispatch PASS"
 # A packaged phase without review-pin.sh still dispatches its task.
 missing_pin_bin="$TMP/missing-pin-bin"; mkdir -p "$missing_pin_bin/lib"
 cp "$SELF_DIR/coding-build-phase.sh" "$missing_pin_bin/"
-cp "$SELF_DIR/lib/hash.sh" "$SELF_DIR/lib/snapshot.sh" "$missing_pin_bin/lib/"
+cp "$SELF_DIR/lib/hash.sh" "$SELF_DIR/lib/snapshot.sh" "$SELF_DIR/lib/result-kinds.sh" "$missing_pin_bin/lib/"
 [ ! -e "$missing_pin_bin/review-pin.sh" ] || { echo "FAIL: missing-pin fixture unexpectedly has helper"; exit 1; }
 : > "$CD_ARGS_FILE"
 out="$(bash "$missing_pin_bin/coding-build-phase.sh" codex "$TMP/plan.md" "$TMP" 1 --build-cmd true 2>&1)"; rc=$?

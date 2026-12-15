@@ -1605,7 +1605,40 @@ case "$test_case" in
     diff -u "$case_dir/script-pairs" "$case_dir/doc-pairs"
     awk '{for(i=2;i<=NF;i++) print $1, $i}' "$case_dir/script-pairs" | sort > "$case_dir/expected-strikes"
     awk '/^\| kind \| reason \|/ {table=1; next} table && /^\|---/ {next} table && /^\|/ {print $2, $4; next} table {exit}' "$BIN_DIR/../docs/commands.md" | sort > "$case_dir/doc-strikes"
-    diff -u "$case_dir/expected-strikes" "$case_dir/doc-strikes" ;;
+    diff -u "$case_dir/expected-strikes" "$case_dir/doc-strikes"
+    # Exercise the conversion code from both tools against the documented codes.
+    # shellcheck source=lib/result-kinds.sh
+    . "$BIN_DIR/lib/result-kinds.sh"
+    for tool in coding-dispatch.sh coding-build-phase.sh; do
+      grep -qF '. "$SCRIPT_DIR/lib/result-kinds.sh"' "$BIN_DIR/$tool"
+    done
+    eval "$(sed -n '/^kind_code() {/,/^}/p' "$BIN_DIR/coding-build-phase.sh")"
+    # Run finish's actual exit tail without its tree/artifact side effects.
+    sed -n '/^  _result_printed=1$/,/^}/p' "$BIN_DIR/coding-dispatch.sh" > "$case_dir/finish-tail"
+    _log_line() { :; }
+    awk '/^## / {active=($0=="## `coding-dispatch.sh`")}
+      active && /^\| Exit \| Meaning \|/ {table=1; next}
+      table && /^\|---/ {next}
+      table && /^\|/ {code=$2; gsub(/`/,"",code); if (code!=3) print code; next}
+      table {exit}' "$BIN_DIR/../docs/commands.md" > "$case_dir/doc-codes"
+    printf '%s\n' ok build-failed error unavailable refused unfinished hung build-unverified rejected interrupted > "$case_dir/kinds"
+    [ "$(wc -l < "$case_dir/doc-codes" | tr -d ' ')" -eq 10 ]
+    paste "$case_dir/kinds" "$case_dir/doc-codes" > "$case_dir/kind-codes"
+    while read -r kind expected_code; do
+      [ "$(result_kind_code "$kind")" = "$expected_code" ]
+      [ "$(kind_code "$kind")" = "$expected_code" ]
+      actual_code=0
+      (eval "finish_tail() { $(cat "$case_dir/finish-tail")"; export line='' reached=''; finish_tail) || actual_code=$?
+      [ "$actual_code" -eq "$expected_code" ]
+    done < "$case_dir/kind-codes"
+    unknown_code=0
+    unknown_output=$(result_kind_code unknown) || unknown_code=$?
+    [ "$unknown_code" -ne 0 ] && [ -z "$unknown_output" ]
+    [ -z "$(kind_code unknown)" ]
+    kind_code unknown > "$case_dir/unknown"
+    kind=unknown
+    (eval "finish_tail() { $(cat "$case_dir/finish-tail")"; export line='' reached=''; finish_tail)
+    ;;
 esac
 
 case "$test_case" in
