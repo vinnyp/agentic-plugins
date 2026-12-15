@@ -178,6 +178,19 @@ printf 'id\ttag\tissue\tbudget_s\tretry\nsample\tpreserve\t\t2\t0\n' > "$h/golde
 bash "$h/run.sh" --impl "$work/impl" --out "$work/a"
 bash "$h/run.sh" --impl "$work/impl" --out "$work/b"
 bash "$h/compare.sh" "$work/a" "$work/b" || fail 'two runs with tool paths compare clean'
+# Timer status equivalence is restricted to interrupted scenarios.
+mkdir -p "$work/signal-a" "$work/signal-b"
+for side in a b; do
+  cp -R "$work/$side/sample" "$work/signal-$side/sample"
+  printf '143\n' > "$work/signal-$side/sample/rc"
+done
+printf 'DISPATCH_EVIDENCE mode=in-place rc=124 elapsed=1s\n' > "$work/signal-a/sample/stdout"
+printf 'DISPATCH_EVIDENCE mode=in-place rc=143 elapsed=1s\n' > "$work/signal-b/sample/stdout"
+bash "$h/compare.sh" "$work/signal-a" "$work/signal-b" || fail 'interrupted timer statuses compare equal'
+for side in a b; do printf '0\n' > "$work/signal-$side/sample/rc"; done
+if bash "$h/compare.sh" "$work/signal-a" "$work/signal-b" > "$work/diff"; then
+  fail 'non-interrupted timer statuses remain distinct'
+fi
 # A single comparison must report differences across scenarios and files.
 mkdir -p "$work/multi-a" "$work/multi-b"
 for id in first second; do

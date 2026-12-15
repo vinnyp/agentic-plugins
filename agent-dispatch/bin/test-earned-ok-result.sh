@@ -6,6 +6,19 @@ BIN_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$BIN_DIR/lib/test-env-reset.sh"
 reset_dispatch_env
 
+# Observe the selected timer under the dispatch case PATH, including group TERM.
+signalled_timer_rc() (
+  . "$BIN_DIR/lib/timeout-bin.sh"
+  bin=$(dispatch_timeout_bin) || { printf '143\n'; exit 0; }
+  "$bin" -k 30s 10s sleep 5 &
+  pid=$!
+  sleep 0.5
+  kill -TERM -- -"$pid" 2>/dev/null || kill -TERM "$pid"
+  rc=0
+  wait "$pid" || rc=$?
+  printf '%s\n' "$rc"
+)
+
 if [ "${1:-}" != --case ]; then
   failures=0
   for test_case in reuse-contained reuse-ahead reuse-diverged reuse-history-switch reuse-unknown reuse-ancestry-error branch-ref-fail branch-switch-rm branch-clean branch-place-detached branch-switch branch-detach branch-switch-place branch-switch-rewrite rescue-reuse scope-rename-staged scope-rename-committed scope-unmerged safety-untracked safety-scan safety-stale-slug earned-history earned-history-reuse earned-history-drop earned-history-fresh earned-history-timeout earned-ancestry-error earned-echo earned-echo-capacity earned-unlimited124 earned-subject-empty earned-subject-blank leftover-head-inplace leftover-head-moved leftover-empty-capture leftover-unwritable leftover-unwritable-worktree leftover-reset-signal leftover-early-commit leftover-commit leftover-branch leftover-binary leftover-diff leftover-diff-worktree leftover-repeat leftover-empty leftover-empty-named leftover-noop trusted-uncommitted trusted-no-gate trusted-untracked trusted-noop-none trusted-noop-fail trusted-make trusted-moved trusted-missing trusted-directory trusted-untrusted trusted-code trusted-pre trusted-malformed trusted-extra trusted-assign trusted-exec trusted-base trusted-undone trusted-required trusted-head trusted-advisory trusted-advisory-cached trusted-advisory-status trusted-advisory-precommit trusted-advisory-worktree trusted-noop-advisory trusted-base-worktree trusted-all-files earned-no-marker earned-gate-marker earned-committed earned-tracked earned-staged earned-directory earned-symlink earned-json earned-status earned-hung earned-exit earned-kill-late earned-kill-early earned-exec125 earned-exec126 earned-exec127 earned-commit-no-marker earned-files earned-prompt-worktree earned-prompt-place earned-subject-newline earned-subject-long earned-subject-worktree earned-modes earned-env-mode verify-whitespace verify-subdir racy-index atomic-save branch-exists-first prelaunch-signal-kept changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer no-timer-capacity limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail binary-last binary-last-rm binary-only binary-delete config-pins verify-fail salvage-hint-safe gate-killed-signal prelaunch-dirty missing-file-signal capture-index-copy add-fail-branch; do
@@ -1425,7 +1438,7 @@ case "$test_case" in
     [ "$(find "$repo/.git/coding-dispatch-fail-patches" -name '*.patch' | wc -l | tr -d ' ')" = 2 ]; grep -q '^+change' "$repo/.git/coding-dispatch-fail-patches"/*.patch; grep -q change "$repo/tracked.txt" ;;
   salvage-write-fail) grep -q 'worktree kept; save its work before removing it' "$case_dir/out"; ! grep -q 'worktree remove' "$case_dir/out" || exit 1 ;;
   timer-kill) grep -q 'exited rc=137 (killed or exited 137 itself) before the limit' "$case_dir/err" ;;
-  signal) grep -q " rc=143 " "$case_dir/out"; elapsed=$(sed -n "s/.* elapsed=\([0-9]*\)s .*/\1/p" "$case_dir/out"); [ "$elapsed" -lt 5 ] ;;
+  signal) signalled_rc=$(signalled_timer_rc); printf 'signalled timer rc=%s\n' "$signalled_rc"; grep -q " rc=$signalled_rc " "$case_dir/out"; elapsed=$(sed -n "s/.* elapsed=\([0-9]*\)s .*/\1/p" "$case_dir/out"); [ "$elapsed" -lt 5 ] ;;
   capture-fail|capture-fail-rm|rm-patch-fail)
     tree=$repo
     if [ "$test_case" != capture-fail ]; then tree=$(git -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p' | tail -1); [ "$tree" != "$repo" ]; [ -d "$tree" ]; git -C "$repo" show-ref --verify --quiet refs/heads/failure; fi

@@ -1946,7 +1946,9 @@ STUB
     path234="$TMP/timeout234:$path234"
   fi
   timeout234=15m; [ "$case234" != f ] || timeout234=1s
-  CODING_DISPATCH_TIMEOUT="$timeout234" TMPDIR="$TMP/cap234" CASE234="$case234" PATH="$path234" bash "$CD" codex "$p234" "$TMP/prompt" true ${extra234[@]+"${extra234[@]}"} > "$TMP/out234" 2> "$TMP/err234"; rc=$?
+  # uutils tee splices into a shared non-append file; append prevents lost lines.
+  : > "$TMP/err234"
+  CODING_DISPATCH_TIMEOUT="$timeout234" TMPDIR="$TMP/cap234" CASE234="$case234" PATH="$path234" bash "$CD" codex "$p234" "$TMP/prompt" true ${extra234[@]+"${extra234[@]}"} > "$TMP/out234" 2>> "$TMP/err234"; rc=$?
   [ -z "$(find "$TMP/cap234" -name 'coding-dispatch-cap.*')" ] || fail "#234$case234 leaked capture dir"
   out="$(cat "$TMP/out234" "$TMP/err234")"
   case "$case234" in
@@ -2047,7 +2049,9 @@ fi
 exit 1
 STUB
     chmod +x "$TMP/bin/$agent234"
-    TMPDIR="$TMP/cap234" MODE234="$mode234" PATH="$path234" bash "$CD" --in-place "$agent234" "$p234" "$TMP/prompt" true > "$TMP/out234" 2> "$TMP/err234"; rc=$?
+    # uutils tee splices into a shared non-append file; append prevents lost lines.
+    : > "$TMP/err234"
+    TMPDIR="$TMP/cap234" MODE234="$mode234" PATH="$path234" bash "$CD" --in-place "$agent234" "$p234" "$TMP/prompt" true > "$TMP/out234" 2>> "$TMP/err234"; rc=$?
     if [ "$branch234" != m ]; then
       grep -q 'no timeout/gtimeout binary' "$TMP/err234" "$TMP/out234" || fail "#234$branch234 timeout present"
     fi
