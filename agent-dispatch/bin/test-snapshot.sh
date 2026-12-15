@@ -468,6 +468,9 @@ case "$c" in
     fi ;;
   kill|term|closed|concurrent|linked-kill)
     gate="touch '$scratch/ready'; sleep 3; touch '$scratch/gate-done'"
+    if [ "$c" = concurrent ]; then
+      gate="touch '$scratch/ready'; n=0; until [ -e '$scratch/release' ]; do n=\$((n + 1)); [ \"\$n\" -lt 600 ] || exit 1; sleep .1; done; touch '$scratch/gate-done'"
+    fi
     if [ "$c" = closed ]; then
       rc=0
       CODING_DISPATCH_WORKTREE=$slug bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$caller" "$scratch/prompt" "$gate" 1>&- 2> "$scratch/err" || rc=$?
@@ -490,6 +493,8 @@ case "$c" in
       CODING_DISPATCH_WORKTREE=second bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$repo" "$scratch/prompt" true > "$scratch/second-out" 2> "$scratch/second-err"
       grep -q 'stranded snapshot in' "$scratch/second-err"
       git -C "$repo" show-ref --verify --quiet "$ref"
+      touch "$scratch/release"
+      # The 15-second await bound starts after release, allowing normal restoration.
       await_dispatch; assert_restored
     else
       kill -KILL "$pid"; wait "$pid" 2>/dev/null || :

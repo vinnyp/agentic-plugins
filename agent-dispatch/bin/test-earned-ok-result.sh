@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Typed result and output isolation regressions; every worker is a PATH stub.
+# Earned-ok regressions are split across this suite and the -2/-3 wrappers.
+# This file owns all case bodies and labels; --all runs all three shares.
 set -uo pipefail
 BIN_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib/test-env-reset.sh
@@ -19,9 +20,74 @@ signalled_timer_rc() (
   printf '%s\n' "$rc"
 )
 
+# Keep shard membership here and labels in the runner below. Timer and signal
+# cases are spread by measured runtime, including the repeated timing probes.
+list_cases() {
+  case "$1" in
+    1) printf '%s\n' \
+      reuse-ahead reuse-diverged reuse-history-switch branch-ref-fail branch-place-detached \
+      branch-switch-place scope-unmerged earned-ancestry-error earned-echo-capacity leftover-head-moved \
+      leftover-empty-capture leftover-unwritable leftover-diff-worktree leftover-repeat trusted-no-gate \
+      trusted-noop-fail trusted-missing trusted-directory trusted-pre trusted-required \
+      trusted-advisory-cached trusted-advisory-precommit trusted-advisory-worktree earned-no-marker earned-gate-marker \
+      earned-staged earned-directory earned-symlink earned-status earned-subject-newline \
+      earned-subject-long pin-unknown scope mutation unknown-pair \
+      reserved-pair closed-stdout final-signal timer-exec noop-gate \
+      scope-remove limit patch-directory symlink-commit committed-subdir \
+      remove-signal timer-late timer-126 no-timer limit-zero \
+      limit-hours remove-fail remove-fail-pre ok-signal empty-keeps-patch \
+      committed-symlink timer-fraction binary-patch-rm reentry-keeps-patch add-signal \
+      rm-keeps-branch signal-grace stale-environment verify-fail salvage-hint-safe \
+      prelaunch-dirty capture-index-copy add-fail-branch ;;
+    2) printf '%s\n' \
+      reuse-unknown branch-switch-rm branch-switch scope-rename-staged safety-stale-slug \
+      earned-history earned-history-drop earned-unlimited124 earned-subject-empty leftover-head-inplace \
+      leftover-reset-signal leftover-commit leftover-noop trusted-uncommitted trusted-make \
+      trusted-untrusted trusted-code trusted-extra trusted-exec trusted-head \
+      trusted-advisory trusted-noop-advisory trusted-all-files earned-committed earned-json \
+      earned-exit earned-kill-late earned-kill-early earned-exec126 earned-commit-no-marker \
+      earned-files earned-prompt-place earned-subject-worktree earned-env-mode branch-exists-first \
+      prelaunch-signal-kept pin required capacity timeout \
+      gate-signal gate-lines pre-signal post-gate-signal worker-exit \
+      committed-marker no-gate overlap env-slug symlink-marker \
+      pre-worktree no-timer-capacity limit-invalid limit-fraction limit-no-timer \
+      rm-patch-fail limit-tiny tdd-write-fail add-fail-signal add-signal-dirty \
+      empty-common-dir salvage-write-fail binary-last binary-last-rm binary-only \
+      config-pins gate-killed-signal missing-file-signal ;;
+    3) printf '%s\n' \
+      reuse-contained reuse-ancestry-error branch-clean branch-detach branch-switch-rewrite \
+      rescue-reuse scope-rename-committed safety-untracked safety-scan earned-history-reuse \
+      earned-history-fresh earned-history-timeout earned-echo earned-subject-blank leftover-unwritable-worktree \
+      leftover-early-commit leftover-branch leftover-binary leftover-diff leftover-empty \
+      leftover-empty-named trusted-untracked trusted-noop-none trusted-moved trusted-malformed \
+      trusted-assign trusted-base trusted-undone trusted-advisory-status trusted-base-worktree \
+      earned-tracked earned-hung earned-exec125 earned-exec127 earned-prompt-worktree \
+      earned-modes verify-whitespace verify-subdir racy-index atomic-save \
+      changes stray-commit forged usage stale \
+      gate empty signal post-head unset-crash \
+      reason-table log-failure gate-fail-signal invalid-marker timer-kill \
+      ignored-pipe scope-signal sequential timer-own125 capture-fail \
+      capture-fail-rm keep-write-fail revert-fail binary-patch capture-step \
+      rm-remove-fail binary-delete ;;
+    all) list_cases 1; list_cases 2; list_cases 3 ;;
+    *) printf 'usage: %s [--case NAME | --all | --list 1|2|3|all]\n' "$0" >&2; return 2 ;;
+  esac
+}
+
+if [ "${1:-}" = --list ]; then
+  list_cases "${2:-}"
+  exit $?
+fi
+
 if [ "${1:-}" != --case ]; then
+  case "${1:-}" in
+    '') cases=$(list_cases 1) ;;
+    --all) cases=$(list_cases all) ;;
+    --report-case) cases=${2:?missing case name} ;;
+    *) list_cases invalid; exit 2 ;;
+  esac
   failures=0
-  for test_case in reuse-contained reuse-ahead reuse-diverged reuse-history-switch reuse-unknown reuse-ancestry-error branch-ref-fail branch-switch-rm branch-clean branch-place-detached branch-switch branch-detach branch-switch-place branch-switch-rewrite rescue-reuse scope-rename-staged scope-rename-committed scope-unmerged safety-untracked safety-scan safety-stale-slug earned-history earned-history-reuse earned-history-drop earned-history-fresh earned-history-timeout earned-ancestry-error earned-echo earned-echo-capacity earned-unlimited124 earned-subject-empty earned-subject-blank leftover-head-inplace leftover-head-moved leftover-empty-capture leftover-unwritable leftover-unwritable-worktree leftover-reset-signal leftover-early-commit leftover-commit leftover-branch leftover-binary leftover-diff leftover-diff-worktree leftover-repeat leftover-empty leftover-empty-named leftover-noop trusted-uncommitted trusted-no-gate trusted-untracked trusted-noop-none trusted-noop-fail trusted-make trusted-moved trusted-missing trusted-directory trusted-untrusted trusted-code trusted-pre trusted-malformed trusted-extra trusted-assign trusted-exec trusted-base trusted-undone trusted-required trusted-head trusted-advisory trusted-advisory-cached trusted-advisory-status trusted-advisory-precommit trusted-advisory-worktree trusted-noop-advisory trusted-base-worktree trusted-all-files earned-no-marker earned-gate-marker earned-committed earned-tracked earned-staged earned-directory earned-symlink earned-json earned-status earned-hung earned-exit earned-kill-late earned-kill-early earned-exec125 earned-exec126 earned-exec127 earned-commit-no-marker earned-files earned-prompt-worktree earned-prompt-place earned-subject-newline earned-subject-long earned-subject-worktree earned-modes earned-env-mode verify-whitespace verify-subdir racy-index atomic-save branch-exists-first prelaunch-signal-kept changes stray-commit forged usage stale pin pin-unknown gate scope mutation required empty capacity timeout signal post-head gate-signal unknown-pair reserved-pair unset-crash reason-table gate-lines closed-stdout log-failure pre-signal gate-fail-signal post-gate-signal final-signal worker-exit invalid-marker committed-marker timer-kill timer-exec noop-gate no-gate scope-remove overlap ignored-pipe env-slug limit patch-directory symlink-marker symlink-commit committed-subdir remove-signal scope-signal pre-worktree sequential timer-late timer-own125 timer-126 no-timer no-timer-capacity limit-zero limit-invalid limit-fraction limit-hours limit-no-timer capture-fail capture-fail-rm rm-patch-fail remove-fail remove-fail-pre ok-signal empty-keeps-patch committed-symlink timer-fraction limit-tiny keep-write-fail tdd-write-fail revert-fail binary-patch binary-patch-rm capture-step reentry-keeps-patch add-signal add-fail-signal add-signal-dirty rm-remove-fail rm-keeps-branch signal-grace empty-common-dir stale-environment salvage-write-fail binary-last binary-last-rm binary-only binary-delete config-pins verify-fail salvage-hint-safe gate-killed-signal prelaunch-dirty missing-file-signal capture-index-copy add-fail-branch; do
+  for test_case in $cases; do
     output=$(bash "$0" --case "$test_case" 2>&1); rc=$?
     # Three runs catch the no-slack mutant when launch and stub do not straddle a second boundary.
     if { [ "$test_case" = timer-fraction ] || [ "$test_case" = racy-index ]; } && [ "$rc" -eq 0 ]; then
