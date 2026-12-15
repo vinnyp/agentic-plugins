@@ -945,7 +945,6 @@ _injected_prompt="$(mktemp -t coding-dispatch-brief.XXXXXX)"
   fi
 } > "$_injected_prompt"
 _effective_prompt="$_injected_prompt"
-trap _dispatch_exit EXIT
 
 if command -v shasum >/dev/null 2>&1; then
   _brief_hash="$(shasum -a 256 "$prompt_file" 2>/dev/null | cut -c1-12)"
