@@ -182,7 +182,7 @@ An undetermined review pin starts its compatibility line with `DISPATCH=refused:
 Every normal exit except exit 3 (broken installation) ends stdout with exactly one
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
 Compatibility success messages use stdout. Ordinary `DISPATCH=fail:` dispositions
-use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. On Linux with uutils coreutils, callers redirecting the dispatcher's stderr to a regular file should open it in append mode (`2>>`) or use a pipe; otherwise concurrent worker stdout and stderr lines can overwrite each other in that copy. The capture logs used for the verdict are not affected.
+use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.
 
 In worktree mode, uncommitted worker changes are temporarily committed for a gate.
 The snapshot uses a private index and fixed identity and dates, bypasses hooks and

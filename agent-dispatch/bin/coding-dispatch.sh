@@ -1287,6 +1287,7 @@ child=""
 _cap_dir=""
 _tee_out=""
 _tee_err=""
+_human_writer=""
 # shellcheck disable=SC2329 # invoked by the signal trap
 cleanup_signal() {
   local signal_restore=0
@@ -1335,6 +1336,7 @@ cleanup_signal() {
   fi
   [ -z "$_tee_out" ] || kill "$_tee_out" 2>/dev/null || true
   [ -z "$_tee_err" ] || kill "$_tee_err" 2>/dev/null || true
+  [ -z "$_human_writer" ] || kill "$_human_writer" 2>/dev/null || true
   [ -z "$_cap_dir" ] || rm -rf "$_cap_dir"
   if [ "$WORKTREE" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ] \
      && [ -z "$(dispatch_status 2>/dev/null)" ] && [ "$(git rev-parse HEAD)" = "$BASE" ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
@@ -1353,7 +1355,7 @@ cleanup_signal() {
 trap cleanup_signal HUP INT TERM
 
 _cap_dir="$(mktemp -d -t coding-dispatch-cap.XXXXXX)"
-mkfifo "$_cap_dir/out.fifo" "$_cap_dir/err.fifo" || {
+mkfifo "$_cap_dir/out.fifo" "$_cap_dir/err.fifo" "$_cap_dir/human.fifo" || {
   rm -rf "$_cap_dir"
   die internal "could not create capture FIFOs"
 }
@@ -1365,8 +1367,13 @@ mkfifo "$_cap_dir/out.fifo" "$_cap_dir/err.fifo" || {
 # group. Each FIFO now behaves as a pipe: its reader sees EOF once every writer closes.
 exec 9<>"$_cap_dir/out.fifo" 5<"$_cap_dir/out.fifo" 6>"$_cap_dir/out.fifo" 9>&-
 exec 9<>"$_cap_dir/err.fifo" 7<"$_cap_dir/err.fifo" 8>"$_cap_dir/err.fifo" 9>&-
-tee -a "$_cap_dir/out.log" >&2 <&5 5<&- 6>&- 7<&- 8>&- & _tee_out=$!
-tee -a "$_cap_dir/err.log" <&7 >&2 5<&- 6>&- 7<&- 8>&- & _tee_err=$!
+exec 9<>"$_cap_dir/human.fifo" 3<"$_cap_dir/human.fifo" 4>"$_cap_dir/human.fifo" 9>&-
+# Only this reader writes the human copy to stderr. Concurrent tees must write to
+# a pipe, since splicing into a shared regular-file offset can overwrite output.
+cat <&3 >&2 3<&- 4>&- 5<&- 6>&- 7<&- 8>&- & _human_writer=$!
+tee -a "$_cap_dir/out.log" <&5 >&4 2>&4 3<&- 4>&- 5<&- 6>&- 7<&- 8>&- & _tee_out=$!
+tee -a "$_cap_dir/err.log" <&7 >&4 2>&4 3<&- 4>&- 5<&- 6>&- 7<&- 8>&- & _tee_err=$!
+exec 3<&- 4>&-
 
 [ "$WORKTREE" -eq 0 ] || _evidence_slug=$SLUG
 _run_id="$_evidence_slug-$$-$_run_start"
@@ -1432,9 +1439,11 @@ if [ -n "$TIMEOUT_BIN" ] && { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]
   kill -KILL -- "-$child" 2>/dev/null || :
 fi
 wait "$_tee_out" "$_tee_err" 2>/dev/null || true
+wait "$_human_writer" 2>/dev/null || true
 child=""
 _tee_out=""
 _tee_err=""
+_human_writer=""
 if { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
   if [ "$_limit" != none ] && [ $((_elapsed + 1)) -ge "${_limit%s}" ]; then
     if [ "$agent" = agy ]; then

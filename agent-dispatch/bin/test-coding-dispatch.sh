@@ -1919,6 +1919,35 @@ exec "$real_mktemp234" "\$@"
 STUB
 chmod +x "$TMP/bin/mktemp"
 mkdir -p "$TMP/cap234"
+
+# Exercise a non-append regular-file destination with both streams busy.
+# Stock macOS and Linux have no common process-fd inspection interface; this
+# behavioural case also runs on Linux, where uutils tee exposes shared-offset loss.
+p_human="$TMP/parent-human-copy"; new_parent "$p_human"
+cat > "$TMP/bin/codex" <<'STUB'
+#!/usr/bin/env bash
+i=1
+while [ "$i" -le 300 ]; do
+  printf 'HUMAN-OUT-%03d\n' "$i"
+  printf 'HUMAN-ERR-%03d\n' "$i" >&2
+  i=$((i + 1))
+done
+exit 1
+STUB
+chmod +x "$TMP/bin/codex"
+: > "$TMP/human-expected"
+for stream_human in OUT ERR; do
+  for ((line_human=1; line_human<=300; line_human++)); do
+    printf 'HUMAN-%s-%03d\n' "$stream_human" "$line_human"
+  done
+done | LC_ALL=C sort > "$TMP/human-expected"
+for ((run_human=1; run_human<=10; run_human++)); do
+  TMPDIR="$TMP/cap234" bash "$CD" --in-place codex "$p_human" "$TMP/prompt" true > "$TMP/human-result" 2> "$TMP/human-stderr"; rc=$?
+  [ "$rc" -eq 10 ] || fail "human copy run $run_human: expected empty worker result, got $rc"
+  grep '^HUMAN-' "$TMP/human-stderr" | LC_ALL=C sort > "$TMP/human-actual"
+  cmp -s "$TMP/human-expected" "$TMP/human-actual" || fail "human copy run $run_human: missing, duplicated, or corrupted lines"
+done
+echo 'test human copy (600 lines exactly once, ten non-append runs) PASS'
 for case234 in a a-wt h b c d e f i j; do
   p234="$TMP/parent234-$case234"; new_parent "$p234"
   cat > "$TMP/bin/codex" <<'STUB'
@@ -1946,7 +1975,6 @@ STUB
     path234="$TMP/timeout234:$path234"
   fi
   timeout234=15m; [ "$case234" != f ] || timeout234=1s
-  # uutils tee splices into a shared non-append file; append prevents lost lines.
   : > "$TMP/err234"
   CODING_DISPATCH_TIMEOUT="$timeout234" TMPDIR="$TMP/cap234" CASE234="$case234" PATH="$path234" bash "$CD" codex "$p234" "$TMP/prompt" true ${extra234[@]+"${extra234[@]}"} > "$TMP/out234" 2>> "$TMP/err234"; rc=$?
   [ -z "$(find "$TMP/cap234" -name 'coding-dispatch-cap.*')" ] || fail "#234$case234 leaked capture dir"
@@ -2049,7 +2077,6 @@ fi
 exit 1
 STUB
     chmod +x "$TMP/bin/$agent234"
-    # uutils tee splices into a shared non-append file; append prevents lost lines.
     : > "$TMP/err234"
     TMPDIR="$TMP/cap234" MODE234="$mode234" PATH="$path234" bash "$CD" --in-place "$agent234" "$p234" "$TMP/prompt" true > "$TMP/out234" 2>> "$TMP/err234"; rc=$?
     if [ "$branch234" != m ]; then
