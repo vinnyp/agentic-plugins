@@ -321,7 +321,8 @@ case "$c" in
     fi ;;
   scan-delete|scan-repoint)
     git -C "$repo" -c user.name=Fixture -c user.email=fixture@invalid commit --allow-empty -qm other
-    export SNAP_TEST_OTHER=$(git -C "$repo" rev-parse HEAD)
+    SNAP_TEST_OTHER=$(git -C "$repo" rev-parse HEAD)
+    export SNAP_TEST_OTHER
     git -C "$repo" update-ref "$ref" "$base"
     snapshot_scan "$repo" ''
     if [ "$c" = scan-repoint ]; then [ "$(git -C "$repo" rev-parse "$ref")" = "$SNAP_TEST_OTHER" ]

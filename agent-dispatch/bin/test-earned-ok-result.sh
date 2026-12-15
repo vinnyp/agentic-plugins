@@ -497,7 +497,8 @@ case "$2" in
     git -C "$repo" tag recovery "$tag_tip"
   fi
   if [ "$2" = reuse-ancestry-error ]; then
-    export RECOVERY_GIT=$(command -v git)
+    RECOVERY_GIT=$(command -v git)
+    export RECOVERY_GIT
     cat > "$scratch/bin/git" <<'GIT'
 #!/usr/bin/env bash
 case "$*" in *'merge-base --is-ancestor'*) exit 128 ;; esac
@@ -595,7 +596,8 @@ printf '{"status":"complete"}' > _coding-result.json
 WORKER
   chmod +x "$scratch/bin/codex"
   echo task > "$scratch/prompt"
-  export RECOVERY_GIT="$(command -v git)"
+  RECOVERY_GIT="$(command -v git)"
+  export RECOVERY_GIT
   if [ "$2" = branch-ref-fail ]; then
     cat > "$scratch/bin/git" <<'GIT'
 #!/usr/bin/env bash
@@ -612,7 +614,7 @@ GIT
   case "$2" in scope-*) flags+=(--allow-path inside) ;; esac
   rc=0
   bash "$BIN_DIR/coding-dispatch.sh" "${flags[@]}" codex "$repo" "$scratch/prompt" true > "$scratch/out" 2> "$scratch/err" || rc=$?
-  reason=branch-switched
+  reason='branch-switched'
   case "$2" in scope-*) reason=scope ;; rescue-reuse) reason=history-rewritten ;; esac
   [ "$rc" = 13 ] && grep -q "DISPATCH_RESULT kind=rejected reason=$reason" "$scratch/out" || { cat "$scratch/out" "$scratch/err"; exit 1; }
   case "$2" in
@@ -795,7 +797,8 @@ WORKER
   esac
   printf "Add per-client rate limiting\n" > "$scratch/brief"
   if [ "$test_case" = earned-ancestry-error ]; then
-    export EARNED_REAL_GIT=$(command -v git)
+    EARNED_REAL_GIT=$(command -v git)
+    export EARNED_REAL_GIT
     cat > "$scratch/bin/git" <<'GIT'
 #!/usr/bin/env bash
 case " $* " in *' merge-base --is-ancestor '*) exit 128 ;; esac
@@ -803,7 +806,6 @@ exec "$EARNED_REAL_GIT" "$@"
 GIT
     chmod +x "$scratch/bin/git"
   fi
-  brief="$scratch/brief"
   rc=0
   PATH="$scratch/bin:$PATH" bash "${EARNED_DISPATCH_SCRIPT:-$BIN_DIR/coding-dispatch.sh}" ${flags[@]+"${flags[@]}"} codex "$repo" "$scratch/brief" "$gate" > "$scratch/out" 2> "$scratch/err" || rc=$?
   if [ "$rc" -ne "$expected" ] || ! grep -q "DISPATCH_RESULT kind=$pair" "$scratch/out"; then cat "$scratch/out" "$scratch/err"; exit 1; fi

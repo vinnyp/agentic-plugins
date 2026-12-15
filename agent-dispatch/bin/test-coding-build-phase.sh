@@ -775,7 +775,7 @@ out=$("$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$NOOP" 1 missing -
 echo 'test missing id before dispatch PASS'
 
 empty_repo="$TMP/empty-env-noop"; new_phase_repo "$empty_repo"
-out=$(CODING_DISPATCH_WORKTREE= CODING_BUILD_PHASE_DISPATCH="$SELF_DIR/coding-dispatch.sh" PATH="$TMP/outcome-worker:$PATH" OUTCOME=noop "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$empty_repo" 1 --build-cmd true 2>&1); rc=$?
+out=$(CODING_DISPATCH_WORKTREE='' CODING_BUILD_PHASE_DISPATCH="$SELF_DIR/coding-dispatch.sh" PATH="$TMP/outcome-worker:$PATH" OUTCOME=noop "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$empty_repo" 1 --build-cmd true 2>&1); rc=$?
 [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q 'PHASE=ok branch=none worktree=none' || { echo "$out"; exit 1; }
 echo 'test empty worktree environment cleanup PASS'
 
