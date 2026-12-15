@@ -338,6 +338,7 @@ coding-dispatch.sh	line	text	A signal during failure cleanup re-enters with `int
 coding-dispatch.sh	line	text	A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.	docs/commands.md
 coding-dispatch.sh	line	text	A worker branch switch is `rejected branch-switched`, taking precedence over a history rewrite.	docs/commands.md
 coding-dispatch.sh	line	text	Add a --json flag to cmd/report that prints the same summary as JSON.	docs/commands.md
+coding-dispatch.sh	line	text	After an interruption, `rc` is the timer's own status for a signal: 143 under GNU `timeout` and the bundled helper, 124 under uutils `timeout`; `kind`/`reason` are the verdict.	docs/commands.md
 coding-dispatch.sh	line	text	After marker, mutation, scope and required-file checks, in-place work must be	docs/commands.md
 coding-dispatch.sh	line	text	Allowed result pairs (phase-only reasons are reserved for the phase command):	docs/commands.md
 coding-dispatch.sh	line	text	An ancestry-check error stops dispatch with an internal error. Unknown ref kinds print	docs/commands.md
@@ -557,7 +558,7 @@ coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patche
 coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`, or left intact by	docs/commands.md
 coding-dispatch.sh	line	text	unfinished and hung are strikes; new rejected reasons require inspection.	docs/commands.md
 coding-dispatch.sh	line	text	unlocked worktree. Record deletion uses compare-and-swap.	docs/commands.md
-coding-dispatch.sh	line	text	use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr.	docs/commands.md
+coding-dispatch.sh	line	text	use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. On Linux with uutils coreutils, callers redirecting the dispatcher's stderr to a regular file should open it in append mode (`2>>`) or use a pipe; otherwise concurrent worker stdout and stderr lines can overwrite each other in that copy. The capture logs used for the verdict are not affected.	docs/commands.md
 coding-dispatch.sh	line	text	verdict=$(tail -n 1 "$out")	docs/commands.md
 coding-dispatch.sh	line	text	very last step, after committing in place or leaving changes uncommitted in worktree mode.	docs/commands.md
 coding-dispatch.sh	line	text	when the worker exits. A marker tracked at the base is an error (`marker-tracked`);	docs/commands.md
