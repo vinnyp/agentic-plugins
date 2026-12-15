@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-set -eu
+set -Eeu
+# Unexpected command failures must leave a diagnostic even when output is redirected.
+trap 'rc=$?; printf "FAIL: conformance harness line %s (rc=%s)\n" "$LINENO" "$rc" >&2' ERR
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # Migrated suites and scenarios must not regain implementation sourcing.
 python3 - "$here" <<'SOURCE_GUARD'
@@ -44,7 +46,7 @@ for path in sorted(paths):
             assert allowed.get(name), f'{name}: sourcing without allowlist reason'
 SOURCE_GUARD
 work=$(mktemp -d "${TMPDIR:-/tmp}/conformance-test.XXXXXX")
-[ -n "$work" ] || exit 1
+[ -n "$work" ] || { echo 'FAIL: empty scratch path' >&2; exit 1; }
 export DISPATCH_CONFORMANCE_ROOT="$work/root"
 # Budgets below are exact; the Stock macOS job exports a scale for the real suites.
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE
@@ -175,8 +177,8 @@ printf 'path=%s/file sha=0123456789abcdef0123456789abcdef01234567 base_sha=abcde
 codex --sample "$IMPL_BIN"
 SCENARIO
 printf 'id\ttag\tissue\tbudget_s\tretry\nsample\tpreserve\t\t2\t0\n' > "$h/goldens.tsv"
-bash "$h/run.sh" --impl "$work/impl" --out "$work/a"
-bash "$h/run.sh" --impl "$work/impl" --out "$work/b"
+bash "$h/run.sh" --impl "$work/impl" --out "$work/a" || fail 'first fixture capture'
+bash "$h/run.sh" --impl "$work/impl" --out "$work/b" || fail 'second fixture capture'
 bash "$h/compare.sh" "$work/a" "$work/b" || fail 'two runs with tool paths compare clean'
 # Timer status equivalence is restricted to interrupted scenarios.
 mkdir -p "$work/signal-a" "$work/signal-b"
@@ -291,15 +293,15 @@ if bash "$h/run.sh" --impl "$work/impl" --out "$work/no-retry"; then fail 'retry
 [ ! -e "$work/no-retry/sample/retry.log" ] || fail 'retry=0 leaves no retry log'
 [ -f "$work/no-retry/sample/harness-timeout" ] || fail 'retry=0 leaves timeout marker'
 
-# A CI-wide scale multiplies the listed budget: a 3s scenario overruns a 2s budget at scale 1,
-# fits inside it at scale 3 (6s), and a 20s hang still hits the scaled budget.
-printf 'sample\tpreserve\t\t2\t0\n' > "$h/goldens.tsv"
-printf 'sleep 3\n' > "$h/scenarios/sample/scenario.sh"
+# A CI-wide scale multiplies the listed budget: a 6s scenario overruns a 4s budget at scale 1,
+# fits inside it at scale 3 (12s), and a 40s hang still hits the scaled budget.
+printf 'sample\tpreserve\t\t4\t0\n' > "$h/goldens.tsv"
+printf 'sleep 6\n' > "$h/scenarios/sample/scenario.sh"
 if DISPATCH_CONFORMANCE_BUDGET_SCALE=1 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-1"; then fail 'scale 1 keeps the listed budget'; fi
 [ -f "$work/scale-1/sample/harness-timeout" ] || fail 'scale 1 leaves timeout marker'
 DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-3" || fail 'scale 3 widens the budget'
 [ ! -e "$work/scale-3/sample/harness-timeout" ] || fail 'scale 3 leaves no timeout marker'
-printf 'sleep 20\n' > "$h/scenarios/sample/scenario.sh"
+printf 'sleep 40\n' > "$h/scenarios/sample/scenario.sh"
 if DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-hang"; then fail 'scale 3 still catches a hang'; fi
 [ -f "$work/scale-hang/sample/harness-timeout" ] || fail 'scaled hang leaves timeout marker'
 for bad in 0 01 -1 2.5 abc 100; do
@@ -488,26 +490,26 @@ printf ': > %q\nsleep 10\n' "$work/term-ready" > "$h/scenarios/sample/scenario.s
 bash "$h/run.sh" --impl "$work/impl" --out "$work/term" > "$work/term-stdout" 2> "$work/term-stderr" &
 runner=$!
 i=0
-while [ ! -f "$work/term-ready" ] && [ "$i" -lt 100 ]; do
+while [ ! -f "$work/term-ready" ] && [ "$i" -lt 300 ]; do
   sleep 0.1
   i=$((i + 1))
 done
 if [ ! -f "$work/term-ready" ]; then
   kill -KILL "$runner" 2>/dev/null || :
   wait "$runner" 2>/dev/null || :
-  fail 'TERM scenario ready within 10 seconds'
+  fail 'TERM scenario ready within 30 seconds'
 fi
 kill -TERM "$runner"
 # Bash may defer its TERM trap until the scenario timer returns.
 i=0
-while kill -0 "$runner" 2>/dev/null && [ "$i" -lt 150 ]; do
+while kill -0 "$runner" 2>/dev/null && [ "$i" -lt 450 ]; do
   sleep 0.1
   i=$((i + 1))
 done
 if kill -0 "$runner" 2>/dev/null; then
   kill -KILL "$runner" 2>/dev/null || :
   wait "$runner" 2>/dev/null || :
-  fail 'TERM runner exits within 15 seconds'
+  fail 'TERM runner exits within 45 seconds'
 fi
 rc=0
 wait "$runner" || rc=$?

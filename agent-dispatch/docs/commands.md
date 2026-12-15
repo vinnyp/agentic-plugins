@@ -1459,7 +1459,11 @@ FAIL. So an `--install` that skipped an entrypoint (a foreign symlink it refused
 
 ## run-stock-gate.sh
 
-Runs the full test gate and audits kept logs against `bin/lib/stock-skip-manifest.txt`.
+```text
+bash bin/run-stock-gate.sh [--shard I/N]
+```
+
+Runs the full test gate or the selected shard and audits kept logs against `bin/lib/stock-skip-manifest.txt`.
 Requires Bash 3 and stock tools with neither GNU timer on PATH. From the repository root:
 
 ```bash
@@ -1470,7 +1474,15 @@ env -i HOME="$stock_home" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin \
 
 The gate prints the kept run directory and audits it even when tests fail. Exit 1
 means an environment, test, or audit failure. `test-audit-test-skips.sh` exercises
-the audit's kept-log fixtures and validates the manifest.
+the audit's kept-log fixtures and validates the manifest. Exit 2 reports invalid arguments.
+A pass requires both runner and audit exit 0 in either mode.
+
+`audit-test-skips.sh <rundir> <manifest>` audits executed suites from `ordered`
+when present, otherwise `suites`; an empty executed list fails. With `discovered`,
+manifest owners must name an executed or discovered suite for both `require` and `skip` rows.
+Required lines for discovered owners outside this shard are skipped; executed
+owners are checked normally. Older run directories without `ordered` and
+`discovered` retain the full-run audit rules.
 
 ## run-tests.sh
 

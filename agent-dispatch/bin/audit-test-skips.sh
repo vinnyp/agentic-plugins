@@ -12,6 +12,16 @@ if [ ! -f "$rundir/suites" ] || [ ! -s "$rundir/suites" ]; then
   bad 'missing or empty suites'
   exit 1
 fi
+executed="$rundir/suites"
+[ ! -f "$rundir/ordered" ] || executed="$rundir/ordered"
+[ -s "$executed" ] || { bad 'empty executed suites'; exit 1; }
+contains_suite() {
+  local entry
+  while IFS= read -r -d '' entry; do
+    [ "$entry" != "$2" ] || return 0
+  done < "$1"
+  return 1
+}
 while IFS= read -r row || [ -n "$row" ]; do
   case "$row" in ''|'#'*) continue ;; esac
   IFS=$'\t' read -r suite kind pattern extra <<< "$row"
@@ -50,8 +60,13 @@ while :; do
       [ "$allowed" = 1 ] || bad "$suite: unapproved skip: $line"
     fi
   done < "$log"
-done < "$rundir/suites"
+done < "$executed"
 while IFS=$'\t' read -r owner kind pattern || [ -n "$owner$kind$pattern" ]; do
+  case "$owner" in ''|'#'*) continue ;; esac
+  if [ -f "$rundir/discovered" ] && ! contains_suite "$executed" "$owner"; then
+    contains_suite "$rundir/discovered" "$owner" || bad "$owner: manifest names an unknown suite"
+    continue
+  fi
   [ "$kind" = require ] || continue
   key=${owner//\//__}
   grep -Fq -- "$pattern" "$rundir/$key.log" 2>/dev/null || bad "$owner: missing required line: $pattern"

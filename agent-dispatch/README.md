@@ -296,6 +296,9 @@ After an agent timeout or interruption, dispatch kills remaining descendants in
 the timer's process group before waiting for output readers. Normal exits preserve
 background children. Descendants that escape the group can still hold streams open.
 The stock gate streams its output while retaining a copy for the skip audit.
+`run-stock-gate.sh --shard I/N` runs and audits one shard; CI requires all three
+shards to pass. The audit checks executed suites and rejects manifest owners
+absent from both the executed and full discovered suite lists.
 
 Coding dispatch cancels before launching a worker when signalled and restores rollback
 handling after gates. Failure compatibility lines include the patch or salvage location.
