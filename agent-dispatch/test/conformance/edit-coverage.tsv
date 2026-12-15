@@ -32,7 +32,7 @@ coding-dispatch.sh	flag	--allow-stale-base	| `--allow-stale-base` | permit that 
 coding-dispatch.sh	flag	--base	| `--base <ref>` | (worktree mode) branch from `<ref>` instead of `HEAD`; refuses a base behind its local tracking ref |	docs/commands.md	edit-base	rc=0
 coding-dispatch.sh	flag	--keep-on-fail	| `--keep-on-fail` | (non-worktree) skip the hard revert; leave the tree exactly as the agent left it |	docs/commands.md	edit-keep-fail	rc=1
 coding-dispatch.sh	flag	--only	`&&`, `||`, `;`, or `|`) must invoke that runner and contain a whole `--only`	docs/commands.md	edit-partial	rc=2
-coding-dispatch.sh	flag	--only	or `--changed` token (including `--only=…`). Nested paths such as	docs/commands.md	edit-partial	rc=2
+coding-dispatch.sh	flag	--only	or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as	docs/commands.md	edit-partial	rc=2
 coding-dispatch.sh	flag	--require-file	                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md	edit-noop-present	rc=0
 coding-dispatch.sh	flag	--require-file	| `--require-file <path>` | repeatable. Fail if the named file was not delivered. |	docs/commands.md	edit-noop-present	rc=0
 coding-dispatch.sh	flag	--worktree	| `--worktree` | run the cycle in an isolated worktree at `<repo>/../.worktrees/<repo>_<hash>/<slug>`, outside the parent checkout. The parent need not be clean. On success the worktree and branch are left for you to land. |	docs/commands.md	edit-ok-worktree	rc=0

@@ -14,7 +14,7 @@ same safety wrapper: the timeout that the agent's own `--print-timeout` doesn't 
 and the exit code that tells an out-of-credit account apart from a failing build.
 
 Coding dispatch refuses build commands that invoke a detected runner with `--only`
-or `--changed` in the same simple command, exiting 2 before agent launch only
+or `--changed` or `--shard` in the same simple command, exiting 2 before agent launch only
 when the runner carries the `agent-dispatch-run-tests: partial runs exit 4` signature.
 Other runners receive a TTL-deduped advisory for partial flags in the same simple
 command. Quoted flags count; shell comments and flags on subsequent commands do
@@ -200,6 +200,9 @@ nested runs. Internal suite wrappers inherit that invocation’s cached result.
 Runs every `bin/test-*.sh` and `test/*.sh` suite in parallel by default, then
 `shellcheck --severity=warning` over the non-test entrypoints when installed. Use `-j <jobs>`
 to set concurrency and `--changed` or `--only <suite>[,<suite>...]` to iterate on a subset.
+`--shard I/N` partitions the discovered basename order by position modulo N.
+Run all N shards together to make the gate; only shard 1 runs shellcheck.
+Each passing shard exits 0 with `SHARD PASS I/N`. A shard alone is not the gate.
 A passing partial run exits 4 and is never the gate; run the full gate before each review
 round and before handing back. Suites allow surviving children 5 seconds to exit
 before reporting a process leak. See [run-tests.sh](docs/commands.md#run-testssh) for selection,

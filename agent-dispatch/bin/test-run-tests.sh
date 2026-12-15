@@ -4,7 +4,7 @@
 TEST_BIN="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/run-tests-testlib.sh
 . "$TEST_BIN/lib/run-tests-testlib.sh"
-test_groups="changed only basics"
+test_groups="changed only basics shard"
 for g in $test_groups; do
  grep -q "group $g" "$0" || { echo "FAIL stale test group: $g"; exit 1; }
 done
@@ -124,6 +124,63 @@ if command -v shellcheck >/dev/null 2>&1; then
  check test "$rc" = 4
  check test "$(grep -c shellcheck "$TMP/out")" = 0
 fi
+fi
+if group shard; then
+fixture shards
+for name in a b c d e f; do suite "bin/test-$name.sh" 'exit 0'; done
+suite test/aaa.sh 'exit 0'
+export RUN_TESTS_KEEP_LOGS=1
+: > "$TMP/shard-union"
+for i in 1 2 3; do
+ run --shard "$i/3"
+ check test "$rc" = 0
+ check grep -q "^Shard $i/3: " "$TMP/out"
+ check grep -q "^SHARD PASS $i/3: " "$TMP/out"
+ check test "$(grep -c '^GATE ' "$TMP/out")" = 0
+ check grep -qFx 'SHARD RUN: one of 3 shards; all 3 together make the gate' "$TMP/out"
+ rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
+ tr '\0' '\n' < "$rd/discovered" > "$TMP/discovered-$i"
+ check test "$(wc -l < "$TMP/discovered-$i" | tr -d ' ')" = 7
+ if [ "$i" -gt 1 ]; then
+  check cmp "$TMP/discovered-1" "$TMP/discovered-$i"
+  check grep -qFx "shellcheck not run (shard $i/3)" "$TMP/out"
+  check test "$(grep -c '^RUN  shellcheck' "$TMP/out")" = 0
+ elif command -v shellcheck >/dev/null 2>&1; then
+  check grep -qFx 'RUN  shellcheck --severity=warning' "$TMP/out"
+ fi
+ # ordered is the runner's execution list; suites remains the discovery input.
+ tr '\0' '\n' < "$rd/ordered" >> "$TMP/shard-union"
+ awk -v i="$i" '((NR-1)%3)+1 == i' "$TMP/discovered-$i" > "$TMP/expected-shard"
+ tr '\0' '\n' < "$rd/ordered" > "$TMP/actual-shard"
+ check cmp "$TMP/expected-shard" "$TMP/actual-shard"
+ sed 's|.*/||' "$TMP/expected-shard" | sort > "$TMP/expected-runs"
+ sed -n 's/^RUN  //p' "$TMP/out" | sed '/^shellcheck /d' | sort > "$TMP/actual-runs"
+ check cmp "$TMP/expected-runs" "$TMP/actual-runs"
+done
+sort "$TMP/shard-union" > "$TMP/shard-sorted"
+sort "$TMP/discovered-1" > "$TMP/discovered-sorted"
+check cmp "$TMP/discovered-sorted" "$TMP/shard-sorted"
+check test "$(sort "$TMP/shard-union" | uniq -d | wc -l | tr -d ' ')" = 0
+suite bin/test-a.sh 'exit 7'
+run --shard=2/3
+check test "$rc" = 1
+check grep -qFx 'SHARD FAIL 2/3: 1 of 2 suites failed' "$TMP/out"
+run --shard 1/3
+check test "$rc" = 0
+check grep -q '^SHARD PASS 1/3:' "$TMP/out"
+unset RUN_TESTS_KEEP_LOGS
+for value in 0/3 4/3 1/1 1/10 01/3 a/3 +1/3 1/03 1/-3; do
+ run --shard "$value"
+ check test "$rc" = 2
+ check grep -q '^run-tests.sh: ' "$TMP/out"
+ check grep -q '^usage: ' "$TMP/out"
+done
+for args in '--shard' '--shard=' '--shard 1/3 --only x' '--shard 1/3 --changed'; do
+ # Intentional splitting of argument tuples.
+ # shellcheck disable=SC2086
+ run $args
+ check test "$rc" = 2
+done
 fi
 if group basics; then
 full default

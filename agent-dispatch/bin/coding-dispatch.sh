@@ -616,7 +616,7 @@ if [ -n "$build_cmd" ]; then
   # Inspect each simple command independently: flags on a later command or
   # pipeline destination do not select suites in the runner.
   while IFS= read -r _simple; do
-    printf '%s\n' "$_simple" | tr -d "\"'" | grep -E '(^|[[:space:]])--(only|changed)([=[:space:]]|$)' >/dev/null || continue
+    printf '%s\n' "$_simple" | tr -d "\"'" | grep -E '(^|[[:space:]])--(only|changed|shard)([=[:space:]]|$)' >/dev/null || continue
     _command_runner=
     # Tokenize without glob expansion or evaluating the caller's shell code.
     while IFS= read -r _token; do
@@ -651,7 +651,7 @@ if [ -n "$build_cmd" ]; then
 \2/g')
 
   if [ -n "$_partial_runner" ]; then
-    die partial-gate "--build-cmd runs a partial gate (this runner's --only/--changed exit 4 even when the selected suites pass); use the full runner as the build gate"
+    die partial-gate "--build-cmd runs a partial gate (this runner's --only/--changed/--shard do not constitute the full gate); use the full runner as the build gate"
   fi
   emit_gate_advisories() {
     if [ -n "$_partial_advisory" ]; then

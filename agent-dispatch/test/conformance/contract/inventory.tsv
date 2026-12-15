@@ -271,7 +271,8 @@ coding-dispatch.sh	flag	--base	| `--base <ref>` | usage error | must resolve to 
 coding-dispatch.sh	flag	--cached	In both modes, after a worktree snapshot or an in-place worker commit, `git diff`, `git diff --cached`, `git status --porcelain` and `pre-commit run` without `--all-files` see no changes. A gate selecting changed files must diff against `$CODING_DISPATCH_BASE_SHA`. This advisory is the only warning and does not affect the verdict.	docs/commands.md
 coding-dispatch.sh	flag	--cached	`CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or	docs/commands.md
 coding-dispatch.sh	flag	--cached	and submodule output. A second index checks `git apply --cached --check` against the base	docs/commands.md
-coding-dispatch.sh	flag	--changed	or `--changed` token (including `--only=…`). Nested paths such as	docs/commands.md
+coding-dispatch.sh	flag	--changed	or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as	docs/commands.md
+coding-dispatch.sh	flag	--changed	| error | partial-gate | `--only/--changed/--shard` cannot be the build gate; **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	flag	--check	and submodule output. A second index checks `git apply --cached --check` against the base	docs/commands.md
 coding-dispatch.sh	flag	--commit-subject	coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]	docs/commands.md
 coding-dispatch.sh	flag	--commit-subject	| `--commit-subject <text>` | Single line of at most 200 characters, quoted into the final completion instruction. In-place only. |	docs/commands.md
@@ -296,7 +297,8 @@ coding-dispatch.sh	flag	--no-venv	                   [--no-venv] [--allow-path <
 coding-dispatch.sh	flag	--no-venv	`--no-venv` or `DISPATCH_NO_VENV=1` exempts only the virtual environment check.	docs/commands.md
 coding-dispatch.sh	flag	--no-venv	| `--no-venv` | don't prepend `<workdir>/.venv/bin` to the gate's PATH |	docs/commands.md
 coding-dispatch.sh	flag	--only	`&&`, `||`, `;`, or `|`) must invoke that runner and contain a whole `--only`	docs/commands.md
-coding-dispatch.sh	flag	--only	or `--changed` token (including `--only=…`). Nested paths such as	docs/commands.md
+coding-dispatch.sh	flag	--only	or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as	docs/commands.md
+coding-dispatch.sh	flag	--only	| error | partial-gate | `--only/--changed/--shard` cannot be the build gate; **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	flag	--porcelain	In both modes, after a worktree snapshot or an in-place worker commit, `git diff`, `git diff --cached`, `git status --porcelain` and `pre-commit run` without `--all-files` see no changes. A gate selecting changed files must diff against `$CODING_DISPATCH_BASE_SHA`. This advisory is the only warning and does not affect the verdict.	docs/commands.md
 coding-dispatch.sh	flag	--porcelain	`CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or	docs/commands.md
 coding-dispatch.sh	flag	--require-file	                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
@@ -305,6 +307,8 @@ coding-dispatch.sh	flag	--setup	Use lockfile-exact setup commands such as `--set
 coding-dispatch.sh	flag	--setup	`--setup "uv sync --frozen"`; use `--setup true` to opt out.	docs/commands.md
 coding-dispatch.sh	flag	--setup	coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]	docs/commands.md
 coding-dispatch.sh	flag	--setup	| `--setup <cmd>` | usage error | skipped with a stderr note | runs once |	docs/commands.md
+coding-dispatch.sh	flag	--shard	or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as	docs/commands.md
+coding-dispatch.sh	flag	--shard	| error | partial-gate | `--only/--changed/--shard` cannot be the build gate; **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	flag	--worktree	Worktree mode is the default; `--worktree` remains accepted. Use `--in-place` to	docs/commands.md
 coding-dispatch.sh	flag	--worktree	coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."	docs/commands.md
 coding-dispatch.sh	flag	--worktree	coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]	docs/commands.md
@@ -516,7 +520,7 @@ coding-dispatch.sh	line	text	moves HEAD prints the gated, current and worker SHA
 coding-dispatch.sh	line	text	moves HEAD returns `head-moved` and also preserves the worktree, even under	docs/commands.md
 coding-dispatch.sh	line	text	names the cause and paths. Failed setup removes even a named worktree and its branch.	docs/commands.md
 coding-dispatch.sh	line	text	of the ref, or `git -C <wt> cherry-pick refs/heads/<slug>..<ref>` for divergent history.	docs/commands.md
-coding-dispatch.sh	line	text	or `--changed` token (including `--only=…`). Nested paths such as	docs/commands.md
+coding-dispatch.sh	line	text	or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as	docs/commands.md
 coding-dispatch.sh	line	text	patches do not overwrite an earlier patch. In place, a successful empty capture says	docs/commands.md
 coding-dispatch.sh	line	text	pre-gate HEAD returns `build-unverified untrusted-tree`. A trusted verdict with	docs/commands.md
 coding-dispatch.sh	line	text	rc=0	docs/commands.md
@@ -620,7 +624,7 @@ coding-dispatch.sh	line	text	| error | internal | **stop and fix**; do not re-di
 coding-dispatch.sh	line	text	| error | marker-tracked | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| error | needs-setup | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| error | no-result | **stop and fix**; do not re-dispatch |	docs/commands.md
-coding-dispatch.sh	line	text	| error | partial-gate | **stop and fix**; do not re-dispatch |	docs/commands.md
+coding-dispatch.sh	line	text	| error | partial-gate | `--only/--changed/--shard` cannot be the build gate; **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| error | setup-failed | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| error | snapshot-stranded | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| error | stale-base | **stop and fix**; do not re-dispatch |	docs/commands.md

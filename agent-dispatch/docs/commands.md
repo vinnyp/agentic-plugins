@@ -259,7 +259,7 @@ means stop and fix unless its reason is `uncommitted`.
 | error | usage | **stop and fix**; do not re-dispatch |
 | error | environment | **stop and fix**; do not re-dispatch |
 | error | stale-base | **stop and fix**; do not re-dispatch |
-| error | partial-gate | **stop and fix**; do not re-dispatch |
+| error | partial-gate | `--only/--changed/--shard` cannot be the build gate; **stop and fix**; do not re-dispatch |
 | error | marker-tracked | **stop and fix**; do not re-dispatch |
 | error | worktree-dirty | **stop and fix**; do not re-dispatch |
 | error | worktree-failed | **stop and fix**; do not re-dispatch |
@@ -394,7 +394,7 @@ in HEAD; other required files must have been delivered in the change.
 Refusal applies only to runner files containing the exact signature line
 `# agent-dispatch-run-tests: partial runs exit 4`. A simple command (split on
 `&&`, `||`, `;`, or `|`) must invoke that runner and contain a whole `--only`
-or `--changed` token (including `--only=…`). Nested paths such as
+or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as
 `agent-dispatch/bin/run-tests.sh` are checked relative to the workdir too.
 The refusal exits 2 before agent launch and is never deduplicated. Other
 runners receive a non-blocking, TTL-deduped `gate-target advisory` when their
@@ -1478,6 +1478,7 @@ the audit's kept-log fixtures and validates the manifest.
 bash bin/run-tests.sh [-h|--help] [-j <jobs>] [--timeout <seconds>]
 bash bin/run-tests.sh [-h|--help] [-j <jobs>] [--timeout <seconds>] --only <suite>[,<suite>...]
 bash bin/run-tests.sh [-h|--help] [-j <jobs>] [--timeout <seconds>] --changed [<base>]
+bash bin/run-tests.sh [-h|--help] [-j <jobs>] [--timeout <seconds>] --shard I/N
 ```
 
 Run from the plugin directory, or use `bash agent-dispatch/bin/run-tests.sh` from the
@@ -1507,7 +1508,17 @@ Repeated `--only` values append to the selection. Repository-relative paths such
 are selection errors; duplicates are removed. `-h` / `--help` prints usage and exits 0.
 Usage errors print a `run-tests.sh: <reason>` and one-line usage to stderr before
 creating a run directory.
-`--only` and `--changed` are mutually exclusive.
+`--only`, `--changed`, and `--shard` are mutually exclusive.
+
+`--shard I/N` (also `--shard=I/N`) requires integers without signs or leading zeros,
+with `2 <= N <= 9` and `1 <= I <= N`. In the full discovered basename order,
+the suite at zero-based position k belongs to shard `(k mod N) + 1`.
+It prints `Shard I/N: <k> of <discovered> suites` and the notice
+`SHARD RUN: one of N shards; all N together make the gate`. A shard is not the gate.
+Only shard 1 runs entrypoint shellcheck; others print `shellcheck not run (shard I/N)`.
+Success exits 0 with `SHARD PASS I/N: all <k> suites passed; shellcheck <state>`.
+Failure exits 1 with `SHARD FAIL I/N: <f> of <k> suites failed`, appending
+`; shellcheck failed` when applicable. Shards never print `GATE PASS` or `GATE FAIL`.
 
 `--changed [<base>]` combines committed changes (`<base>...HEAD`), staged changes,
 unstaged changes, and untracked files. Without a base it uses the merge base of
@@ -1524,14 +1535,14 @@ full-gate semantics. An explicit invalid base exits 2 with
 Iterate with `--changed`/`--only`; run the full gate before each review round and
 before handing back; a partial run exits 4 and is never the gate. A
 `coding-dispatch.sh` build command invoking a signature-bearing runner with a
-whole `--only` or `--changed` token in the same simple command is refused with
+whole `--only`, `--changed`, or `--shard` token in the same simple command is refused with
 exit 2 before agent launch; use the full runner. Other runners get an advisory. Give
 `mutation-verify.sh --test-cmd` a suite directly, never `run-tests.sh --only`.
 Use **one tree, one runner**: do not overlap runners in the same checkout.
 
 | Exit | Meaning |
 |---|---|
-| `0` | Full run: all suites passed; shellcheck passed or is not installed |
+| `0` | Full run or shard: all selected suites passed; shellcheck passed, is not installed, or is omitted for shards 2..N |
 | `1` | Zero suites; any suite FAIL, TIMEOUT, KILLED, or missing/invalid result; or shellcheck failed |
 | `2` | Usage or selection error |
 | `4` | PARTIAL-PASS: every selected suite passed |
@@ -1542,7 +1553,10 @@ tree with `mktemp -d "${TMPDIR:-/tmp}/run-tests.XXXXXX"`. It holds per-suite log
 exit codes (`<key>.rc`), and durations (`<key>.secs`); `<key>` is the plugin-relative
 path with `/` replaced by `__`. Exit codes and durations are written atomically
 through temporary files and `mv`. The directory is retained on failure and
-interruption; passing full and partial runs remove it unless `RUN_TESTS_KEEP_LOGS=1`.
+interruption; passing full, partial, and shard runs remove it unless `RUN_TESTS_KEEP_LOGS=1`.
+In every mode, `discovered` holds the full NUL-separated discovered suite list;
+`ordered` holds exactly the executed selection in basename order. `suites` remains
+the full discovery input used by changed-file selection.
 
 Suite starts stream immediately; the summary prints one result per suite sorted by
 name, using the bare suite basename and integer elapsed seconds:
@@ -1572,14 +1586,14 @@ FAIL <suite> (no result)
 Summary: <p> passed, <f> failed, <n> total
 ```
 
-After execution, full and partial runs print in this order:
+After execution, full, partial, and shard runs print in this order:
 
 1. Per-suite summary lines, sorted by name.
 2. `Summary: <p> passed, <f> failed, <n> total`.
 3. `Slowest suites:` and up to five timing lines.
 4. Failed-suite log tails (last 20 lines); `CI=true` prints full logs. Missing logs and their `Log tail:` headers are omitted.
 5. `SKIP <suite>: <text>` for every log line starting with `SKIP`, sorted by suite; `<text>` is the full log line.
-6. Shellcheck output, for full runs only.
+6. Shellcheck output, for full runs and shard 1 only.
 7. `Total wall: <s>s`.
 8. The final line:
 
@@ -1640,7 +1654,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `RUN_TESTS_JOBS` | `run-tests.sh` | min(cores, 12), detected via `nproc`, then `getconf _NPROCESSORS_ONLN`, then `sysctl -n hw.ncpu`, then 2; positive decimal integer; overridden by `-j` |
 | `RUN_TESTS_TIMEOUT` | `run-tests.sh` | `420` seconds per suite; positive decimal integer; overridden by `--timeout`; kill grace 15 seconds |
 | `RUN_TESTS__TEST_KILL_GRACE` | `run-tests.sh` | test-only TERM-to-KILL grace override; positive integer seconds (default `15`) |
-| `RUN_TESTS_KEEP_LOGS` | `run-tests.sh` | `1` retains logs after a passing full or partial run; failure and interruption always retain them |
+| `RUN_TESTS_KEEP_LOGS` | `run-tests.sh` | `1` retains logs after a passing full, partial, or shard run; failure and interruption always retain them |
 | `DISPATCH_SNAPSHOT_TIMEOUT_SECS` | review setup and snapshots, `review-pin.sh`, `repo-state-check` | 1–86400 decimal seconds; default 120 for dispatcher/pins, 60 for `repo-state-check`; invalid values warn and use the default |
 | `DISPATCH_CLONE_TIMEOUT_SECS` | review clone setup | 1–86400 decimal seconds; default 600; invalid values warn and use the default; timeout refuses launch without fallback |
 | `CODING_DISPATCH_TIMEOUT` | `coding-dispatch.sh` | `15m` (codex) / `25m` (agy) — the external bound on the agent |

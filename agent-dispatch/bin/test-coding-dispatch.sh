@@ -1665,16 +1665,16 @@ git add agent_made_this.txt agent-marker; git commit -qm worker
 printf '{"status":"complete"}' > _coding-result.json
 STUB
 chmod +x "$TMP/wave5-tools/codex"
-for cmd in 'bash bin/run-tests.sh --only x' 'bash bin/run-tests.sh --changed' 'bash plugin/bin/run-tests.sh --only x' 'bash bin/run-tests.sh "--only" x' "bash bin/run-tests.sh '--changed'"; do
+for cmd in 'bash bin/run-tests.sh --shard 1/3' 'bash bin/run-tests.sh --shard=2/3' 'bash bin/run-tests.sh "--shard" 1/3' "bash bin/run-tests.sh '--shard=2/3'" 'bash bin/run-tests.sh --only x' 'bash bin/run-tests.sh --changed' 'bash plugin/bin/run-tests.sh --only x' 'bash bin/run-tests.sh "--only" x' "bash bin/run-tests.sh '--changed'"; do
  rc=0
  bash "$CD" --in-place codex "$repo" "$TMP/prompt" "$cmd" > "$TMP/scoped-out" 2>&1 || rc=$?
  [ "$rc" = 2 ] || fail "W5 refusal: $cmd (rc=$rc)"
- grep -qFx "DISPATCH=error: --build-cmd runs a partial gate (this runner's --only/--changed exit 4 even when the selected suites pass); use the full runner as the build gate" "$TMP/scoped-out" || { cat "$TMP/scoped-out"; fail "W5 refusal output: $cmd"; }
+ grep -qFx "DISPATCH=error: --build-cmd runs a partial gate (this runner's --only/--changed/--shard do not constitute the full gate); use the full runner as the build gate" "$TMP/scoped-out" || { cat "$TMP/scoped-out"; fail "W5 refusal output: $cmd"; }
  [ ! -e "$CD_TEST_AGENT_MARKER" ] || fail "W5 refusal launched agent: $cmd"
 done
 # Stub unrelated commands so acceptance is measured by dispatch success.
 for tool in npm pytest tee; do printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n' > "$TMP/wave5-tools/$tool"; chmod +x "$TMP/wave5-tools/$tool"; done
-for cmd in 'bash bin/run-tests.sh && npm ci --only=production' 'bash bin/run-tests.sh && pytest --only-rerun Flaky' 'bash bin/run-tests.sh -j 4 2>&1 | tee --changed' 'bash bin/run-tests.sh; npm ci --only=production' 'bash bin/run-tests.sh || pytest --only-rerun x' 'bash bin/run-tests.sh || npm ci --only=production' 'bash bin/run-tests.sh # --only x' 'bash scripts/test.sh --changed' 'bash scripts/test.sh "--only" x' 'bash bin/run-tests.sh --timeout 600' 'bash bin/run-tests.sh --only-rerun Flaky'; do
+for cmd in 'bash bin/run-tests.sh && npm --shard 1/3' 'bash bin/run-tests.sh && npm ci --only=production' 'bash bin/run-tests.sh && pytest --only-rerun Flaky' 'bash bin/run-tests.sh -j 4 2>&1 | tee --changed' 'bash bin/run-tests.sh; npm ci --only=production' 'bash bin/run-tests.sh || pytest --only-rerun x' 'bash bin/run-tests.sh || npm ci --only=production' 'bash bin/run-tests.sh # --only x' 'bash scripts/test.sh --changed' 'bash scripts/test.sh "--only" x' 'bash bin/run-tests.sh --timeout 600' 'bash bin/run-tests.sh --only-rerun Flaky'; do
  rc=0
  bash "$CD" --in-place codex "$repo" "$TMP/prompt" "$cmd" > "$TMP/scoped-out" 2>&1 || rc=$?
  [ "$rc" = 0 ] || { cat "$TMP/scoped-out"; fail "W5 acceptance: $cmd (rc=$rc)"; }
@@ -1697,7 +1697,7 @@ wave5_partial_pins || exit $?
 # W5 pins end
 
 check_partial_refusal() {
- grep -qFx "DISPATCH=error: --build-cmd runs a partial gate (this runner's --only/--changed exit 4 even when the selected suites pass); use the full runner as the build gate" "$1"
+ grep -qFx "DISPATCH=error: --build-cmd runs a partial gate (this runner's --only/--changed/--shard do not constitute the full gate); use the full runner as the build gate" "$1"
 }
 # Test 8: Partial runner invocation (--only test-a.sh) must refuse before agent launch.
 P_adv169_8="$TMP/gate_adv169_8_parent"; new_parent "$P_adv169_8"
