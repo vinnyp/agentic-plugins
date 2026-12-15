@@ -9,3 +9,7 @@ If you authored both the fix and the tests that verify it, say so explicitly and
 If you shipped no new tests, say so explicitly.
 
 Edit tracked.txt.
+
+## Completion (REQUIRED — this overrides any earlier instruction about committing or the completion marker)
+Write the completion marker only if the task succeeded, and as the very last step: create <SCN_TMP>/repo/_coding-result.json containing exactly {"status":"complete"}. If the task did not succeed, do not write it.
+Commit your work before writing the marker. Never stage or commit the marker itself.

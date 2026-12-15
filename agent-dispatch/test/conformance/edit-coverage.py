@@ -3,7 +3,7 @@ import csv
 from pathlib import Path
 import sys
 
-root = Path(sys.argv[1])
+root = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent
 actual = Path(sys.argv[2]) if len(sys.argv) > 2 else None
 
 def rows(name):
@@ -41,14 +41,17 @@ if actual:
     # Independently pin scenario intent, rather than blessing a misconfigured
     # fixture merely because both implementations produced identical bytes.
     expectations = {
-        'empty-worktree': (1, 'empty diff'),
+        'subdir': (0, 'DISPATCH=ok worktree_ns='),
+        'setup': (0, 'DISPATCH=ok worktree_ns='),
+        'needs-setup': (2, 'kind=error reason=needs-setup'),
+        'empty-worktree': (10, 'empty diff'),
         'unavailable-worktree': (6, 'agent unavailable'),
         'signal-changes-worktree': (143, 'interrupted (signal)'),
-        'timeout': (1, 'rc=124'),
+        'timeout': (11, 'rc=124'),
         'committed-fail-worktree': (1, 'diff SALVAGED'),
         'committed-fail': (1, 'build/vet failed'),
-        'tdd-fail': (1, 'TDD commits SALVAGED'),
-        'tdd-signal': (143, 'TDD commits SALVAGED'),
+        'tdd-fail': (1, 'worker commits kept:'),
+        'tdd-signal': (143, 'worker commits kept:'),
         'keep-fail': (1, 'build/vet failed'),
         'rm-fail-worktree': (1, 'build/vet failed'),
         'base': (0, 'base_ref=main'),
@@ -59,32 +62,33 @@ if actual:
         'noop-no-gate': (0, 'no build gate ran'),
         'noop-go': (0, 'go gate: build ./...'),
         'phase-build-fail': (1, 'PHASE=stopped-at:1'),
-        'phase-task2-fail': (1, 'PHASE=stopped-at:2'),
+        'phase-task2-fail': (11, 'PHASE=stopped-at:2'),
         'phase-three': (0, '✓ Task 3 committed ('),
         'phase-dispatch-refused': (9, 'PHASE=refused:'),
+        'no-gate': (12, 'build unverified: changes but no build gate'),
         'ok': (0, 'DISPATCH=ok:'),
         'ok-worktree': (0, 'DISPATCH=ok worktree_ns='),
         'noop': (0, 'DISPATCH=ok-noop:'),
         'noop-worktree': (0, 'DISPATCH=ok-noop base_sha='),
         'noop-present': (0, 'DISPATCH=ok-noop:'),
-        'noop-missing': (1, 'FM4: required file'),
+        'noop-missing': (13, 'FM4: required file'),
         'noop-build': (1, 'build/vet failed'),
-        'empty': (1, 'DISPATCH=fail: empty diff'),
+        'empty': (10, 'DISPATCH=fail: empty diff'),
         'build-fail': (1, 'build/vet failed'),
         'build-fail-worktree': (1, 'diff SALVAGED'),
-        'scope': (1, 'scope gate: out-of-scope file changed: tracked.txt'),
-        'newdir': (1, 'scope gate: out-of-scope file changed: new/'),
-        'fm4': (1, 'FM4: required file'),
-        'marker': (1, 'mutation marker'),
+        'scope': (13, 'scope gate: out-of-scope file changed: tracked.txt'),
+        'newdir': (12, 'changes left uncommitted in place'),
+        'fm4': (13, 'FM4: required file'),
+        'marker': (13, 'mutation marker'),
         'usage': (2, 'DISPATCH=error:'),
         'partial': (2, 'runs a partial gate'),
         'broken-install': (3, 'broken install:'),
         'unavailable': (6, 'agent unavailable'),
         'refused': (9, 'DISPATCH=refused:'),
         'signal': (143, 'interrupted (signal)'),
-        'phase-ok': (0, 'PHASE=ok:'),
+        'phase-ok': (0, 'PHASE=ok worktree='),
         'phase-worktree': (0, 'PHASE=ok worktree='),
-        'phase-stopped': (1, 'PHASE=stopped-at:1'),
+        'phase-stopped': (10, 'PHASE=stopped-at:1'),
         'phase-blocked': (6, 'PHASE=blocked-unavailable:1'),
         'phase-refused': (9, 'PHASE=refused:'),
         'phase-usage': (2, 'must come AFTER the positionals'),
@@ -97,12 +101,11 @@ if actual:
         assert (directory / 'rc').read_text().strip() == str(rc), scenario
         assert fragment in text, (scenario, fragment)
         if name in ('scope', 'marker', 'fm4', 'noop-missing', 'newdir'):
-            assert text.count('DISPATCH=fail:') == 2, scenario
-            stdout_count = 1 if name == 'marker' else 0
-            assert (directory / 'stdout').read_text().count('DISPATCH=fail:') == stdout_count, scenario
-            assert (directory / 'stderr').read_text().count('DISPATCH=fail:') == 2 - stdout_count, scenario
-            assert tags[scenario][1] == 'known-defect', scenario
-    assert tags['edit-newdir'][1:3] == ['known-defect', 'vinnyp/foundry#275']
+            assert text.count('DISPATCH=fail:') == 1, scenario
+            assert (directory / 'stdout').read_text().count('DISPATCH=fail:') == (1 if name in ('marker', 'newdir') else 0), scenario
+            assert (directory / 'stderr').read_text().count('DISPATCH=fail:') == (0 if name in ('marker', 'newdir') else 1), scenario
+            assert 'patch:' in text or 'nothing to revert' in text, scenario
+            assert tags[scenario][1:3] == ['preserve', ''], scenario
     assert sum(int(row[3]) * (1 + int(row[4])) for row in tags.values()
                if row[0].startswith('edit-')) < 420
 

@@ -22,6 +22,6 @@ rc=0
 PATH="$TMP/slow-clone:$PATH" DISPATCH_CLONE_TIMEOUT_SECS=3 run_cfg_review "$repo" || rc=$?
 [ "$rc" = 3 ] || { echo "FAIL: clone timeout returned $rc"; exit 1; }
 grep -qF 'skipped(not-launched) original_rc=3' "$TMP/cfg.err"
-! grep -q 'running non-hermetically' "$TMP/cfg.err"
+! grep -q 'running non-hermetically' "$TMP/cfg.err" || exit 1
 assert_no_review_residue
 echo 'review clone timeout refuses launch PASS'

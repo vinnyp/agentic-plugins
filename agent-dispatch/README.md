@@ -14,7 +14,7 @@ same safety wrapper: the timeout that the agent's own `--print-timeout` doesn't 
 and the exit code that tells an out-of-credit account apart from a failing build.
 
 Coding dispatch refuses build commands that invoke a detected runner with `--only`
-or `--changed` in the same simple command, exiting 2 before agent launch only
+or `--changed` or `--shard` in the same simple command, exiting 2 before agent launch only
 when the runner carries the `agent-dispatch-run-tests: partial runs exit 4` signature.
 Other runners receive a TTL-deduped advisory for partial flags in the same simple
 command. Quoted flags count; shell comments and flags on subsequent commands do
@@ -71,7 +71,7 @@ repository before reporting ready. Shell failures and hangs fail closed; see the
 opt-out, and code-mode-host troubleshooting.
 
 So an edit through `coding-dispatch.sh` either leaves reviewable changes in the tree (or a salvaged
-diff in `--worktree` mode) or hard-resets to the pre-dispatch commit. Anything through
+diff in `--worktree` mode) or resets uncommitted changes to HEAD after saving a checked patch. Anything through
 `dispatch-worker` is bounded and classified, but **never reverted**: a partial or failed edit stays
 exactly where the agent left it. See
 [What this does NOT protect](docs/safety-and-data-flow.md#what-this-does-not-protect) for what a
@@ -80,9 +80,9 @@ git-level revert cannot undo.
 On INT/TERM, `coding-dispatch.sh` stops its worker before cleanup and reports
 `DISPATCH=fail: interrupted (signal)`. HUP is handled alongside INT/TERM; with timeout
 available, cleanup escalates TERM to KILL for the worker process group after about five seconds.
-Foreground build gates defer trapped signals until they return. In-place changes are reverted unless
-`--keep-on-fail` applies or the worker committed changes; worktree changes and
-commits are salvaged with a failure patch. Fresh empty worktrees are removed.
+Foreground build gates defer trapped signals until they return. In-place uncommitted changes revert to HEAD unless
+`--keep-on-fail` applies; worker commits remain and are named. Worktree changes
+are retained with a failure patch. Fresh unnamed empty worktrees are removed.
 
 It is **not** an agent, a model, or a sandbox. It does not write code, choose a model for you, or
 contain the agent it launches.
@@ -124,15 +124,22 @@ coding-preflight.sh codex          # once per session, when you opt into a runti
 
 cat > /tmp/task.md <<'EOF'
 Add a --json flag to cmd/report that prints the same summary as JSON.
-Write the test first. Do NOT run git commit / git push / git add.
-On success ONLY, write _coding-result.json in the repo root:
-  {"status":"complete","files_written":["..."],"timestamp":"<ISO8601Z>"}
+Write the test first. Do not push.
+Follow dispatch's appended completion instructions.
 EOF
 
-coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
+coding-dispatch.sh codex ~/code/myrepo /tmp/task.md "go test ./..."
 ```
 
-On success you get `DISPATCH=ok …` and the changes are left **uncommitted** in the worktree for you
+Worktree mode is the default; `--in-place` opts into the caller's checkout.
+In place, the worker commits on the caller's current branch. These commits run
+the repository's hooks on unchecked work, including a post-commit hook that pushes.
+The build phase's own commit in its worktree also runs repository hooks, as before.
+Use lockfile-exact setup, for example `--setup "npm ci"` or `--setup "uv sync --frozen"`.
+Read the [result and strike rules](docs/commands.md#the-3-strike-rule) before retrying.
+
+On success the final stdout line is `DISPATCH_RESULT kind=ok reason=changes` or
+`DISPATCH_RESULT kind=ok reason=noop` and the changes are left **uncommitted** in the worktree for you
 to review and land; on failure the diff is salvaged (or the tree hard-reset) and the pre-revert
 patch path is printed. The other flows — a plan-driven build phase, a briefed peer review, and
 driving a live tmux/cmux session — are documented per command in the
@@ -193,6 +200,9 @@ nested runs. Internal suite wrappers inherit that invocation’s cached result.
 Runs every `bin/test-*.sh` and `test/*.sh` suite in parallel by default, then
 `shellcheck --severity=warning` over the non-test entrypoints when installed. Use `-j <jobs>`
 to set concurrency and `--changed` or `--only <suite>[,<suite>...]` to iterate on a subset.
+`--shard I/N` partitions the discovered basename order by position modulo N.
+Run all N shards together to make the gate; only shard 1 runs shellcheck.
+Each passing shard exits 0 with `SHARD PASS I/N`. A shard alone is not the gate.
 A passing partial run exits 4 and is never the gate; run the full gate before each review
 round and before handing back. Suites allow surviving children 5 seconds to exit
 before reporting a process leak. See [run-tests.sh](docs/commands.md#run-testssh) for selection,
@@ -286,3 +296,63 @@ After an agent timeout or interruption, dispatch kills remaining descendants in
 the timer's process group before waiting for output readers. Normal exits preserve
 background children. Descendants that escape the group can still hold streams open.
 The stock gate streams its output while retaining a copy for the skip audit.
+`run-stock-gate.sh --shard I/N` runs and audits one shard; CI requires all three
+shards to pass. The audit checks executed suites and rejects manifest owners
+absent from both the executed and full discovered suite lists.
+
+Coding dispatch cancels before launching a worker when signalled and restores rollback
+handling after gates. Failure compatibility lines include the patch or salvage location.
+Results logs prefix each record with `v=1 run=<id> ts=<UTC timestamp>` to identify
+concurrent runs. Timeout evidence uses rounded-up seconds.
+
+Coding dispatch now ends stdout with a typed `DISPATCH_RESULT` record and records
+worker evidence in the Git common directory. See [the command contract](docs/commands.md#coding-dispatchsh)
+for the reason table, exit codes, output streams and results log.
+
+Failure cleanup requires a successful patch capture and write. Capture or write failures
+leave work intact; failed reverts and removals are reported explicitly. Interrupted final
+results record the reached outcome in the results log. See [command details](docs/commands.md)
+and [recovery steps](docs/operating-and-troubleshooting.md).
+
+Failure patches are binary-safe and apply with `git apply`. A capture failure names the step that failed.
+
+Before any revert or removal, the binary-safe patch is checked with `git apply --cached --check` against the base in a throwaway index.
+
+Completion requires worker exit zero and a worker-written `_coding-result.json` with
+`{"status":"complete"}`, written last. Dispatch never synthesizes completion. In-place
+is selected with `--in-place`; its final prompt asks the worker to commit first,
+optionally using `--commit-subject`. Worktree workers leave changes uncommitted.
+See [commands](docs/commands.md) for marker rejection and exit-code details.
+
+A successful coding dispatch requires a trusted build-gate verdict for changes.
+In-place workers must commit before writing their completion marker; worktree
+workers still leave changes uncommitted. Changes without a gate, uncommitted
+in-place work, untrusted gate trees and gate HEAD movement return exit 12.
+Gates receive `CODING_DISPATCH_BASE_SHA` for selecting the worker's changed files.
+See [command contracts](docs/commands.md) for verdict records and advisories.
+
+Failed coding runs save unique binary patches under the common Git directory's
+`coding-dispatch-fail-patches/` directory before discarding uncommitted work.
+In-place rollback targets HEAD and preserves worker commits, which the failure
+line names. Worktree cleanup deletes only branches with no commits since their
+base; named empty worktrees remain available for reuse. See
+[commands](docs/commands.md) for the failure recovery contract.
+
+Worktree gates see a temporary snapshot commit containing the worker's uncommitted
+files, then restore HEAD and the index without changing working files. Dispatch
+prints recovery commands before moving HEAD, keeps crashed snapshots locked, and
+checks for stranded snapshots on every run across all registered checkouts. Dispatch
+worktrees retain the namespace of the checkout that launched them. See [recovery guidance](docs/operating-and-troubleshooting.md#recovering-a-gate-snapshot).
+
+Edit dispatch now defaults to an isolated worktree. Use `--in-place` for the
+original checkout, and `--setup "<cmd>"` to provision ignored dependencies in a
+new worktree. See [command reference](docs/commands.md) for reuse and setup rules.
+
+The build phase uses one isolated worktree by default. Use `--in-place` for the original
+checkout, or resume a kept worktree with `CODING_DISPATCH_WORKTREE`. Phase stops preserve
+dispatch's typed result and exit code. See [the phase command](docs/commands.md#coding-build-phasesh)
+for provisioning options, result formats, and empty-worktree cleanup.
+
+Conformance scenario budgets support `DISPATCH_CONFORMANCE_BUDGET_SCALE` (1–99, default 1),
+capped at `max(2x listed, 60s)`. Each timed-out attempt reports its ID and budgets
+to stderr; see [the conformance harness](test/conformance/README.md).

@@ -31,8 +31,6 @@ else:
         print('status\n' + git(tree, 'status', '--porcelain', '--untracked-files=all'))
         print('result', int((tree / '_coding-result.json').exists()))
         directory = Path(git(tree, 'rev-parse', '--absolute-git-dir'))
-        patch = directory / 'coding-dispatch-last-fail.patch'
-        print('patch', patch, int(patch.exists()), patch_summary(patch))
         patches = directory / 'coding-dispatch-fail-patches'
         print('fail-patches')
         if patches.exists():

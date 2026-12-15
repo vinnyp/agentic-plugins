@@ -109,6 +109,8 @@ wd=""; while [ \$# -gt 0 ]; do [ "\$1" = "-C" ] && { wd="\$2"; shift 2; continue
 cat > "$CAPTURE"
 printf '{"status":"complete","files_written":[],"timestamp":"1970-01-01T00:00:00Z"}\n' > "\$wd/_coding-result.json"
 printf 'touched\n' >> "\$wd/stub_change.txt"
+git -C "\$wd" add stub_change.txt
+git -C "\$wd" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker
 STUB
 chmod +x "$STUB_DIR/codex"
 
@@ -121,7 +123,7 @@ git -C "$REPO" add -A
 git -C "$REPO" commit -qm "seed"
 printf 'do the thing\n' > "$TMP/prompt.md"
 
-PATH="$STUB_DIR:$PATH" bash "$CD" codex "$REPO" "$TMP/prompt.md" "true" > "$TMP/dispatch.out" 2>&1
+PATH="$STUB_DIR:$PATH" bash "$CD" --in-place codex "$REPO" "$TMP/prompt.md" "true" > "$TMP/dispatch.out" 2>&1
 dispatch_rc=$?
 if [ "$dispatch_rc" -eq 0 ] && [ -s "$CAPTURE" ]; then
   ok "the dispatch reached the agent and the brief was captured"
@@ -152,7 +154,7 @@ fi
 # rc is not evidence — hence the message assertion beside it.
 : > "$CAPTURE"
 CODING_DISPATCH_PREAMBLE="$TMP/no-such-preamble.md" PATH="$STUB_DIR:$PATH" \
-  bash "$CD" codex "$REPO" "$TMP/prompt.md" "true" > "$TMP/dispatch3.out" 2>&1
+  bash "$CD" --in-place codex "$REPO" "$TMP/prompt.md" "true" > "$TMP/dispatch3.out" 2>&1
 miss_rc=$?
 if [ "$miss_rc" -eq 2 ]; then ok "a missing preamble file exits 2"
 else bad "a missing preamble file exited $miss_rc, expected 2"; fi

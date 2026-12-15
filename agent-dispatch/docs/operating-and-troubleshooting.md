@@ -14,25 +14,18 @@ the script without cleanup; the next in-place run then fails closed on the dirty
 
 These are the rules the exit codes assume you are following. They are not enforced by code.
 
-**The 3-strike rule.** Count consecutive exit-1s from `coding-dispatch.sh` for the same task.
-After three, stop delegating it and do it yourself. A fourth attempt on a task the agent has
-failed three times is almost always cheaper to write by hand — and the failures are usually the
-brief's fault, not the agent's.
+**The 3-strike rule.** Use the complete [kind/reason action table](commands.md#the-3-strike-rule).
+After three consecutive strikes on the same task, finish it yourself. For unavailable
+capacity, finish it yourself without retrying the agent.
 
-**Distinguish blocked from failed.** Exit 5, 6, 7 and 124 are *environment* conditions, not build
-failures. Do not count them toward the 3 strikes and do not retry them as builds: fix auth, wait
-for the limit to reset, or raise the timeout.
+**The dirty-tree rule.** Keep the default worktree mode for a shared checkout. Only
+`--in-place` uses the caller's checkout and requires it to be clean.
 
-**The dirty-tree rule.** Never dispatch into a shared checkout without `--worktree`. If you are
-not certain the tree is clean and will stay clean for the whole dispatch, use `--worktree`. This
-is the default posture for any repo more than one session touches.
-
-**Verify commits after `DISPATCH=ok`.** `DISPATCH=ok` means the gates passed, not that the work is
-committed — the contract is that the agent does *not* commit and you review the diff. But agents
-sometimes commit anyway, and sometimes leave work uncommitted where you expected commits. After a
-phase, check `git -C <worktree> log --oneline <base>..HEAD` and `git -C <worktree> status` before
-merging. A stray self-commit with no valid marker is unwound automatically to uncommitted changes
-for you to review — you will see a `stray commit` note when that happens.
+**Verify the delivered work.** Read the final stdout `DISPATCH_RESULT` and matching
+exit code as described in [Reading a result](commands.md#reading-a-result).
+In-place workers commit; worktree workers leave edits uncommitted. Worker commits
+are preserved even on failure. A phase commits only after kind=ok and exit 0.
+Inspect the branch log and status before landing it.
 
 **Set the full ship gate.** `--build-cmd` should be what the repo enforces at ship: lint *and*
 tests. `coding-dispatch.sh` prints an advisory when your build command skips a `Makefile` target
@@ -76,7 +69,8 @@ exceeds the default watchdog — raise `CODING_DISPATCH_TIMEOUT` or use a faster
 may need `pkill -9 -f agy`.
 
 **`DISPATCH=error: working tree not clean`.** The in-place revert net hard-resets to HEAD, so it
-refuses to start on a dirty tree. Commit, stash, or use `--worktree`.
+refuses a dirty in-place checkout or reused worktree. Preserve the existing work
+before retrying; a fresh default worktree does not require a clean parent checkout.
 
 **`DISPATCH=refused: review pin active` (exit 9).** A review is pinned to this repo's HEAD. Wait
 for it, or `review-pin.sh release <workdir>`. A pin left behind by a SIGKILLed review expires
@@ -96,7 +90,7 @@ repository, so its result says nothing about the one under dispatch.
 
 **Where did my work go?** `git -C <repo> worktree list`. A failed dispatch salvages the diff in
 the worktree by default; a removed worktree still leaves the patch under
-`<parent-git-dir>/coding-dispatch-fail-patches/<slug>.patch`. See the rc table in each command's
+`<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`. See the rc table in each command's
 section of the [command reference](commands.md) for which path applies.
 
 **cmux: `Failed to write to socket (Broken pipe)`.** You are running outside the live cmux
@@ -164,3 +158,125 @@ The clone reaper removes stale `dispatch-review-wt.*` clones older than six hour
 resolved parent. The default `<repo-parent>/.worktrees` parent is shared by sibling repos,
 so their stale clones may be removed too. Legacy linked worktrees are removed only through
 the source repo's worktree command and left alone if that fails.
+
+## Failure recovery for coding dispatch
+
+| Diagnostic | Meaning and recovery |
+|---|---|
+| `patch capture FAILED (<step>: ...)` | Snapshot creation or reading failed; the step is mktemp, index copy, add, diff, or verify, the verify check ignores whitespace config and runs from the repository top level, preferring the first `error:` or `fatal:` line when available. Known triggers include unreadable files and a worker running `git init` in a subdirectory: an embedded repo without a commit can make Git fail with "cannot hash". The tree stays intact; repair the cause and save its work before cleanup. |
+| `no worktree was registered` | The add was interrupted before registration. A kept branch is named with its deletion command only if it exists. |
+| `worktree <dir> (branch <slug>) kept; save its work before removing it` | A signal before launch found a fresh worktree that is not clean and at its base. Nothing was saved, so no removal command is printed; save its work, then remove the worktree and branch. |
+| `worktree kept; save its work before removing it` | Saving the failure patch failed. The worktree holds the only copy; save its work before removal. |
+| `patch write FAILED (<path>)` | The snapshot could not be saved. The tree stays intact; repair the destination or disk space and save the diff before cleanup. No `patch: ` token is emitted. |
+| `revert FAILED` | Reset or clean failed and the tree may be partly reverted. Inspect status and recover using the printed patch before retrying. |
+| `worker could not be executed (rc=N)` | Check the worker executable, permissions and timer installation, then retry. Empty-run cleanup may remove a fresh worktree. |
+| `could not remove worktree` | The worktree and branch remain. Inspect them, run the quoted removal command, then independently try the printed `git branch -d` command. |
+
+`nothing to revert` is the in-place branch; `nothing to save` is used by salvage,
+keep-on-fail and RM_ON_FAIL when capture succeeds with an empty diff. A run
+with worker commits alone has nothing uncommitted to revert, but still saves its
+non-empty patch from the base.
+
+Salvage and RM_ON_FAIL patches live under `<common git dir>/coding-dispatch-fail-patches/` and survive worktree removal.
+
+### Completion failures
+
+- `error marker-tracked`: untrack `_coding-result.json` with `git rm --cached _coding-result.json` and add it to `.gitignore` before retrying.
+- `rejected marker-committed`: remove the marker from the worker commit and ignore it. Dispatch preserves the commit, marker and index.
+- `unfinished no-marker`: the worker did not report success. A passing build cannot supply its completion marker.
+- `unfinished invalid-marker`: the marker must be a regular file containing a JSON object with status `complete`; directories and symlinks are invalid.
+- `unfinished worker-exit`: the worker exited non-zero. Even a valid marker cannot turn this into success. Inspect `rc=` in the evidence line.
+
+The injected completion block is last in the brief. In-place workers commit before writing
+the marker; worktree workers leave changes uncommitted. The marker is always written last.
+
+## Unverified builds
+
+Exit 12 means dispatch could not verify the worker's changes. For `uncommitted`,
+have the in-place worker commit its deliverables before writing the completion
+marker. For `no-gate`, provide a build command that checks the delivered work.
+For `untrusted-tree`, keep the gate in the dispatched repository and use the
+installed runner without replacing its shell or changing its verdict inputs.
+For `head-moved`, move commit creation out of the gate: the gate must check the
+worker's recorded commit. Inspect the printed patch or salvaged tree using the
+same recovery steps as a failed build before retrying.
+
+Use the `patch:` path printed by the failed run. Archives from both modes live in
+`$(git rev-parse --git-common-dir)/coding-dispatch-fail-patches/` and are never
+replaced by later failures. Apply an archive to a clean checkout of the reported
+base with `git apply --check <patch>` followed by `git apply <patch>`.
+In-place failures keep worker commits and reset only uncommitted changes to HEAD.
+If the patch could not be captured or saved, inspect the retained working tree.
+After recovering a kept worktree branch, remove its worktree with
+`git worktree remove <path>` and drop the branch with `git branch -d <slug>`.
+Use `git branch -D <slug>` only after deciding its unmerged commits can be discarded.
+Named empty worktrees are retained; unnamed empty runs are cleaned automatically.
+
+### Recovering a gate snapshot
+
+A worktree gate temporarily sees a snapshot commit of the worker's uncommitted
+files. Dispatch normally restores the original branch (or detached commit) and
+index after the gate. If dispatch crashes, find the `recover with:` command in
+stderr. For `head-moved` or `restore-failed`, use this run's line starting
+`recover with:`. Scan lines beginning `stranded snapshot in <worktree>` name
+other worktrees and their recovery commands; those dispatches may still be running.
+Confirm the original run has stopped before recovering; a locked snapshot may
+still be running its gate.
+
+The printed recovery command requires the snapshot worktree directory. If that
+directory is gone, the next dispatch scan clears the record.
+
+Run the printed commands in order. They restore HEAD's saved form, run `reset -q`,
+delete the snapshot record and unlock the worktree. Working files are kept;
+`reset -q` discards staging and rebuilds the index from HEAD. The exact saved index
+is also available as `coding-dispatch/index.saved` in the linked worktree's own Git
+directory if staging must be preserved. A detached starting HEAD stays detached.
+
+For `head-moved`, inspect the gate's new commit before recovery. Dispatch keeps the
+worktree and saves a binary patch of the worker's tree in the common Git directory's
+`coding-dispatch-fail-patches/`. For `restore-failed`, fix the reported Git or file
+error and run the recovery command. Without a snapshot, a gate that moved HEAD
+prints the gated, current and worker SHAs instead; inspect those commits without
+deleting a snapshot ref or unlocking the worktree.
+Do not remove a live run's record or lock.
+Stale records for missing worktrees are cleared on the next dispatch; their branch
+is retained and may cause `error branch-exists` when the same slug is requested.
+
+## Hung gates, housekeeping and rollback
+
+For a hung foreground gate, kill the gate's process rather than dispatching again.
+Dispatch defers TERM while the foreground gate runs; signalling dispatch alone
+will not stop that gate.
+
+Prune old patches under `<git common dir>/coding-dispatch-fail-patches/` and old
+lines of `<git common dir>/coding-dispatch-results.log` when no longer needed.
+An old `coding-dispatch-last-fail.patch` is stale and can be deleted; it is no
+longer written. After recovering dropped history, delete its rescue ref with
+`git update-ref -d refs/coding-dispatch/rescue/<slug>/<run id>/history`; these refs are never removed
+automatically. Reuse refuses while a rescue ref for the slug exists. Recover the saved work
+with the printed command, then delete the ref before re-dispatch. For `branch-switched`,
+the rescue ref preserves the worker HEAD; the printed `switch` command returns to the run’s
+branch (or the caller’s starting branch in place). Branch refs end in `<run id>/branch`;
+history refs end in `<run id>/history`. On reuse, switch to the slug branch once before recovering any refs if HEAD is elsewhere.
+For `/history`, run `git -C <wt> reset --keep <ref>`.
+For `/branch`, if the ref is already an ancestor of `refs/heads/<slug>`, nothing is missing:
+inspect it with `git -C <wt> log -1 <ref>`; no recovery command is needed.
+Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor
+of the ref, or `git -C <wt> cherry-pick refs/heads/<slug>..<ref>` for divergent history.
+An ancestry-check error stops dispatch with an internal error. Unknown ref kinds print
+`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.
+Delete each ref only after recovering its commits.
+
+The phase commits exactly the gated snapshot tree, including when status becomes empty.
+A gate must not write non-ignored paths: ignore its outputs or remove them in the gate.
+A staging mismatch resets worker staging and stops with `error commit-failed`.
+A hook that changes the phase commit also stops the phase; the diagnostic names the commit
+and differing paths. The commit is retained because a post-commit hook may have published it.
+
+A stranded snapshot refuses reuse with `DISPATCH_RESULT kind=error reason=snapshot-stranded`
+and a `stranded snapshot in <worktree>` diagnostic. Once the original run has stopped,
+run its printed `recover with:` command before dispatching to that worktree again.
+
+Before rolling back to 1.9.7, run every printed recovery command. That release
+treats a stranded worktree as clean and would reuse it on a detached HEAD.
+The refs, state directories and patch directory are otherwise inert under 1.9.7.

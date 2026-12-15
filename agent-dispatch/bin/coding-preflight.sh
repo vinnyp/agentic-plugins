@@ -130,7 +130,7 @@ case "$agent" in
     echo "CODING_AGENT=agy"
     echo "CODING_BIN=$bin"
     echo "CODING_MODEL=${AGY_MODEL:-$AGY_MODEL_CODING_DEFAULT}"
-    echo "CODING_INVOKE=agy --model ${AGY_MODEL:-$AGY_MODEL_CODING_DEFAULT} < brief   (prompt on bare stdin; the _coding-result.json marker is the success signal, NOT stdout)"
+    echo "CODING_INVOKE=agy --model ${AGY_MODEL:-$AGY_MODEL_CODING_DEFAULT} < brief   (prompt on bare stdin; use coding-dispatch.sh for the final DISPATCH_RESULT verdict; the worker marker alone is not success)"
     echo "PREFLIGHT=ok"
     note "✓ agy ready + authed — $bin"
     ;;

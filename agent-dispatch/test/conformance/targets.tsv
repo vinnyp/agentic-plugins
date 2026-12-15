@@ -4,7 +4,7 @@ D002	test	bin/test-coding-dispatch.sh#test #20 agy timeout defaults, hint, and m
 D003	scenario	worker-codex-auth	Rejected models must produce an authentication diagnostic
 D005	scenario	worker-codex-usage	A zero-status limit banner must produce an unavailable verdict
 D006	scenario	edit-agy	Captured agy arguments must omit the obsolete print flag
-D011	scenario	edit-committed-fail	A worker commit must be unwound and its patch retained on failure
+D011	scenario	edit-committed-fail	A worker commit must be kept and named with a unique per-run patch on failure
 D013	scenario	state-clone-isolation	Clone edits and private refs must leave source content and metadata unchanged
 D013	scenario	worker-agy-review	The launched reviewer must run in a separate clone rather than the source checkout
 D016	scenario	edit-phase-ok	Build phase must execute the installed dispatch command successfully

@@ -14,16 +14,16 @@ implementation, then ensure the build gate ('true') passes.
 Match the given code; fix only genuine compile errors.
 
 CONSTRAINTS:
-- Do NOT run git commit / git push / git add.
 - Touch ONLY the files named in the task.
 - SKIP any step explicitly marked (optional) or 'NOT wired by default' (e.g. an optional
   provider in a separate sub-package that would add a new dependency). Implement only the
   REQUIRED steps + their tests; do not add deps the required steps don't need.
-- On success ONLY (build gate green), write _coding-result.json in the
-  repo root: {"status":"complete","files_written":[...],"timestamp":"<ISO8601 UTC>"}
-  If anything fails, do NOT write that file.
 
 TASK SPEC (verbatim from the plan — follow it exactly, including the code blocks):
 ======================================================================
 ### Task 1: Edit
 Modify tracked.txt.
+
+## Completion (REQUIRED — this overrides any earlier instruction about committing or the completion marker)
+Write the completion marker only if the task succeeded, and as the very last step: create <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>/_coding-result.json containing exactly {"status":"complete"}. If the task did not succeed, do not write it.
+Leave your changes uncommitted: do not run git commit.

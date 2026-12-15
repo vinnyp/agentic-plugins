@@ -406,9 +406,13 @@ jobs:
           fi
 
   stock-macos:
-    name: Stock macOS
+    name: Stock macOS (${{ matrix.shard }}/3)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -420,11 +424,24 @@ jobs:
         shell: bash
         run: |
           stock_home="$(mktemp -d)"
-          # The runner runs suites in parallel on 3 cores; the conformance scenario budgets are
-          # sized for an idle machine, so scale them here only (see test/conformance/README.md).
-          env -i HOME="$stock_home" TMPDIR="$RUNNER_TEMP" RUN_TESTS_TIMEOUT=600 \
+          # Three parallel shards each run and audit their selected suites. Scale scenario
+          # budgets for hosted runner load (see test/conformance/README.md).
+          env -i HOME="$stock_home" TMPDIR="$RUNNER_TEMP" RUN_TESTS_TIMEOUT=900 \
             DISPATCH_CONFORMANCE_BUDGET_SCALE=3 \
-            PATH=/usr/bin:/bin /bin/bash agent-dispatch/bin/run-stock-gate.sh
+            PATH=/usr/bin:/bin /bin/bash agent-dispatch/bin/run-stock-gate.sh --shard ${{ matrix.shard }}/3
+
+  stock-macos-gate:
+    name: Stock macOS
+    needs: stock-macos
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check shard results
+        env:
+          SHARD_RESULT: ${{ needs.stock-macos.result }}
+        run: |
+          echo "stock-macos result: $SHARD_RESULT"
+          [ "$SHARD_RESULT" = success ]
 
   go-review-gate:
     name: Go (review-gate)

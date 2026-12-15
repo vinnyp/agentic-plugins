@@ -1,4 +1,6 @@
 ════════ dispatching Task 1 → codex ════════
-DISPATCH=fail: build/vet failed (false) — tree reverted to 22d655def6c9; patch: <SCN_TMP>/repo/.git/coding-dispatch-last-fail.patch
-✗ Task 1 FAILED (dispatch reverted the tree). Stopping phase — Opus takes this task.
-PHASE=stopped-at:1
+DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=4954e2ad340e88f94efbe2b4a1aa6f7798c8f100 gated=4954e2ad340e88f94efbe2b4a1aa6f7798c8f100 gate=given gate_hash=68934a3e9455fa72420237eb05902327
+DISPATCH=fail: build/vet failed (false) — diff SALVAGED in <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> (branch phase-repo-<TS>-<PID>); remove with: git -C <SCN_TMP>/repo worktree remove --force --force <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>; then: git -C <SCN_TMP>/repo branch -d phase-repo-<TS>-<PID>; patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/phase-repo-<TS>-<PID>-<TS>-<PID>.patch
+DISPATCH_RESULT kind=build-failed reason=gate
+✗ Task 1 FAILED. Stopping phase — Opus takes this task.
+PHASE=stopped-at:1 kind=build-failed reason=gate branch=phase-repo-<TS>-<PID> worktree=<SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>

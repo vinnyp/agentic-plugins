@@ -12,4 +12,4 @@ printf '#!/usr/bin/env bash
 printf "go gate: %%s\n" "$*"
 ' > "$SCN_TMP/bin/go"
 chmod +x "$SCN_TMP/bin/go"
-"$IMPL_BIN/coding-dispatch.sh"  codex "$SCN_REPO" "$SCN_TMP/brief"
+"$IMPL_BIN/coding-dispatch.sh" --in-place  codex "$SCN_REPO" "$SCN_TMP/brief"

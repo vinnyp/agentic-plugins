@@ -10,6 +10,5 @@ tree <SCN_TMP>/repo
 status
 ?? _coding-result.json
 result 1
-patch <SCN_TMP>/repo/.git/coding-dispatch-last-fail.patch 0 0 -
 fail-patches
 worktree-directories

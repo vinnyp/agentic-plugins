@@ -66,6 +66,9 @@ fi
 # to be named explicitly, with a reason, by whoever adds it.
 # ---------------------------------------------------------------------------
 KNOWN_FALSE_HITS=(
+  DISPATCH_RESULT # 2026-12-13: emitted result record, not an environment knob
+  DISPATCH_EVIDENCE # 2026-12-13: emitted evidence record, not an environment knob
+  DISPATCH_GATE_CMD # 2026-12-13: emitted log record, not an environment knob
   CODING_AGENT   # coding-preflight.sh: echoed diagnostic label, never read as ${CODING_AGENT}
   CODING_BIN     # coding-preflight.sh: echoed diagnostic label, never read as ${CODING_BIN}
   CODING_MODEL   # coding-preflight.sh: echoed diagnostic label, never read as ${CODING_MODEL}

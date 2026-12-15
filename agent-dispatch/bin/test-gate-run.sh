@@ -143,4 +143,24 @@ set -e
 printf '%s\n' "$OUT" | grep -qF "ruff_path=$REPO_VENV/.venv/bin/ruff" && fail "DISPATCH_NO_VENV=1 should not resolve ruff via the workdir venv; output: $OUT"
 echo "Test 10 PASS"
 
+# --verdict-file writes only to its file: exit code and output match a run
+# without it (Tests 1-10 pin what that output is).
+for command in true 'exit 7' "cd '$REPO_B'; exit 9"; do
+  plain_rc=0; verdict_rc=0
+  (cd "$REPO_A" && bash "$RUNNER" --expect-root "$REPO_A" -- "$command") > "$TMP_DIR/plain" 2>&1 || plain_rc=$?
+  (cd "$REPO_A" && bash "$RUNNER" --expect-root "$REPO_A" --verdict-file "$TMP_DIR/side-verdict" -- "$command") > "$TMP_DIR/with-verdict" 2>&1 || verdict_rc=$?
+  [ "$plain_rc" = "$verdict_rc" ] && cmp "$TMP_DIR/plain" "$TMP_DIR/with-verdict" && [ -s "$TMP_DIR/side-verdict" ] || fail '--verdict-file changed the output or exit code'
+  rm -f "$TMP_DIR/side-verdict"
+done
+head=$(git -C "$REPO_A" rev-parse HEAD)
+for tree in trusted untrusted; do
+  command='exit 7'; expected=7; post=$head
+  if [ "$tree" = untrusted ]; then command="cd '$REPO_B'; exit 9"; expected=2; post=$(git -C "$REPO_B" rev-parse HEAD); fi
+  rc=0
+  (cd "$REPO_A" && bash "$RUNNER" --expect-root "$REPO_A" --verdict-file "$TMP_DIR/verdict" -- "$command") > "$TMP_DIR/out" 2>&1 || rc=$?
+  code=7; [ "$tree" != untrusted ] || code=9
+  [ "$rc" = "$expected" ] || fail 'wrong runner exit'
+  printf 'GATE_VERDICT tree=%s code=%s pre_head=%s post_head=%s\n' "$tree" "$code" "$head" "$post" > "$TMP_DIR/expected"
+  cmp "$TMP_DIR/expected" "$TMP_DIR/verdict" || fail 'wrong verdict bytes'
+done
 echo "ALL TESTS PASSED SUCCESSFULLY"

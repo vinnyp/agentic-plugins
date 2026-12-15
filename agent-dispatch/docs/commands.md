@@ -64,14 +64,59 @@ and check macOS quarantine/Gatekeeper on the codex cask binaries.
 ## `coding-dispatch.sh`
 
 ```
-coding-dispatch.sh [--worktree] [--base <ref>] [--allow-stale-base] [--keep-on-fail]
+coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]
                    [--no-venv] [--allow-path <glob>]... [--require-file <path>]...
                    <codex|agy> <workdir> <prompt-file> [build-cmd]
 ```
 
+Worktree mode is the default; `--worktree` remains accepted. Use `--in-place` to
+run in the original checkout. In place, the worker commits on the caller's current branch. These commits run
+the repository's hooks on unchecked work, including a post-commit hook that pushes.
+The build phase's own commit in its worktree also runs repository hooks, as before.
+Unknown options beginning with `--` and more than
+four positional arguments produce `error usage`. Options may appear among positionals.
+
+| Option | In place | Reused worktree | New worktree |
+|---|---|---|---|
+| `--worktree` | usage error | accepted | accepted |
+| `--base <ref>` | usage error | must resolve to recorded creation base | used |
+| `--allow-stale-base` | usage error | accepted | accepted |
+| `--setup <cmd>` | usage error | skipped with a stderr note | runs once |
+| `CODING_DISPATCH_WORKTREE` | usage error | names worktree | names worktree |
+| `--keep-on-fail` | accepted | usage error | usage error |
+| `--commit-subject <text>` | accepted | usage error | usage error |
+
+The target preserves the workdir's repository-relative prefix: a workdir `pkg/`
+runs in `<worktree>/pkg/`. Worker, setup, marker, virtual environment lookup and
+gate use that target. A missing prefix directory returns `error worktree-failed`
+and removes the worktree and branch created by this run.
+
+Before creation without setup, an existing ignored `.venv` or `node_modules` in
+the workdir or repository root returns `error needs-setup` without creating anything.
+Use lockfile-exact setup commands such as `--setup "npm ci"` or
+`--setup "uv sync --frozen"`; use `--setup true` to opt out.
+`--no-venv` or `DISPATCH_NO_VENV=1` exempts only the virtual environment check.
+
+Setup runs in the target before the worker; both output streams go to stderr.
+`CODING_DISPATCH_SETUP_TIMEOUT` defaults to `10m`, with the same duration syntax as
+the worker timeout; without a timer binary setup is unbounded. Nonzero exit,
+timeout, tracked or untracked changes anywhere in the worktree, or a dependency
+directory whose physical path escapes it returns `error setup-failed`. The error
+names the cause and paths. Failed setup removes even a named worktree and its branch.
+
+Creation records `base` and optional `setup` under the worktree git directory's
+`coding-dispatch/`; successful setup writes `setup-done`. The run base and
+`CODING_DISPATCH_BASE_SHA` still use HEAD at run start. Reuse checks stranded
+snapshots first, then the slug branch, then whole-tree cleanliness, then an explicit
+base against the recorded creation base (missing records are a usage error), then
+incomplete setup marks (`error needs-setup`). Setup is never rerun on reuse.
+A branch without a worktree returns `error branch-exists` and prints the exact
+reattach command: `git -C <toplevel> worktree add <WT_DIR> <slug>`.
+
 One task: snapshot → delegate → validate → revert. **You** author the prompt; this owns the
-mechanics. The prompt must tell the agent not to run `git commit/push/add`, and to write
-`_coding-result.json` in the workdir on success only.
+mechanics. Dispatch appends a completion block last in every prompt that tells the worker when and
+how to write `_coding-result.json`, and whether to commit. This final completion
+block overrides conflicting caller instructions; your prompt need not repeat it.
 
 | Flag | Effect |
 |---|---|
@@ -84,26 +129,272 @@ mechanics. The prompt must tell the agent not to run `git commit/push/add`, and 
 | `--require-file <path>` | repeatable. Fail if the named file was not delivered. |
 | `build-cmd` | the gate. If given it always runs. With none, falls back to `go build ./... && go vet ./...` only when `go.mod` is present. |
 
-**Validation order** (all after the agent returns): non-empty change → scope gate → build gate →
-completion marker. The scope gate runs **before** the build gate on purpose: it is pure
-`git status`/`git diff`, while the build gate executes what the agent just wrote.
+**Validation order:** worker exit code → completion marker → mutation-marker guard →
+scope → required files → build gate. A clean tree with HEAD past the base has changes.
 
-The marker is belt-and-braces, not required — a non-empty change that passes the gates gets a
-synthesized marker rather than a false failure.
+The worker must write `_coding-result.json` containing `{"status":"complete"}` as its
+very last step, after committing in place or leaving changes uncommitted in worktree mode.
+Dispatch never synthesizes it. Dispatch removes the marker before launch and reads it once
+when the worker exits. A marker tracked at the base is an error (`marker-tracked`);
+a marker committed by the worker is rejected (`marker-committed`) and left intact.
+Other markers are removed and unstaged before policy checks or gates. A gate cannot
+rescue a missing marker. Changed paths in `files=` come from Git, never the marker.
+
+| Option | Meaning |
+|---|---|
+| `--in-place` | Select the original checkout; conflicts with `--worktree` and non-empty `CODING_DISPATCH_WORKTREE`. |
+| `--commit-subject <text>` | Single line of at most 200 characters, quoted into the final completion instruction. In-place only. |
 
 | Exit | Meaning |
 |---|---|
-| `0` | success. `DISPATCH=ok …` — changes left in the tree (or worktree) for you to review and commit. `DISPATCH=ok-noop` means a resume dispatch found the work already done, after the build gate passes (when configured or inferred from `go.mod`) and every `--require-file` path is verified as a tracked blob in `HEAD`. If no build gate runs, stderr reports `no build gate ran`. |
-| `1` | failure. Non-worktree: tree hard-reset to the pre-dispatch commit (unless `--keep-on-fail`). Worktree: diff salvaged in the worktree, or the worktree removed with `CODING_DISPATCH_RM_ON_FAIL=1` (the patch still survives). |
-| `2` | usage or environment error; nothing was done |
-| `6` | agent unavailable (capacity/rate limit); no work attempted |
-| `9` | a review pin is active on the workdir (see [`review-pin.sh`](#review-pinsh)) |
-| `143` | killed by INT/TERM mid-dispatch; a fresh empty worktree is removed, a partial diff is left for salvage |
+| `0` | success: worker committed in place, worktree changes left for review, or a valid no-op |
+| `1` | build gate failed; tree disposition below |
+| `2` | can follow worker edits: usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |
+| `3` | broken installation before libraries load; no result record |
+| `6` | agent unavailable (capacity/rate limit) |
+| `9` | review pin active or its status could not be determined |
+| `10` | worker unfinished: non-zero exit or missing/invalid marker |
+| `11` | worker timed out, with or without changes |
+| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |
+| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |
+| `143` | interrupted by HUP, INT or TERM; tree disposition below |
+
+For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch
+under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`, or left intact by
+`--keep-on-fail`. Worker commits stay on the branch and are named in the failure line. Worktree changes are retained, or removed with `CODING_DISPATCH_RM_ON_FAIL=1`; the patch path
+under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch` is printed.
+If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty
+patches do not overwrite an earlier patch. In place, a successful empty capture says
+`nothing to revert`; salvage, keep-on-fail and RM_ON_FAIL say `nothing to save`.
+Both phrases mean capture succeeded and the diff was empty.
+`patch capture FAILED (<step>: <first stderr line or failed>)` means the snapshot could not be read reliably; the tree stays intact.
+`patch write FAILED (<path>)` means saving failed; the tree stays intact and no `patch: `
+token is emitted. `revert FAILED` means reset or clean failed; the tree may be partly reverted,
+so recover from the printed patch. Removal is claimed only after Git confirms it.
+Only a branch this run created that still points at its base is deleted on empty cleanup.
+A pre-worker signal removes a fresh empty worktree once the worktree-add signal trap is installed and writes no evidence or log; a pre-launch `die` does not remove it.
+A signal during failure cleanup re-enters with `interrupted (signal) during <label>`.
+A pending signal after the final tree action demotes the outcome; its single compatibility line on stderr is
+`DISPATCH=fail: interrupted (signal) after the run reached <kind> <reason>; tree left as that outcome left it: <prior compatibility line without its leading DISPATCH prefix>`.
+Both forms log `reached=<kind>/<reason>` for the observed outcome; stdout remains the interrupted signal result.
+An undetermined review pin starts its compatibility line with `DISPATCH=refused:`.
+
+Every normal exit except exit 3 (broken installation) ends stdout with exactly one
+`DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
+Compatibility success messages use stdout. Ordinary `DISPATCH=fail:` dispositions
+use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. On Linux with uutils coreutils, callers redirecting the dispatcher's stderr to a regular file should open it in append mode (`2>>`) or use a pipe; otherwise concurrent worker stdout and stderr lines can overwrite each other in that copy. The capture logs used for the verdict are not affected.
+
+In worktree mode, uncommitted worker changes are temporarily committed for a gate.
+The snapshot uses a private index and fixed identity and dates, bypasses hooks and
+signing, and leaves working files untouched. Evidence records `snapshot=<sha>` and
+`gated=<sha>` before HEAD moves. After the gate, dispatch restores the saved HEAD
+form and exact index bytes. Worker commits remain on their branch. In-place stays
+available with `--in-place` and still requires the worker to commit.
+
+Before moving HEAD, dispatch locks the linked worktree and records the snapshot in
+`refs/coding-dispatch/snapshots/<slug>`. Stderr prints a shell-quoted recovery
+command. If no `DISPATCH_RESULT` appears, inspect the worktree and use that command.
+Its `reset -q` keeps working files but returns the index to HEAD, losing worker
+staging. State backups live in the worktree's own Git directory under
+`coding-dispatch/` and survive signal cleanup.
+
+Every dispatch scans records against every registered checkout's layout. If the
+creating checkout is gone, it also recognizes linked entries detached at the
+recorded SHA, or locked with coding-dispatch/head.saved in their Git directory. Both fallback matches require coding-dispatch/slug to equal the record slug exactly. It lists stranded or still
+running snapshots with recovery commands, and lists locked records whose HEAD moved
+with the saved patch directory. It clears stale records for missing worktree
+directories or unlocked worktrees off their snapshot. It never matches the main
+checkout entry. Reusing a locked recorded worktree, or one detached at its recorded
+snapshot, returns `error snapshot-stranded` before launching the worker.
+
+Restore uses this run's in-memory snapshot SHA even if its ref was deleted.
+Ref and unlock operations use the snapshot worktree, so removal of the caller's
+checkout does not prevent restore. Success requires the saved HEAD form and an
+unlocked worktree. Record deletion uses compare-and-swap.
+
+`snapshot-failed` means preparation failed and the gate did not run. A pre-existing
+lock is reported as already locked with `gated=none`. Evidence is emitted after
+the lock and record succeed, before moving HEAD. If moving HEAD then fails,
+evidence names the snapshot although the gate never ran. Failure after HEAD moves
+that cannot restore returns `restore-failed`, retaining the record, lock and
+worktree even under `CODING_DISPATCH_RM_ON_FAIL=1`.
+`restore-failed` preserves the record, lock and worktree for recovery. A gate that
+moves HEAD returns `head-moved` and also preserves the worktree, even under
+`CODING_DISPATCH_RM_ON_FAIL=1`. Failure patches for these outcomes cover base to
+snapshot, or base to the worker's final HEAD when no snapshot was needed.
+Worker commit counts stop at the worker's final HEAD and omit zero counts.
+These outcomes name the patch and keep the worktree until recovered; stderr prints
+this run's unconditional `recover with:` line. Without a snapshot, a gate that
+moves HEAD prints the gated, current and worker SHAs without snapshot recovery.
+Reuse requires HEAD on `refs/heads/<slug>`.
+
+Allowed result pairs (phase-only reasons are reserved for the phase command):
+
+| kind | reasons |
+|---|---|
+| ok | changes, noop |
+| build-failed | gate, noop-gate |
+| error | usage, environment, stale-base, partial-gate, marker-tracked, worktree-dirty, worktree-failed, branch-exists, snapshot-stranded, needs-setup, setup-failed, worker-exec-failed, guard-failed, internal; phase only: no-result, commit-failed |
+| unavailable | capacity |
+| refused | review-pin, review-pin-unknown |
+| unfinished | worker-exit, no-marker, invalid-marker |
+| hung | timeout |
+| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
+| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched |
+| interrupted | signal |
+
+### The 3-strike rule
+
+Count consecutive strikes for the same task. After three, stop delegating and finish
+the task yourself. Every other non-ok result means stop and fix; do not re-dispatch.
+For `unavailable`, finish the task yourself; do not retry the agent. Exit 12 alone
+means stop and fix unless its reason is `uncommitted`.
+
+| kind | reason | Action |
+|---|---|---|
+| ok | changes | ok |
+| ok | noop | ok |
+| build-failed | gate | **strike** |
+| build-failed | noop-gate | **stop and fix**; do not re-dispatch |
+| error | usage | **stop and fix**; do not re-dispatch |
+| error | environment | **stop and fix**; do not re-dispatch |
+| error | stale-base | **stop and fix**; do not re-dispatch |
+| error | partial-gate | `--only/--changed/--shard` cannot be the build gate; **stop and fix**; do not re-dispatch |
+| error | marker-tracked | **stop and fix**; do not re-dispatch |
+| error | worktree-dirty | **stop and fix**; do not re-dispatch |
+| error | worktree-failed | **stop and fix**; do not re-dispatch |
+| error | branch-exists | **stop and fix**; do not re-dispatch |
+| error | snapshot-stranded | **stop and fix**; do not re-dispatch |
+| error | needs-setup | **stop and fix**; do not re-dispatch |
+| error | setup-failed | **stop and fix**; do not re-dispatch |
+| error | worker-exec-failed | **stop and fix**; do not re-dispatch |
+| error | guard-failed | **stop and fix**; do not re-dispatch |
+| error | internal | **stop and fix**; do not re-dispatch |
+| error | no-result | **stop and fix**; do not re-dispatch |
+| error | commit-failed | **stop and fix**; do not re-dispatch |
+| unavailable | capacity | finish the task yourself; do not retry the agent |
+| refused | review-pin | **stop and fix**; do not re-dispatch |
+| refused | review-pin-unknown | **stop and fix**; do not re-dispatch |
+| unfinished | worker-exit | **strike** |
+| unfinished | no-marker | **strike** |
+| unfinished | invalid-marker | **strike** |
+| hung | timeout | **strike** |
+| build-unverified | uncommitted | **strike** |
+| build-unverified | no-gate | **stop and fix**; do not re-dispatch |
+| build-unverified | untrusted-tree | **stop and fix**; do not re-dispatch |
+| build-unverified | snapshot-failed | **stop and fix**; do not re-dispatch |
+| build-unverified | restore-failed | **stop and fix**; do not re-dispatch |
+| build-unverified | head-moved | **stop and fix**; do not re-dispatch |
+| rejected | marker-committed | **strike** |
+| rejected | mutation-marker | **strike** |
+| rejected | scope | **strike** |
+| rejected | missing-file | **strike** |
+| rejected | history-rewritten | **stop and fix**; recover before re-dispatch |
+| rejected | branch-switched | **stop and fix**; recover before re-dispatch |
+| interrupted | signal | **stop and fix**; do not re-dispatch |
+
+### Reading a result
+
+Capture stdout separately from stderr: a merged stream lets worker output forge a
+result line. Worker and gate output goes to stderr. Read the LAST line of stdout:
+`DISPATCH_RESULT kind=<kind> reason=<reason>`. Match the kind to the exit table above.
+An unknown kind, a missing verdict, or an exit that does not match the kind is non-ok.
+A new reason may appear in a minor release; read it as its kind. All reasons of
+unfinished and hung are strikes; new rejected reasons require inspection.
+Exit 3, a broken installation, and SIGKILL produce no result line.
+
+```bash
+rc=0
+coding-dispatch.sh codex "$repo" "$brief" "$gate" >"$out" 2>"$err" || rc=$?
+verdict=$(tail -n 1 "$out")
+# Accept only a recognized kind with its matching exit; ok requires rc=0.
+case "$rc:$verdict" in
+  '0:DISPATCH_RESULT kind=ok reason='*) : ;; # review the delivered work
+  *) printf '%s\n' "Non-ok dispatch: $rc $verdict" >&2 ;;
+esac
+```
+
+Failure compatibility text keeps the `DISPATCH=fail:` prefix and its existing
+stream: ordinary failure dispositions use stdout; scope and required-file rejections, interruption, and final snapshot restore
+failures use stderr. It names
+`patch: <path>` whenever a patch was written. Do not parse the intervening prose.
+Worker-commit details can follow the patch path, so the path is not necessarily
+at the end of the line. The final stdout verdict remains authoritative.
+
+### What ok does not prove
+
+Ignored files the gate could see are not part of the delivered change. A gate that
+rewrites the tree it checks is not compared with what was delivered. `ok noop`
+means the worker reported done and changed nothing.
+A gate using HEAD or the index to select changed files sees none on the snapshot
+(or worker commits in place); diff against `CODING_DISPATCH_BASE_SHA` instead.
+A gate that `exec`s or exits from its own EXIT trap ends `build-unverified`.
+
+Operationally, `hung timeout` means a timer and a finite limit are present and rc is 124, or rc is 137
+with elapsed seconds reaching the limit (one second of slack). An early 137 is
+`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.
+`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits
+are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes. Exact non-empty lines of the effective prompt echoed in the log are ignored.
+A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.
+A worker branch switch is `rejected branch-switched`, taking precedence over a history rewrite.
+It saves the worker HEAD in `refs/coding-dispatch/rescue/<slug>/<run id>/branch` and prints a `switch` recovery command
+returning to the starting branch. A history rewrite overrides other worker classifications except `interrupted`.
+Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<slug>/<run id>/history`
+(create-only), reports if creation fails, and prints a `reset --keep` recovery command.
+A rewritten or branch-switched worktree stays available even when removal on failure was requested.
+Reuse refuses while any rescue ref for the slug exists: recover the saved work using the printed
+commands: switch to the slug branch once before recovering any refs if HEAD is elsewhere.
+For `/history`, run `git -C <wt> reset --keep <ref>`.
+For `/branch`, if the ref is already an ancestor of `refs/heads/<slug>`, nothing is missing:
+inspect it with `git -C <wt> log -1 <ref>`; no recovery command is needed.
+Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor
+of the ref, or `git -C <wt> cherry-pick refs/heads/<slug>..<ref>` for divergent history.
+An ancestry-check error stops dispatch with an internal error. Unknown ref kinds print
+`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.
+Only after recovery, delete each ref with `git update-ref -d <ref>` before re-dispatch.
+Exit zero requires a regular JSON object marker with status `complete`:
+missing is `no-marker`, directories, symlinks and malformed objects are `invalid-marker`.
+These outcomes apply with or without changes. Worker commits are always preserved.
+`noop-gate` means the gate failed on a run with no changes.
+
+Unknown pairs passed internally to `finish` become
+`kind=error reason=internal`.
+
+Every launched worker produces exactly one stdout evidence record, before the
+build gate if one runs, otherwise before the compatibility and result lines:
+
+```text
+DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=<full sha or none> gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
+```
+
+After an interruption, `rc` is the timer's own status for a signal: 143 under GNU `timeout` and the bundled helper, 124 under uutils `timeout`; `kind`/`reason` are the verdict.
+
+Fields appear in this order without spaces in values. In-place slugs use
+`cd-<YYYYmmddHHMMSS>-<pid>`. Elapsed seconds measure the worker wait. Marker state
+is read once after the worker: newly tracked in HEAD is
+committed, a regular JSON object with status complete is valid, missing is absent,
+symlinks and everything else are invalid; none means not observed. Timeout values matching `^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$` are converted to seconds
+with fractional values rounded up (within 1e-6 of an integer uses that integer); positive values always have a minimum limit of 1s; limit is none for zero or without a timer binary.
+Invalid values fail with usage exit 2 before launch. The gate
+hash covers the exact command text and falls back to a non-md5 checksum where md5
+is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate started. `gated=none` means the gate never started: no gate command, an empty run without a valid marker, timeout/capacity/exec-failed empty runs, or mutation-marker and scope rejections. Gated no-ops (`ok noop`, `build-failed noop-gate`) carry the gated SHA; required-file rejection precedes the gate. Preparation failure before the snapshot lock and record succeed leaves `gated=none`. After those succeed, evidence names the snapshot even if moving HEAD fails before the gate runs.
+
+A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing
+the gate text with newlines replaced by spaces (or none), and its result to
+`coding-dispatch-results.log` in the workdir's absolute Git common directory.
+Every log line starts `v=1 run=<slug>-<pid>-<start epoch seconds> ts=<UTC YYYY-MM-DDTHH:MM:SSZ> `.
+Re-entry and demotion append ` reached=<kind>/<reason>` in the log only. It records the outcome observed before the signal, not what happened to the tree, and is absent when the signal interrupted the gate.
+The run ID is minted once. The gate command text is logged, so it must not carry secrets.
+A run ID with evidence but no result (for example SIGKILL during the gate) has no verdict and must not be counted.
+Pre-worker failures append nothing. Log write failures produce a stderr note
+without changing the result. If no build gate runs, stderr reports
+`no build gate ran` for a valid no-op. No-op required files must be tracked blobs
+in HEAD; other required files must have been delivered in the change.
 
 Refusal applies only to runner files containing the exact signature line
 `# agent-dispatch-run-tests: partial runs exit 4`. A simple command (split on
 `&&`, `||`, `;`, or `|`) must invoke that runner and contain a whole `--only`
-or `--changed` token (including `--only=…`). Nested paths such as
+or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as
 `agent-dispatch/bin/run-tests.sh` are checked relative to the workdir too.
 The refusal exits 2 before agent launch and is never deduplicated. Other
 runners receive a non-blocking, TTL-deduped `gate-target advisory` when their
@@ -112,9 +403,12 @@ Whitespace-preceded shell comments are ignored. Flags on other commands do not
 trigger refusal or a partial-gate advisory.
 Use the full runner as the build gate.
 
-Every failure snapshots the pre-revert diff — captured with `git diff <base>` against a throwaway
-index copy, so it covers untracked files *and* per-task commits without mutating your real index —
-and prints where it landed.
+Every failure snapshots the pre-revert diff directly to a private scratch file using a throwaway
+index copy. The binary diff pins relative paths, prefixes, context, color, external diff, textconv
+and submodule output. A second index checks `git apply --cached --check` against the base
+before any revert or removal. This covers untracked files and per-task commits without mutating
+your real index. Worktree patches live under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`
+and survive worktree removal; the result prints the saved path.
 
 One dispatch with a build gate, in an isolated worktree:
 
@@ -123,9 +417,7 @@ coding-preflight.sh codex          # once per session, when you opt into a runti
 
 cat > /tmp/task.md <<'EOF'
 Add a --json flag to cmd/report that prints the same summary as JSON.
-Write the test first. Do NOT run git commit / git push / git add.
-On success ONLY, write _coding-result.json in the repo root:
-  {"status":"complete","files_written":["..."],"timestamp":"<ISO8601Z>"}
+Write the test first.
 EOF
 
 coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
@@ -133,24 +425,61 @@ coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
 
 ```
 DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8
-▶ brief fingerprint: 9f1c4b2ae0d1 (243B); first line: Add a --json flag to cmd/report…
+▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…
 ▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…
+DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=…
 DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go
+DISPATCH_RESULT kind=ok reason=changes
 ```
 
 On failure instead:
 
 ```
-DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in …/cd-20260830131500-4821 (branch cd-…); remove with: git -C ~/code/myrepo worktree remove --force …; patch: …/.git/worktrees/cd-…/coding-dispatch-last-fail.patch
+DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821 (branch cd-20260830131500-4821); remove with: git -C ~/code/myrepo worktree remove --force --force ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821; then: git -C ~/code/myrepo branch -d cd-20260830131500-4821; patch: ~/code/myrepo/.git/coding-dispatch-fail-patches/cd-20260830131500-4821-<timestamp>-<pid>.patch
+DISPATCH_RESULT kind=build-failed reason=gate
 ```
 
 The changes are **not committed**. Review the diff, then commit them yourself, or land the branch
 (see [Worktree isolation](worktree-isolation.md)).
 
+After marker, mutation, scope and required-file checks, in-place work must be
+committed by the worker. Uncommitted work returns `build-unverified uncommitted`
+without running a gate. Changes require an explicit gate or the existing `go.mod`
+inference; otherwise the result is `build-unverified no-gate`. A clean tree at
+the base commit is a no-op: its gate, if present, must also pass and provide a
+trusted verdict. Any worker commit counts as a change, including an undo commit.
+
+Every gate receives `CODING_DISPATCH_BASE_SHA`, the full base commit, in its
+environment. Gates selecting changed files should diff against that commit.
+A missing, malformed or untrusted verdict, mismatched exit status or wrong
+pre-gate HEAD returns `build-unverified untrusted-tree`. A trusted verdict with
+a different post-gate HEAD returns `build-unverified head-moved`.
+
+Before a gate runs, commands containing `git diff` without
+`CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or
+`pre-commit run` without `--all-files` print this advisory on stderr:
+`⚠ WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing: <cmd>`.
+In both modes, after a worktree snapshot or an in-place worker commit, `git diff`, `git diff --cached`, `git status --porcelain` and `pre-commit run` without `--all-files` see no changes. A gate selecting changed files must diff against `$CODING_DISPATCH_BASE_SHA`. This advisory is the only warning and does not affect the verdict.
+
+
+Failure recovery saves a checked binary patch from the run's base commit to the full
+working tree, including untracked files, before discarding anything. Both modes use
+`<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`;
+collisions add `-2`, `-3`, and so on. Each failure prints its own patch path.
+In place, uncommitted changes revert to HEAD, while worker commits remain and
+are listed (newest first, up to five hashes). Capture or write failures leave work intact.
+With `--keep-on-fail`, the working tree stays intact.
+Worktree removal deletes a branch created by the run only when it has zero commits
+since its worktree base. Otherwise the branch is kept with its commit count.
+Named worktrees stay after empty failures and successful no-ops; unnamed empty
+runs are cleaned. A gate that moves HEAD always leaves the worktree intact.
+
+Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.
+
 ## `coding-build-phase.sh`
 
 ```
-coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd "<gate>"
+coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"
 ```
 
 Drives a coding agent through a set of plan tasks. For each id it extracts that task's block
@@ -174,9 +503,51 @@ clarifies that orchestrator instructions are not for the worker and requires it 
 report conflicts between plan context and task spec instead of guessing or claiming success. Stops at the first failure
 (the dispatch has already reverted or salvaged). `--build-cmd` is required — set `CODING_BUILD_CMD`
 instead if you prefer. Commit scope defaults to the repo directory's basename
-(`CODING_COMMIT_SCOPE` overrides). Exit codes: `0` phase complete, `1` a task failed
-(`PHASE=stopped-at:<id>`), `2` usage/plan error, `6` agent unavailable
-(`PHASE=blocked-unavailable:<id>`), `9` review pin active.
+(`CODING_COMMIT_SCOPE` overrides). The default runs the entire invocation in one isolated
+worktree; `--worktree` remains accepted and `--in-place` selects the original checkout.
+Dispatch owns completion-marker instructions and in-place worker commits; the phase commits
+remaining changes only after a validated `kind=ok` result. A no-op advances without a commit.
+The phase replays dispatch stdout, validates its final typed result against the exit code,
+and exits with the printed kind's code; see the [dispatch exit table](#coding-dispatchsh).
+A missing, malformed or mismatched result stops as `kind=error reason=no-result`;
+a phase commit failure stops as `kind=error reason=commit-failed`.
+
+The phase validates all task ids before dispatching. In worktree mode it commits only the gated
+snapshot tree on the run’s branch, even when the gate leaves status empty. A gate must not write
+non-ignored paths: ignore its outputs or remove them in the gate. Differing staged paths cause
+`error commit-failed` and worker staging is reset. After its own commit the phase checks the tree
+again; a hook that changes it stops the phase, naming the commit and paths without undoing the commit.
+In place the worker commits; any remaining paths cause `error commit-failed` without a phase commit.
+
+Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,
+`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with
+`env -u CODING_DISPATCH_WORKTREE`). Unknown `--options` and contradictions are usage errors
+before any task runs. `--setup <cmd>`, `--base <ref>` and `--allow-stale-base` are passed only
+to the first dispatch of each invocation, including resumed worktrees. Resume by setting
+`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks
+that `--base` resolves in the parent to its recorded creation base, and skips `--setup` on reuse with a note.
+A mismatch reports that recorded SHA; omit `--base` when resuming if no comparison is needed.
+
+The final stdout line is the phase result, except review-pin refusals, which print `PHASE=refused: …`
+on stderr. Stopped and unavailable results put the worktree path last, so it may contain spaces:
+
+```text
+PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>
+PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>
+PHASE=ok worktree=<path> branch=<branch> tasks=[…] — land with: …
+PHASE=ok branch=<branch|none> worktree=none tasks=[…]
+```
+
+In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.
+In place, branch is the current branch and worktree is `none`. A removed worktree also prints
+`worktree=none`. Worktree success prints the path and a land command as shown below.
+On success or stop, the phase removes its own worktree and branch only if no task succeeded
+with changes, the worktree exists, is unlocked, has no snapshot or rescue record, has a readable creation
+base, the stopping kind is neither `rejected` nor `build-unverified`, has a successful empty status including untracked files, and has no commits beyond that
+base. Branch deletion follows successful worktree removal and another commit-count check.
+Caller-named worktrees are always kept; stopped edits and commits are kept.
+Dispatch is resolved beside the phase script. `CODING_BUILD_PHASE_DISPATCH` is a test-only
+executable override; setting it prints a stderr note naming the override.
 
 Given a plan with `### Task 1: …`, `### Task 2: …` headings, run a whole phase — one dispatch per
 task, each committed in the worktree on success, stopping at the first failure:
@@ -384,7 +755,7 @@ reports `skipped`.
 ## `gate-run.sh`
 
 ```
-gate-run.sh [--expect-root <path>] [--no-venv] -- <command...>
+gate-run.sh [--expect-root <path>] [--no-venv] [--verdict-file <path>] -- <command...>
 ```
 
 Runs a build gate with two guarantees the dispatcher depends on. It prepends
@@ -394,6 +765,14 @@ that fails because it ran the wrong interpreter is diagnosable instead of just a
 It also stamps `GATE_TREE_PRE`/`GATE_TREE_POST` (pwd, toplevel, HEAD) around the command, and with
 `--expect-root` exits `2` with `GATE_TREE_UNTRUSTWORTHY` if the gate ended up in a different repo
 than expected. Otherwise it passes the gate command's exit code through unchanged.
+
+With `--verdict-file <path>`, the epilogue truncates that file and writes one line:
+`GATE_VERDICT tree=trusted|untrusted code=<rc> pre_head=<sha> post_head=<sha>`.
+The code is the command's own status even if the runner exits 2 for a root
+mismatch. A changed top-level or an unexpected root makes the tree untrusted;
+HEAD stamps are `<none>` outside a repository. Epilogue inputs and functions
+are readonly before command evaluation. `exec` can bypass the epilogue, leaving
+no verdict. Without this option, output and exit behavior are unchanged.
 
 ## `run-long-gate.sh`
 
@@ -1080,7 +1459,11 @@ FAIL. So an `--install` that skipped an entrypoint (a foreign symlink it refused
 
 ## run-stock-gate.sh
 
-Runs the full test gate and audits kept logs against `bin/lib/stock-skip-manifest.txt`.
+```text
+bash bin/run-stock-gate.sh [--shard I/N]
+```
+
+Runs the full test gate or the selected shard and audits kept logs against `bin/lib/stock-skip-manifest.txt`.
 Requires Bash 3 and stock tools with neither GNU timer on PATH. From the repository root:
 
 ```bash
@@ -1091,7 +1474,15 @@ env -i HOME="$stock_home" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin \
 
 The gate prints the kept run directory and audits it even when tests fail. Exit 1
 means an environment, test, or audit failure. `test-audit-test-skips.sh` exercises
-the audit's kept-log fixtures and validates the manifest.
+the audit's kept-log fixtures and validates the manifest. Exit 2 reports invalid arguments.
+A pass requires both runner and audit exit 0 in either mode.
+
+`audit-test-skips.sh <rundir> <manifest>` audits executed suites from `ordered`
+when present, otherwise `suites`; an empty executed list fails. With `discovered`,
+manifest owners must name an executed or discovered suite for both `require` and `skip` rows.
+Required lines for discovered owners outside this shard are skipped; executed
+owners are checked normally. Older run directories without `ordered` and
+`discovered` retain the full-run audit rules.
 
 ## run-tests.sh
 
@@ -1099,6 +1490,7 @@ the audit's kept-log fixtures and validates the manifest.
 bash bin/run-tests.sh [-h|--help] [-j <jobs>] [--timeout <seconds>]
 bash bin/run-tests.sh [-h|--help] [-j <jobs>] [--timeout <seconds>] --only <suite>[,<suite>...]
 bash bin/run-tests.sh [-h|--help] [-j <jobs>] [--timeout <seconds>] --changed [<base>]
+bash bin/run-tests.sh [-h|--help] [-j <jobs>] [--timeout <seconds>] --shard I/N
 ```
 
 Run from the plugin directory, or use `bash agent-dispatch/bin/run-tests.sh` from the
@@ -1128,7 +1520,17 @@ Repeated `--only` values append to the selection. Repository-relative paths such
 are selection errors; duplicates are removed. `-h` / `--help` prints usage and exits 0.
 Usage errors print a `run-tests.sh: <reason>` and one-line usage to stderr before
 creating a run directory.
-`--only` and `--changed` are mutually exclusive.
+`--only`, `--changed`, and `--shard` are mutually exclusive.
+
+`--shard I/N` (also `--shard=I/N`) requires integers without signs or leading zeros,
+with `2 <= N <= 9` and `1 <= I <= N`. In the full discovered basename order,
+the suite at zero-based position k belongs to shard `(k mod N) + 1`.
+It prints `Shard I/N: <k> of <discovered> suites` and the notice
+`SHARD RUN: one of N shards; all N together make the gate`. A shard is not the gate.
+Only shard 1 runs entrypoint shellcheck; others print `shellcheck not run (shard I/N)`.
+Success exits 0 with `SHARD PASS I/N: all <k> suites passed; shellcheck <state>`.
+Failure exits 1 with `SHARD FAIL I/N: <f> of <k> suites failed`, appending
+`; shellcheck failed` when applicable. Shards never print `GATE PASS` or `GATE FAIL`.
 
 `--changed [<base>]` combines committed changes (`<base>...HEAD`), staged changes,
 unstaged changes, and untracked files. Without a base it uses the merge base of
@@ -1145,14 +1547,14 @@ full-gate semantics. An explicit invalid base exits 2 with
 Iterate with `--changed`/`--only`; run the full gate before each review round and
 before handing back; a partial run exits 4 and is never the gate. A
 `coding-dispatch.sh` build command invoking a signature-bearing runner with a
-whole `--only` or `--changed` token in the same simple command is refused with
+whole `--only`, `--changed`, or `--shard` token in the same simple command is refused with
 exit 2 before agent launch; use the full runner. Other runners get an advisory. Give
 `mutation-verify.sh --test-cmd` a suite directly, never `run-tests.sh --only`.
 Use **one tree, one runner**: do not overlap runners in the same checkout.
 
 | Exit | Meaning |
 |---|---|
-| `0` | Full run: all suites passed; shellcheck passed or is not installed |
+| `0` | Full run or shard: all selected suites passed; shellcheck passed, is not installed, or is omitted for shards 2..N |
 | `1` | Zero suites; any suite FAIL, TIMEOUT, KILLED, or missing/invalid result; or shellcheck failed |
 | `2` | Usage or selection error |
 | `4` | PARTIAL-PASS: every selected suite passed |
@@ -1163,7 +1565,10 @@ tree with `mktemp -d "${TMPDIR:-/tmp}/run-tests.XXXXXX"`. It holds per-suite log
 exit codes (`<key>.rc`), and durations (`<key>.secs`); `<key>` is the plugin-relative
 path with `/` replaced by `__`. Exit codes and durations are written atomically
 through temporary files and `mv`. The directory is retained on failure and
-interruption; passing full and partial runs remove it unless `RUN_TESTS_KEEP_LOGS=1`.
+interruption; passing full, partial, and shard runs remove it unless `RUN_TESTS_KEEP_LOGS=1`.
+In every mode, `discovered` holds the full NUL-separated discovered suite list;
+`ordered` holds exactly the executed selection in basename order. `suites` remains
+the full discovery input used by changed-file selection.
 
 Suite starts stream immediately; the summary prints one result per suite sorted by
 name, using the bare suite basename and integer elapsed seconds:
@@ -1193,14 +1598,14 @@ FAIL <suite> (no result)
 Summary: <p> passed, <f> failed, <n> total
 ```
 
-After execution, full and partial runs print in this order:
+After execution, full, partial, and shard runs print in this order:
 
 1. Per-suite summary lines, sorted by name.
 2. `Summary: <p> passed, <f> failed, <n> total`.
 3. `Slowest suites:` and up to five timing lines.
 4. Failed-suite log tails (last 20 lines); `CI=true` prints full logs. Missing logs and their `Log tail:` headers are omitted.
 5. `SKIP <suite>: <text>` for every log line starting with `SKIP`, sorted by suite; `<text>` is the full log line.
-6. Shellcheck output, for full runs only.
+6. Shellcheck output, for full runs and shard 1 only.
 7. `Total wall: <s>s`.
 8. The final line:
 
@@ -1261,7 +1666,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `RUN_TESTS_JOBS` | `run-tests.sh` | min(cores, 12), detected via `nproc`, then `getconf _NPROCESSORS_ONLN`, then `sysctl -n hw.ncpu`, then 2; positive decimal integer; overridden by `-j` |
 | `RUN_TESTS_TIMEOUT` | `run-tests.sh` | `420` seconds per suite; positive decimal integer; overridden by `--timeout`; kill grace 15 seconds |
 | `RUN_TESTS__TEST_KILL_GRACE` | `run-tests.sh` | test-only TERM-to-KILL grace override; positive integer seconds (default `15`) |
-| `RUN_TESTS_KEEP_LOGS` | `run-tests.sh` | `1` retains logs after a passing full or partial run; failure and interruption always retain them |
+| `RUN_TESTS_KEEP_LOGS` | `run-tests.sh` | `1` retains logs after a passing full, partial, or shard run; failure and interruption always retain them |
 | `DISPATCH_SNAPSHOT_TIMEOUT_SECS` | review setup and snapshots, `review-pin.sh`, `repo-state-check` | 1–86400 decimal seconds; default 120 for dispatcher/pins, 60 for `repo-state-check`; invalid values warn and use the default |
 | `DISPATCH_CLONE_TIMEOUT_SECS` | review clone setup | 1–86400 decimal seconds; default 600; invalid values warn and use the default; timeout refuses launch without fallback |
 | `CODING_DISPATCH_TIMEOUT` | `coding-dispatch.sh` | `15m` (codex) / `25m` (agy) — the external bound on the agent |
@@ -1271,6 +1676,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent's environment, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |
 | `PEER_REVIEW_LOG_ARCHIVE` | `review-log-status --archive` | existing directory outside the log repository for ignored-log snapshots; unset leaves the log local-only |
 | `CODING_DISPATCH_PREAMBLE` | `coding-dispatch.sh` | path to the file holding the dispatch-preamble block (default: the plugin's `docs/dispatch-preamble.md`). A missing or empty block is a hard refusal (exit 2) before any side effect — a brief without the ground rules is the failure this exists to prevent. |
+| `CODING_BUILD_PHASE_DISPATCH` | `coding-build-phase.sh` | test-only dispatch executable override; stderr names it |
 | `CODING_BUILD_CMD` | `coding-build-phase.sh` | default for `--build-cmd` |
 | `CODING_BUILD_PLAN_CONTEXT_MAX` | `coding-build-phase.sh` | `12000` — character cap on the plan-preamble `PLAN CONTEXT` block sent with every task; positive decimal integer (leading zeros accepted; zero rejected with exit 2). A longer preamble is cut with a worker note naming the absolute plan path and one stdout warning per phase |
 | `CODING_COMMIT_SCOPE` | `coding-build-phase.sh` | conventional-commit scope (default: repo dir basename) |
@@ -1411,3 +1817,7 @@ a standalone model-list command. If that interface is unavailable, the probe
 reports `INFO codex-models` rather than claiming a roster match. An available
 roster lacking the configured default reports `FAIL`; a missing agy `models`
 command also reports `FAIL`.
+
+Conformance tests accept `DISPATCH_CONFORMANCE_BUDGET_SCALE` (integer 1–99, default 1).
+Each scenario budget is `min(listed * scale, max(2 * listed, 60))` seconds.
+Each timed-out attempt reports its scenario ID, effective budget, listed budget, and scale to stderr.

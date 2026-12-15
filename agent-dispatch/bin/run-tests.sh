@@ -135,10 +135,11 @@ if [ "${1:-}" = --_run-one ]; then
   exit 0
 fi
 
-usage() { printf 'usage: run-tests.sh [-h|--help] [-j N] [--timeout S] [--only SUITES | --changed [BASE]]\n'; }
+usage() { printf 'usage: run-tests.sh [-h|--help] [-j N] [--timeout S] [--only SUITES | --changed [BASE] | --shard I/N]\n'; }
 usage_error() { printf 'run-tests.sh: %s\n' "$1" >&2; usage >&2; exit 2; }
 jobs_label=RUN_TESTS_JOBS; timeout_label=RUN_TESTS_TIMEOUT
 jobs=${RUN_TESTS_JOBS:-}; timeout=${RUN_TESTS_TIMEOUT:-420}
+shard=; shard_i=0; shard_n=0
 partial=0; only=; changed=0; changed_base=; only_set=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -146,6 +147,11 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || usage_error "$1 requires a value"
       if [ "$1" = -j ]; then jobs=$2; jobs_label=-j; else timeout=$2; timeout_label=--timeout; fi
       shift 2 ;;
+    --shard)
+      [ "$#" -ge 2 ] || usage_error "$1 requires a value"
+      [ -n "$2" ] || usage_error "--shard requires a value"
+      shard=$2; shift 2 ;;
+    --shard=*) shard=${1#--shard=}; [ -n "$shard" ] || usage_error "--shard requires a value"; shift ;;
     --only)
       [ "$#" -ge 2 ] || usage_error "$1 requires a value"
       partial=1; only_set=1; only=${only:+$only,}$2
@@ -161,6 +167,12 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 [ "$changed" -eq 0 ] || [ "$only_set" -eq 0 ] || usage_error "--only and --changed are exclusive"
+if [ -n "$shard" ]; then
+  [[ "$shard" =~ ^[1-9]/[2-9]$ ]] || usage_error "--shard: expected I/N with 1 <= I <= N and 2 <= N <= 9: $shard"
+  shard_i=${shard%/*}; shard_n=${shard#*/}
+  [ "$shard_i" -le "$shard_n" ] || usage_error "--shard: I exceeds N: $shard"
+  [ "$partial" -eq 0 ] || usage_error "--shard is exclusive with --only and --changed"
+fi
 if [ -z "$jobs" ]; then
   jobs=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)
   [ "$jobs" -le 12 ] || jobs=12
@@ -305,6 +317,7 @@ if ! command -v timeout >/dev/null 2>&1 && ! command -v gtimeout >/dev/null 2>&1
 fi
 list="$rundir/suites"
 while IFS= read -r suite; do printf '%s\0' "$suite"; done <<< "$suite_list" > "$list"
+cp "$list" "$rundir/discovered"
 full_changed() {
   printf 'FULL GATE: %s\n' "$1"
   partial=0
@@ -381,6 +394,19 @@ elif [ "$partial" -eq 1 ]; then
   printf '%s\n' "$selected" | sort -u | while IFS= read -r suite; do printf '%s\0' "$suite"; done > "$rundir/selection"
   list="$rundir/selection"
 fi
+if [ -n "$shard" ]; then
+  position=0; selected_total=0
+  while IFS= read -r -d '' suite; do
+    if [ "$((position % shard_n + 1))" -eq "$shard_i" ]; then
+      printf '%s\0' "$suite"
+      selected_total=$((selected_total + 1))
+    fi
+    position=$((position + 1))
+  done < "$rundir/discovered" > "$rundir/selection"
+  list="$rundir/selection"
+  printf 'Shard %s: %s of %s suites\n' "$shard" "$selected_total" "$discovered_total"
+  printf 'SHARD RUN: one of %s shards; all %s together make the gate\n' "$shard_n" "$shard_n"
+fi
 # All modes use basename order, including selections crossing bin/ and test/.
 while IFS= read -r -d '' suite; do
   printf '%s\t%s\n' "${suite##*/}" "$suite"
@@ -394,6 +420,7 @@ trap 'on_signal HUP' HUP
 run_suites "$list"
 status=0
 mode=full; [ "$partial" -eq 0 ] || mode=partial
+[ -z "$shard" ] || mode=shard
 summarize "$rundir" "$list" "$mode" || status=1
 printf 'Slowest suites:\n'
 while IFS= read -r -d '' suite; do
@@ -430,7 +457,10 @@ for candidate in "$SCRIPT_DIR"/*; do
   shellcheck_targets+=("$candidate")
 done
 
-if [ "$partial" -eq 0 ] && command -v shellcheck >/dev/null 2>&1; then
+if [ "$shard_i" -gt 1 ]; then
+  shellcheck_state="not run (shard $shard)"
+  printf 'shellcheck %s\n' "$shellcheck_state"
+elif [ "$partial" -eq 0 ] && command -v shellcheck >/dev/null 2>&1; then
   if [ "${#shellcheck_targets[@]}" -gt 0 ]; then
     echo "RUN  shellcheck --severity=warning"
     if shellcheck --severity=warning "${shellcheck_targets[@]}"; then
@@ -450,7 +480,14 @@ fi
 
 printf 'Total wall: %ss\n' "$(( $(date +%s) - started ))"
 if [ "$status" -eq 0 ] && [ "${RUN_TESTS_KEEP_LOGS:-}" != 1 ]; then rm -rf "$rundir"; fi
-if [ "$partial" -eq 1 ]; then
+if [ -n "$shard" ]; then
+  if [ "$status" -eq 0 ]; then
+    printf 'SHARD PASS %s: all %s suites passed; shellcheck %s\n' "$shard" "$total" "$shellcheck_state"
+  else
+    suffix=; [ "$shellcheck_state" != failed ] || suffix='; shellcheck failed'
+    printf 'SHARD FAIL %s: %s of %s suites failed%s\n' "$shard" "$failed" "$total" "$suffix"
+  fi
+elif [ "$partial" -eq 1 ]; then
   printf 'PARTIAL RUN: %s of %s suites — NOT the gate\n' "$total" "$discovered_total"
   [ "$status" -ne 0 ] || status=4
 elif [ "$status" -eq 0 ]; then

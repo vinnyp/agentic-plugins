@@ -1,1 +1,3 @@
+DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=124 elapsed=<ELAPSED> limit=1s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
 DISPATCH=fail: TIMEOUT — agent exceeded the 1s cap (CODING_DISPATCH_TIMEOUT), rc=124, no changes produced — nothing to revert
+DISPATCH_RESULT kind=hung reason=timeout

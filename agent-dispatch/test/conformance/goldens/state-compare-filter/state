@@ -11,6 +11,5 @@ status
  M tracked.txt
 ?? .gitattributes
 result 0
-patch <SCN_TMP>/repo/.git/coding-dispatch-last-fail.patch 0 0 -
 fail-patches
 worktree-directories

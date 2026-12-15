@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Run and audit the complete gate with stock macOS tools.
+# Run and audit the gate or one shard with stock macOS tools.
 set -uo pipefail
+usage() { echo 'usage: run-stock-gate.sh [--shard I/N]' >&2; exit 2; }
+if [ "$#" != 0 ]; then
+  [ "$#" = 2 ] && [ "$1" = --shard ] || usage
+  case "$2" in [1-9]/[2-9]) ;; *) usage ;; esac
+  [ "${2%/*}" -le "${2#*/}" ] || usage
+fi
 BIN=$(CDPATH='' cd "$(dirname "$0")" && pwd)
 bad=0
 for timer in timeout gtimeout; do
@@ -14,7 +20,7 @@ done
 output=$(mktemp "${TMPDIR:-/tmp}/stock-gate.XXXXXX") || exit 1
 [ -n "$output" ] || exit 1
 trap 'rm -f "$output"' EXIT
-RUN_TESTS_KEEP_LOGS=1 bash "$BIN/run-tests.sh" 2>&1 | tee "$output"
+RUN_TESTS_KEEP_LOGS=1 bash "$BIN/run-tests.sh" "$@" 2>&1 | tee "$output"
 rc=${PIPESTATUS[0]}
 rundir=$(sed -n 's/^Run dir: //p' "$output" | tail -n 1)
 [ -n "$rundir" ] && [ -d "$rundir" ] || exit 1

@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-set -eu
+set -Eeu
+# Unexpected command failures must leave a diagnostic even when output is redirected.
+trap 'rc=$?; printf "FAIL: conformance harness line %s (rc=%s)\n" "$LINENO" "$rc" >&2' ERR
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # Migrated suites and scenarios must not regain implementation sourcing.
 python3 - "$here" <<'SOURCE_GUARD'
@@ -44,13 +46,88 @@ for path in sorted(paths):
             assert allowed.get(name), f'{name}: sourcing without allowlist reason'
 SOURCE_GUARD
 work=$(mktemp -d "${TMPDIR:-/tmp}/conformance-test.XXXXXX")
-[ -n "$work" ] || exit 1
+[ -n "$work" ] || { echo 'FAIL: empty scratch path' >&2; exit 1; }
 export DISPATCH_CONFORMANCE_ROOT="$work/root"
 # Budgets below are exact; the Stock macOS job exports a scale for the real suites.
+outer_scale_set=${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}
+outer_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE-}
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE
 trap 'rm -rf "$work"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$here/conformance/run.sh" ] || fail 'run.sh missing'
+# Eight representative captures keep this suite inside its 420s cap while covering
+# in-place, worktree, phase, and failing dispatches. Compare every golden byte.
+mkdir -p "$work/real/test"
+cp -R "$here/conformance" "$work/real/test/conformance"
+ln -s "$(CDPATH='' cd -P -- "$here/../bin" && pwd)" "$work/real/bin"
+real="$work/real/test/conformance"
+assert_goldens_identical() {
+  # One recursive diff compares file sets and bytes without a process per file.
+  diff -r "$here/conformance/goldens" "$real/goldens" > /dev/null || fail 'golden files changed'
+}
+for args in '' '--only' '--only unknown' '--only edit-ok,unknown' '--only ,edit-ok' '--only edit-ok,'; do
+  if bash "$real/rerecord.sh" $args > "$work/rerecord-out" 2> "$work/rerecord-error"; then
+    fail "rerecord invalid request: $args"
+  fi
+  case "$args" in *unknown*) grep -Fq "invalid scenario id: 'unknown'" "$work/rerecord-error" || fail 'unknown id named' ;; esac
+  grep -q usage "$work/rerecord-error" || fail 'rerecord usage diagnostic'
+  assert_goldens_identical
+done
+(
+  umask 077
+  if [ "$outer_scale_set" = x ]; then
+    export DISPATCH_CONFORMANCE_BUDGET_SCALE=$outer_scale
+  fi
+  bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail
+) || fail 'real edit scenario re-record failed'
+assert_goldens_identical
+python3 - "$real/goldens" <<'MODES'
+from pathlib import Path
+import sys
+assert not list(Path(sys.argv[1]).rglob('retry.log')), 'retry log under goldens'
+for ident in ['edit-ok', 'edit-ok-worktree', 'edit-noop', 'edit-empty-worktree',
+              'edit-build-fail', 'edit-phase-ok', 'edit-phase-worktree', 'edit-phase-task2-fail']:
+    for path in (Path(sys.argv[1]) / ident).rglob('*'):
+        if path.is_file():
+            assert path.stat().st_mode & 0o777 == 0o644, path
+            assert path.name != 'retry.log', path
+MODES
+# Inject a retry log into the staged capture to prove it is excluded.
+mv "$real/run.sh" "$real/run-original.sh"
+cat > "$real/run.sh" <<'RETRY_CAPTURE'
+#!/usr/bin/env bash
+set -eu
+bash "$(dirname "$0")/run-original.sh" "$@"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --out ]; then printf retry > "$2/edit-ok/retry.log"; break; fi
+  shift
+done
+RETRY_CAPTURE
+(umask 077; bash "$real/rerecord.sh" --only edit-ok)
+[ ! -e "$real/goldens/edit-ok/retry.log" ] || fail 'staged retry log copied'
+mv "$real/run-original.sh" "$real/run.sh"
+assert_goldens_identical
+# A stale file must disappear, while the prefix sibling must remain untouched.
+printf 'stale\n' > "$real/goldens/edit-ok/stale"
+printf 'sibling sentinel\n' > "$real/goldens/edit-ok-worktree/prefix-sentinel"
+bash "$real/rerecord.sh" --only edit-ok > "$work/rerecord-out"
+[ "$(cat "$work/rerecord-out")" = 'rerecorded edit-ok' ] || fail 'exact rerecord progress'
+[ ! -e "$real/goldens/edit-ok/stale" ] || fail 'stale golden removed'
+[ "$(cat "$real/goldens/edit-ok-worktree/prefix-sentinel")" = 'sibling sentinel' ] || fail 'prefix sibling preserved'
+rm "$real/goldens/edit-ok-worktree/prefix-sentinel"
+assert_goldens_identical
+# A later run failure must leave even an earlier id's stale file intact.
+mv "$real/run.sh" "$real/run-original.sh"
+cat > "$real/run.sh" <<'RERECORD_FAILURE'
+#!/usr/bin/env bash
+case "$*" in *'--only edit-ok-worktree') exit 1 ;; esac
+exec bash "$(dirname "$0")/run-original.sh" "$@"
+RERECORD_FAILURE
+printf 'staged sentinel\n' > "$real/goldens/edit-ok/stale"
+if bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree; then fail 'later capture failure refused'; fi
+[ "$(cat "$real/goldens/edit-ok/stale")" = 'staged sentinel' ] || fail 'failed capture wrote earlier id'
+rm "$real/goldens/edit-ok/stale"
+assert_goldens_identical
 mkdir -p "$work/test" "$work/bin/lib"
 cp -R "$here/conformance" "$work/test/conformance"
 cp "$here/../bin/lib/timeout-bin.sh" "$here/../bin/lib/portable-timeout" "$work/bin/lib/"
@@ -72,6 +149,9 @@ normalised_is 'config line 11 normalised' 'fatal: bad config line 11 in file .gi
 normalised_is 'config line 9 normalised' 'fatal: bad config line 9 in file .git/config' 'fatal: bad config line <N> in file .git/config'
 normalised_is 'config value preserved' 'fatal: bad config value in file .git/config' 'fatal: bad config value in file .git/config'
 normalised_is 'epoch pinned_at normalised' 'pinned_at=1793495751' 'pinned_at=<TS>'
+normalised_is 'default archive filename' 'cd-20261031230803-77539-20261031230804-77539.patch' 'cd-<TS>-<PID>-<TS>-<PID>.patch'
+normalised_is 'phase archive filename' 'phase-my-repo-20261031230803-77539-20261031230804-77539.patch' 'phase-my-repo-<TS>-<PID>-<TS>-<PID>.patch'
+normalised_is 'named archive filename' 'fixed-20261031230804-77539.patch' 'fixed-<TS>-<PID>.patch'
 normalised_is 'phase slug normalised' 'branch=phase-my-repo-20261031230803-77539' 'branch=phase-my-repo-<TS>-<PID>'
 normalised_is 'cd slug normalised' 'branch=cd-20261031230803-77539' 'branch=cd-<TS>-<PID>'
 normalised_is 'review temp path normalised' 'REVIEW_OUTFILE=/tmp/dispatch-review.aB1234.md (rc=124) [retry]' 'REVIEW_OUTFILE=<REVIEW_TMP> (rc=124) [retry]'
@@ -105,9 +185,22 @@ printf 'path=%s/file sha=0123456789abcdef0123456789abcdef01234567 base_sha=abcde
 codex --sample "$IMPL_BIN"
 SCENARIO
 printf 'id\ttag\tissue\tbudget_s\tretry\nsample\tpreserve\t\t2\t0\n' > "$h/goldens.tsv"
-bash "$h/run.sh" --impl "$work/impl" --out "$work/a"
-bash "$h/run.sh" --impl "$work/impl" --out "$work/b"
+bash "$h/run.sh" --impl "$work/impl" --out "$work/a" || fail 'first fixture capture'
+bash "$h/run.sh" --impl "$work/impl" --out "$work/b" || fail 'second fixture capture'
 bash "$h/compare.sh" "$work/a" "$work/b" || fail 'two runs with tool paths compare clean'
+# Timer status equivalence is restricted to interrupted scenarios.
+mkdir -p "$work/signal-a" "$work/signal-b"
+for side in a b; do
+  cp -R "$work/$side/sample" "$work/signal-$side/sample"
+  printf '143\n' > "$work/signal-$side/sample/rc"
+done
+printf 'DISPATCH_EVIDENCE mode=in-place rc=124 elapsed=1s\n' > "$work/signal-a/sample/stdout"
+printf 'DISPATCH_EVIDENCE mode=in-place rc=143 elapsed=1s\n' > "$work/signal-b/sample/stdout"
+bash "$h/compare.sh" "$work/signal-a" "$work/signal-b" || fail 'interrupted timer statuses compare equal'
+for side in a b; do printf '0\n' > "$work/signal-$side/sample/rc"; done
+if bash "$h/compare.sh" "$work/signal-a" "$work/signal-b" > "$work/diff"; then
+  fail 'non-interrupted timer statuses remain distinct'
+fi
 # A single comparison must report differences across scenarios and files.
 mkdir -p "$work/multi-a" "$work/multi-b"
 for id in first second; do
@@ -202,23 +295,25 @@ done
 if PATH="$work/path" bash "$h/run.sh" --impl "$work/impl" --out "$work/budget" 2> "$work/log"; then fail 'budget enforced'; fi
 [ "$(cat "$work/budget/sample/rc")" = 124 ] || fail 'timeout rc'
 case "$(cat "$work/log")" in *'retry sample'*) ;; *) fail 'retry logged' ;; esac
+[ "$(grep -Fc 'harness timeout: sample exceeded 1s (listed 1s, scale 1)' "$work/log")" = 2 ] || fail 'both timeout attempts diagnosed'
 
 printf 'sample\tpreserve\t\t1\t0\n' > "$h/goldens.tsv"
 if bash "$h/run.sh" --impl "$work/impl" --out "$work/no-retry"; then fail 'retry=0 budget enforced'; fi
 [ ! -e "$work/no-retry/sample/retry.log" ] || fail 'retry=0 leaves no retry log'
 [ -f "$work/no-retry/sample/harness-timeout" ] || fail 'retry=0 leaves timeout marker'
 
-# A CI-wide scale multiplies the listed budget: a 3s scenario overruns a 2s budget at scale 1,
-# fits inside it at scale 3 (6s), and a 20s hang still hits the scaled budget.
-printf 'sample\tpreserve\t\t2\t0\n' > "$h/goldens.tsv"
-printf 'sleep 3\n' > "$h/scenarios/sample/scenario.sh"
+# A CI-wide scale multiplies the listed budget: a 6s scenario overruns a 4s budget at scale 1,
+# fits inside it at scale 3 (12s), and a 40s hang still hits the scaled budget.
+printf 'sample\tpreserve\t\t4\t0\n' > "$h/goldens.tsv"
+printf 'sleep 6\n' > "$h/scenarios/sample/scenario.sh"
 if DISPATCH_CONFORMANCE_BUDGET_SCALE=1 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-1"; then fail 'scale 1 keeps the listed budget'; fi
 [ -f "$work/scale-1/sample/harness-timeout" ] || fail 'scale 1 leaves timeout marker'
 DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-3" || fail 'scale 3 widens the budget'
 [ ! -e "$work/scale-3/sample/harness-timeout" ] || fail 'scale 3 leaves no timeout marker'
-printf 'sleep 20\n' > "$h/scenarios/sample/scenario.sh"
-if DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-hang"; then fail 'scale 3 still catches a hang'; fi
+printf 'sleep 40\n' > "$h/scenarios/sample/scenario.sh"
+if DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-hang" 2> "$work/scale-log"; then fail 'scale 3 still catches a hang'; fi
 [ -f "$work/scale-hang/sample/harness-timeout" ] || fail 'scaled hang leaves timeout marker'
+grep -Fxq 'harness timeout: sample exceeded 12s (listed 4s, scale 3)' "$work/scale-log" || fail 'scaled timeout diagnostic'
 for bad in 0 01 -1 2.5 abc 100; do
   if DISPATCH_CONFORMANCE_BUDGET_SCALE=$bad bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-bad" > "$work/refusal" 2>&1; then fail "scale '$bad' refused"; fi
   grep -Fq 'DISPATCH_CONFORMANCE_BUDGET_SCALE must be' "$work/refusal" || fail "scale '$bad' diagnostic"
@@ -405,32 +500,51 @@ printf ': > %q\nsleep 10\n' "$work/term-ready" > "$h/scenarios/sample/scenario.s
 bash "$h/run.sh" --impl "$work/impl" --out "$work/term" > "$work/term-stdout" 2> "$work/term-stderr" &
 runner=$!
 i=0
-while [ ! -f "$work/term-ready" ] && [ "$i" -lt 100 ]; do
+while [ ! -f "$work/term-ready" ] && [ "$i" -lt 300 ]; do
   sleep 0.1
   i=$((i + 1))
 done
 if [ ! -f "$work/term-ready" ]; then
   kill -KILL "$runner" 2>/dev/null || :
   wait "$runner" 2>/dev/null || :
-  fail 'TERM scenario ready within 10 seconds'
+  fail 'TERM scenario ready within 30 seconds'
 fi
 kill -TERM "$runner"
 # Bash may defer its TERM trap until the scenario timer returns.
 i=0
-while kill -0 "$runner" 2>/dev/null && [ "$i" -lt 150 ]; do
+while kill -0 "$runner" 2>/dev/null && [ "$i" -lt 450 ]; do
   sleep 0.1
   i=$((i + 1))
 done
 if kill -0 "$runner" 2>/dev/null; then
   kill -KILL "$runner" 2>/dev/null || :
   wait "$runner" 2>/dev/null || :
-  fail 'TERM runner exits within 15 seconds'
+  fail 'TERM runner exits within 45 seconds'
 fi
 rc=0
 wait "$runner" || rc=$?
 [ "$rc" = 143 ] || fail "TERM runner exit: got $rc"
 grep -Fq 'conformance runner terminated' "$work/term-stderr" || fail 'TERM runner diagnostic'
 [ -z "$(find "$work/root" -name 'run.*' -type d -print)" ] || fail 'TERM cleans run directory'
+# An immediate fixture timer exposes the budget passed to it without waiting for long caps.
+cat > "$work/bin/lib/budget-timer" <<'TIMER'
+#!/usr/bin/env bash
+printf '%s\n' "$3" >&2
+exit 124
+TIMER
+chmod +x "$work/bin/lib/budget-timer"
+cat > "$work/bin/lib/timeout-bin.sh" <<'HELPER'
+dispatch_timeout_bin() { printf '%s/budget-timer\n' "$(dirname "${BASH_SOURCE[0]}")"; }
+HELPER
+for spec in 6:3:18 45:3:90 60:3:120 120:3:240 45:1:45 1:99:60 1:3:3; do
+  listed=${spec%%:*}; rest=${spec#*:}; scale=${rest%%:*}; expected=${rest#*:}
+  printf 'sample\tpreserve\t\t%s\t0\n' "$listed" > "$h/goldens.tsv"
+  if DISPATCH_CONFORMANCE_BUDGET_SCALE=$scale bash "$h/run.sh" --impl "$work/impl" --out "$work/cap-$spec" 2> "$work/cap-log"; then
+    fail "fixture timeout enforced: $spec"
+  fi
+  [ "$(cat "$work/cap-$spec/sample/stderr")" = "$expected" ] || fail "timer receives budget: $spec"
+  grep -Fxq "harness timeout: sample exceeded ${expected}s (listed ${listed}s, scale $scale)" "$work/cap-log" || fail "cap diagnostic: $spec"
+done
 # Simulate helper failure without invoking a mutation tool or any implementation.
 cat > "$work/bin/lib/failed-timer" <<'TIMER'
 #!/usr/bin/env bash

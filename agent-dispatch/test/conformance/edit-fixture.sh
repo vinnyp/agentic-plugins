@@ -43,6 +43,22 @@ case "$EDIT_MODE" in
     ;;
   task2) if [ -f "$SCN_TMP/task1" ]; then exit 124; else : > "$SCN_TMP/task1"; fi ;;
 esac
+# In-place workers commit deliverables before earning their marker.
+common=$(git -C "$wd" rev-parse --git-common-dir)
+case "$common" in /*) ;; *) common="$wd/$common" ;; esac
+common=$(cd "$common" && pwd -P)
+if [ "$(git -C "$wd" rev-parse --absolute-git-dir)" = "$common" ]; then
+  case "$EDIT_MODE" in
+    edit|marker|build-fail|keep-fail|task2)
+      git -C "$wd" add tracked.txt
+      git -C "$wd" -c user.name=Conformance -c user.email=conformance@example.invalid commit -qm worker ;;
+  esac
+fi
+case "$EDIT_MODE" in
+  empty|unavailable|exit124|timeout|signal|signal-changes|nomarker) ;;
+  *) printf '{"status":"complete"}' > "$wd/_coding-result.json" ;;
+esac
+case "$EDIT_MODE" in exit1) exit 1 ;; hung-edits) sleep 3 ;; esac
 exec bash "$EDIT_REPLAY" "${args[@]}"
 STUB
 chmod +x "$SCN_TMP/bin/codex"
@@ -73,6 +89,8 @@ flags=()
 gate=true
 case "$id" in
   *worktree*|edit-signal) flags+=(--worktree) ;;
+  edit-phase-*) ;;
+  *) flags+=(--in-place) ;;
 esac
 case "$id" in
   edit-build-fail*) gate=false ;;
@@ -82,6 +100,7 @@ case "$id" in
   edit-noop-present) flags+=(--require-file tracked.txt) ;;
   edit-noop-missing) flags+=(--require-file missing.txt) ;;
   edit-noop-build) gate=false ;;
+  edit-hung-edits) export CODING_DISPATCH_TIMEOUT=1s ;;
 esac
 
 : "$gate"

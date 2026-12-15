@@ -96,3 +96,32 @@ cmux end-to-end — paste a multi-line prompt as one block, submit, read `CMUX-D
 **confirm-landed loop** fixed a vanished-paste-into-a-not-yet-ready-input bug that the first drive surfaced
 (the boot-settle reported ready while claude's input was still warming up). The in-instance-trust gotcha is
 also a scar: a session orphaned from a quit cmux instance could not drive the new one until resumed inside it.
+
+## Reading a coding dispatch result
+
+Worktree mode is the default. Use `--in-place` only when the worker should commit
+on the caller's current branch; these commits run hooks on unchecked work.
+Dispatch appends an overriding completion block: commit in place (using
+`--commit-subject` when supplied), leave edits uncommitted in a worktree, and write
+`_coding-result.json` last, only when finished. Missing markers and nonzero worker
+exits are unfinished; a timed-out worker is hung. A changed run without a gate is
+`build-unverified no-gate`.
+
+Capture stdout separately from stderr; merging lets worker output forge a verdict.
+Read the LAST stdout line, `DISPATCH_RESULT kind=<kind> reason=<reason>`, and match
+the kind to its exit code in the [command reference](../../docs/commands.md#reading-a-result).
+Unknown kinds, missing lines and mismatched exits are non-ok. New reasons may
+appear in minor releases and are read as their kind. `DISPATCH=fail:` keeps its
+existing stream: ordinary failures use stdout; scope and required-file rejections, interruption, and final snapshot restore
+failures use stderr. It names a patch path whenever a patch was saved; worker-commit details
+may follow that path. Count strikes using the [action table](../../docs/commands.md#the-3-strike-rule).
+
+```bash
+rc=0
+coding-dispatch.sh codex "$repo" "$brief" "$gate" >"$out" 2>"$err" || rc=$?
+verdict=$(tail -n 1 "$out")
+case "$rc:$verdict" in
+  '0:DISPATCH_RESULT kind=ok reason='*) : ;; # review before landing
+  *) printf '%s\n' "Non-ok dispatch: $rc $verdict" >&2 ;;
+esac
+```

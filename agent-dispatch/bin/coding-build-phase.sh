@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # coding-build-phase.sh — drive a coding agent (codex/agy) through a set of plan tasks.
 #
-# Usage: coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd "<gate cmd>"
+# Usage: coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate cmd>"
 #   e.g. coding-build-phase.sh codex .../plan.md ~/Projects/myrepo 2 3 4 5 6 --build-cmd "pytest -q"
 #
 # For each task id: extract that task's block VERBATIM from the plan, wrap it with the
@@ -10,8 +10,12 @@
 # success commit. Stops on the first failure (dispatch already reverted/salvaged the tree).
 # Honors phase-boundary checkpoints: the caller passes one phase's task ids per run.
 #
+#   Worktree mode is the default; --in-place selects the original checkout.
+#   Typed dispatch results determine the phase exit code (see dispatch exit table).
+#   --setup, --base and --allow-stale-base apply on the first dispatch, including reuse.
+#   CODING_BUILD_PHASE_DISPATCH overrides the sibling dispatch for tests only.
 #   --worktree: run the whole phase in ONE isolated worktree outside the checkout
-#     (<repo>/../.worktrees/<slug>), so a hard-revert can't touch a concurrent session's
+#     (<repo>/../.worktrees/<repo-name>_<8-hex>/<slug>), so a hard-revert can't touch a concurrent session's
 #     uncommitted work. Each task's commit lands IN the worktree (the branch accumulates);
 #     parent main is untouched until the orchestrator lands the printed branch.
 set -uo pipefail
@@ -54,51 +58,74 @@ refuse_if_review_pinned() {
   exit 9
 }
 
-agent="${1:?usage: <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] --build-cmd \"<gate cmd>\"}"
-# Trap: --worktree (or any flag) placed before the positionals causes $agent to get the flag
-# value and $plan to get "codex", producing a misleading "plan not found: codex" error.
-# Flags (--worktree, --build-cmd, --no-recall, --recall-project) MUST appear AFTER the
-# positionals: coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> --worktree --build-cmd "..."
-case "$agent" in --*) echo "coding-build-phase: ERROR — flag '$agent' must come AFTER the positionals: <codex|agy> <plan.md> <repo-dir> <task-id...> [--worktree] [--build-cmd ...]"; exit 2 ;; esac
-plan="${2:?plan.md}"; repo="${3:?repo-dir}"; shift 3
-[ -f "$plan" ] || { echo "PHASE=error: plan not found: $plan"; exit 2; }
+usage_error() { echo "PHASE=error: $*"; exit 2; }
+[ $# -ge 3 ] || usage_error 'usage: <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"'
+agent="$1"; plan="$2"; repo="$3"; shift 3
+case "$agent" in --*) usage_error "flag '$agent' must come AFTER the positionals" ;; codex|agy) ;; *) usage_error "unknown agent: $agent" ;; esac
+[ -f "$plan" ] || usage_error "plan not found: $plan"
 plan="$(cd "$(dirname "$plan")" && pwd -P)/$(basename "$plan")"
-git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "PHASE=error: not a git repo: $repo"; exit 2; }
-refuse_if_review_pinned "$repo"
+git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1 || usage_error "not a git repo: $repo"
 # Commit scope: derive from the repo dir basename (override with CODING_COMMIT_SCOPE).
 SCOPE="${CODING_COMMIT_SCOPE:-$(basename "$repo")}"
 
 BUILD_CMD="${CODING_BUILD_CMD:-}"
-WORKTREE=0
-NO_RECALL=0
+WORKTREE=1
+WORKTREE_EXPLICIT=0
+IN_PLACE=0
+SETUP_SET=0
+BASE_SET=0
+ALLOW_STALE_BASE=0
+SETUP=""
+BASE_REF=""
 task_ids=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --build-cmd) [ $# -ge 2 ] || { echo "coding-build-phase: --build-cmd needs a value"; exit 2; }; BUILD_CMD="$2"; shift 2 ;;
-    --worktree) WORKTREE=1; shift ;;
-    --no-recall) NO_RECALL=1; shift ;;
-    --recall-project) RECALL_PROJECT="$2"; printf 'coding-build-phase: recall is retired; the flag is accepted and ignored.\n' >&2; shift 2 ;;
+    --build-cmd|--setup|--base|--recall-project)
+      [ $# -ge 2 ] || usage_error "$1 needs a value"
+      case "$1" in
+        --build-cmd) BUILD_CMD="$2" ;;
+        --setup) SETUP="$2"; SETUP_SET=1 ;;
+        --base) BASE_REF="$2"; BASE_SET=1 ;;
+        --recall-project) printf 'coding-build-phase: recall is retired; the flag is accepted and ignored.\n' >&2 ;;
+      esac
+      shift 2 ;;
+    --worktree) WORKTREE_EXPLICIT=1; shift ;;
+    --in-place) IN_PLACE=1; shift ;;
+    --allow-stale-base) ALLOW_STALE_BASE=1; shift ;;
+    --no-recall) shift ;;
+    --*) usage_error "unknown option: $1" ;;
     *) task_ids+=("$1"); shift ;;
   esac
 done
-: "$SCRIPT_DIR" "$NO_RECALL" "${RECALL_PROJECT:-}"
-[ -n "$BUILD_CMD" ] || { echo "coding-build-phase: --build-cmd \"<cmd>\" required (or set CODING_BUILD_CMD); no stack auto-detect"; exit 2; }
-[ "${#task_ids[@]}" -gt 0 ] || { echo "PHASE=error: no task-ids given"; exit 2; }
+if [ "$IN_PLACE" -eq 1 ]; then
+  [ -z "${CODING_DISPATCH_WORKTREE:-}" ] || usage_error '--in-place conflicts with CODING_DISPATCH_WORKTREE; use env -u CODING_DISPATCH_WORKTREE'
+  [ "$WORKTREE_EXPLICIT" -eq 0 ] && [ "$SETUP_SET" -eq 0 ] && [ "$BASE_SET" -eq 0 ] && [ "$ALLOW_STALE_BASE" -eq 0 ] || usage_error '--in-place conflicts with worktree options'
+  WORKTREE=0
+fi
+[ -n "$BUILD_CMD" ] || usage_error '--build-cmd "<cmd>" required (or set CODING_BUILD_CMD); no stack auto-detect'
+[ "${#task_ids[@]}" -gt 0 ] || usage_error 'no task-ids given'
+refuse_if_review_pinned "$repo"
 _phase_default_timeout="$([ "$agent" = agy ] && echo 25m || echo 20m)"
-
+DISPATCH="${CODING_BUILD_PHASE_DISPATCH:-$SCRIPT_DIR/coding-dispatch.sh}"
+[ -z "${CODING_BUILD_PHASE_DISPATCH:-}" ] || printf 'coding-build-phase: test-only dispatch override: %s\n' "$DISPATCH" >&2
+CALLER_NAMED=0
+[ -z "${CODING_DISPATCH_WORKTREE:-}" ] || CALLER_NAMED=1
+CREATED=0
+CHANGED=0
+WT_DIR=""
 if [ "$WORKTREE" -eq 1 ]; then
-  # One stable worktree for the whole phase; coding-dispatch.sh reuses it per task.
-  # MUST resolve WT_DIR EXACTLY as coding-dispatch.sh does (show-toplevel + pwd -P) or a
-  # symlinked repo path diverges and the per-task commit strands the work (B2).
-  CODING_DISPATCH_WORKTREE="phase-$(basename "$repo")-$(date +%Y%m%d%H%M%S)-$$"
+  CODING_DISPATCH_WORKTREE="${CODING_DISPATCH_WORKTREE:-phase-$(basename "$repo")-$(date +%Y%m%d%H%M%S)-$$}"
   export CODING_DISPATCH_WORKTREE
+  # Keep the physical toplevel layout identical to dispatch's snapshot_layout.
   _repo_root="$(git -C "$repo" rev-parse --show-toplevel)"
   _repo_basename=$(basename "$_repo_root" | tr -cs 'A-Za-z0-9_-' '_')
   _repo_hash=$(printf '%s' "$_repo_root" | md5_hex | cut -c1-8)
   WT_DIR="$(cd "$_repo_root/.." && pwd -P)/.worktrees/${_repo_basename}_${_repo_hash}/$CODING_DISPATCH_WORKTREE"
+  if [ "$CALLER_NAMED" -eq 0 ] && [ ! -e "$WT_DIR" ] && ! git -C "$repo" show-ref --verify --quiet "refs/heads/$CODING_DISPATCH_WORKTREE"; then CREATED=1; fi
 fi
 
-tmp="$(mktemp -d)"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/coding-build-phase.XXXXXX")" || usage_error "cannot create temporary directory"
+trap 'rm -rf "$tmp"' EXIT
 
 # extract_task <id>: print the plan block from "### Task <id>:" up to (not incl.) the next
 # "### Task " or level-2 heading, so a plan's closing sections never reach the worker
@@ -225,19 +252,62 @@ json_string() {
   jq -Rs .
 }
 
+check_task_head() {
+  local dir="$1" tid="$2" ref
+  ref=$(git -C "$dir" symbolic-ref -q HEAD) || ref=detached
+  [ "$ref" = "refs/heads/$CODING_DISPATCH_WORKTREE" ] || {
+    echo "✗ Task $tid commit failed: HEAD is $ref; expected refs/heads/$CODING_DISPATCH_WORKTREE"; return 1;
+  }
+}
+
 # A successful dispatch can leave changes, commit them itself, or do nothing.
 commit_task_if_changed() {
-  local dir="$1" subject="$2" tid="$3" pre_head="$4" head
+  local dir="$1" subject="$2" tid="$3" pre_head="$4" head status gated staged paths
   if [ ! -d "$dir" ]; then
     echo "✓ Task $tid made no changes"
     return 0
   fi
-  if [ -n "$(git -C "$dir" status --porcelain)" ]; then
-    git -C "$dir" add -A && git -C "$dir" commit -q -m "$subject" || {
-      echo "✗ Task $tid commit failed"
-      echo "PHASE=stopped-at:$tid"
+  status=$(git -C "$dir" status --porcelain --untracked-files=all -- :/) || {
+    echo "✗ Task $tid commit failed: git status failed"; return 1;
+  }
+  if [ "$WORKTREE" -eq 0 ] && [ -n "$status" ]; then
+    echo "✗ Task $tid commit failed: changes remain after in-place dispatch: $status"
+    return 1
+  fi
+  if [ "$WORKTREE" -eq 1 ]; then
+    check_task_head "$dir" "$tid" || return 1
+  fi
+  if [ "$WORKTREE" -eq 1 ]; then
+    gated=$(sed -n 's/^DISPATCH_EVIDENCE .* snapshot=\([^ ]*\).*/\1/p' "$tmp/dispatch.out" | tail -n 1)
+    if [ -n "$status" ] || { [ -n "$gated" ] && [ "$gated" != none ]; }; then
+      [ "$gated" != none ] || gated=HEAD
+      gated=$(git -C "$dir" rev-parse --verify "${gated}^{tree}") || {
+        echo "✗ Task $tid commit failed: missing gated tree"; return 1;
+      }
+      if [ -z "$status" ] && [ "$(git -C "$dir" rev-parse 'HEAD^{tree}')" != "$gated" ]; then
+        paths=$(git -C "$dir" diff --no-renames --name-only HEAD "$gated" -- :/) || paths='paths unavailable'
+        echo "✗ Task $tid commit failed: HEAD differs from gated tree: $paths"
+        return 1
+      fi
+    fi
+  fi
+  if [ -n "$status" ]; then
+    git -C "$dir" add -A || { echo "✗ Task $tid commit failed: git add failed"; return 1; }
+    staged=$(git -C "$dir" write-tree) || { echo "✗ Task $tid commit failed: git write-tree failed"; return 1; }
+    if [ "$staged" != "$gated" ]; then
+      paths=$(git -C "$dir" diff --cached --no-renames --name-only "$gated" -- :/) || paths='paths unavailable'
+      git -C "$dir" reset -q || { echo "✗ Task $tid commit failed: could not unstage $paths"; return 1; }
+      echo "✗ Task $tid commit failed: paths differ from gated tree: $paths; worker staging was reset; ignore gate outputs or remove them in the gate"
       return 1
-    }
+    fi
+    check_task_head "$dir" "$tid" || return 1
+    git -C "$dir" commit -q -m "$subject" || { echo "✗ Task $tid commit failed"; return 1; }
+    head=$(git -C "$dir" rev-parse HEAD) || return 1
+    if [ "$(git -C "$dir" rev-parse 'HEAD^{tree}')" != "$gated" ]; then
+      paths=$(git -C "$dir" diff --no-renames --name-only "$gated" HEAD -- :/) || paths='paths unavailable'
+      echo "✗ Task $tid commit failed: commit $head is not the gated tree: $paths"
+      return 1
+    fi
     echo "✓ Task $tid committed ($(git -C "$dir" rev-parse --short HEAD))"
   else
     head="$(git -C "$dir" rev-parse HEAD)"
@@ -249,9 +319,71 @@ commit_task_if_changed() {
   fi
 }
 
-for tid in ${task_ids[@]+"${task_ids[@]}"}; do
+kind_code() {
+  case "$1" in
+    ok) echo 0 ;; build-failed) echo 1 ;; error) echo 2 ;;
+    unavailable) echo 6 ;; refused) echo 9 ;; unfinished) echo 10 ;;
+    hung) echo 11 ;; build-unverified) echo 12 ;; rejected) echo 13 ;;
+    interrupted) echo 143 ;;
+  esac
+}
+phase_branch() {
+  if [ "$WORKTREE" -eq 1 ]; then
+    if git -C "$repo" show-ref --verify --quiet "refs/heads/$CODING_DISPATCH_WORKTREE"; then printf '%s\n' "$CODING_DISPATCH_WORKTREE"; else echo none; fi
+  else git -C "$repo" symbolic-ref --quiet --short HEAD || git -C "$repo" rev-parse HEAD; fi
+}
+cleanup_worktree() {
+  local gd base status count
+  [ "$WORKTREE" -eq 1 ] && [ "$CREATED" -eq 1 ] && [ "$CHANGED" -eq 0 ] && [ -d "$WT_DIR" ] || return 0
+  case "${kind:-}" in rejected|build-unverified) return 0 ;; esac
+  local rescues
+  rescues=$(git -C "$repo" for-each-ref --format='%(refname)' "refs/coding-dispatch/rescue/$CODING_DISPATCH_WORKTREE/") || return 0
+  [ -z "$rescues" ] || return 0
+  gd=$(git -C "$WT_DIR" rev-parse --absolute-git-dir) || return 0
+  [ ! -e "$gd/locked" ] && [ -f "$gd/coding-dispatch/base" ] || return 0
+  if git -C "$repo" show-ref --verify --quiet "refs/coding-dispatch/snapshots/$CODING_DISPATCH_WORKTREE"; then return 0; fi
+  base=$(cat "$gd/coding-dispatch/base") || return 0
+  status=$(git -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) || return 0
+  [ -z "$status" ] || return 0
+  count=$(git -C "$WT_DIR" rev-list --count "$base..HEAD") || return 0
+  [ "$count" = 0 ] || return 0
+  if git -C "$repo" worktree remove "$WT_DIR" >&2; then
+    count=$(git -C "$repo" rev-list --count "$base..refs/heads/$CODING_DISPATCH_WORKTREE") || return 0
+    [ "$count" != 0 ] || git -C "$repo" branch -D "$CODING_DISPATCH_WORKTREE" >&2
+  fi
+  return 0
+}
+stop_phase() {
+  local tid="$1" kind="$2" reason="$3" path=none branch prefix=stopped-at code
+  cleanup_worktree
+  branch="$(phase_branch)"
+  if [ "$WORKTREE" -eq 1 ] && [ -d "$WT_DIR" ]; then path="$WT_DIR"; fi
+  case "$kind" in
+    unavailable)
+      echo "✗ Task $tid BLOCKED: agent unavailable (capacity/rate limit) — per AGENTS.md, finish this task locally, then resume the phase at the next task."
+      prefix=blocked-unavailable ;;
+    refused) echo "PHASE=refused: review pin active on $repo" >&2 ;;
+    *) echo "✗ Task $tid FAILED. Stopping phase — Opus takes this task." ;;
+  esac
+  if [ "$kind" != refused ]; then
+    echo "PHASE=$prefix:$tid kind=$kind reason=$reason branch=$branch worktree=$path"
+  fi
+  code="$(kind_code "$kind")"
+  exit "$code"
+}
+FIRST=1
+
+# Validate and capture every task before the first worker can run.
+task_bodies=()
+for tid in "${task_ids[@]}"; do
   body="$(extract_task "$tid")"
-  if [ -z "$body" ]; then echo "PHASE=error: Task $tid not found in plan"; exit 2; fi
+  [ -n "$body" ] || usage_error "Task $tid not found in plan"
+  task_bodies+=("$body")
+done
+task_index=0
+for tid in ${task_ids[@]+"${task_ids[@]}"}; do
+  body=${task_bodies[$task_index]}
+  task_index=$((task_index + 1))
   pf="$tmp/task-$tid.prompt"
   {
     echo "You are implementing ONE task from an implementation plan, EXACTLY as written."
@@ -260,14 +392,10 @@ for tid in ${task_ids[@]+"${task_ids[@]}"}; do
     echo "Match the given code; fix only genuine compile errors."
     echo
     echo "CONSTRAINTS:"
-    echo "- Do NOT run git commit / git push / git add."
     echo "- Touch ONLY the files named in the task."
     echo "- SKIP any step explicitly marked (optional) or 'NOT wired by default' (e.g. an optional"
     echo "  provider in a separate sub-package that would add a new dependency). Implement only the"
     echo "  REQUIRED steps + their tests; do not add deps the required steps don't need."
-    echo "- On success ONLY (build gate green), write _coding-result.json in the"
-    echo "  repo root: {\"status\":\"complete\",\"files_written\":[...],\"timestamp\":\"<ISO8601 UTC>\"}"
-    echo "  If anything fails, do NOT write that file."
     echo
     if [ -n "$plan_context" ]; then
       echo "PLAN CONTEXT (shared by every task — goal, spec and global constraints):"
@@ -288,47 +416,42 @@ for tid in ${task_ids[@]+"${task_ids[@]}"}; do
   # Lower-case subject: config-conventional's subject-case rejects "Task N" (#242).
   commit_subject="feat($SCOPE): task $tid via $agent"
   echo "════════ dispatching Task $tid → $agent ════════"
+  args=("$agent" "$repo" "$pf" "$BUILD_CMD")
   if [ "$WORKTREE" -eq 1 ]; then
+    args+=(--worktree)
+    task_dir="$WT_DIR"
     pre_head="$(git -C "$repo" rev-parse --verify "refs/heads/$CODING_DISPATCH_WORKTREE" 2>/dev/null || git -C "$repo" rev-parse HEAD)"
-    CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" coding-dispatch.sh --worktree "$agent" "$repo" "$pf" "$BUILD_CMD"
-    _dispatch_rc=$?
-    if [ "$_dispatch_rc" -eq 0 ]; then
-      commit_task_if_changed "$WT_DIR" "$commit_subject" "$tid" "$pre_head" || exit $?
-    elif [ "$_dispatch_rc" -eq 6 ]; then
-      echo "✗ Task $tid BLOCKED: agent unavailable (capacity/rate limit) — per AGENTS.md, finish this task locally, then resume the phase at the next task."
-      echo "PHASE=blocked-unavailable:$tid"
-      exit 6
-    elif [ "$_dispatch_rc" -eq 9 ]; then
-      echo "PHASE=refused: review pin active on $repo" >&2
-      exit 9
-    else
-      echo "✗ Task $tid FAILED (dispatch salvaged the worktree; see path above). Stopping phase — Opus takes this task."
-      echo "PHASE=stopped-at:$tid"
-      exit 1
-    fi
   else
+    args+=(--in-place --commit-subject "$commit_subject")
+    task_dir="$repo"
     pre_head="$(git -C "$repo" rev-parse HEAD)"
-    CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" coding-dispatch.sh "$agent" "$repo" "$pf" "$BUILD_CMD"
-    _dispatch_rc=$?
-    if [ "$_dispatch_rc" -eq 0 ]; then
-      commit_task_if_changed "$repo" "$commit_subject" "$tid" "$pre_head" || exit $?
-    elif [ "$_dispatch_rc" -eq 6 ]; then
-      echo "✗ Task $tid BLOCKED: agent unavailable (capacity/rate limit) — per AGENTS.md, finish this task locally, then resume the phase at the next task."
-      echo "PHASE=blocked-unavailable:$tid"
-      exit 6
-    elif [ "$_dispatch_rc" -eq 9 ]; then
-      echo "PHASE=refused: review pin active on $repo" >&2
-      exit 9
-    else
-      echo "✗ Task $tid FAILED (dispatch reverted the tree). Stopping phase — Opus takes this task."
-      echo "PHASE=stopped-at:$tid"
-      exit 1
-    fi
   fi
+  if [ "$FIRST" -eq 1 ]; then
+    [ "$SETUP_SET" -eq 0 ] || args+=(--setup "$SETUP")
+    [ "$BASE_SET" -eq 0 ] || args+=(--base "$BASE_REF")
+    [ "$ALLOW_STALE_BASE" -eq 0 ] || args+=(--allow-stale-base)
+    FIRST=0
+  fi
+  CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" "$DISPATCH" "${args[@]}" > "$tmp/dispatch.out"
+  _dispatch_rc=$?
+  cat "$tmp/dispatch.out"
+  result="$(tail -n 1 "$tmp/dispatch.out")"
+  kind=error reason=no-result
+  if [[ "$result" =~ ^DISPATCH_RESULT\ kind=([a-z-]+)\ reason=([a-z-]+)$ ]]; then
+    candidate="${BASH_REMATCH[1]}"
+    candidate_reason="${BASH_REMATCH[2]}"
+    code="$(kind_code "$candidate")"
+    if [ -n "$code" ] && [ "$_dispatch_rc" -eq "$code" ]; then kind="$candidate"; reason="$candidate_reason"; fi
+  fi
+  if [ "$kind" != ok ]; then stop_phase "$tid" "$kind" "$reason"; fi
+  [ "$reason" = noop ] || CHANGED=1
+  commit_task_if_changed "$task_dir" "$commit_subject" "$tid" "$pre_head" || stop_phase "$tid" error commit-failed
 done
 
+cleanup_worktree
+branch="$(phase_branch)"
 if [ "$WORKTREE" -eq 1 ] && [ -d "$WT_DIR" ]; then
-  echo "PHASE=ok worktree=$WT_DIR branch=$CODING_DISPATCH_WORKTREE tasks=[${task_ids[*]}] — land with: git -C '$repo' merge --ff-only '$CODING_DISPATCH_WORKTREE' && git -C '$repo' worktree remove '$WT_DIR'"
+  echo "PHASE=ok worktree=$WT_DIR branch=$branch tasks=[${task_ids[*]}] — land with: git -C '$repo' merge --ff-only '$branch' && git -C '$repo' worktree remove '$WT_DIR'"
 else
-  echo "PHASE=ok: tasks [${task_ids[*]}] complete"
+  echo "PHASE=ok branch=$branch worktree=none tasks=[${task_ids[*]}]"
 fi

@@ -6,7 +6,7 @@ agent_unavailable_match() {
   local f line
   for f in "$@"; do
     [ -f "$f" ] || continue
-    if line="$(grep -iahE "$AGENT_UNAVAILABLE_RE" "$f")"; then
+    if line="$(awk 'BEGIN { prompt=ENVIRON["AGENT_UNAVAILABLE_PROMPT"]; if (prompt != "") while ((getline p < prompt) > 0) if (p != "") echo[p]=1 } !($0 in echo)' < "$f" | grep -iaE "$AGENT_UNAVAILABLE_RE")"; then
       printf '%s\n' "$line" | sed -n '1{s/^[[:space:]]*//;s/[[:space:]]*$//;p;}' | cut -c1-200
       return 0
     fi

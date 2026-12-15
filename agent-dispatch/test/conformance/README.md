@@ -23,13 +23,14 @@ stderr and `<out>/<id>/retry.log`. Review this classification when adding rows.
 The runner uses `bin/lib/timeout-bin.sh`'s `dispatch_timeout_bin`, including its
 portable fallback when neither GNU timer is available. Each attempt has the
 listed budget and a one-second kill grace. A budget timeout (124 or 137 from the timer) fails the harness;
+Each timed-out attempt prints `harness timeout: <id> exceeded <budget>s (listed <n>s, scale <s>)` to runner stderr.
 Timer failure (125 without scenario completion) also fails the harness; application exit codes are observations for comparison.
 
-`DISPATCH_CONFORMANCE_BUDGET_SCALE` (integer 1 to 99, default 1) multiplies every listed budget.
+`DISPATCH_CONFORMANCE_BUDGET_SCALE` (integer 1 to 99, default 1) multiplies every listed budget, capped at `max(2x listed, 60s)`.
 Only the Stock macOS CI job sets it (to 3): its 3 cores run suites in parallel, and worker
 scenarios measured 2 to 3.4 times their idle wall time there (slowest 10.7s against a 10s budget).
 The listed budgets stay sized for an idle machine, so local runs and the Linux job keep them as
-written; a hung scenario still ends at its scaled budget (capped at 60s unless listed higher), far inside the suite's own cap.
+written; a hung scenario still ends at its scaled budget (capped at max(2x listed, 60s)), far inside the suite's own cap.
 
 Each result directory contains `stdout`, `stderr`, `rc`, `argv`, and required `state`, plus
 `scn_tmp`, which records the exact scratch path for literal normalisation.
@@ -97,17 +98,24 @@ Each probe ignores global and system Git configuration. Silent replies fail.
 The edit slice runs with `bash agent-dispatch/test/test-conformance-edit.sh`;
 `IMPL_BIN` can select another implementation. Its fixtures use only synthetic
 Codex and agy recordings plus a small edit wrapper, never a real runtime. Golden files
-come from BASELINE 1.9.5; literal scratch and implementation paths are replaced
+are recorded from the 2.0 dispatch contract; literal scratch and implementation paths are replaced
 with `<SCN_TMP>`, `<RUN>`, and `<IMPL_BIN>` before committing. Metadata uses those
 same placeholders so the ordinary comparator still applies. A fixture Python
 version reply and a fixed clock for review pins keep host versions and pin ages
 out of the observations. All other implementation output remains significant.
 
+Run `bash rerecord.sh --only edit-ok,edit-ok-worktree` to regenerate exact
+named scenario goldens from this checkout's entry points. It stages all captures
+before replacing only the named ids, removes obsolete files, and retains full
+deterministic SHAs while normalising paths and volatile tokens. The harness test
+checks representative edit captures byte for byte to prove that re-recording
+changes nothing on an unchanged tree, and checks exact-id isolation.
+
 `edit-coverage.tsv` maps exact inventory rows to a scenario and an observed exit
 or output fragment. `edit-line-exemptions.tsv` enumerates documentation
 prose/input rows and out-of-slice flag/environment contracts with individual reasons; new inventory rows fail closed. Exit 4 is a census
 artifact from the partial-runner signature, so `edit-partial` proves the actual
-exit-2 refusal. Task 2 output rows are exercised by a real three-task phase. `edit-newdir` preserves vinnyp/foundry#275; duplicate
+exit-2 refusal. Task 2 output rows are exercised by a real three-task phase. `edit-newdir` checks a file in a new directory by its own path (it was once reported as `new/` and refused); duplicate
 failure verdicts in the scope, newdir, marker, and FM4 captures preserve cutover change
 12. These are observations of the frozen contract, not desired behavior.
 

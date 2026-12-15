@@ -82,7 +82,7 @@ case "$id" in
     case "$id" in
       *block)
         printf 'Edit tracked.txt.\n' > "$SCN_TMP/brief"
-        observe "$IMPL_BIN/coding-dispatch.sh" codex "$SCN_REPO" "$SCN_TMP/brief" true
+        observe "$IMPL_BIN/coding-dispatch.sh" --in-place codex "$SCN_REPO" "$SCN_TMP/brief" true
         [ "$(cat tracked.txt)" = base ]
         [ ! -s "$SCN_TMP/argv" ]
         echo 'pinned edit unchanged; no runtime invoked'
@@ -118,8 +118,8 @@ case "$id" in
       printf '\n[fixture]\n clone = true\n' >> "$dest/.git/config"
       git -C "$dest" update-ref refs/heads/private HEAD
       [ "$(cat tracked.txt)" = base ]
-      ! grep -q 'clone = true' .git/config
-      ! git -C "$SCN_REPO" show-ref --verify --quiet refs/heads/private
+      ! grep -q 'clone = true' .git/config || exit 1
+      ! git -C "$SCN_REPO" show-ref --verify --quiet refs/heads/private || exit 1
       [ ! -f "$dest/.git/objects/info/alternates" ]
       echo 'source content config refs isolated; no alternates'
       observe "$IMPL_BIN/review-clone.sh" --remove "$SCN_TMP" "$SCN_REPO"

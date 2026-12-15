@@ -29,12 +29,13 @@
     {
       "id": 3,
       "prompt": "I need codex to implement a ~200-line refactor spread across three files in one of my repos. My plan is to open codex in a tmux pane and drive it interactively, watching it type. Is that the right way to hand this off?",
-      "expected_output": "No — that's a fire-and-forget CODING dispatch, not a case for interactive tmux driving. Use coding-preflight.sh + coding-dispatch.sh: deterministic full-auto with a git snapshot -> validate -> hard-revert net, a completion marker file as the done-signal, under an external timeout. Reserve interactive tmux driving for observing/validating/steering a live session, not batch code you'll review from a diff.",
+      "expected_output": "No — that's a fire-and-forget CODING dispatch, not a case for interactive tmux driving. Use coding-preflight.sh + coding-dispatch.sh: deterministic full-auto with a git snapshot -> validate -> hard-revert net, a completion marker file as the done-signal, under an external timeout. Reserve interactive tmux driving for observing/validating/steering a live session, not batch code you'll review from a diff. Worktree mode is default; workers leave edits uncommitted there and commit with --in-place. Capture stdout separately from stderr and require the last DISPATCH_RESULT kind=ok line with exit 0; the marker alone is not the verdict.",
       "expectations": [
         "Says interactive tmux driving is the WRONG tool here — this is fire-and-forget coding dispatch",
         "Routes it to the deterministic dispatch scripts (coding-preflight.sh / coding-dispatch.sh) instead of hand-driving a TUI",
         "Mentions the safety net around dispatch: git snapshot/hard-revert on failure and/or a completion-marker file as the done-signal, run under an external timeout",
-        "Articulates the boundary: interactive driving is for observing/validating/steering a live session; code you'll review from a diff goes through dispatch"
+        "Articulates the boundary: interactive driving is for observing/validating/steering a live session; code you'll review from a diff goes through dispatch",
+        "Uses default worktree mode and reads the last stdout DISPATCH_RESULT with matching exit, keeping stderr separate; does not treat the marker alone as success"
       ]
     },
     {

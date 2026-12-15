@@ -21,6 +21,13 @@ normalise() {
     }
     open my $fh,"<","$dir/$file" or die "$file: $!";
     my $text=<$fh> // "";
+    # uutils timeout returns 124 on TERM; GNU and the bundled timer return 143.
+    # Only interrupted dispatches equate those raw timer evidence statuses.
+    open my $rc_fh,"<","$dir/rc" or die "rc: $!";
+    my $rc=<$rc_fh> // "";
+    if ($rc =~ /\A143\n?\z/) {
+      $text =~ s/^(DISPATCH_EVIDENCE [^\n]*? rc=)(?:124|143)(?= |$)/${1}<SIGNALLED>/mg;
+    }
     for my $pair (@paths) { $text =~ s/\Q$pair->[0]\E/$pair->[1]/g; }
     my @known;
     if (open my $in,"<",$state) { while (<$in>) { push @known, split /\n/; } }
