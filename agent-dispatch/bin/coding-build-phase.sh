@@ -29,6 +29,8 @@ done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 # shellcheck disable=SC1091  # dynamic source path ($SCRIPT_DIR); resolved at runtime
 . "$SCRIPT_DIR/lib/hash.sh"
+# shellcheck source=lib/snapshot.sh
+. "$SCRIPT_DIR/lib/snapshot.sh"
 
 refuse_if_review_pinned() {
   local dir="$1" status sha="" pinned_at="" label="" line key value now age
@@ -116,11 +118,9 @@ WT_DIR=""
 if [ "$WORKTREE" -eq 1 ]; then
   CODING_DISPATCH_WORKTREE="${CODING_DISPATCH_WORKTREE:-phase-$(basename "$repo")-$(date +%Y%m%d%H%M%S)-$$}"
   export CODING_DISPATCH_WORKTREE
-  # Keep the physical toplevel layout identical to dispatch's snapshot_layout.
   _repo_root="$(git -C "$repo" rev-parse --show-toplevel)"
-  _repo_basename=$(basename "$_repo_root" | tr -cs 'A-Za-z0-9_-' '_')
-  _repo_hash=$(printf '%s' "$_repo_root" | md5_hex | cut -c1-8)
-  WT_DIR="$(cd "$_repo_root/.." && pwd -P)/.worktrees/${_repo_basename}_${_repo_hash}/$CODING_DISPATCH_WORKTREE"
+  snapshot_layout "$_repo_root" "$CODING_DISPATCH_WORKTREE"
+  WT_DIR="$SNAPSHOT_PATH"
   if [ "$CALLER_NAMED" -eq 0 ] && [ ! -e "$WT_DIR" ] && ! git -C "$repo" show-ref --verify --quiet "refs/heads/$CODING_DISPATCH_WORKTREE"; then CREATED=1; fi
 fi
 

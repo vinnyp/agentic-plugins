@@ -7,6 +7,9 @@ if [ "${1:-}" != --case ]; then
   done
   exit
 fi
+BIN_DIR=$(cd "$(dirname "$0")" && pwd)
+. "$BIN_DIR/lib/test-env-reset.sh"
+reset_dispatch_env
 if [ "$2" = unrelated-broken ] || [ "$2" = make-delete-fail ]; then
   BIN_DIR=$(cd "$(dirname "$0")" && pwd -P)
   . "$BIN_DIR/lib/hash.sh"
@@ -133,9 +136,6 @@ echo 'PASS: snapshot library hooks, index bytes, deterministic identity and deta
 
 exit
 fi
-BIN_DIR=$(cd "$(dirname "$0")" && pwd)
-. "$BIN_DIR/lib/test-env-reset.sh"
-reset_dispatch_env
 . "$BIN_DIR/lib/hash.sh"
 . "$BIN_DIR/lib/snapshot.sh"
 c=$2

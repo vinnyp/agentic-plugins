@@ -236,8 +236,8 @@ finish() {
   if [ "$kind" = ok ] && [ "$WORKTREE" = 1 ] && [ "${SNAPSHOT_SHA:-none}" != none ] && [ -n "${SNAPSHOT_SHA:-}" ]; then
     local actual_saved verify_dir expected_saved
     expected_saved=$(cat "$SNAPSHOT_STATE/head.saved") || expected_saved=unreadable
-    actual_saved=$(_snapshot_git -C "$SNAPSHOT_WT" symbolic-ref -q HEAD) || actual_saved=$(_snapshot_git -C "$SNAPSHOT_WT" rev-parse HEAD)
-    verify_dir=$(_snapshot_git -C "$SNAPSHOT_WT" rev-parse --absolute-git-dir) || verify_dir=/unreadable
+    actual_saved=$(snapshot_git -C "$SNAPSHOT_WT" symbolic-ref -q HEAD) || actual_saved=$(snapshot_git -C "$SNAPSHOT_WT" rev-parse HEAD)
+    verify_dir=$(snapshot_git -C "$SNAPSHOT_WT" rev-parse --absolute-git-dir) || verify_dir=/unreadable
     if [ "$actual_saved" != "$expected_saved" ] || [ -f "$verify_dir/locked" ] || [ ! -d "$verify_dir" ]; then
       kind=build-unverified reason=restore-failed
       dispatch_recovery
@@ -1185,7 +1185,7 @@ run_final_gates() {
   esac
   # Defer signals through preparation so a lock without its record cannot escape.
   trap '_sig_pending=1' HUP INT TERM
-  if [ "$WORKTREE" -eq 1 ] && [ -n "$(dispatch_status _snapshot_git)" ]; then
+  if [ "$WORKTREE" -eq 1 ] && [ -n "$(dispatch_status snapshot_git)" ]; then
     _gated=none
     local make_rc=0
     snapshot_make "$WT_DIR" "$PARENT_ROOT" "$SLUG" dispatch_snapshot_evidence || make_rc=$?
