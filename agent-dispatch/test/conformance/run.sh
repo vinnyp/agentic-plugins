@@ -9,13 +9,13 @@ while [ "$#" -gt 0 ]; do
 done
 [ -d "$impl" ] && [ -n "$out" ] || { echo 'usage: run.sh --impl <dir> --out <dir> [--only <prefix>]' >&2; exit 2; }
 # Slow CI runners may multiply the listed budgets; local runs keep them as written. A scaled budget
-# never exceeds 60s unless its listed budget already did, so long scenarios keep their own bound.
+# is capped at max(2x listed, 60s), giving longer scenarios headroom while bounding hangs.
 scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}
 case "$scale" in
   [1-9]|[1-9][0-9]) ;;
   *) echo 'DISPATCH_CONFORMANCE_BUDGET_SCALE must be an integer from 1 to 99' >&2; exit 2 ;;
 esac
-[ "$scale" = 1 ] || echo "conformance budgets scaled x$scale (capped at 60s)" >&2
+[ "$scale" = 1 ] || echo "conformance budgets scaled x$scale (capped at max(2x listed, 60s))" >&2
 IMPL_BIN=$(CDPATH='' cd -P -- "$impl" && pwd)
 recording=${STUB_RECORDING:-}
 root=${DISPATCH_CONFORMANCE_ROOT:-$HOME/.cache/agent-dispatch-conformance}
@@ -57,7 +57,8 @@ for scenario in "$here"/scenarios/*/scenario.sh; do
   row=$(awk -F '\t' -v id="$id" '$1 == id {print; n++} END {if(n != 1) exit 1}' "$here/goldens.tsv") || { echo "missing or duplicate golden: $id" >&2; exit 1; }
   # Preserve the empty issue column while validating the complete row.
   printf '%s\n' "$row" | awk -F '\t' 'NF == 5 && ($2 == "preserve" || ($2 == "known-defect" && $3 != "")) && $4 ~ /^[1-9][0-9]*$/ && $5 ~ /^[01]$/ {ok=1} END {exit !ok}' || { echo "invalid golden: $id" >&2; exit 1; }
-  budget=$(printf '%s\n' "$row" | awk -F '\t' -v scale="$scale" '{b = $4 * scale; if (b > 60) b = ($4 > 60 ? $4 : 60); print b}')
+  listed=$(printf '%s\n' "$row" | awk -F '\t' '{print $4}')
+  budget=$(printf '%s\n' "$row" | awk -F '\t' -v scale="$scale" '{b = $4 * scale; cap = (2 * $4 > 60 ? 2 * $4 : 60); if (b > cap) b = cap; print b}')
   retry=$(printf '%s\n' "$row" | awk -F '\t' '{print $5}')
   mkdir -p "$out/$id"
   printf '%s\n' "$IMPL_BIN" > "$out/$id/impl_bin"
@@ -105,6 +106,9 @@ for scenario in "$here"/scenarios/*/scenario.sh; do
     done
     rm -rf "$SCN_TMP"
     SCN_TMP=''
+    if [ "$timed_out" = 1 ]; then
+      echo "harness timeout: $id exceeded ${budget}s (listed ${listed}s, scale $scale)" >&2
+    fi
     if [ "$timed_out" = 1 ] && [ "$retry" = 1 ] && [ "$attempt" = 0 ]; then
       echo "retry $id (rc=$rc)" >&2
       printf 'retry %s (rc=%s)\n' "$id" "$rc" >> "$out/$id/retry.log"

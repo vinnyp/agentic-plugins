@@ -49,6 +49,8 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/conformance-test.XXXXXX")
 [ -n "$work" ] || { echo 'FAIL: empty scratch path' >&2; exit 1; }
 export DISPATCH_CONFORMANCE_ROOT="$work/root"
 # Budgets below are exact; the Stock macOS job exports a scale for the real suites.
+outer_scale_set=${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}
+outer_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE-}
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE
 trap 'rm -rf "$work"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -71,7 +73,13 @@ for args in '' '--only' '--only unknown' '--only edit-ok,unknown' '--only ,edit-
   grep -q usage "$work/rerecord-error" || fail 'rerecord usage diagnostic'
   assert_goldens_identical
 done
-(umask 077; bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail)
+(
+  umask 077
+  if [ "$outer_scale_set" = x ]; then
+    export DISPATCH_CONFORMANCE_BUDGET_SCALE=$outer_scale
+  fi
+  bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail
+) || fail 'real edit scenario re-record failed'
 assert_goldens_identical
 python3 - "$real/goldens" <<'MODES'
 from pathlib import Path
@@ -287,6 +295,7 @@ done
 if PATH="$work/path" bash "$h/run.sh" --impl "$work/impl" --out "$work/budget" 2> "$work/log"; then fail 'budget enforced'; fi
 [ "$(cat "$work/budget/sample/rc")" = 124 ] || fail 'timeout rc'
 case "$(cat "$work/log")" in *'retry sample'*) ;; *) fail 'retry logged' ;; esac
+[ "$(grep -Fc 'harness timeout: sample exceeded 1s (listed 1s, scale 1)' "$work/log")" = 2 ] || fail 'both timeout attempts diagnosed'
 
 printf 'sample\tpreserve\t\t1\t0\n' > "$h/goldens.tsv"
 if bash "$h/run.sh" --impl "$work/impl" --out "$work/no-retry"; then fail 'retry=0 budget enforced'; fi
@@ -302,8 +311,9 @@ if DISPATCH_CONFORMANCE_BUDGET_SCALE=1 bash "$h/run.sh" --impl "$work/impl" --ou
 DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-3" || fail 'scale 3 widens the budget'
 [ ! -e "$work/scale-3/sample/harness-timeout" ] || fail 'scale 3 leaves no timeout marker'
 printf 'sleep 40\n' > "$h/scenarios/sample/scenario.sh"
-if DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-hang"; then fail 'scale 3 still catches a hang'; fi
+if DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-hang" 2> "$work/scale-log"; then fail 'scale 3 still catches a hang'; fi
 [ -f "$work/scale-hang/sample/harness-timeout" ] || fail 'scaled hang leaves timeout marker'
+grep -Fxq 'harness timeout: sample exceeded 12s (listed 4s, scale 3)' "$work/scale-log" || fail 'scaled timeout diagnostic'
 for bad in 0 01 -1 2.5 abc 100; do
   if DISPATCH_CONFORMANCE_BUDGET_SCALE=$bad bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-bad" > "$work/refusal" 2>&1; then fail "scale '$bad' refused"; fi
   grep -Fq 'DISPATCH_CONFORMANCE_BUDGET_SCALE must be' "$work/refusal" || fail "scale '$bad' diagnostic"
@@ -516,6 +526,25 @@ wait "$runner" || rc=$?
 [ "$rc" = 143 ] || fail "TERM runner exit: got $rc"
 grep -Fq 'conformance runner terminated' "$work/term-stderr" || fail 'TERM runner diagnostic'
 [ -z "$(find "$work/root" -name 'run.*' -type d -print)" ] || fail 'TERM cleans run directory'
+# An immediate fixture timer exposes the budget passed to it without waiting for long caps.
+cat > "$work/bin/lib/budget-timer" <<'TIMER'
+#!/usr/bin/env bash
+printf '%s\n' "$3" >&2
+exit 124
+TIMER
+chmod +x "$work/bin/lib/budget-timer"
+cat > "$work/bin/lib/timeout-bin.sh" <<'HELPER'
+dispatch_timeout_bin() { printf '%s/budget-timer\n' "$(dirname "${BASH_SOURCE[0]}")"; }
+HELPER
+for spec in 6:3:18 45:3:90 60:3:120 120:3:240 45:1:45 1:99:60 1:3:3; do
+  listed=${spec%%:*}; rest=${spec#*:}; scale=${rest%%:*}; expected=${rest#*:}
+  printf 'sample\tpreserve\t\t%s\t0\n' "$listed" > "$h/goldens.tsv"
+  if DISPATCH_CONFORMANCE_BUDGET_SCALE=$scale bash "$h/run.sh" --impl "$work/impl" --out "$work/cap-$spec" 2> "$work/cap-log"; then
+    fail "fixture timeout enforced: $spec"
+  fi
+  [ "$(cat "$work/cap-$spec/sample/stderr")" = "$expected" ] || fail "timer receives budget: $spec"
+  grep -Fxq "harness timeout: sample exceeded ${expected}s (listed ${listed}s, scale $scale)" "$work/cap-log" || fail "cap diagnostic: $spec"
+done
 # Simulate helper failure without invoking a mutation tool or any implementation.
 cat > "$work/bin/lib/failed-timer" <<'TIMER'
 #!/usr/bin/env bash

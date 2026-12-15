@@ -1817,3 +1817,7 @@ a standalone model-list command. If that interface is unavailable, the probe
 reports `INFO codex-models` rather than claiming a roster match. An available
 roster lacking the configured default reports `FAIL`; a missing agy `models`
 command also reports `FAIL`.
+
+Conformance tests accept `DISPATCH_CONFORMANCE_BUDGET_SCALE` (integer 1–99, default 1).
+Each scenario budget is `min(listed * scale, max(2 * listed, 60))` seconds.
+Each timed-out attempt reports its scenario ID, effective budget, listed budget, and scale to stderr.

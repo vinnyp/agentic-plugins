@@ -29,7 +29,7 @@ for source in sources:
     assert not (root.parent.parent / source).exists(), source
 PY
 export DISPATCH_CONFORMANCE_ROOT="$work/root"
-bash "$c/run.sh" --impl "${IMPL_BIN:-$here/../bin}" --out "$work/actual" --only probe-
+bash "$c/run.sh" --impl "${IMPL_BIN:-$here/../bin}" --out "$work/actual" --only probe- || { echo 'FAIL: probe conformance capture failed' >&2; exit 1; }
 mkdir "$work/expected"
 for dir in "$c"/goldens/probe-*; do
   [ -d "$dir" ] || { echo 'FAIL: probe goldens absent'; exit 1; }
@@ -45,5 +45,5 @@ for path in paths:
     assert 'PASS' in (path / 'stdout').read_text(), path.name
     assert not (path / 'argv').read_text(), path.name
 PY
-bash "$c/compare.sh" "$work/expected" "$work/actual"
+bash "$c/compare.sh" "$work/expected" "$work/actual" || { echo 'FAIL: probe conformance comparison failed' >&2; exit 1; }
 echo 'PASS: probe public-command rewrite and complete mapping'

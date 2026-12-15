@@ -352,3 +352,7 @@ The build phase uses one isolated worktree by default. Use `--in-place` for the 
 checkout, or resume a kept worktree with `CODING_DISPATCH_WORKTREE`. Phase stops preserve
 dispatch's typed result and exit code. See [the phase command](docs/commands.md#coding-build-phasesh)
 for provisioning options, result formats, and empty-worktree cleanup.
+
+Conformance scenario budgets support `DISPATCH_CONFORMANCE_BUDGET_SCALE` (1–99, default 1),
+capped at `max(2x listed, 60s)`. Each timed-out attempt reports its ID and budgets
+to stderr; see [the conformance harness](test/conformance/README.md).
