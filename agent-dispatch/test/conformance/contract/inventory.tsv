@@ -93,6 +93,7 @@ coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`--allow-stale-base`, and a n
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks	docs/commands.md
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	| `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |	docs/commands.md
 coding-build-phase.sh	env	DISPATCH_EVIDENCE	In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.	docs/commands.md
+coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage or configuration error: the phase did nothing and exits 2.	docs/commands.md
 coding-build-phase.sh	exit	2	literal exit 2	bin/coding-build-phase.sh
 coding-build-phase.sh	exit	9	literal exit 9	bin/coding-build-phase.sh
 coding-build-phase.sh	flag	--allow-stale-base	`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with	docs/commands.md
@@ -141,6 +142,7 @@ coding-build-phase.sh	line	text	In worktree mode the run’s branch is the `DISP
 coding-build-phase.sh	line	text	On success or stop, the phase removes its own worktree and branch only if no task succeeded	docs/commands.md
 coding-build-phase.sh	line	text	Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>	docs/commands.md
+coding-build-phase.sh	line	text	PHASE=error: <message>	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=ok branch=<branch|none> worktree=none tasks=[…]	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=ok worktree=<path> branch=<branch> tasks=[…] — land with: …	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=ok worktree=… branch=phase-myrepo-20260830131500-4821 tasks=[1 2 3] — land with: git -C '…' merge --ff-only 'phase-…' && git -C '…' worktree remove '…'	docs/commands.md
@@ -151,6 +153,7 @@ coding-build-phase.sh	line	text	The phase replays dispatch stdout, validates its
 coding-build-phase.sh	line	text	The phase validates all task ids before dispatching. In worktree mode it commits only the gated	docs/commands.md
 coding-build-phase.sh	line	text	`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with	docs/commands.md
 coding-build-phase.sh	line	text	`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks	docs/commands.md
+coding-build-phase.sh	line	text	`PHASE=error: <message>` on stdout means a usage or configuration error: the phase did nothing and exits 2.	docs/commands.md
 coding-build-phase.sh	line	text	```	docs/commands.md
 coding-build-phase.sh	line	text	```bash	docs/commands.md
 coding-build-phase.sh	line	text	```text	docs/commands.md

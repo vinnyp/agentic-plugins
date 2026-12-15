@@ -532,11 +532,14 @@ The final stdout line is the phase result, except review-pin refusals, which pri
 on stderr. Stopped and unavailable results put the worktree path last, so it may contain spaces:
 
 ```text
+PHASE=error: <message>
 PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>
 PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>
 PHASE=ok worktree=<path> branch=<branch> tasks=[…] — land with: …
 PHASE=ok branch=<branch|none> worktree=none tasks=[…]
 ```
+
+`PHASE=error: <message>` on stdout means a usage or configuration error: the phase did nothing and exits 2.
 
 In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.
 In place, branch is the current branch and worktree is `none`. A removed worktree also prints
