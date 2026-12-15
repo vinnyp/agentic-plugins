@@ -24,6 +24,71 @@ new_phase_repo() {
   git -C "$p" add -A; git -C "$p" commit -qm base
 }
 
+# Only these recorded pids belong to this test; reap them on every exit path.
+signal_driver=""
+signal_dispatch=""
+cleanup_signal_case() {
+  local pid
+  for pid in "$signal_driver" "$signal_dispatch"; do
+    [ -n "$pid" ] || continue
+    kill -KILL "$pid" 2>/dev/null || :
+    wait "$pid" 2>/dev/null || :
+  done
+}
+trap 'cleanup_signal_case; rm -rf "$TMP"' EXIT
+mkdir "$TMP/signalbin"
+cat > "$TMP/signalbin/dispatch" <<'STUB'
+#!/usr/bin/env bash
+finish() {
+  touch "$SIGNAL_DIR/got-term"
+  if [ "$SIGNAL_DELAY" = 1 ]; then
+    trap '' TERM
+    sleep 2
+  fi
+  touch "$SIGNAL_DIR/finished"
+  echo 'DISPATCH_RESULT kind=interrupted reason=signal'
+  exit 143
+}
+trap finish TERM
+echo change >> "$2/tracked.txt"
+echo "$$" > "$SIGNAL_DIR/pid"
+for ((step=0; step<100; step++)); do sleep 0.1; done
+exit 1
+STUB
+chmod +x "$TMP/signalbin/dispatch"
+for signal_delay in 0 1; do
+  signal_dir="$TMP/signal-$signal_delay"; new_phase_repo "$signal_dir"
+  signal_head=$(git -C "$signal_dir" rev-parse HEAD)
+  SIGNAL_DIR="$signal_dir" SIGNAL_DELAY="$signal_delay" CODING_BUILD_PHASE_DISPATCH="$TMP/signalbin/dispatch" \
+    "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$signal_dir" 1 --in-place --build-cmd true \
+    </dev/null > "$TMP/signal-output" 2>&1 &
+  signal_driver=$!
+  for ((poll=0; poll<100; poll++)); do
+    [ ! -s "$signal_dir/pid" ] || break
+    sleep 0.1
+  done
+  [ -s "$signal_dir/pid" ] || { echo 'FAIL: signal fixture did not start'; exit 1; }
+  signal_dispatch=$(cat "$signal_dir/pid")
+  kill -TERM "$signal_driver"
+  for ((poll=0; poll<200; poll++)); do
+    kill -0 "$signal_driver" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$signal_driver" 2>/dev/null; then echo 'FAIL: signal driver did not finish'; exit 1; fi
+  wait "$signal_driver"; rc=$?
+  signal_driver=""
+  [ -f "$signal_dir/got-term" ] || { echo 'FAIL: phase signal was not forwarded to dispatch'; exit 1; }
+  [ "$rc" -eq 143 ] &&
+    tail -n 1 "$TMP/signal-output" | grep -Eq '^PHASE=stopped-at:1 kind=interrupted reason=signal branch=.+ worktree=none$' &&
+    grep -Fxq 'DISPATCH_RESULT kind=interrupted reason=signal' "$TMP/signal-output" &&
+    [ -f "$signal_dir/finished" ] &&
+    ! kill -0 "$signal_dispatch" 2>/dev/null &&
+    [ "$(git -C "$signal_dir" rev-parse HEAD)" = "$signal_head" ] ||
+    { cat "$TMP/signal-output"; echo 'FAIL: signal stop waits, replays output and makes no task commit'; exit 1; }
+  signal_dispatch=""
+  echo "test phase signal forwarding delay=$signal_delay PASS"
+done
+
 write_review_pin_marker() {
   local workdir="$1" label="$2" marker sha
   marker="$(git -C "$workdir" rev-parse --absolute-git-dir)/review-pinned"

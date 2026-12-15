@@ -128,6 +128,20 @@ fi
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/coding-build-phase.XXXXXX")" || usage_error "cannot create temporary directory"
 trap 'rm -rf "$tmp"' EXIT
+interrupted=0
+dispatch_pid=""
+launching_dispatch=0
+signal_ready=0
+tid="${task_ids[0]}"
+handle_phase_signal() {
+  interrupted=1
+  if [ -n "$dispatch_pid" ]; then
+    kill -TERM "$dispatch_pid" 2>/dev/null || :
+  elif [ "$launching_dispatch" -eq 0 ] && [ "$signal_ready" -eq 1 ]; then
+    stop_phase "$tid" interrupted signal
+  fi
+}
+trap handle_phase_signal HUP INT TERM
 
 # extract_task <id>: print the plan block from "### Task <id>:" up to (not incl.) the next
 # "### Task " or level-2 heading, so a plan's closing sections never reach the worker
@@ -369,6 +383,8 @@ stop_phase() {
   code="$(kind_code "$kind")"
   exit "$code"
 }
+signal_ready=1
+[ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
 FIRST=1
 
 # Validate and capture every task before the first worker can run.
@@ -380,6 +396,7 @@ for tid in "${task_ids[@]}"; do
 done
 task_index=0
 for tid in ${task_ids[@]+"${task_ids[@]}"}; do
+  [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
   body=${task_bodies[$task_index]}
   task_index=$((task_index + 1))
   pf="$tmp/task-$tid.prompt"
@@ -430,9 +447,23 @@ for tid in ${task_ids[@]+"${task_ids[@]}"}; do
     [ "$ALLOW_STALE_BASE" -eq 0 ] || args+=(--allow-stale-base)
     FIRST=0
   fi
-  CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" "$DISPATCH" "${args[@]}" > "$tmp/dispatch.out"
-  _dispatch_rc=$?
+  [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
+  launching_dispatch=1
+  # Explicit stdin preserves the foreground invocation's input for overrides too.
+  CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" "$DISPATCH" "${args[@]}" <&0 > "$tmp/dispatch.out" &
+  dispatch_pid=$!
+  launching_dispatch=0
+  [ "$interrupted" -eq 0 ] || kill -TERM "$dispatch_pid" 2>/dev/null || :
+  # A trap interrupts wait before the child exits. Keep waiting through signals;
+  # dispatch owns its timeout, so no other pid or process group is signalled here.
+  while :; do
+    wait "$dispatch_pid"
+    _dispatch_rc=$?
+    kill -0 "$dispatch_pid" 2>/dev/null || break
+  done
+  dispatch_pid=""
   cat "$tmp/dispatch.out"
+  [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
   result="$(tail -n 1 "$tmp/dispatch.out")"
   kind=error reason=no-result
   if [[ "$result" =~ ^DISPATCH_RESULT\ kind=([a-z-]+)\ reason=([a-z-]+)$ ]]; then

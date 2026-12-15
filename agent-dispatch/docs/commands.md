@@ -539,6 +539,8 @@ PHASE=ok worktree=<path> branch=<branch> tasks=[…] — land with: …
 PHASE=ok branch=<branch|none> worktree=none tasks=[…]
 ```
 
+HUP, INT, or TERM forwards TERM to the running dispatch and waits for its output; the phase then stops with `kind=interrupted reason=signal`, exit 143. A signal between dispatches stops at the current or next task without starting another dispatch.
+
 `PHASE=error: <message>` on stdout means a usage or configuration error: the phase did nothing and exits 2.
 
 In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.

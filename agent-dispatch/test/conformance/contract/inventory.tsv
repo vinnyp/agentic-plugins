@@ -93,6 +93,7 @@ coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`--allow-stale-base`, and a n
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks	docs/commands.md
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	| `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |	docs/commands.md
 coding-build-phase.sh	env	DISPATCH_EVIDENCE	In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.	docs/commands.md
+coding-build-phase.sh	exit	143	HUP, INT, or TERM forwards TERM to the running dispatch and waits for its output; the phase then stops with `kind=interrupted reason=signal`, exit 143. A signal between dispatches stops at the current or next task without starting another dispatch.	docs/commands.md
 coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage or configuration error: the phase did nothing and exits 2.	docs/commands.md
 coding-build-phase.sh	exit	2	literal exit 2	bin/coding-build-phase.sh
 coding-build-phase.sh	exit	9	literal exit 9	bin/coding-build-phase.sh
@@ -136,6 +137,7 @@ coding-build-phase.sh	line	text	Dispatch is resolved beside the phase script. `C
 coding-build-phase.sh	line	text	Dispatch owns completion-marker instructions and in-place worker commits; the phase commits	docs/commands.md
 coding-build-phase.sh	line	text	Drives a coding agent through a set of plan tasks. For each id it extracts that task's block	docs/commands.md
 coding-build-phase.sh	line	text	Given a plan with `### Task 1: …`, `### Task 2: …` headings, run a whole phase — one dispatch per	docs/commands.md
+coding-build-phase.sh	line	text	HUP, INT, or TERM forwards TERM to the running dispatch and waits for its output; the phase then stops with `kind=interrupted reason=signal`, exit 143. A signal between dispatches stops at the current or next task without starting another dispatch.	docs/commands.md
 coding-build-phase.sh	line	text	In place the worker commits; any remaining paths cause `error commit-failed` without a phase commit.	docs/commands.md
 coding-build-phase.sh	line	text	In place, branch is the current branch and worktree is `none`. A removed worktree also prints	docs/commands.md
 coding-build-phase.sh	line	text	In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.	docs/commands.md
