@@ -93,8 +93,7 @@ coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`--allow-stale-base`, and a n
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks	docs/commands.md
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	| `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |	docs/commands.md
 coding-build-phase.sh	env	DISPATCH_EVIDENCE	In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.	docs/commands.md
-coding-build-phase.sh	exit	143	HUP, INT, or TERM forwards TERM to the running dispatch and waits for its output; the phase then stops with `kind=interrupted reason=signal`, exit 143. A signal between dispatches stops at the current or next task without starting another dispatch.	docs/commands.md
-coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage or configuration error: the phase did nothing and exits 2.	docs/commands.md
+coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.	docs/commands.md
 coding-build-phase.sh	exit	2	literal exit 2	bin/coding-build-phase.sh
 coding-build-phase.sh	exit	9	literal exit 9	bin/coding-build-phase.sh
 coding-build-phase.sh	flag	--allow-stale-base	`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with	docs/commands.md
@@ -137,7 +136,7 @@ coding-build-phase.sh	line	text	Dispatch is resolved beside the phase script. `C
 coding-build-phase.sh	line	text	Dispatch owns completion-marker instructions and in-place worker commits; the phase commits	docs/commands.md
 coding-build-phase.sh	line	text	Drives a coding agent through a set of plan tasks. For each id it extracts that task's block	docs/commands.md
 coding-build-phase.sh	line	text	Given a plan with `### Task 1: …`, `### Task 2: …` headings, run a whole phase — one dispatch per	docs/commands.md
-coding-build-phase.sh	line	text	HUP, INT, or TERM forwards TERM to the running dispatch and waits for its output; the phase then stops with `kind=interrupted reason=signal`, exit 143. A signal between dispatches stops at the current or next task without starting another dispatch.	docs/commands.md
+coding-build-phase.sh	line	text	HUP, INT, or TERM records an interruption and forwards TERM to a running dispatch; the phase stops with `kind=interrupted reason=signal`, status 143, only at the start of a task, immediately before dispatch launch, or after replaying all dispatch output. A signal after the replay check lets that task’s commit finish and stops at the next task; after the last task’s commit it leaves the result unchanged.	docs/commands.md
 coding-build-phase.sh	line	text	In place the worker commits; any remaining paths cause `error commit-failed` without a phase commit.	docs/commands.md
 coding-build-phase.sh	line	text	In place, branch is the current branch and worktree is `none`. A removed worktree also prints	docs/commands.md
 coding-build-phase.sh	line	text	In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.	docs/commands.md
@@ -155,7 +154,7 @@ coding-build-phase.sh	line	text	The phase replays dispatch stdout, validates its
 coding-build-phase.sh	line	text	The phase validates all task ids before dispatching. In worktree mode it commits only the gated	docs/commands.md
 coding-build-phase.sh	line	text	`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with	docs/commands.md
 coding-build-phase.sh	line	text	`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks	docs/commands.md
-coding-build-phase.sh	line	text	`PHASE=error: <message>` on stdout means a usage or configuration error: the phase did nothing and exits 2.	docs/commands.md
+coding-build-phase.sh	line	text	`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.	docs/commands.md
 coding-build-phase.sh	line	text	```	docs/commands.md
 coding-build-phase.sh	line	text	```bash	docs/commands.md
 coding-build-phase.sh	line	text	```text	docs/commands.md

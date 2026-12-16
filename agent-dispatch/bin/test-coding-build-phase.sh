@@ -89,6 +89,106 @@ for signal_delay in 0 1; do
   echo "test phase signal forwarding delay=$signal_delay PASS"
 done
 
+# Safe points must also override a successful dispatch and finish an active commit.
+printf '### Task 1: change\nchange\n### Task 2: later\nlater\n' > "$TMP/safe-plan.md"
+real_git=$(command -v git)
+mkdir "$TMP/safebin" "$TMP/commitbin"
+cat > "$TMP/safebin/dispatch" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+. "$SAFE_LIB/hash.sh"
+. "$SAFE_LIB/snapshot.sh"
+snapshot_layout "$2" "$CODING_DISPATCH_WORKTREE"
+if [ -e "$SAFE_DIR/ran" ]; then touch "$SAFE_DIR/second"; exit 1; fi
+touch "$SAFE_DIR/ran"
+git -C "$2" worktree add -qb "$CODING_DISPATCH_WORKTREE" "$SNAPSHOT_PATH" HEAD
+printf '%s\n' "$SNAPSHOT_PATH" > "$SAFE_DIR/path"
+echo change >> "$SNAPSHOT_PATH/tracked.txt"
+git -C "$SNAPSHOT_PATH" add -A
+gated=$(git -C "$SNAPSHOT_PATH" write-tree)
+git -C "$SNAPSHOT_PATH" reset -q
+finish() {
+  trap '' TERM
+  touch "$SAFE_DIR/got-term"
+  echo "DISPATCH_EVIDENCE mode=worktree snapshot=$gated"
+  echo 'DISPATCH_RESULT kind=ok reason=changes'
+  exit 0
+}
+if [ "$SAFE_CASE" = dispatch ]; then
+  trap finish TERM
+  echo "$$" > "$SAFE_DIR/pid"
+  for ((step=0; step<100; step++)); do sleep 0.1; done
+  exit 1
+fi
+finish
+STUB
+cat > "$TMP/commitbin/git" <<'STUB'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [ "$arg" = commit ]; then
+    echo "$$" > "$SAFE_DIR/pid"
+    sleep 3
+    break
+  fi
+done
+exec "$SAFE_GIT" "$@"
+STUB
+chmod +x "$TMP/safebin/dispatch" "$TMP/commitbin/git"
+for safe_case in dispatch commit; do
+  safe_dir="$TMP/safe-$safe_case"; mkdir "$safe_dir"
+  safe_repo="$safe_dir/repo"; new_phase_repo "$safe_repo"
+  safe_head=$(git -C "$safe_repo" rev-parse HEAD)
+  safe_path="$PATH"
+  [ "$safe_case" != commit ] || safe_path="$TMP/commitbin:$PATH"
+  SAFE_DIR="$safe_dir" SAFE_CASE="$safe_case" SAFE_LIB="$SELF_DIR/lib" SAFE_GIT="$real_git" PATH="$safe_path" \
+    CODING_BUILD_PHASE_DISPATCH="$TMP/safebin/dispatch" \
+    "$SELF_DIR/coding-build-phase.sh" codex "$TMP/safe-plan.md" "$safe_repo" 1 2 --build-cmd true \
+    </dev/null > "$safe_dir/stdout" 2> "$safe_dir/stderr" &
+  signal_driver=$!
+  for ((poll=0; poll<100; poll++)); do
+    [ ! -s "$safe_dir/pid" ] || break
+    sleep 0.1
+  done
+  [ -s "$safe_dir/pid" ] || { echo 'FAIL: safe-point fixture did not start'; exit 1; }
+  signal_dispatch=$(cat "$safe_dir/pid")
+  kill -TERM "$signal_driver"
+  for ((poll=0; poll<200; poll++)); do
+    kill -0 "$signal_driver" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$signal_driver" 2>/dev/null; then echo 'FAIL: safe-point driver did not finish'; exit 1; fi
+  wait "$signal_driver"; rc=$?
+  signal_driver=""
+  safe_tree=$(cat "$safe_dir/path")
+  if [ "$safe_case" = dispatch ]; then
+    [ "$rc" = 143 ] &&
+      tail -n 1 "$safe_dir/stdout" | grep -Eq '^PHASE=stopped-at:1 kind=interrupted reason=signal branch=.+ worktree=.+$' &&
+      grep -Fxq 'DISPATCH_RESULT kind=ok reason=changes' "$safe_dir/stdout" &&
+      [ -f "$safe_dir/got-term" ] && [ ! -e "$safe_dir/second" ] &&
+      [ "$(git -C "$safe_tree" rev-parse HEAD)" = "$safe_head" ] ||
+      { cat "$safe_dir/stdout"; echo 'FAIL: successful dispatch signal replays and stops before commit'; exit 1; }
+  else
+    [ "$rc" = 143 ] &&
+      tail -n 1 "$safe_dir/stdout" | grep -Eq '^PHASE=stopped-at:2 kind=interrupted reason=signal branch=.+ worktree=.+$' &&
+      [ "$(git -C "$safe_tree" rev-list --count "$safe_head..HEAD")" = 1 ] &&
+      [ "$(git -C "$safe_tree" log -1 --format=%s)" = 'feat(repo): task 1 via codex' ] &&
+      [ ! -e "$safe_dir/second" ] &&
+      [ -z "$(git -C "$safe_tree" status --porcelain --untracked-files=all)" ] ||
+      { cat "$safe_dir/stdout"; echo 'FAIL: commit signal finishes task and stops at next task'; exit 1; }
+  fi
+  # The driver has reaped its dispatch or commit wrapper before returning.
+  signal_dispatch=""
+  echo "test safe-point $safe_case PASS"
+done
+
+broken_bin="$TMP/brokenbin"; mkdir -p "$broken_bin/lib"
+cp "$SELF_DIR/coding-build-phase.sh" "$broken_bin/"
+cp "$SELF_DIR/lib/hash.sh" "$SELF_DIR/lib/result-kinds.sh" "$broken_bin/lib/"
+out=$("$broken_bin/coding-build-phase.sh" 2> "$TMP/broken-stderr"); rc=$?
+[ "$rc" = 2 ] && [ "$out" = "PHASE=error: broken install: cannot read $broken_bin/lib/snapshot.sh" ] ||
+  { echo "$out"; echo 'FAIL: broken install must report phase error'; exit 1; }
+echo 'test broken install PASS'
+
 write_review_pin_marker() {
   local workdir="$1" label="$2" marker sha
   marker="$(git -C "$workdir" rev-parse --absolute-git-dir)/review-pinned"

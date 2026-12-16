@@ -27,6 +27,10 @@ while [ -L "$_src" ]; do
   case "$_src" in /*) ;; *) _src="$_dir/$_src" ;; esac
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
+usage_error() { echo "PHASE=error: $*"; exit 2; }
+for helper in hash snapshot result-kinds; do
+  [ -r "$SCRIPT_DIR/lib/$helper.sh" ] || usage_error "broken install: cannot read $SCRIPT_DIR/lib/$helper.sh"
+done
 # shellcheck disable=SC1091  # dynamic source path ($SCRIPT_DIR); resolved at runtime
 . "$SCRIPT_DIR/lib/hash.sh"
 # shellcheck source=lib/snapshot.sh
@@ -62,7 +66,6 @@ refuse_if_review_pinned() {
   exit 9
 }
 
-usage_error() { echo "PHASE=error: $*"; exit 2; }
 [ $# -ge 3 ] || usage_error 'usage: <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"'
 agent="$1"; plan="$2"; repo="$3"; shift 3
 case "$agent" in --*) usage_error "flag '$agent' must come AFTER the positionals" ;; codex|agy) ;; *) usage_error "unknown agent: $agent" ;; esac
@@ -130,15 +133,12 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/coding-build-phase.XXXXXX")" || usage_error "c
 trap 'rm -rf "$tmp"' EXIT
 interrupted=0
 dispatch_pid=""
-launching_dispatch=0
-signal_ready=0
+
 tid="${task_ids[0]}"
 handle_phase_signal() {
   interrupted=1
   if [ -n "$dispatch_pid" ]; then
     kill -TERM "$dispatch_pid" 2>/dev/null || :
-  elif [ "$launching_dispatch" -eq 0 ] && [ "$signal_ready" -eq 1 ]; then
-    stop_phase "$tid" interrupted signal
   fi
 }
 trap handle_phase_signal HUP INT TERM
@@ -366,6 +366,7 @@ cleanup_worktree() {
   return 0
 }
 stop_phase() {
+  trap '' HUP INT TERM
   local tid="$1" kind="$2" reason="$3" path=none branch prefix=stopped-at code
   cleanup_worktree
   branch="$(phase_branch)"
@@ -383,8 +384,6 @@ stop_phase() {
   code="$(kind_code "$kind")"
   exit "$code"
 }
-signal_ready=1
-[ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
 FIRST=1
 
 # Validate and capture every task before the first worker can run.
@@ -448,11 +447,9 @@ for tid in ${task_ids[@]+"${task_ids[@]}"}; do
     FIRST=0
   fi
   [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
-  launching_dispatch=1
   # Explicit stdin preserves the foreground invocation's input for overrides too.
   CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" "$DISPATCH" "${args[@]}" <&0 > "$tmp/dispatch.out" &
   dispatch_pid=$!
-  launching_dispatch=0
   [ "$interrupted" -eq 0 ] || kill -TERM "$dispatch_pid" 2>/dev/null || :
   # A trap interrupts wait before the child exits. Keep waiting through signals;
   # dispatch owns its timeout, so no other pid or process group is signalled here.

@@ -79,6 +79,5 @@ coding-dispatch.sh	exit	12	For `unavailable`, finish the task yourself; do not r
 coding-dispatch.sh	exit	2	| `2` | can follow worker edits: usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	exit	3	Every normal exit except exit 3 (broken installation) ends stdout with exactly one	docs/commands.md	edit-broken-install	rc=3
 coding-dispatch.sh	exit	3	Exit 3, a broken installation, and SIGKILL produce no result line.	docs/commands.md	edit-broken-install	rc=3
-coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage or configuration error: the phase did nothing and exits 2.	docs/commands.md	edit-phase-usage	rc=2
+coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.	docs/commands.md	edit-phase-usage	rc=2
 coding-build-phase.sh	line	text	PHASE=error: <message>	docs/commands.md	edit-phase-usage	PHASE=error:
-coding-build-phase.sh	exit	143	HUP, INT, or TERM forwards TERM to the running dispatch and waits for its output; the phase then stops with `kind=interrupted reason=signal`, exit 143. A signal between dispatches stops at the current or next task without starting another dispatch.	docs/commands.md	edit-signal	rc=143
