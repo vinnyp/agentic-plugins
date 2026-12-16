@@ -1955,19 +1955,38 @@ for ((run_human=1; run_human<=10; run_human++)); do
   [ "$at_count" -eq 3900 ] && [ "$caret_count" -eq 3900 ] || fail "human copy run $run_human: expected 3900 stdout and 3900 stderr control bytes, got $at_count and $caret_count"
 done
 echo 'test human copy (no payload bytes lost, ten non-append runs) PASS'
-# Best-effort scheduling check: a large burst must drain before the gate.
-# On macOS, five serial mutation-verify trials caught the deleted wait 0/5
-# times; all unmutated controls passed. Keep this as a best-effort check.
+# The wrapper holds the writer's output until after its input closes, so the check fails whenever dispatch stops waiting for the writer.
 p_order="$TMP/parent-human-order"; new_parent "$p_order"
+real_cat=$(command -v cat)
+mkdir "$TMP/order-bin"
+cat > "$TMP/order-bin/cat" <<'WRAPPER'
+#!/usr/bin/env bash
+if [ -p /dev/stdin ]; then
+  copy=$(mktemp "${TMPDIR:-/tmp}/human-copy.XXXXXX") || exit 1
+  "$HUMAN_COPY_REAL_CAT" > "$copy"
+  rc=$?
+  sleep 2
+  "$HUMAN_COPY_REAL_CAT" "$copy"
+  output_rc=$?
+  rm -f "$copy"
+  [ "$rc" -eq 0 ] || exit "$rc"
+  exit "$output_rc"
+fi
+exec "$HUMAN_COPY_REAL_CAT" "$@"
+WRAPPER
+chmod +x "$TMP/order-bin/cat"
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 echo changed >> "$wd/tracked.txt"
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
-dd if=/dev/zero bs=1024 count=512 2>/dev/null | tr '\000' '\002' >&2
+dd if=/dev/zero bs=1024 count=64 2>/dev/null | tr '\000' '\002' >&2
 STUB
 chmod +x "$TMP/bin/codex"
-TMPDIR="$TMP/cap234" bash "$CD" --worktree codex "$p_order" "$TMP/prompt" 'echo HUMAN_COPY_GATE_MARKER >&2' > "$TMP/order-result" 2> "$TMP/order-stderr"; rc=$?
+# Drain stderr to EOF so even an unwaited writer finishes before inspection.
+{
+  HUMAN_COPY_REAL_CAT="$real_cat" PATH="$TMP/order-bin:$PATH" TMPDIR="$TMP/cap234" bash "$CD" --worktree codex "$p_order" "$TMP/prompt" 'echo HUMAN_COPY_GATE_MARKER >&2' > "$TMP/order-result"
+} 2>&1 | "$real_cat" > "$TMP/order-stderr"; rc=$?
 [ "$rc" -eq 0 ] || fail "human copy ordering dispatch: $rc"
 python3 - "$TMP/order-stderr" <<'CHECK'
 import pathlib, sys
@@ -1975,7 +1994,7 @@ payload = pathlib.Path(sys.argv[1]).read_bytes()
 marker = b'HUMAN_COPY_GATE_MARKER\n'
 if payload.count(marker) != 1 or b'\002' in payload.split(marker, 1)[-1]:
     sys.exit('FAIL: human copy payload after gate marker')
-if payload.count(b'\002') != 512 * 1024:
+if payload.count(b'\002') != 64 * 1024:
     sys.exit('FAIL: human copy ordering payload lost')
 CHECK
 [ "$?" -eq 0 ] || fail 'human copy ordering'
