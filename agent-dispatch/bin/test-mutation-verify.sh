@@ -68,6 +68,20 @@ bash "$TMP/broken/mutation-verify.sh" --help > "$TMP/broken.out" 2> "$TMP/broken
 [ "$?" = 2 ] || fail 'broken installation exit'
 grep -F 'broken install:' "$TMP/broken.err" >/dev/null || fail 'broken installation diagnostic'
 
+# Dispatch must refuse before sourcing any part of an incomplete installation.
+for missing in result-kinds.sh guards.sh; do
+  install="$TMP/dispatch-$missing"
+  mkdir -p "$install/lib"
+  cp "$SELF_DIR/coding-dispatch.sh" "$install/"
+  for helper in "$SELF_DIR"/lib/*.sh; do
+    [ "${helper##*/}" = "$missing" ] || cp "$helper" "$install/lib/"
+  done
+  bash "$install/coding-dispatch.sh" --in-place > "$TMP/dispatch.out" 2> "$TMP/dispatch.err"
+  [ "$?" = 3 ] || fail "dispatch missing $missing exit"
+  grep -qF "broken install: cannot read $install/lib/$missing" "$TMP/dispatch.err" || fail "dispatch missing $missing diagnostic"
+  ! grep -q DISPATCH_RESULT "$TMP/dispatch.out" "$TMP/dispatch.err" || fail "dispatch missing $missing result"
+done
+
 # Copy setup cases deliberately run before the legacy suite.
 setup_root="$TMP/setup"
 mkdir -p "$setup_root/tmp" "$TMP/copy-tmp"

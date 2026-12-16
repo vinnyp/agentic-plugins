@@ -91,6 +91,12 @@ while [ -L "$_src" ]; do
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/timeout-bin.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/timeout-bin.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/agy-models.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agy-models.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/hash.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/hash.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/snapshot.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/snapshot.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/result-kinds.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/result-kinds.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/guards.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/guards.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/agent-unavailable.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agent-unavailable.sh" >&2; exit 3; }
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/timeout-bin.sh"
 # shellcheck disable=SC1091

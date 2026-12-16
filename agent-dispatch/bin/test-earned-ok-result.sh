@@ -1616,14 +1616,31 @@ case "$test_case" in
     # Run finish's actual exit tail without its tree/artifact side effects.
     sed -n '/^  _result_printed=1$/,/^}/p' "$BIN_DIR/coding-dispatch.sh" > "$case_dir/finish-tail"
     _log_line() { :; }
-    awk '/^## / {active=($0=="## `coding-dispatch.sh`")}
+    # Name kinds from the documented kind/reason rows, then join by meaning
+    # to the exit table. Neither table's row order determines the pairing.
+    awk -F '|' '
+      /^## / {active=($0=="## `coding-dispatch.sh`")}
       active && /^\| Exit \| Meaning \|/ {table=1; next}
       table && /^\|---/ {next}
-      table && /^\|/ {code=$2; gsub(/`/,"",code); if (code!=3) print code; next}
+      table && /^\|/ {
+        code=$2; gsub(/[` ]/,"",code); meaning=$3
+        if (meaning ~ /success:/) kind="ok"
+        else if (meaning ~ /build gate failed/) kind="build-failed"
+        else if (meaning ~ /usage, environment/) kind="error"
+        else if (meaning ~ /agent unavailable/) kind="unavailable"
+        else if (meaning ~ /review pin active/) kind="refused"
+        else if (meaning ~ /worker unfinished/) kind="unfinished"
+        else if (meaning ~ /worker timed out/) kind="hung"
+        else if (meaning ~ /build unverified:/) kind="build-unverified"
+        else if (meaning ~ /rejection/) kind="rejected"
+        else if (meaning ~ /interrupted by/) kind="interrupted"
+        else next
+        print kind, code; next
+      }
       table {exit}' "$BIN_DIR/../docs/commands.md" > "$case_dir/doc-codes"
-    printf '%s\n' ok build-failed error unavailable refused unfinished hung build-unverified rejected interrupted > "$case_dir/kinds"
     [ "$(wc -l < "$case_dir/doc-codes" | tr -d ' ')" -eq 10 ]
-    paste "$case_dir/kinds" "$case_dir/doc-codes" > "$case_dir/kind-codes"
+    awk 'NR==FNR {code[$1]=$2; next} !($1 in code) {exit 1} {print $1, code[$1]; seen++} END {if(seen!=10) exit 1}' \
+      "$case_dir/doc-codes" "$case_dir/doc-pairs" > "$case_dir/kind-codes"
     while read -r kind expected_code; do
       [ "$(result_kind_code "$kind")" = "$expected_code" ]
       [ "$(kind_code "$kind")" = "$expected_code" ]
@@ -1637,7 +1654,9 @@ case "$test_case" in
     [ -z "$(kind_code unknown)" ]
     kind_code unknown > "$case_dir/unknown"
     kind=unknown
-    (eval "finish_tail() { $(cat "$case_dir/finish-tail")"; export line='' reached=''; finish_tail)
+    actual_code=0
+    (eval "finish_tail() { $(cat "$case_dir/finish-tail")"; export line='' reached=''; finish_tail) || actual_code=$?
+    [ "$actual_code" -eq 0 ]
     ;;
 esac
 

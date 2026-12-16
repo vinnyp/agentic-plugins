@@ -41,6 +41,15 @@ if [ "${CD_TEST_WAVE5_ONLY:-}" = 1 ]; then
  exit 0
 fi
 
+if [ "${1:-}" = --case ] && [ "${2:-}" = human-copy ]; then
+  export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
+  printf 'task\n' > "$TMP/prompt"
+  mkdir "$TMP/cap234"
+  eval "$(sed -n '/^new_parent() {/,/^}/p' "$0")"
+  eval "$(sed -n '/^# Human-copy scoped cases begin/,/^# Human-copy scoped cases end/p' "$0")"
+  exit $?
+fi
+
 # Build a NON-Go git repo (no go.mod).
 REPO="$TMP/repo"; mkdir -p "$REPO"; git -C "$REPO" init -q
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -1920,6 +1929,7 @@ STUB
 chmod +x "$TMP/bin/mktemp"
 mkdir -p "$TMP/cap234"
 
+# Human-copy scoped cases begin
 # Exercise a non-append regular-file destination with both streams busy.
 # Stock macOS and Linux have no common process-fd inspection interface; this
 # behavioural case also runs on Linux, where uutils tee exposes shared-offset loss.
@@ -1929,22 +1939,48 @@ cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 i=1
 while [ "$i" -le 300 ]; do
-  printf '@@@@@@@@@@@@@\n'
-  printf '^^^^^^^^^^^^^\n' >&2
+  printf '\001\001\001\001\001\001\001\001\001\001\001\001\001\n'
+  printf '\002\002\002\002\002\002\002\002\002\002\002\002\002\n' >&2
   i=$((i + 1))
 done
 exit 1
 STUB
 chmod +x "$TMP/bin/codex"
-# Dispatcher's own stderr messages contain neither @ nor ^, so counts are exact.
+# Control bytes cannot occur in path diagnostics.
 for ((run_human=1; run_human<=10; run_human++)); do
   TMPDIR="$TMP/cap234" bash "$CD" --in-place codex "$p_human" "$TMP/prompt" true > "$TMP/human-result" 2> "$TMP/human-stderr"; rc=$?
   [ "$rc" -eq 10 ] || fail "human copy run $run_human: expected empty worker result, got $rc"
-  at_count=$(tr -cd '@' < "$TMP/human-stderr" | wc -c)
-  caret_count=$(tr -cd '^' < "$TMP/human-stderr" | wc -c)
-  [ "$at_count" -eq 3900 ] && [ "$caret_count" -eq 3900 ] || fail "human copy run $run_human: expected 3900 @ and 3900 ^ bytes, got $at_count and $caret_count"
+  at_count=$(tr -cd '\001' < "$TMP/human-stderr" | wc -c)
+  caret_count=$(tr -cd '\002' < "$TMP/human-stderr" | wc -c)
+  [ "$at_count" -eq 3900 ] && [ "$caret_count" -eq 3900 ] || fail "human copy run $run_human: expected 3900 stdout and 3900 stderr control bytes, got $at_count and $caret_count"
 done
 echo 'test human copy (no payload bytes lost, ten non-append runs) PASS'
+# Best-effort scheduling check: a large burst must drain before the gate.
+# On macOS, five serial mutation-verify trials caught the deleted wait 0/5
+# times; all unmutated controls passed. Keep this as a best-effort check.
+p_order="$TMP/parent-human-order"; new_parent "$p_order"
+cat > "$TMP/bin/codex" <<'STUB'
+#!/usr/bin/env bash
+wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
+echo changed >> "$wd/tracked.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
+dd if=/dev/zero bs=1024 count=512 2>/dev/null | tr '\000' '\002' >&2
+STUB
+chmod +x "$TMP/bin/codex"
+TMPDIR="$TMP/cap234" bash "$CD" --worktree codex "$p_order" "$TMP/prompt" 'echo HUMAN_COPY_GATE_MARKER >&2' > "$TMP/order-result" 2> "$TMP/order-stderr"; rc=$?
+[ "$rc" -eq 0 ] || fail "human copy ordering dispatch: $rc"
+python3 - "$TMP/order-stderr" <<'CHECK'
+import pathlib, sys
+payload = pathlib.Path(sys.argv[1]).read_bytes()
+marker = b'HUMAN_COPY_GATE_MARKER\n'
+if payload.count(marker) != 1 or b'\002' in payload.split(marker, 1)[-1]:
+    sys.exit('FAIL: human copy payload after gate marker')
+if payload.count(b'\002') != 512 * 1024:
+    sys.exit('FAIL: human copy ordering payload lost')
+CHECK
+[ "$?" -eq 0 ] || fail 'human copy ordering'
+echo 'test human copy ordering PASS'
+# Human-copy scoped cases end
 for case234 in a a-wt h b c d e f i j; do
   p234="$TMP/parent234-$case234"; new_parent "$p234"
   cat > "$TMP/bin/codex" <<'STUB'

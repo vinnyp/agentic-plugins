@@ -7,6 +7,7 @@ if [ "${1:-}" != --case ]; then
   done
   exit
 fi
+export GIT_CONFIG_GLOBAL=/dev/null
 BIN_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$BIN_DIR/lib/test-env-reset.sh"
 reset_dispatch_env

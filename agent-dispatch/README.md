@@ -359,4 +359,4 @@ capped at `max(2x listed, 60s)`. Each timed-out attempt reports its ID and budge
 to stderr; see [the conformance harness](test/conformance/README.md).
 
 The coding dispatch and build-phase tools share their result-kind exit codes through
-`bin/lib/result-kinds.sh`. Keep this library beside the tools when copying an installation.
+`bin/lib/result-kinds.sh`. Keep the whole `bin/lib/` directory beside the tools when copying an installation.
