@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.0.0](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.7...agent-dispatch-v2.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **agent-dispatch:** ok is reported only when earned; stdout ends with `DISPATCH_RESULT kind= reason=` and exit codes are new (0 1 2 6 9 10 11 12 13 143). Dispatch defaults to an isolated worktree and leaves the work uncommitted there; --in-place works in the caller checkout, where the worker commits its own work. Unknown, extra or conflicting options fail with usage exit 2; --keep-on-fail and --commit-subject require --in-place. Full contract: [docs/commands.md](https://github.com/vinnyp/agentic-plugins/blob/main/agent-dispatch/docs/commands.md).
+
+### Features
+
+* **agent-dispatch:** report ok only when earned, with typed results ([dfe9003](https://github.com/vinnyp/agentic-plugins/commit/dfe9003b79e027d64d2cac8daa0e834fc464096f))
+
+
+### Bug Fixes
+
+* **agent-dispatch:** pre-release fixes for 2.0 (signals, stderr copy, shared libs) ([f707576](https://github.com/vinnyp/agentic-plugins/commit/f7075769490b667676117e643d3b785f5187e57d))
+* **agent-dispatch:** reject Refs and malformed Completes trailers in CI ([#107](https://github.com/vinnyp/agentic-plugins/issues/107)) ([c33cb85](https://github.com/vinnyp/agentic-plugins/commit/c33cb85fbca7c7ecb63f2b65ab7b67909254b6e8))
+
 ## [1.9.7](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.6...agent-dispatch-v1.9.7) (2026-12-06)
 
 
