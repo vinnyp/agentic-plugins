@@ -182,7 +182,7 @@ An undetermined review pin starts its compatibility line with `DISPATCH=refused:
 Every normal exit except exit 3 (broken installation) ends stdout with exactly one
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
 Compatibility success messages use stdout. Ordinary `DISPATCH=fail:` dispositions
-use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. On Linux with uutils coreutils, callers redirecting the dispatcher's stderr to a regular file should open it in append mode (`2>>`) or use a pipe; otherwise concurrent worker stdout and stderr lines can overwrite each other in that copy. The capture logs used for the verdict are not affected.
+use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.
 
 In worktree mode, uncommitted worker changes are temporarily committed for a gate.
 The snapshot uses a private index and fixed identity and dates, bypasses hooks and
@@ -532,11 +532,16 @@ The final stdout line is the phase result, except review-pin refusals, which pri
 on stderr. Stopped and unavailable results put the worktree path last, so it may contain spaces:
 
 ```text
+PHASE=error: <message>
 PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>
 PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>
 PHASE=ok worktree=<path> branch=<branch> tasks=[…] — land with: …
 PHASE=ok branch=<branch|none> worktree=none tasks=[…]
 ```
+
+HUP, INT, or TERM records an interruption and forwards TERM to a running dispatch; the phase stops with `kind=interrupted reason=signal`, status 143, only at the start of a task, immediately before dispatch launch, or after replaying all dispatch output. A signal after the replay check lets that task’s commit finish and stops at the next task; after the last task’s commit it leaves the result unchanged.
+
+`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.
 
 In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.
 In place, branch is the current branch and worktree is `none`. A removed worktree also prints

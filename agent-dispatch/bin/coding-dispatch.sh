@@ -91,6 +91,12 @@ while [ -L "$_src" ]; do
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/timeout-bin.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/timeout-bin.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/agy-models.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agy-models.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/hash.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/hash.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/snapshot.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/snapshot.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/result-kinds.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/result-kinds.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/guards.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/guards.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/agent-unavailable.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agent-unavailable.sh" >&2; exit 3; }
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/timeout-bin.sh"
 # shellcheck disable=SC1091
@@ -99,6 +105,10 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 . "$SCRIPT_DIR/lib/hash.sh"
 # shellcheck source=lib/snapshot.sh
 . "$SCRIPT_DIR/lib/snapshot.sh"
+# shellcheck source=lib/result-kinds.sh
+. "$SCRIPT_DIR/lib/result-kinds.sh"
+# shellcheck source=lib/guards.sh
+. "$SCRIPT_DIR/lib/guards.sh"
 SNAPSHOT_SHA=none
 SNAPSHOT_REF=""
 # shellcheck disable=SC1091
@@ -236,8 +246,8 @@ finish() {
   if [ "$kind" = ok ] && [ "$WORKTREE" = 1 ] && [ "${SNAPSHOT_SHA:-none}" != none ] && [ -n "${SNAPSHOT_SHA:-}" ]; then
     local actual_saved verify_dir expected_saved
     expected_saved=$(cat "$SNAPSHOT_STATE/head.saved") || expected_saved=unreadable
-    actual_saved=$(_snapshot_git -C "$SNAPSHOT_WT" symbolic-ref -q HEAD) || actual_saved=$(_snapshot_git -C "$SNAPSHOT_WT" rev-parse HEAD)
-    verify_dir=$(_snapshot_git -C "$SNAPSHOT_WT" rev-parse --absolute-git-dir) || verify_dir=/unreadable
+    actual_saved=$(snapshot_git -C "$SNAPSHOT_WT" symbolic-ref -q HEAD) || actual_saved=$(snapshot_git -C "$SNAPSHOT_WT" rev-parse HEAD)
+    verify_dir=$(snapshot_git -C "$SNAPSHOT_WT" rev-parse --absolute-git-dir) || verify_dir=/unreadable
     if [ "$actual_saved" != "$expected_saved" ] || [ -f "$verify_dir/locked" ] || [ ! -d "$verify_dir" ]; then
       kind=build-unverified reason=restore-failed
       dispatch_recovery
@@ -279,18 +289,10 @@ finish() {
   _stdout_line "$line"
   _result_printed=1
   _log_line "$line$reached"
-  case "$kind" in
-    ok) exit 0 ;;
-    build-failed) exit 1 ;;
-    error) exit 2 ;;
-    unavailable) exit 6 ;;
-    refused) exit 9 ;;
-    unfinished) exit 10 ;;
-    hung) exit 11 ;;
-    build-unverified) exit 12 ;;
-    rejected) exit 13 ;;
-    interrupted) exit 143 ;;
-  esac
+  local code
+  # Preserve the old case fallthrough for an unknown kind.
+  code=$(result_kind_code "$kind") || return 0
+  exit "$code"
 }
 die() {
   _compat="DISPATCH=error: $2"
@@ -945,7 +947,6 @@ _injected_prompt="$(mktemp -t coding-dispatch-brief.XXXXXX)"
   fi
 } > "$_injected_prompt"
 _effective_prompt="$_injected_prompt"
-trap _dispatch_exit EXIT
 
 if command -v shasum >/dev/null 2>&1; then
   _brief_hash="$(shasum -a 256 "$prompt_file" 2>/dev/null | cut -c1-12)"
@@ -1186,7 +1187,7 @@ run_final_gates() {
   esac
   # Defer signals through preparation so a lock without its record cannot escape.
   trap '_sig_pending=1' HUP INT TERM
-  if [ "$WORKTREE" -eq 1 ] && [ -n "$(dispatch_status _snapshot_git)" ]; then
+  if [ "$WORKTREE" -eq 1 ] && [ -n "$(dispatch_status snapshot_git)" ]; then
     _gated=none
     local make_rc=0
     snapshot_make "$WT_DIR" "$PARENT_ROOT" "$SLUG" dispatch_snapshot_evidence || make_rc=$?
@@ -1292,6 +1293,7 @@ child=""
 _cap_dir=""
 _tee_out=""
 _tee_err=""
+_human_writer=""
 # shellcheck disable=SC2329 # invoked by the signal trap
 cleanup_signal() {
   local signal_restore=0
@@ -1340,6 +1342,7 @@ cleanup_signal() {
   fi
   [ -z "$_tee_out" ] || kill "$_tee_out" 2>/dev/null || true
   [ -z "$_tee_err" ] || kill "$_tee_err" 2>/dev/null || true
+  [ -z "$_human_writer" ] || kill "$_human_writer" 2>/dev/null || true
   [ -z "$_cap_dir" ] || rm -rf "$_cap_dir"
   if [ "$WORKTREE" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ] \
      && [ -z "$(dispatch_status 2>/dev/null)" ] && [ "$(git rev-parse HEAD)" = "$BASE" ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
@@ -1358,7 +1361,7 @@ cleanup_signal() {
 trap cleanup_signal HUP INT TERM
 
 _cap_dir="$(mktemp -d -t coding-dispatch-cap.XXXXXX)"
-mkfifo "$_cap_dir/out.fifo" "$_cap_dir/err.fifo" || {
+mkfifo "$_cap_dir/out.fifo" "$_cap_dir/err.fifo" "$_cap_dir/human.fifo" || {
   rm -rf "$_cap_dir"
   die internal "could not create capture FIFOs"
 }
@@ -1370,8 +1373,13 @@ mkfifo "$_cap_dir/out.fifo" "$_cap_dir/err.fifo" || {
 # group. Each FIFO now behaves as a pipe: its reader sees EOF once every writer closes.
 exec 9<>"$_cap_dir/out.fifo" 5<"$_cap_dir/out.fifo" 6>"$_cap_dir/out.fifo" 9>&-
 exec 9<>"$_cap_dir/err.fifo" 7<"$_cap_dir/err.fifo" 8>"$_cap_dir/err.fifo" 9>&-
-tee -a "$_cap_dir/out.log" >&2 <&5 5<&- 6>&- 7<&- 8>&- & _tee_out=$!
-tee -a "$_cap_dir/err.log" <&7 >&2 5<&- 6>&- 7<&- 8>&- & _tee_err=$!
+exec 9<>"$_cap_dir/human.fifo" 3<"$_cap_dir/human.fifo" 4>"$_cap_dir/human.fifo" 9>&-
+# Only this reader writes the human copy to stderr. Concurrent tees must write to
+# a pipe, since splicing into a shared regular-file offset can overwrite output.
+cat <&3 >&2 3<&- 4>&- 5<&- 6>&- 7<&- 8>&- & _human_writer=$!
+tee -a "$_cap_dir/out.log" <&5 >&4 2>&4 3<&- 4>&- 5<&- 6>&- 7<&- 8>&- & _tee_out=$!
+tee -a "$_cap_dir/err.log" <&7 >&4 2>&4 3<&- 4>&- 5<&- 6>&- 7<&- 8>&- & _tee_err=$!
+exec 3<&- 4>&-
 
 [ "$WORKTREE" -eq 0 ] || _evidence_slug=$SLUG
 _run_id="$_evidence_slug-$$-$_run_start"
@@ -1437,9 +1445,11 @@ if [ -n "$TIMEOUT_BIN" ] && { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]
   kill -KILL -- "-$child" 2>/dev/null || :
 fi
 wait "$_tee_out" "$_tee_err" 2>/dev/null || true
+wait "$_human_writer" 2>/dev/null || true
 child=""
 _tee_out=""
 _tee_err=""
+_human_writer=""
 if { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
   if [ "$_limit" != none ] && [ $((_elapsed + 1)) -ge "${_limit%s}" ]; then
     if [ "$agent" = agy ]; then
@@ -1552,141 +1562,13 @@ if [ "$_kind" != ok ]; then
   finish "$_kind" "$_reason"
 fi
 
-# Scan one repo-wide diff so rename pairing and subdirectory workdirs stay intact.
-_mut_re='(//|#)[[:space:]]*MUT([[:space:]:]|$)'
-_mut_hit=""
-_mut_root=$(git rev-parse --show-toplevel)
-# read -a splits without pathname expansion.
-read -r -a _mut_exempt_globs <<< "${CODING_DISPATCH_MUT_EXEMPT-test-mutants*}"
-if [ "${CODING_DISPATCH_MUT_EXEMPT+x}" = x ]; then
-  printf 'mutation-marker guard: override in effect: %s\n' "$CODING_DISPATCH_MUT_EXEMPT" >&2
-fi
-_mut_safe_globs=()
-for _g in ${_mut_exempt_globs[@]+"${_mut_exempt_globs[@]}"}; do
-  case "$_g" in */*)
-    printf '%s\n' "mutation-marker guard: refusing exemption '$_g' containing '/'; globs match basenames only" >&2
-    continue ;;
-  esac
-  _mut_broad=false
-  for _probe in zz9-probe.x main.go README; do
-    # shellcheck disable=SC2254 # Probe the literal pattern value.
-    case "$_probe" in $_g) _mut_broad=true; break ;; esac
-  done
-  if [ "$_mut_broad" = true ]; then
-    printf '%s\n' "mutation-marker guard: refusing broad exemption '$_g'; scanning those files" >&2
-    continue
-  fi
-  _mut_safe_globs+=("$_g")
-done
-_mut_record() {
-  local _g
-  for _g in ${_mut_safe_globs[@]+"${_mut_safe_globs[@]}"}; do
-    # shellcheck disable=SC2254 # Match the basename against the literal pattern value.
-    case "${1##*/}" in $_g)
-      printf 'mutation-marker guard: exempted %s (glob %s) — %s marker line(s) not scanned\n' "$1" "$_g" "$2" >&2
-      return ;;
-    esac
-  done
-  [ -n "$_mut_hit" ] || _mut_hit="$1"
-}
-# Keep the diff in the capture directory so the EXIT trap also cleans it on interruption.
-_mut_diff=$(mktemp "$_cap_dir/mutation-diff.XXXXXX") || {
-  note "mutation-marker guard: cannot create diff file; refusing dispatch"
-  finish error guard-failed
-}
-if ! git -c diff.relative=false diff --no-color --no-ext-diff --no-textconv --find-renames --src-prefix=a/ --dst-prefix=b/ "$BASE" -- > "$_mut_diff"; then
-  rm -f "$_mut_diff"
-  note "mutation-marker guard: git diff failed; refusing dispatch"
-  finish error guard-failed
-fi
-# Decode Git's C-quoted header paths, including octal UTF-8 bytes. Emit NUL records
-# so tabs, newlines, and backslashes survive the handoff to Bash unchanged.
-while IFS= read -r -d '' _tf && IFS= read -r -d '' _count; do
-  _mut_record "$_tf" "$_count"
-done < <(LC_ALL=C awk '
-  function unquote(s,    out,i,c,n,j,e,codes) {
-    if (substr(s,1,1) != "\"") return s
-    s=substr(s,2,length(s)-2)
-    out=""
-    for (i=1;i<=length(s);i++) {
-      c=substr(s,i,1)
-      if (c == "\\") {
-        c=substr(s,++i,1)
-        if (c ~ /[0-7]/) {
-          n=c+0
-          for (j=0;j<2 && substr(s,i+1,1) ~ /[0-7]/;j++) n=n*8+substr(s,++i,1)
-          c=sprintf("%c",n)
-        } else {
-          e=index("abtnvfr",c)
-          if (e) { split("7 8 9 10 11 12 13",codes," "); c=sprintf("%c",codes[e]) }
-        }
-      }
-      out=out c
-    }
-    return out
-  }
-  function flush() { if (count) printf "%s%c%d%c",path,0,count,0; count=0 }
-  /^diff --git / { flush(); path=""; hunk=0; next }
-  /^\+\+\+ / && !hunk {
-    path=substr($0,5); sub(/\t$/, "", path); path=unquote(path)
-    if (path == "/dev/null") path=""; else path=substr(path,3)
-    next
-  }
-  /^@@ / { hunk=1; next }
-  hunk && path != "" && /^\+/ && /(\/\/|#)[[:space:]]*MUT([[:space:]:]|$)/ { count++ }
-  END { flush() }
-' "$_mut_diff")
-rm -f "$_mut_diff"
-while IFS= read -r -d '' _uf; do
-  [ -f "$_mut_root/$_uf" ] || continue
-  _count=$(grep -cE "$_mut_re" "$_mut_root/$_uf" || true)
-  [ "$_count" -eq 0 ] || _mut_record "$_uf" "$_count"
-done < <(git -C "$_mut_root" ls-files -z --others --exclude-standard)
-if [ -n "$_mut_hit" ]; then
-  _compat="DISPATCH=fail: mutation marker (// MUT / # MUT) present in the dispatched change ($_mut_hit) — a mutation-test sentinel was not restored before the build/commit. Restore the tree to its pre-mutation state and re-dispatch. A leftover mutant must be removed; only a dedicated mutation-suite file named test-mutants* is exempt by default."
-  _reached_pending=rejected/mutation-marker
-  report_fail "${_compat#DISPATCH=fail: }"
-  finish rejected mutation-marker
-fi
+guard_mutation_markers
 
 # 2. Scope gate: verify all changed files match the --allow-path allowlist.
 # This runs BEFORE the build gate on purpose: it is pure `git status`/`git diff` with no
 # execution, while the build gate runs the agent's code. An out-of-scope change must be
 # refused without first executing what the agent wrote.
-if [ ${#allow_paths[@]} -gt 0 ]; then
-  _scope_paths=()
-  _scope_committed="$_cap_dir/scope-committed"
-  _scope_added="$_cap_dir/scope-added"
-  git -c diff.relative=false diff --no-renames --name-only -z "$BASE"..HEAD -- :/ > "$_scope_committed" || die internal "scope check failed: git diff failed"
-  git -c diff.relative=false log --no-renames -z --diff-filter=A --format= --name-only "$BASE"..HEAD -- :/ > "$_scope_added" || die internal "scope check failed: git log failed"
-  while IFS= read -r -d '' _f; do [ -z "$_f" ] || _scope_paths+=("$_f"); done < "$_scope_committed"
-  while IFS= read -r -d '' _f; do [ -z "$_f" ] || _scope_paths+=("$_f"); done < "$_scope_added"
-  _scope_status="$_cap_dir/scope-status"
-  if ! git status --porcelain=v2 -z --untracked-files=all -- :/ > "$_scope_status"; then
-    die internal "scope check failed: git status could not enumerate changed paths"
-  fi
-  while IFS= read -r -d '' _record <&3; do
-    case "$_record" in
-      '1 '*) _f=$_record; for _field in 1 2 3 4 5 6 7 8; do _f=${_f#* }; done ;;
-      '2 '*) _f=$_record; for _field in 1 2 3 4 5 6 7 8 9; do _f=${_f#* }; done
-        IFS= read -r -d '' _original <&3 || die internal "scope check failed: incomplete rename record"
-        _scope_paths+=("$_original") ;;
-      '? '*) _f=${_record#* } ;;
-      'u '*) _f=$_record; for _field in 1 2 3 4 5 6 7 8 9 10; do _f=${_f#* }; done ;;
-      *) die internal "scope check failed: unknown status record" ;;
-    esac
-    _scope_paths+=("$_f")
-  done 3< "$_scope_status"
-  for _f in ${_scope_paths[@]+"${_scope_paths[@]}"}; do
-    [ -z "$_f" ] && continue
-    if ! matches_allowlist "$_f" "${allow_paths[@]}"; then
-      printf -v _compat 'DISPATCH=fail: scope gate: out-of-scope file changed: %s\n' "$_f"
-      _reached_pending=rejected/scope
-      report_fail "${_compat#DISPATCH=fail: }" err
-      finish rejected scope
-    fi
-  done
-fi
+guard_scope
 
 if [ "$_has_changes" -eq 0 ]; then
   check_required_files noop

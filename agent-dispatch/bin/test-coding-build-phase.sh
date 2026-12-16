@@ -24,6 +24,171 @@ new_phase_repo() {
   git -C "$p" add -A; git -C "$p" commit -qm base
 }
 
+# Only these recorded pids belong to this test; reap them on every exit path.
+signal_driver=""
+signal_dispatch=""
+cleanup_signal_case() {
+  local pid
+  for pid in "$signal_driver" "$signal_dispatch"; do
+    [ -n "$pid" ] || continue
+    kill -KILL "$pid" 2>/dev/null || :
+    wait "$pid" 2>/dev/null || :
+  done
+}
+trap 'cleanup_signal_case; rm -rf "$TMP"' EXIT
+mkdir "$TMP/signalbin"
+cat > "$TMP/signalbin/dispatch" <<'STUB'
+#!/usr/bin/env bash
+finish() {
+  touch "$SIGNAL_DIR/got-term"
+  if [ "$SIGNAL_DELAY" = 1 ]; then
+    trap '' TERM
+    sleep 2
+  fi
+  touch "$SIGNAL_DIR/finished"
+  echo 'DISPATCH_RESULT kind=interrupted reason=signal'
+  exit 143
+}
+trap finish TERM
+echo change >> "$2/tracked.txt"
+echo "$$" > "$SIGNAL_DIR/pid"
+for ((step=0; step<100; step++)); do sleep 0.1; done
+exit 1
+STUB
+chmod +x "$TMP/signalbin/dispatch"
+for signal_delay in 0 1; do
+  signal_dir="$TMP/signal-$signal_delay"; new_phase_repo "$signal_dir"
+  signal_head=$(git -C "$signal_dir" rev-parse HEAD)
+  SIGNAL_DIR="$signal_dir" SIGNAL_DELAY="$signal_delay" CODING_BUILD_PHASE_DISPATCH="$TMP/signalbin/dispatch" \
+    "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$signal_dir" 1 --in-place --build-cmd true \
+    </dev/null > "$TMP/signal-output" 2>&1 &
+  signal_driver=$!
+  for ((poll=0; poll<100; poll++)); do
+    [ ! -s "$signal_dir/pid" ] || break
+    sleep 0.1
+  done
+  [ -s "$signal_dir/pid" ] || { echo 'FAIL: signal fixture did not start'; exit 1; }
+  signal_dispatch=$(cat "$signal_dir/pid")
+  kill -TERM "$signal_driver"
+  for ((poll=0; poll<200; poll++)); do
+    kill -0 "$signal_driver" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$signal_driver" 2>/dev/null; then echo 'FAIL: signal driver did not finish'; exit 1; fi
+  wait "$signal_driver"; rc=$?
+  signal_driver=""
+  [ -f "$signal_dir/got-term" ] || { echo 'FAIL: phase signal was not forwarded to dispatch'; exit 1; }
+  [ "$rc" -eq 143 ] &&
+    tail -n 1 "$TMP/signal-output" | grep -Eq '^PHASE=stopped-at:1 kind=interrupted reason=signal branch=.+ worktree=none$' &&
+    grep -Fxq 'DISPATCH_RESULT kind=interrupted reason=signal' "$TMP/signal-output" &&
+    [ -f "$signal_dir/finished" ] &&
+    ! kill -0 "$signal_dispatch" 2>/dev/null &&
+    [ "$(git -C "$signal_dir" rev-parse HEAD)" = "$signal_head" ] ||
+    { cat "$TMP/signal-output"; echo 'FAIL: signal stop waits, replays output and makes no task commit'; exit 1; }
+  signal_dispatch=""
+  echo "test phase signal forwarding delay=$signal_delay PASS"
+done
+
+# Safe points must also override a successful dispatch and finish an active commit.
+printf '### Task 1: change\nchange\n### Task 2: later\nlater\n' > "$TMP/safe-plan.md"
+real_git=$(command -v git)
+mkdir "$TMP/safebin" "$TMP/commitbin"
+cat > "$TMP/safebin/dispatch" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+. "$SAFE_LIB/hash.sh"
+. "$SAFE_LIB/snapshot.sh"
+snapshot_layout "$2" "$CODING_DISPATCH_WORKTREE"
+if [ -e "$SAFE_DIR/ran" ]; then touch "$SAFE_DIR/second"; exit 1; fi
+touch "$SAFE_DIR/ran"
+git -C "$2" worktree add -qb "$CODING_DISPATCH_WORKTREE" "$SNAPSHOT_PATH" HEAD
+printf '%s\n' "$SNAPSHOT_PATH" > "$SAFE_DIR/path"
+echo change >> "$SNAPSHOT_PATH/tracked.txt"
+git -C "$SNAPSHOT_PATH" add -A
+gated=$(git -C "$SNAPSHOT_PATH" write-tree)
+git -C "$SNAPSHOT_PATH" reset -q
+finish() {
+  trap '' TERM
+  touch "$SAFE_DIR/got-term"
+  echo "DISPATCH_EVIDENCE mode=worktree snapshot=$gated"
+  echo 'DISPATCH_RESULT kind=ok reason=changes'
+  exit 0
+}
+if [ "$SAFE_CASE" = dispatch ]; then
+  trap finish TERM
+  echo "$$" > "$SAFE_DIR/pid"
+  for ((step=0; step<100; step++)); do sleep 0.1; done
+  exit 1
+fi
+finish
+STUB
+cat > "$TMP/commitbin/git" <<'STUB'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [ "$arg" = commit ]; then
+    echo "$$" > "$SAFE_DIR/pid"
+    sleep 3
+    break
+  fi
+done
+exec "$SAFE_GIT" "$@"
+STUB
+chmod +x "$TMP/safebin/dispatch" "$TMP/commitbin/git"
+for safe_case in dispatch commit; do
+  safe_dir="$TMP/safe-$safe_case"; mkdir "$safe_dir"
+  safe_repo="$safe_dir/repo"; new_phase_repo "$safe_repo"
+  safe_head=$(git -C "$safe_repo" rev-parse HEAD)
+  safe_path="$PATH"
+  [ "$safe_case" != commit ] || safe_path="$TMP/commitbin:$PATH"
+  SAFE_DIR="$safe_dir" SAFE_CASE="$safe_case" SAFE_LIB="$SELF_DIR/lib" SAFE_GIT="$real_git" PATH="$safe_path" \
+    CODING_BUILD_PHASE_DISPATCH="$TMP/safebin/dispatch" \
+    "$SELF_DIR/coding-build-phase.sh" codex "$TMP/safe-plan.md" "$safe_repo" 1 2 --build-cmd true \
+    </dev/null > "$safe_dir/stdout" 2> "$safe_dir/stderr" &
+  signal_driver=$!
+  for ((poll=0; poll<100; poll++)); do
+    [ ! -s "$safe_dir/pid" ] || break
+    sleep 0.1
+  done
+  [ -s "$safe_dir/pid" ] || { echo 'FAIL: safe-point fixture did not start'; exit 1; }
+  signal_dispatch=$(cat "$safe_dir/pid")
+  kill -TERM "$signal_driver"
+  for ((poll=0; poll<200; poll++)); do
+    kill -0 "$signal_driver" 2>/dev/null || break
+    sleep 0.1
+  done
+  if kill -0 "$signal_driver" 2>/dev/null; then echo 'FAIL: safe-point driver did not finish'; exit 1; fi
+  wait "$signal_driver"; rc=$?
+  signal_driver=""
+  safe_tree=$(cat "$safe_dir/path")
+  if [ "$safe_case" = dispatch ]; then
+    [ "$rc" = 143 ] &&
+      tail -n 1 "$safe_dir/stdout" | grep -Eq '^PHASE=stopped-at:1 kind=interrupted reason=signal branch=.+ worktree=.+$' &&
+      grep -Fxq 'DISPATCH_RESULT kind=ok reason=changes' "$safe_dir/stdout" &&
+      [ -f "$safe_dir/got-term" ] && [ ! -e "$safe_dir/second" ] &&
+      [ "$(git -C "$safe_tree" rev-parse HEAD)" = "$safe_head" ] ||
+      { cat "$safe_dir/stdout"; echo 'FAIL: successful dispatch signal replays and stops before commit'; exit 1; }
+  else
+    [ "$rc" = 143 ] &&
+      tail -n 1 "$safe_dir/stdout" | grep -Eq '^PHASE=stopped-at:2 kind=interrupted reason=signal branch=.+ worktree=.+$' &&
+      [ "$(git -C "$safe_tree" rev-list --count "$safe_head..HEAD")" = 1 ] &&
+      [ "$(git -C "$safe_tree" log -1 --format=%s)" = 'feat(repo): task 1 via codex' ] &&
+      [ ! -e "$safe_dir/second" ] &&
+      [ -z "$(git -C "$safe_tree" status --porcelain --untracked-files=all)" ] ||
+      { cat "$safe_dir/stdout"; echo 'FAIL: commit signal finishes task and stops at next task'; exit 1; }
+  fi
+  # The driver has reaped its dispatch or commit wrapper before returning.
+  signal_dispatch=""
+  echo "test safe-point $safe_case PASS"
+done
+
+broken_bin="$TMP/brokenbin"; mkdir -p "$broken_bin/lib"
+cp "$SELF_DIR/coding-build-phase.sh" "$broken_bin/"
+cp "$SELF_DIR/lib/hash.sh" "$SELF_DIR/lib/result-kinds.sh" "$broken_bin/lib/"
+out=$("$broken_bin/coding-build-phase.sh" 2> "$TMP/broken-stderr"); rc=$?
+[ "$rc" = 2 ] && [ "$out" = "PHASE=error: broken install: cannot read $broken_bin/lib/snapshot.sh" ] ||
+  { echo "$out"; echo 'FAIL: broken install must report phase error'; exit 1; }
+echo 'test broken install PASS'
+
 write_review_pin_marker() {
   local workdir="$1" label="$2" marker sha
   marker="$(git -C "$workdir" rev-parse --absolute-git-dir)/review-pinned"
@@ -209,7 +374,7 @@ echo "test #140 build phase refuses active review pin before dispatch PASS"
 # A packaged phase without review-pin.sh still dispatches its task.
 missing_pin_bin="$TMP/missing-pin-bin"; mkdir -p "$missing_pin_bin/lib"
 cp "$SELF_DIR/coding-build-phase.sh" "$missing_pin_bin/"
-cp "$SELF_DIR/lib/hash.sh" "$missing_pin_bin/lib/"
+cp "$SELF_DIR/lib/hash.sh" "$SELF_DIR/lib/snapshot.sh" "$SELF_DIR/lib/result-kinds.sh" "$SELF_DIR/lib/guards.sh" "$missing_pin_bin/lib/"
 [ ! -e "$missing_pin_bin/review-pin.sh" ] || { echo "FAIL: missing-pin fixture unexpectedly has helper"; exit 1; }
 : > "$CD_ARGS_FILE"
 out="$(bash "$missing_pin_bin/coding-build-phase.sh" codex "$TMP/plan.md" "$TMP" 1 --build-cmd true 2>&1)"; rc=$?
@@ -779,6 +944,72 @@ out=$(CODING_DISPATCH_WORKTREE='' CODING_BUILD_PHASE_DISPATCH="$SELF_DIR/coding-
 [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q 'PHASE=ok branch=none worktree=none' || { echo "$out"; exit 1; }
 echo 'test empty worktree environment cleanup PASS'
 
+# A post-dispatch branch move and a failed status cannot become commits.
+mkdir "$TMP/phase-guard"
+cat > "$TMP/phase-guard/coding-dispatch.sh" <<'DISPATCH'
+#!/usr/bin/env bash
+set -eu
+repo=$2
+. "$PHASE_GUARD_LIB/hash.sh"
+. "$PHASE_GUARD_LIB/snapshot.sh"
+root=$(git -C "$repo" rev-parse --show-toplevel)
+snapshot_layout "$root" "$CODING_DISPATCH_WORKTREE"
+mkdir -p "$(dirname "$SNAPSHOT_PATH")"
+git -C "$repo" worktree add -qb "$CODING_DISPATCH_WORKTREE" "$SNAPSHOT_PATH" HEAD
+printf '%s\n' "$SNAPSHOT_PATH" > "$PHASE_GUARD_SEEN"
+state=$(git -C "$SNAPSHOT_PATH" rev-parse --absolute-git-dir)/coding-dispatch
+mkdir -p "$state"
+git -C "$SNAPSHOT_PATH" rev-parse HEAD > "$state/base"
+case "$PHASE_GUARD_CASE" in
+ unverified) echo 'DISPATCH_RESULT kind=build-unverified reason=no-gate'; exit 12 ;;
+ head-tree)
+  echo gated > "$SNAPSHOT_PATH/added"
+  git -C "$SNAPSHOT_PATH" add added
+  gated=$(git -C "$SNAPSHOT_PATH" write-tree)
+  git -C "$SNAPSHOT_PATH" reset -q
+  rm "$SNAPSHOT_PATH/added"
+  echo "DISPATCH_EVIDENCE mode=worktree snapshot=$gated gated=$gated gate=given"
+  echo 'DISPATCH_RESULT kind=ok reason=changes'
+  exit 0 ;;
+ rescue)
+  git -C "$repo" update-ref "refs/coding-dispatch/rescue/$CODING_DISPATCH_WORKTREE/run" HEAD
+  echo 'DISPATCH_RESULT kind=error reason=environment'; exit 2 ;;
+esac
+echo added > "$SNAPSHOT_PATH/added"
+if [ "$PHASE_GUARD_CASE" = branch ]; then git -C "$SNAPSHOT_PATH" switch -qc other; fi
+echo 'DISPATCH_EVIDENCE mode=worktree slug=fixture tool=codex rc=0 elapsed=0s limit=none marker=valid base=none head_after_worker=none snapshot=none gated=none gate=given gate_hash=none'
+echo 'DISPATCH_RESULT kind=ok reason=changes'
+DISPATCH
+cat > "$TMP/phase-guard/git" <<'GIT'
+#!/usr/bin/env bash
+case " $* " in
+ *' status --porcelain --untracked-files=all -- :/ '*)
+  if [ "$PHASE_GUARD_CASE" = status ] && [ -f "$PHASE_GUARD_SEEN" ]; then exit 128; fi ;;
+esac
+exec "$PHASE_GUARD_GIT" "$@"
+GIT
+chmod +x "$TMP/phase-guard/"*
+for guard in branch status unverified rescue head-tree; do
+ guard_repo="$TMP/guard-$guard"; new_phase_repo "$guard_repo"
+ guard_head=$(git -C "$guard_repo" rev-parse HEAD)
+ out=$(PHASE_GUARD_GIT="$(command -v git)" PHASE_GUARD_CASE="$guard" PHASE_GUARD_LIB="$SELF_DIR/lib" PHASE_GUARD_SEEN="$TMP/seen-$guard" PATH="$TMP/phase-guard:$PATH" CODING_BUILD_PHASE_DISPATCH="$TMP/phase-guard/coding-dispatch.sh" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$guard_repo" 1 --build-cmd true 2>&1); rc=$?
+ case "$guard" in
+ head-tree)
+   [ "$rc" -eq 2 ] &&
+     printf '%s\n' "$out" | grep -Fxq '✗ Task 1 commit failed: HEAD differs from gated tree: added' &&
+     printf '%s\n' "$out" | grep -q '^PHASE=stopped-at:1 kind=error reason=commit-failed ' &&
+     [ "$(git -C "$(cat "$TMP/seen-$guard")" rev-parse HEAD)" = "$guard_head" ] ||
+     { echo "$out"; echo 'FAIL: HEAD differs from gated tree refuses without a task commit'; exit 1; } ;;
+ unverified) [ "$rc" = 12 ] || { echo "$out"; exit 1; } ;;
+ rescue) [ "$rc" = 2 ] || { echo "$out"; exit 1; } ;;
+ *) [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -q 'kind=error reason=commit-failed' || { echo "$out"; exit 1; } ;;
+ esac
+ if [ "$guard" = branch ]; then printf '%s\n' "$out" | grep -q 'HEAD is refs/heads/other' || exit 1; fi
+ [ "$(git -C "$(cat "$TMP/seen-$guard")" rev-parse HEAD)" = "$guard_head" ] || exit 1
+ echo "test phase $guard guard PASS"
+done
+
+
 mkdir "$TMP/tree-worker"
 cat > "$TMP/tree-worker/codex" <<'WORKER'
 #!/usr/bin/env bash
@@ -841,54 +1072,5 @@ for tree_case in unfinished locked rewrite add gate gate-committed inplace delet
  echo "test gated tree $tree_case PASS"
 done
 
-# A post-dispatch branch move and a failed status cannot become commits.
-mkdir "$TMP/phase-guard"
-cat > "$TMP/phase-guard/coding-dispatch.sh" <<'DISPATCH'
-#!/usr/bin/env bash
-set -eu
-repo=$2
-. "$PHASE_GUARD_LIB/hash.sh"
-. "$PHASE_GUARD_LIB/snapshot.sh"
-root=$(git -C "$repo" rev-parse --show-toplevel)
-snapshot_layout "$root" "$CODING_DISPATCH_WORKTREE"
-mkdir -p "$(dirname "$SNAPSHOT_PATH")"
-git -C "$repo" worktree add -qb "$CODING_DISPATCH_WORKTREE" "$SNAPSHOT_PATH" HEAD
-printf '%s\n' "$SNAPSHOT_PATH" > "$PHASE_GUARD_SEEN"
-state=$(git -C "$SNAPSHOT_PATH" rev-parse --absolute-git-dir)/coding-dispatch
-mkdir -p "$state"
-git -C "$SNAPSHOT_PATH" rev-parse HEAD > "$state/base"
-case "$PHASE_GUARD_CASE" in
- unverified) echo 'DISPATCH_RESULT kind=build-unverified reason=no-gate'; exit 12 ;;
- rescue)
-  git -C "$repo" update-ref "refs/coding-dispatch/rescue/$CODING_DISPATCH_WORKTREE/run" HEAD
-  echo 'DISPATCH_RESULT kind=error reason=environment'; exit 2 ;;
-esac
-echo added > "$SNAPSHOT_PATH/added"
-if [ "$PHASE_GUARD_CASE" = branch ]; then git -C "$SNAPSHOT_PATH" switch -qc other; fi
-echo 'DISPATCH_EVIDENCE mode=worktree slug=fixture tool=codex rc=0 elapsed=0s limit=none marker=valid base=none head_after_worker=none snapshot=none gated=none gate=given gate_hash=none'
-echo 'DISPATCH_RESULT kind=ok reason=changes'
-DISPATCH
-cat > "$TMP/phase-guard/git" <<'GIT'
-#!/usr/bin/env bash
-case " $* " in
- *' status --porcelain --untracked-files=all -- :/ '*)
-  if [ "$PHASE_GUARD_CASE" = status ] && [ -f "$PHASE_GUARD_SEEN" ]; then exit 128; fi ;;
-esac
-exec "$PHASE_GUARD_GIT" "$@"
-GIT
-chmod +x "$TMP/phase-guard/"*
-for guard in branch status unverified rescue; do
- guard_repo="$TMP/guard-$guard"; new_phase_repo "$guard_repo"
- guard_head=$(git -C "$guard_repo" rev-parse HEAD)
- out=$(PHASE_GUARD_GIT="$(command -v git)" PHASE_GUARD_CASE="$guard" PHASE_GUARD_LIB="$SELF_DIR/lib" PHASE_GUARD_SEEN="$TMP/seen-$guard" PATH="$TMP/phase-guard:$PATH" CODING_BUILD_PHASE_DISPATCH="$TMP/phase-guard/coding-dispatch.sh" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$guard_repo" 1 --build-cmd true 2>&1); rc=$?
- case "$guard" in
- unverified) [ "$rc" = 12 ] || { echo "$out"; exit 1; } ;;
- rescue) [ "$rc" = 2 ] || { echo "$out"; exit 1; } ;;
- *) [ "$rc" = 2 ] && printf '%s\n' "$out" | grep -q 'kind=error reason=commit-failed' || { echo "$out"; exit 1; } ;;
- esac
- if [ "$guard" = branch ]; then printf '%s\n' "$out" | grep -q 'HEAD is refs/heads/other' || exit 1; fi
- [ "$(git -C "$(cat "$TMP/seen-$guard")" rev-parse HEAD)" = "$guard_head" ] || exit 1
- echo "test phase $guard guard PASS"
-done
 
 echo "ALL PASS"

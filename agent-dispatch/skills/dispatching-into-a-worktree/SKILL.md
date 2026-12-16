@@ -49,7 +49,7 @@ git -C <repo> worktree remove <worktree-path>
 
 ## The concurrency guarantee
 
-A hard-revert (`git reset --hard` + `git clean -fd`) runs inside the isolated worktree, not the parent checkout. A tracked-but-uncommitted change in the parent survives byte-identical through a failed dispatch — this is the invariant verified by the (b) test in `test-coding-dispatch.sh`: before/after `git status --porcelain`, `HEAD`, and file contents are identical.
+A worktree run never touches the parent checkout: its tracked and untracked state stays byte-identical. Test (b) in `test-coding-dispatch.sh` checks that a failed dispatch preserves the parent's tracked edit, status, and HEAD. On success, the worktree and branch stay for you to land. On failure, they stay by default, with a per-run patch saved under `<git-common-dir>/coding-dispatch-fail-patches/`. If patch capture or saving fails, the worktree stays intact. `CODING_DISPATCH_RM_ON_FAIL=1` requests removal after saving the patch, subject to recovery safeguards. Empty-run cleanup removes only an unnamed worktree created by that dispatch; named or reused worktrees stay. It deletes the branch only if that dispatch created it and it still points at its base.
 
 The worktree is placed one level above the repo (`<repo>/../.worktrees/`) so even a parent-level `git clean -fd` cannot reach it.
 

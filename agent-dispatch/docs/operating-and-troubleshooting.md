@@ -76,10 +76,14 @@ before retrying; a fresh default worktree does not require a clean parent checko
 for it, or `review-pin.sh release <workdir>`. A pin left behind by a SIGKILLed review expires
 after 4h, and any `status`/`pin` call removes a stale one.
 
-**`DISPATCH=fail: empty diff`.** The agent changed nothing. Common causes: the brief was
+**`DISPATCH=fail: empty diff` / `DISPATCH_RESULT kind=unfinished reason=no-marker` (exit 10).**
+The agent changed nothing and, if it exited zero, wrote no completion marker. An unfinished
+run can also report `reason=worker-exit` for a non-zero worker exit or `reason=invalid-marker`
+for an invalid completion marker, both with exit 10. Common causes: the brief was
 unactionable, or the agent planned and stopped (the agy preamble exists to prevent this).
-A capacity or limit failure now reports `DISPATCH=fail: agent unavailable` with exit 6,
-including when the agent exits 0 without producing changes.
+A capacity or limit failure on an otherwise unfinished run with no changes reports
+`DISPATCH_RESULT kind=unavailable reason=capacity` and `DISPATCH=fail: agent unavailable`
+with exit 6, including when the agent exits 0 without producing changes.
 
 **A build gate fails that passes by hand.** Read the `gate-env: python=… ruff=…` line. The gate
 runs with `<workdir>/.venv/bin` prepended when that directory exists; a global tool of a different

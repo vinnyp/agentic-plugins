@@ -41,6 +41,15 @@ if [ "${CD_TEST_WAVE5_ONLY:-}" = 1 ]; then
  exit 0
 fi
 
+if [ "${1:-}" = --case ] && [ "${2:-}" = human-copy ]; then
+  export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
+  printf 'task\n' > "$TMP/prompt"
+  mkdir "$TMP/cap234"
+  eval "$(sed -n '/^new_parent() {/,/^}/p' "$0")"
+  eval "$(sed -n '/^# Human-copy scoped cases begin/,/^# Human-copy scoped cases end/p' "$0")"
+  exit $?
+fi
+
 # Build a NON-Go git repo (no go.mod).
 REPO="$TMP/repo"; mkdir -p "$REPO"; git -C "$REPO" init -q
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -1919,6 +1928,78 @@ exec "$real_mktemp234" "\$@"
 STUB
 chmod +x "$TMP/bin/mktemp"
 mkdir -p "$TMP/cap234"
+
+# Human-copy scoped cases begin
+# Exercise a non-append regular-file destination with both streams busy.
+# Stock macOS and Linux have no common process-fd inspection interface; this
+# behavioural case also runs on Linux, where uutils tee exposes shared-offset loss.
+# The two streams may interleave within a line, but no byte may be lost.
+p_human="$TMP/parent-human-copy"; new_parent "$p_human"
+cat > "$TMP/bin/codex" <<'STUB'
+#!/usr/bin/env bash
+i=1
+while [ "$i" -le 300 ]; do
+  printf '\001\001\001\001\001\001\001\001\001\001\001\001\001\n'
+  printf '\002\002\002\002\002\002\002\002\002\002\002\002\002\n' >&2
+  i=$((i + 1))
+done
+exit 1
+STUB
+chmod +x "$TMP/bin/codex"
+# Control bytes cannot occur in path diagnostics.
+for ((run_human=1; run_human<=10; run_human++)); do
+  TMPDIR="$TMP/cap234" bash "$CD" --in-place codex "$p_human" "$TMP/prompt" true > "$TMP/human-result" 2> "$TMP/human-stderr"; rc=$?
+  [ "$rc" -eq 10 ] || fail "human copy run $run_human: expected empty worker result, got $rc"
+  at_count=$(tr -cd '\001' < "$TMP/human-stderr" | wc -c)
+  caret_count=$(tr -cd '\002' < "$TMP/human-stderr" | wc -c)
+  [ "$at_count" -eq 3900 ] && [ "$caret_count" -eq 3900 ] || fail "human copy run $run_human: expected 3900 stdout and 3900 stderr control bytes, got $at_count and $caret_count"
+done
+echo 'test human copy (no payload bytes lost, ten non-append runs) PASS'
+# The wrapper holds the writer's output until after its input closes, so the check fails whenever dispatch stops waiting for the writer.
+p_order="$TMP/parent-human-order"; new_parent "$p_order"
+real_cat=$(command -v cat)
+mkdir "$TMP/order-bin"
+cat > "$TMP/order-bin/cat" <<'WRAPPER'
+#!/usr/bin/env bash
+if [ -p /dev/stdin ]; then
+  copy=$(mktemp "${TMPDIR:-/tmp}/human-copy.XXXXXX") || exit 1
+  "$HUMAN_COPY_REAL_CAT" > "$copy"
+  rc=$?
+  sleep 2
+  "$HUMAN_COPY_REAL_CAT" "$copy"
+  output_rc=$?
+  rm -f "$copy"
+  [ "$rc" -eq 0 ] || exit "$rc"
+  exit "$output_rc"
+fi
+exec "$HUMAN_COPY_REAL_CAT" "$@"
+WRAPPER
+chmod +x "$TMP/order-bin/cat"
+cat > "$TMP/bin/codex" <<'STUB'
+#!/usr/bin/env bash
+wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
+echo changed >> "$wd/tracked.txt"
+printf '{"status":"complete"}' > "$wd/_coding-result.json"
+dd if=/dev/zero bs=1024 count=64 2>/dev/null | tr '\000' '\002' >&2
+STUB
+chmod +x "$TMP/bin/codex"
+# Drain stderr to EOF so even an unwaited writer finishes before inspection.
+{
+  HUMAN_COPY_REAL_CAT="$real_cat" PATH="$TMP/order-bin:$PATH" TMPDIR="$TMP/cap234" bash "$CD" --worktree codex "$p_order" "$TMP/prompt" 'echo HUMAN_COPY_GATE_MARKER >&2' > "$TMP/order-result"
+} 2>&1 | "$real_cat" > "$TMP/order-stderr"; rc=$?
+[ "$rc" -eq 0 ] || fail "human copy ordering dispatch: $rc"
+python3 - "$TMP/order-stderr" <<'CHECK'
+import pathlib, sys
+payload = pathlib.Path(sys.argv[1]).read_bytes()
+marker = b'HUMAN_COPY_GATE_MARKER\n'
+if payload.count(marker) != 1 or b'\002' in payload.split(marker, 1)[-1]:
+    sys.exit('FAIL: human copy payload after gate marker')
+if payload.count(b'\002') != 64 * 1024:
+    sys.exit('FAIL: human copy ordering payload lost')
+CHECK
+[ "$?" -eq 0 ] || fail 'human copy ordering'
+echo 'test human copy ordering PASS'
+# Human-copy scoped cases end
 for case234 in a a-wt h b c d e f i j; do
   p234="$TMP/parent234-$case234"; new_parent "$p234"
   cat > "$TMP/bin/codex" <<'STUB'
@@ -1946,7 +2027,6 @@ STUB
     path234="$TMP/timeout234:$path234"
   fi
   timeout234=15m; [ "$case234" != f ] || timeout234=1s
-  # uutils tee splices into a shared non-append file; append prevents lost lines.
   : > "$TMP/err234"
   CODING_DISPATCH_TIMEOUT="$timeout234" TMPDIR="$TMP/cap234" CASE234="$case234" PATH="$path234" bash "$CD" codex "$p234" "$TMP/prompt" true ${extra234[@]+"${extra234[@]}"} > "$TMP/out234" 2>> "$TMP/err234"; rc=$?
   [ -z "$(find "$TMP/cap234" -name 'coding-dispatch-cap.*')" ] || fail "#234$case234 leaked capture dir"
@@ -2049,7 +2129,6 @@ fi
 exit 1
 STUB
     chmod +x "$TMP/bin/$agent234"
-    # uutils tee splices into a shared non-append file; append prevents lost lines.
     : > "$TMP/err234"
     TMPDIR="$TMP/cap234" MODE234="$mode234" PATH="$path234" bash "$CD" --in-place "$agent234" "$p234" "$TMP/prompt" true > "$TMP/out234" 2>> "$TMP/err234"; rc=$?
     if [ "$branch234" != m ]; then

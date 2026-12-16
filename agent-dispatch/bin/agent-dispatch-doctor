@@ -29,7 +29,12 @@ BIN_DIR="$(resolve_self)"
 [ -r "$BIN_DIR/lib/repo-state.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/repo-state.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/review-clone.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/review-clone.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/portable-stat.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/portable-stat.sh"; exit 1; }
+[ -r "$BIN_DIR/lib/result-kinds.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/result-kinds.sh"; exit 1; }
+[ -r "$BIN_DIR/lib/guards.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/guards.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/timeout-bin.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/timeout-bin.sh"; exit 1; }
+[ -r "$BIN_DIR/lib/hash.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/hash.sh"; exit 1; }
+[ -r "$BIN_DIR/lib/snapshot.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/snapshot.sh"; exit 1; }
+[ -r "$BIN_DIR/lib/agent-unavailable.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/agent-unavailable.sh"; exit 1; }
 [ -x "$BIN_DIR/lib/portable-timeout" ] || { echo "FAIL broken install: helper is not executable"; exit 1; }
 # shellcheck disable=SC1091
 . "$BIN_DIR/lib/timeout-bin.sh"

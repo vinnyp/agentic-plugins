@@ -93,6 +93,7 @@ coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`--allow-stale-base`, and a n
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks	docs/commands.md
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	| `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |	docs/commands.md
 coding-build-phase.sh	env	DISPATCH_EVIDENCE	In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.	docs/commands.md
+coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.	docs/commands.md
 coding-build-phase.sh	exit	2	literal exit 2	bin/coding-build-phase.sh
 coding-build-phase.sh	exit	9	literal exit 9	bin/coding-build-phase.sh
 coding-build-phase.sh	flag	--allow-stale-base	`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with	docs/commands.md
@@ -135,12 +136,14 @@ coding-build-phase.sh	line	text	Dispatch is resolved beside the phase script. `C
 coding-build-phase.sh	line	text	Dispatch owns completion-marker instructions and in-place worker commits; the phase commits	docs/commands.md
 coding-build-phase.sh	line	text	Drives a coding agent through a set of plan tasks. For each id it extracts that task's block	docs/commands.md
 coding-build-phase.sh	line	text	Given a plan with `### Task 1: …`, `### Task 2: …` headings, run a whole phase — one dispatch per	docs/commands.md
+coding-build-phase.sh	line	text	HUP, INT, or TERM records an interruption and forwards TERM to a running dispatch; the phase stops with `kind=interrupted reason=signal`, status 143, only at the start of a task, immediately before dispatch launch, or after replaying all dispatch output. A signal after the replay check lets that task’s commit finish and stops at the next task; after the last task’s commit it leaves the result unchanged.	docs/commands.md
 coding-build-phase.sh	line	text	In place the worker commits; any remaining paths cause `error commit-failed` without a phase commit.	docs/commands.md
 coding-build-phase.sh	line	text	In place, branch is the current branch and worktree is `none`. A removed worktree also prints	docs/commands.md
 coding-build-phase.sh	line	text	In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.	docs/commands.md
 coding-build-phase.sh	line	text	On success or stop, the phase removes its own worktree and branch only if no task succeeded	docs/commands.md
 coding-build-phase.sh	line	text	Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>	docs/commands.md
+coding-build-phase.sh	line	text	PHASE=error: <message>	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=ok branch=<branch|none> worktree=none tasks=[…]	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=ok worktree=<path> branch=<branch> tasks=[…] — land with: …	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=ok worktree=… branch=phase-myrepo-20260830131500-4821 tasks=[1 2 3] — land with: git -C '…' merge --ff-only 'phase-…' && git -C '…' worktree remove '…'	docs/commands.md
@@ -151,6 +154,7 @@ coding-build-phase.sh	line	text	The phase replays dispatch stdout, validates its
 coding-build-phase.sh	line	text	The phase validates all task ids before dispatching. In worktree mode it commits only the gated	docs/commands.md
 coding-build-phase.sh	line	text	`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with	docs/commands.md
 coding-build-phase.sh	line	text	`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks	docs/commands.md
+coding-build-phase.sh	line	text	`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.	docs/commands.md
 coding-build-phase.sh	line	text	```	docs/commands.md
 coding-build-phase.sh	line	text	```bash	docs/commands.md
 coding-build-phase.sh	line	text	```text	docs/commands.md
@@ -562,7 +566,7 @@ coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patche
 coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`, or left intact by	docs/commands.md
 coding-dispatch.sh	line	text	unfinished and hung are strikes; new rejected reasons require inspection.	docs/commands.md
 coding-dispatch.sh	line	text	unlocked worktree. Record deletion uses compare-and-swap.	docs/commands.md
-coding-dispatch.sh	line	text	use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. On Linux with uutils coreutils, callers redirecting the dispatcher's stderr to a regular file should open it in append mode (`2>>`) or use a pipe; otherwise concurrent worker stdout and stderr lines can overwrite each other in that copy. The capture logs used for the verdict are not affected.	docs/commands.md
+coding-dispatch.sh	line	text	use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.	docs/commands.md
 coding-dispatch.sh	line	text	verdict=$(tail -n 1 "$out")	docs/commands.md
 coding-dispatch.sh	line	text	very last step, after committing in place or leaving changes uncommitted in worktree mode.	docs/commands.md
 coding-dispatch.sh	line	text	when the worker exits. A marker tracked at the base is an error (`marker-tracked`);	docs/commands.md

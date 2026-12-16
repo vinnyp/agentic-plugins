@@ -11,6 +11,11 @@ _snapshot_git() (
   git -c core.hooksPath=/dev/null "$@"
 )
 
+# Run git with the snapshot environment isolation and hooks policy.
+snapshot_git() {
+  _snapshot_git "$@"
+}
+
 snapshot_recovery() {
   local saved=$1 wt=$2 slug=$3 first
   case "$saved" in

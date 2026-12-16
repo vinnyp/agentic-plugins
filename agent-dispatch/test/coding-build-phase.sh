@@ -17,7 +17,7 @@ mkdir -p "$CD_CAPTURE_DIR"
 cp "$CBP_SRC" "$TMP/plugin-bin/coding-build-phase.sh"
 CBP="$TMP/plugin-bin/coding-build-phase.sh"
 mkdir -p "$TMP/plugin-bin/lib"
-cp "$ROOT/bin/lib/hash.sh" "$TMP/plugin-bin/lib/"
+cp "$ROOT/bin/lib/hash.sh" "$ROOT/bin/lib/snapshot.sh" "$ROOT/bin/lib/result-kinds.sh" "$ROOT/bin/lib/guards.sh" "$TMP/plugin-bin/lib/"
 export CODING_BUILD_PHASE_DISPATCH="$TMP/bin/coding-dispatch.sh"
 
 cat > "$TMP/bin/coding-dispatch.sh" <<'STUB'
