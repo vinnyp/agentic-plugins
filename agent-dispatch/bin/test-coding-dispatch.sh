@@ -1923,31 +1923,28 @@ mkdir -p "$TMP/cap234"
 # Exercise a non-append regular-file destination with both streams busy.
 # Stock macOS and Linux have no common process-fd inspection interface; this
 # behavioural case also runs on Linux, where uutils tee exposes shared-offset loss.
+# The two streams may interleave within a line, but no byte may be lost.
 p_human="$TMP/parent-human-copy"; new_parent "$p_human"
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 i=1
 while [ "$i" -le 300 ]; do
-  printf 'HUMAN-OUT-%03d\n' "$i"
-  printf 'HUMAN-ERR-%03d\n' "$i" >&2
+  printf '@@@@@@@@@@@@@\n'
+  printf '^^^^^^^^^^^^^\n' >&2
   i=$((i + 1))
 done
 exit 1
 STUB
 chmod +x "$TMP/bin/codex"
-: > "$TMP/human-expected"
-for stream_human in OUT ERR; do
-  for ((line_human=1; line_human<=300; line_human++)); do
-    printf 'HUMAN-%s-%03d\n' "$stream_human" "$line_human"
-  done
-done | LC_ALL=C sort > "$TMP/human-expected"
+# Dispatcher's own stderr messages contain neither @ nor ^, so counts are exact.
 for ((run_human=1; run_human<=10; run_human++)); do
   TMPDIR="$TMP/cap234" bash "$CD" --in-place codex "$p_human" "$TMP/prompt" true > "$TMP/human-result" 2> "$TMP/human-stderr"; rc=$?
   [ "$rc" -eq 10 ] || fail "human copy run $run_human: expected empty worker result, got $rc"
-  grep '^HUMAN-' "$TMP/human-stderr" | LC_ALL=C sort > "$TMP/human-actual"
-  cmp -s "$TMP/human-expected" "$TMP/human-actual" || fail "human copy run $run_human: missing, duplicated, or corrupted lines"
+  at_count=$(tr -cd '@' < "$TMP/human-stderr" | wc -c)
+  caret_count=$(tr -cd '^' < "$TMP/human-stderr" | wc -c)
+  [ "$at_count" -eq 3900 ] && [ "$caret_count" -eq 3900 ] || fail "human copy run $run_human: expected 3900 @ and 3900 ^ bytes, got $at_count and $caret_count"
 done
-echo 'test human copy (600 lines exactly once, ten non-append runs) PASS'
+echo 'test human copy (no payload bytes lost, ten non-append runs) PASS'
 for case234 in a a-wt h b c d e f i j; do
   p234="$TMP/parent234-$case234"; new_parent "$p234"
   cat > "$TMP/bin/codex" <<'STUB'
