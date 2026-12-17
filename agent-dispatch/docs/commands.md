@@ -1504,9 +1504,31 @@ PASS    5. agy models: OK
 PASS    5. coding default model present: <coding pin>
 PASS    5. review default model present: <review pin>
 PASS    6. shellcheck clean (entrypoints, severity>=warning)
+NOTE    7. not evaluated: no plugin record
 
-Summary: 0 fail, 0 warn
+Summary: 0 fail, 0 warn, 1 not evaluated
 ```
+
+Check 7 compares each linked PATH source tree's manifest version with the enabled
+Claude Code installation in `plugins/installed_plugins.json` under
+`CLAUDE_CONFIG_DIR` (default `~/.claude`). Project/local records override user
+records for the deepest matching project. Settings precedence is project local,
+project shared, then user; the first setting for a key decides whether it is enabled.
+A non-release record version falls back to the installed manifest.
+
+| Check 7 result | Report |
+|---|---|
+| Versions match | PASS; versions compared, not code |
+| Versions differ, or required paths/manifests are broken | FAIL with a repair command |
+| Broken record or settings JSON | FAIL |
+| No record, unlisted or disabled plugin | NOTE, not evaluated |
+| Missing jq or enabled keys with different versions | WARN, not evaluated |
+| Matching versions with different bin files (excluding tests) | PASS plus a code-difference NOTE |
+
+The verify summary counts comparisons that could not run as `not evaluated`.
+NOTE changes neither failures nor warnings. Each distinct checkout behind its
+upstream also gets a WARN with its commit count, using existing refs without fetching.
+The install summary is unchanged.
 
 Exit codes, in **both** verify and `--install` mode: `0` all pass, `1` any FAIL, `2` any WARN and no
 FAIL. So an `--install` that skipped an entrypoint (a foreign symlink it refused to replace) exits

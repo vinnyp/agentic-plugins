@@ -32,6 +32,7 @@ BIN_DIR="$(resolve_self)"
 [ -r "$BIN_DIR/lib/result-kinds.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/result-kinds.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/guards.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/guards.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/timeout-bin.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/timeout-bin.sh"; exit 1; }
+[ -r "$BIN_DIR/lib/bounded-run.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/bounded-run.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/hash.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/hash.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/snapshot.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/snapshot.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/agent-unavailable.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/agent-unavailable.sh"; exit 1; }
@@ -79,6 +80,7 @@ is_agent_dispatch_target() {
 
 FAILS=0
 WARNS=0
+NOT_EVALUATED=0
 
 report() {
   local status
@@ -110,6 +112,13 @@ Verify mode checks:
   3. codex is on PATH (WARN if missing — codex-runtime dispatch unavailable)
   4. agy is on PATH (WARN if missing — agy-runtime dispatch/review unavailable)
   5. If agy present: probe 'agy models' works
+  6. Lint entrypoints with shellcheck
+  7. Compare PATH versions with the enabled Claude Code installation (not code)
+     Mismatch or broken input: FAIL; absent/disabled plugin: NOTE, not evaluated
+     Missing jq or conflicting enabled versions: WARN, not evaluated
+     Matching versions: PASS; differing code: NOTE; behind upstream: WARN
+
+Verify summary: N fail, N warn, N not evaluated (NOTE does not change exit).
 
 Exit codes (both modes): 0 = all PASS, 1 = any FAIL, 2 = any WARN (and no FAIL).
 USAGE
@@ -313,8 +322,174 @@ else
   report WARN "6. shellcheck not installed — cannot lint entrypoints (brew install shellcheck)"
 fi
 
+# Resolve links without requiring GNU readlink.
+real_file() {
+  local target="$1" parent
+  while [ -L "$target" ]; do
+    parent=$(cd -P "$(dirname "$target")" && pwd) || return 1
+    target=$(readlink "$target") || return 1
+    case "$target" in /*) ;; *) target="$parent/$target" ;; esac
+  done
+  parent=$(cd -P "$(dirname "$target")" && pwd) || return 1
+  printf '%s/%s\n' "$parent" "$(basename "$target")"
+}
+quote_command_path() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+valid_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9.+-]+)?$ ]]; }
+version_older() {
+  local a b c x y z
+  IFS=. read -r a b c <<< "${1%%[-+]*}"
+  IFS=. read -r x y z <<< "${2%%[-+]*}"
+  [ "$((10#$a))" -lt "$((10#$x))" ] || {
+    [ "$((10#$a))" -eq "$((10#$x))" ] && {
+      [ "$((10#$b))" -lt "$((10#$y))" ] || {
+        [ "$((10#$b))" -eq "$((10#$y))" ] && [ "$((10#$c))" -lt "$((10#$z))" ];
+      }
+    }
+  }
+}
+not_evaluated() {
+  report "$1" "7. not evaluated: $2"
+  NOT_EVALUATED=$((NOT_EVALUATED + 1))
+}
+check_versions() {
+  local record config keys key entries scope project install version resolved depth best selected_key=""
+  local selected_scope selected_project selected_install selected_version settings value enabled
+  local installed_version="" installed_path="" installed_record="" cwd checkout
+  local trees=() names=() checkouts=() behinds=() found tree i idx name manifest path_version fix
+  local behind seen relative differs
+  export GIT_OPTIONAL_LOCKS=0
+  cwd=$(pwd -P)
+  # Collect trees once so split installations are reported independently.
+  for name in "${ENTRYPOINTS[@]}"; do
+    found=$(command -v "$name" 2>/dev/null) || continue
+    found=$(real_file "$found") || continue
+    tree=$(cd -P "$(dirname "$found")/.." && pwd) || continue
+    idx=${#trees[@]}
+    for ((i=0; i<${#trees[@]}; i++)); do
+      [ "${trees[$i]}" != "$tree" ] || idx=$i
+    done
+    if [ "$idx" -eq "${#trees[@]}" ]; then trees[idx]=$tree; names[idx]=$name
+    else names[idx]="${names[$idx]}, $name"; fi
+  done
+  for ((i=0; i<${#trees[@]}; i++)); do
+    checkout=$(git -C "${trees[$i]}" rev-parse --show-toplevel 2>/dev/null) || checkout=""
+    checkouts[i]=$checkout
+    behind=0
+    if [ -n "$checkout" ]; then
+      behind=$(git -C "$checkout" rev-list --count 'HEAD..@{upstream}' 2>/dev/null) || behind=0
+    fi
+    behinds[i]=$behind
+    seen=0
+    for ((idx=0; idx<i; idx++)); do
+      [ "${checkouts[$idx]}" != "$checkout" ] || seen=1
+    done
+    if [ "$behind" -gt 0 ] && [ "$seen" = 0 ]; then
+      report WARN "7. checkout $checkout is $behind commits behind upstream (existing refs only)"
+    fi
+  done
+  config=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
+  record=$config/plugins/installed_plugins.json
+  if command -v jq >/dev/null 2>&1; then
+    project=$(git rev-parse --show-toplevel 2>/dev/null) || project=$cwd
+    for settings in "$project/.claude/settings.local.json" "$project/.claude/settings.json" "$config/settings.json"; do
+      [ -e "$settings" ] || continue
+      if ! jq -e 'type == "object"' "$settings" >/dev/null 2>&1; then
+        report FAIL "7. cannot parse settings $settings"; return
+      fi
+    done
+  fi
+  if [ ! -e "$record" ]; then not_evaluated NOTE "no plugin record at $record"; return; fi
+  if ! command -v jq >/dev/null 2>&1; then not_evaluated WARN "jq missing; cannot read $record"; return; fi
+  if ! jq -e 'type == "object" and (.plugins | type == "object")' "$record" >/dev/null 2>&1; then
+    report FAIL "7. cannot parse plugin record $record"; return
+  fi
+  keys=$(jq -r '.plugins | keys[] | select(startswith("agent-dispatch@"))' "$record")
+  if [ -z "$keys" ]; then not_evaluated NOTE "agent-dispatch not listed in $record"; return; fi
+  while IFS= read -r key; do
+    if ! jq -e --arg key "$key" '.plugins[$key] | type == "array" and all(.[]; type == "object")' "$record" >/dev/null; then
+      report FAIL "7. invalid entries for $key in $record"; return
+    fi
+    entries=$(jq -c --arg key "$key" '.plugins[$key][]' "$record")
+    best=-2; selected_scope=""; selected_project=""; selected_install=""; selected_version=""
+    while IFS= read -r value; do
+      [ -n "$value" ] || continue
+      scope=$(printf '%s' "$value" | jq -r '.scope // ""')
+      project=$(printf '%s' "$value" | jq -r '.projectPath // ""')
+      depth=-1
+      case "$scope" in
+        user) ;;
+        project|local)
+          resolved=$(cd -P "$project" 2>/dev/null && pwd) || continue
+          case "$cwd/" in "${resolved%/}/"*) ;; *) continue ;; esac
+          depth=${#resolved} ;;
+        *) continue ;;
+      esac
+      [ "$depth" -gt "$best" ] || continue
+      best=$depth; selected_scope=$scope; selected_project=$project
+      selected_install=$(printf '%s' "$value" | jq -r '.installPath // ""')
+      selected_version=$(printf '%s' "$value" | jq -r '.version // ""')
+    done <<< "$entries"
+    [ "$best" != -2 ] || continue
+    project=$selected_project
+    if [ -z "$project" ]; then project=$(git rev-parse --show-toplevel 2>/dev/null) || project=$cwd; fi
+    enabled=false; seen=0
+    for settings in "$project/.claude/settings.local.json" "$project/.claude/settings.json" "$config/settings.json"; do
+      [ -e "$settings" ] || continue
+      if ! jq -e 'type == "object"' "$settings" >/dev/null 2>&1; then
+        report FAIL "7. cannot parse settings $settings"; return
+      fi
+      if [ "$seen" = 0 ] && jq -e --arg key "$key" '(.enabledPlugins // {}) | has($key)' "$settings" >/dev/null 2>&1; then
+        seen=1
+        enabled=$(jq -r --arg key "$key" '.enabledPlugins[$key] == true' "$settings")
+      fi
+    done
+    [ "$enabled" = true ] || continue
+    install=$selected_install; version=$selected_version
+    if [ -z "$install" ] || [ ! -d "$install" ]; then report FAIL "7. installed path missing: $install ($key)"; return; fi
+    manifest=$install/.claude-plugin/plugin.json
+    if ! jq -e 'type == "object" and .name == "agent-dispatch" and (.version | type == "string" and length > 0)' "$manifest" >/dev/null 2>&1; then
+      report FAIL "7. invalid installed manifest $manifest"; return
+    fi
+    if ! valid_version "$version"; then version=$(jq -r '.version' "$manifest"); fi
+    if ! valid_version "$version"; then report FAIL "7. missing or invalid installed version in $manifest"; return; fi
+    if [ -n "$installed_version" ] && [ "$version" != "$installed_version" ]; then
+      not_evaluated WARN "enabled plugin keys have different versions ($installed_record $installed_version; $key $version)"; return
+    fi
+    installed_version=$version; installed_path=$install
+    installed_record="$key, $selected_scope, ${selected_project:-$install}"
+    selected_key=$key
+  done <<< "$keys"
+  if [ -z "$installed_version" ]; then not_evaluated NOTE "plugin not enabled or no applicable entry in $record"; return; fi
+  if [ "${#trees[@]}" = 0 ]; then not_evaluated NOTE "no registered entrypoints on PATH"; return; fi
+  for ((i=0; i<${#trees[@]}; i++)); do
+    tree=${trees[$i]}; manifest=$tree/.claude-plugin/plugin.json
+    if ! jq -e 'type == "object" and .name == "agent-dispatch" and (.version | type == "string" and length > 0)' "$manifest" >/dev/null 2>&1; then
+      report FAIL "7. ${names[$i]}: missing or invalid agent-dispatch manifest $manifest"; continue
+    fi
+    path_version=$(jq -r '.version' "$manifest")
+    if ! valid_version "$path_version"; then report FAIL "7. ${names[$i]}: invalid version in $manifest"; continue; fi
+    if [ "$path_version" != "$installed_version" ]; then
+      if version_older "$path_version" "$installed_version"; then
+        if [ "${behinds[$i]}" -gt 0 ]; then
+          fix="git -C $(quote_command_path "${checkouts[$i]}") merge --ff-only '@{upstream}'"
+        else fix="$(quote_command_path "$installed_path/bin/agent-dispatch-doctor") --install"; fi
+      else fix="claude plugin update $(quote_command_path "$selected_key")"; fi
+      report FAIL "7. ${names[$i]}: PATH version $path_version at $tree; installed $installed_version at $installed_path ($installed_record); fix: $fix"
+      continue
+    fi
+    report PASS "7. ${names[$i]}: version $path_version at $tree matches $installed_path ($installed_record); versions compared, not code"
+    differs=0
+    while IFS= read -r relative; do
+      case "$relative" in test-*|lib/test-*) continue ;; esac
+      if ! cmp -s "$tree/bin/$relative" "$installed_path/bin/$relative"; then differs=1; break; fi
+    done < <( { (cd "$tree/bin" && find . \( -type f -o -type l \)); (cd "$installed_path/bin" && find . \( -type f -o -type l \)); } | sed 's|^./||' | sort -u)
+    [ "$differs" = 0 ] || report NOTE "7. code differs between $tree and $installed_path despite matching versions"
+  done
+}
+check_versions
+
 echo
-echo "Summary: $FAILS fail, $WARNS warn"
+echo "Summary: $FAILS fail, $WARNS warn, $NOT_EVALUATED not evaluated"
 if [ "$FAILS" -gt 0 ]; then
   exit 1
 elif [ "$WARNS" -gt 0 ]; then

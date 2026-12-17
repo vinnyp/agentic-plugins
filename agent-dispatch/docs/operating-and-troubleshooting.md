@@ -58,6 +58,15 @@ entrypoints are shellcheck-clean. If preflight, dispatch-worker or the doctor re
 missing model, run `agy models` and update `bin/lib/agy-models.sh`. Use `--model`/`MODEL`
 on dispatch-worker or `AGY_MODEL` for coding as a validated one-off override.
 
+When doctor check 7 fails, use the repair command it prints: fast-forward a
+checkout that is behind upstream, relink PATH commands with the installed
+plugin's full doctor path, or update the installed plugin when PATH is newer.
+A checkout kept ahead on purpose still fails until the plugin is updated.
+A doctor from before check 7 cannot report this mismatch; run the installed
+plugin's doctor to diagnose an older PATH copy. The comparison checks versions;
+a code-difference NOTE can accompany matching versions.
+
+
 **"agy not authenticated" (exit 7) when agy looks signed in.** Auth freshness is probed by a *live
 call*, not by reading a token expiry — a token file can look valid while the session is not. Run
 `agy` once interactively and sign in.

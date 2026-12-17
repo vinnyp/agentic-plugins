@@ -1,4 +1,5 @@
 command	kind	name	meaning	source
+agent-dispatch-doctor	env	CLAUDE_CONFIG_DIR	`CLAUDE_CONFIG_DIR` (default `~/.claude`). Project/local records override user	docs/commands.md
 agent-dispatch-doctor	env	FAIL	Each result is `PASS`, `FAIL`, or `NOT RUN`; missing agents are `NOT RUN`.	docs/commands.md
 agent-dispatch-doctor	env	PASS	Each result is `PASS`, `FAIL`, or `NOT RUN`; missing agents are `NOT RUN`.	docs/commands.md
 agent-dispatch-doctor	env	PATH	`PATH`, `--install` tells you and prints the line to add to your shell profile.	docs/commands.md
@@ -25,11 +26,16 @@ agent-dispatch-doctor	flag	--live	  agent-dispatch-doctor --live     run attende
 agent-dispatch-doctor	flag	--live	`--live` runs five bounded runtime checks using `agy`, `codex`, and `claude` from	docs/commands.md
 agent-dispatch-doctor	flag	--live	agent-dispatch-doctor --live       # attended runtime smoke checks	docs/commands.md
 agent-dispatch-doctor	flag	--print-entrypoints	`--print-entrypoints` lists the installed command names.	docs/commands.md
+agent-dispatch-doctor	line	text	     Matching versions: PASS; differing code: NOTE; behind upstream: WARN	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	     Mismatch or broken input: FAIL; absent/disabled plugin: NOTE, not evaluated	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	     Missing jq or conflicting enabled versions: WARN, not evaluated	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  1. Each entrypoint is on PATH and executable	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  2. lib/ is NOT on PATH (guard for future lib extraction)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  3. codex is on PATH (WARN if missing — codex-runtime dispatch unavailable)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  4. agy is on PATH (WARN if missing — agy-runtime dispatch/review unavailable)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  5. If agy present: probe 'agy models' works	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	  6. Lint entrypoints with shellcheck	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	  7. Compare PATH versions with the enabled Claude Code installation (not code)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor            run health checks (verify mode)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor --install  symlink entrypoints into ~/.local/bin	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor --live     run attended, bounded runtime smoke checks	help/agent-dispatch-doctor.txt
@@ -38,11 +44,16 @@ agent-dispatch-doctor	line	text	## `agent-dispatch-doctor`	docs/commands.md
 agent-dispatch-doctor	line	text	(using the failure vocabulary in `agy-auth-probe.sh`), codex read-only refusal,	docs/commands.md
 agent-dispatch-doctor	line	text	2, not 0 — an installer script must not read that as "done". If `~/.local/bin` is not on your	docs/commands.md
 agent-dispatch-doctor	line	text	A HOME cache inside TMPDIR is refused.	docs/commands.md
+agent-dispatch-doctor	line	text	A non-release record version falls back to the installed manifest.	docs/commands.md
+agent-dispatch-doctor	line	text	Check 7 compares each linked PATH source tree's manifest version with the enabled	docs/commands.md
+agent-dispatch-doctor	line	text	Claude Code installation in `plugins/installed_plugins.json` under	docs/commands.md
 agent-dispatch-doctor	line	text	Each result is `PASS`, `FAIL`, or `NOT RUN`; missing agents are `NOT RUN`.	docs/commands.md
 agent-dispatch-doctor	line	text	Exit codes (both modes): 0 = all PASS, 1 = any FAIL, 2 = any WARN (and no FAIL).	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	Exit codes, in **both** verify and `--install` mode: `0` all pass, `1` any FAIL, `2` any WARN and no	docs/commands.md
 agent-dispatch-doctor	line	text	FAIL. So an `--install` that skipped an entrypoint (a foreign symlink it refused to replace) exits	docs/commands.md
 agent-dispatch-doctor	line	text	Live mode exits `0` only when all five pass, otherwise `1`. Only a fully green	docs/commands.md
+agent-dispatch-doctor	line	text	NOTE    7. not evaluated: no plugin record	docs/commands.md
+agent-dispatch-doctor	line	text	NOTE changes neither failures nor warnings. Each distinct checkout behind its	docs/commands.md
 agent-dispatch-doctor	line	text	PASS    1. all 13 entrypoints on PATH + executable	docs/commands.md
 agent-dispatch-doctor	line	text	PASS    2. lib/ is not on PATH (…/agent-dispatch/bin/../lib)	docs/commands.md
 agent-dispatch-doctor	line	text	PASS    3. codex on PATH (/usr/local/bin/codex)	docs/commands.md
@@ -52,15 +63,19 @@ agent-dispatch-doctor	line	text	PASS    5. coding default model present: <coding
 agent-dispatch-doctor	line	text	PASS    5. review default model present: <review pin>	docs/commands.md
 agent-dispatch-doctor	line	text	PASS    6. shellcheck clean (entrypoints, severity>=warning)	docs/commands.md
 agent-dispatch-doctor	line	text	PATH: agy output in a clone, its auth response	docs/commands.md
-agent-dispatch-doctor	line	text	Summary: 0 fail, 0 warn	docs/commands.md
+agent-dispatch-doctor	line	text	Summary: 0 fail, 0 warn, 1 not evaluated	docs/commands.md
+agent-dispatch-doctor	line	text	The install summary is unchanged.	docs/commands.md
+agent-dispatch-doctor	line	text	The verify summary counts comparisons that could not run as `not evaluated`.	docs/commands.md
 agent-dispatch-doctor	line	text	This mode makes real agent calls and is attended. Each call has a 20-second	docs/commands.md
 agent-dispatch-doctor	line	text	Usage:	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	Verify mode checks:	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	Verify prints a per-check report:	docs/commands.md
+agent-dispatch-doctor	line	text	Verify summary: N fail, N warn, N not evaluated (NOTE does not change exit).	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	`$HOME/.cache/agent-dispatch-live`, physically outside TMPDIR; only the deliberate	docs/commands.md
 agent-dispatch-doctor	line	text	`--install` symlinks every entrypoint into `~/.local/bin`. It is idempotent. It refuses to	docs/commands.md
 agent-dispatch-doctor	line	text	`--live` runs five bounded runtime checks using `agy`, `codex`, and `claude` from	docs/commands.md
 agent-dispatch-doctor	line	text	`--print-entrypoints` lists the installed command names.	docs/commands.md
+agent-dispatch-doctor	line	text	`CLAUDE_CONFIG_DIR` (default `~/.claude`). Project/local records override user	docs/commands.md
 agent-dispatch-doctor	line	text	`INFO agy-tmpdir: no output (denial trap active)`, plus the return code. A timeout	docs/commands.md
 agent-dispatch-doctor	line	text	`PATH`, `--install` tells you and prints the line to add to your shell profile.	docs/commands.md
 agent-dispatch-doctor	line	text	```	docs/commands.md
@@ -78,9 +93,20 @@ agent-dispatch-doctor	line	text	in disposable fixtures and is removed after the 
 agent-dispatch-doctor	line	text	or non-zero return code reports `INFO agy-tmpdir: inconclusive`. INFO never affects	docs/commands.md
 agent-dispatch-doctor	line	text	overwrite a real file, and it refuses to re-point a same-named symlink unless that symlink already	docs/commands.md
 agent-dispatch-doctor	line	text	points into an agent-dispatch checkout — so it cannot silently hijack another tool's command.	docs/commands.md
+agent-dispatch-doctor	line	text	project shared, then user; the first setting for a key decides whether it is enabled.	docs/commands.md
+agent-dispatch-doctor	line	text	records for the deepest matching project. Settings precedence is project local,	docs/commands.md
 agent-dispatch-doctor	line	text	run atomically updates `${XDG_STATE_HOME:-$HOME/.local/state}/agent-dispatch/last-live.json`;	docs/commands.md
 agent-dispatch-doctor	line	text	shell command execution. It reports `INFO agy-tmpdir: output present` or	docs/commands.md
 agent-dispatch-doctor	line	text	status and is not counted as a check. The linked worktree is removed on exit.	docs/commands.md
+agent-dispatch-doctor	line	text	upstream also gets a WARN with its commit count, using existing refs without fetching.	docs/commands.md
+agent-dispatch-doctor	line	text	| Broken record or settings JSON | FAIL |	docs/commands.md
+agent-dispatch-doctor	line	text	| Check 7 result | Report |	docs/commands.md
+agent-dispatch-doctor	line	text	| Matching versions with different bin files (excluding tests) | PASS plus a code-difference NOTE |	docs/commands.md
+agent-dispatch-doctor	line	text	| Missing jq or enabled keys with different versions | WARN, not evaluated |	docs/commands.md
+agent-dispatch-doctor	line	text	| No record, unlisted or disabled plugin | NOTE, not evaluated |	docs/commands.md
+agent-dispatch-doctor	line	text	| Versions differ, or required paths/manifests are broken | FAIL with a repair command |	docs/commands.md
+agent-dispatch-doctor	line	text	| Versions match | PASS; versions compared, not code |	docs/commands.md
+agent-dispatch-doctor	line	text	|---|---|	docs/commands.md
 coding-build-phase.sh	env	CODING_BUILD_CMD	(the dispatch has already reverted or salvaged). `--build-cmd` is required — set `CODING_BUILD_CMD`	docs/commands.md
 coding-build-phase.sh	env	CODING_BUILD_CMD	| `CODING_BUILD_CMD` | `coding-build-phase.sh` | default for `--build-cmd` |	docs/commands.md
 coding-build-phase.sh	env	CODING_BUILD_PHASE_DISPATCH	Dispatch is resolved beside the phase script. `CODING_BUILD_PHASE_DISPATCH` is a test-only	docs/commands.md
