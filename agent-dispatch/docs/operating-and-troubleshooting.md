@@ -6,9 +6,8 @@ The per-command exit-code tables live in the [command reference](commands.md).
 A HUP, INT, or TERM to `coding-dispatch.sh` stops the worker before reverting or
 salvaging changes and exits 143. With timeout available, escalation kills the worker's
 process group after about five seconds. Without timeout, only the worker PID is signalled.
-Both in-place and worktree modes defer a trapped signal during a foreground build gate
-until that gate returns. A supervisor that escalates to SIGKILL during a long gate kills
-the script without cleanup; the next in-place run then fails closed on the dirty tree.
+During a build gate, these signals stop the gate's process group with TERM and
+KILL after 15 seconds, then restore the snapshot and exit 143.
 
 ## Operating rules
 
@@ -262,9 +261,11 @@ is retained and may cause `error branch-exists` when the same slug is requested.
 
 ## Hung gates, housekeeping and rollback
 
-For a hung foreground gate, kill the gate's process rather than dispatching again.
-Dispatch defers TERM while the foreground gate runs; signalling dispatch alone
-will not stop that gate.
+Build gates default to a 30-minute limit. After `gate-timeout`, stop and fix the
+gate or raise `CODING_DISPATCH_GATE_TIMEOUT`; do not re-dispatch unchanged.
+Use 0 to disable the limit. To cancel a running gate, signal dispatch itself.
+The gate's group receives TERM, then KILL after 15 seconds if needed.
+Check any named `index.lock` or `HEAD.lock` before recovering the worktree.
 
 Prune old patches under `<git common dir>/coding-dispatch-fail-patches/` and old
 lines of `<git common dir>/coding-dispatch-results.log` when no longer needed.

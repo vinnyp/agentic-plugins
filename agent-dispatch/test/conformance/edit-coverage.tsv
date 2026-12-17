@@ -62,7 +62,7 @@ coding-dispatch.sh	exit	11	| `11` | worker timed out, with or without changes |	
 coding-dispatch.sh	line	text	| unfinished | worker-exit, no-marker, invalid-marker |	docs/commands.md	edit-worker-exit	DISPATCH_RESULT kind=unfinished reason=worker-exit
 coding-dispatch.sh	exit	0	| `0` | success: worker committed in place, worktree changes left for review, or a valid no-op |	docs/commands.md	edit-ok	rc=0
 coding-dispatch.sh	exit	12	literal exit 12	bin/coding-dispatch.sh	edit-no-gate	rc=12
-coding-dispatch.sh	exit	12	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |	docs/commands.md	edit-no-gate	rc=12
+coding-dispatch.sh	exit	12	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout; tree disposition below |	docs/commands.md	edit-no-gate	rc=12
 coding-dispatch.sh	exit	1	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-build-fail	rc=1
 coding-dispatch.sh	exit	10	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-empty	rc=10
 coding-dispatch.sh	exit	11	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-timeout	rc=11

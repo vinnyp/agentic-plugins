@@ -155,7 +155,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `9` | review pin active or its status could not be determined |
 | `10` | worker unfinished: non-zero exit or missing/invalid marker |
 | `11` | worker timed out, with or without changes |
-| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |
+| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout; tree disposition below |
 | `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |
 | `143` | interrupted by HUP, INT or TERM; tree disposition below |
 
@@ -239,7 +239,7 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 | refused | review-pin, review-pin-unknown |
 | unfinished | worker-exit, no-marker, invalid-marker |
 | hung | timeout |
-| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
+| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved, gate-timeout |
 | rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched |
 | interrupted | signal |
 
@@ -285,6 +285,7 @@ means stop and fix unless its reason is `uncommitted`.
 | build-unverified | snapshot-failed | **stop and fix**; do not re-dispatch |
 | build-unverified | restore-failed | **stop and fix**; do not re-dispatch |
 | build-unverified | head-moved | **stop and fix**; do not re-dispatch |
+| build-unverified | gate-timeout | **stop and fix**; do not re-dispatch; raise the limit or fix the gate |
 | rejected | marker-committed | **strike** |
 | rejected | mutation-marker | **strike** |
 | rejected | scope | **strike** |
@@ -410,6 +411,12 @@ the gate text with newlines replaced by spaces (or none), and its result to
 `coding-dispatch-results.log` in the workdir's absolute Git common directory.
 Every log line starts `v=1 run=<slug>-<pid>-<start epoch seconds> ts=<UTC YYYY-MM-DDTHH:MM:SSZ> `.
 Re-entry and demotion append ` reached=<kind>/<reason>` in the log only. It records the outcome observed before the signal, not what happened to the tree, and is absent when the signal interrupted the gate.
+A gate reads `/dev/null`. Its limit sends TERM to the process group, then KILL
+after 30 seconds. The result is `build-unverified gate-timeout`.
+HUP, INT or TERM during the gate stops its group with TERM, then KILL after a
+grace period of 15 seconds. Dispatch restores the snapshot and returns `interrupted signal`.
+A signal observed after the gate finishes retains the classified `reached=` outcome.
+Direct calls to `gate-run.sh` remain unlimited.
 The run ID is minted once. The gate command text is logged, so it must not carry secrets.
 A run ID with evidence but no result (for example SIGKILL during the gate) has no verdict and must not be counted.
 Pre-worker failures append nothing. Log write failures produce a stderr note
@@ -1748,6 +1755,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `RUN_TESTS_KEEP_LOGS` | `run-tests.sh` | `1` retains logs after a passing full, partial, or shard run; failure and interruption always retain them |
 | `DISPATCH_SNAPSHOT_TIMEOUT_SECS` | review setup and snapshots, `review-pin.sh`, `repo-state-check` | 1–86400 decimal seconds; default 120 for dispatcher/pins, 60 for `repo-state-check`; invalid values warn and use the default |
 | `DISPATCH_CLONE_TIMEOUT_SECS` | review clone setup | 1–86400 decimal seconds; default 600; invalid values warn and use the default; timeout refuses launch without fallback |
+| `CODING_DISPATCH_GATE_TIMEOUT` | `coding-dispatch.sh` | `30m` — build gate limit; 0 disables; same duration syntax and rounding as `CODING_DISPATCH_TIMEOUT` |
 | `CODING_DISPATCH_TIMEOUT` | `coding-dispatch.sh` | `15m` (codex) / `25m` (agy) — the external bound on the agent |
 | `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |
 | `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |

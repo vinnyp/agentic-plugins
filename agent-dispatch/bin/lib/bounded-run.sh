@@ -1,7 +1,8 @@
 # shellcheck shell=bash disable=SC2034
 # bounded_run LIMIT GRACE COMMAND [ARG...]: LIMIT and GRACE use whole seconds;
 # 0 disables LIMIT. A limit of N stops the command between N and N+2 seconds.
-# Sets bounded_pid while running and bounded_timed_out (0 or 1).
+# Sets bounded_pid while running, bounded_stopped and bounded_timed_out (0 or 1).
+# Optional bounded_signal_grace overrides GRACE for caller-requested stops.
 # Caller initializes bounded_signal=0 and sets it to 1 to request a stop.
 # The command reads /dev/null. On a stop or limit, send its group TERM,
 # then KILL if it survives GRACE. Send nothing after the command finishes itself.
@@ -30,6 +31,7 @@ bounded_run() {
   local bounded_nap=0.02 bounded_n=0 bounded_monitor=0 bounded_rc=0
   shift 2
   bounded_timed_out=0
+  bounded_stopped=0
   case $- in *m*) bounded_monitor=1;; esac
   set -m
   # The forked shell can report a harmless setpgid race before the command starts.
@@ -39,9 +41,10 @@ bounded_run() {
   # Bash reports a reaped job on stderr at any later command, so hide the whole wait.
   {
   while kill -0 "$bounded_pid" 2>/dev/null; do
-    if [ "${bounded_signal:-0}" = 1 ]; then bounded_stop "$bounded_grace"; break; fi
+    if [ "${bounded_signal:-0}" = 1 ]; then bounded_stopped=1; bounded_stop "${bounded_signal_grace:-$bounded_grace}"; break; fi
     if [ "$bounded_limit" -gt 0 ] && [ $((SECONDS-bounded_start)) -gt "$bounded_limit" ]; then
       if bounded_kill 0; then
+        bounded_stopped=1
         bounded_timed_out=1
         bounded_stop "$bounded_grace"
       fi

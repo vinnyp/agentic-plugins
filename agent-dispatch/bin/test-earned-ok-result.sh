@@ -48,12 +48,12 @@ list_cases() {
       earned-exit earned-kill-late earned-kill-early earned-exec126 earned-commit-no-marker \
       earned-files earned-prompt-place earned-subject-worktree earned-env-mode branch-exists-first \
       prelaunch-signal-kept pin required capacity timeout \
-      gate-signal gate-lines pre-signal post-gate-signal worker-exit \
+      gate-signal gate-lines pre-signal after-gate-failure-signal worker-exit \
       committed-marker no-gate overlap env-slug symlink-marker \
       pre-worktree no-timer-capacity limit-invalid limit-fraction limit-no-timer \
       rm-patch-fail limit-tiny tdd-write-fail add-fail-signal add-signal-dirty \
       empty-common-dir salvage-write-fail binary-last binary-last-rm binary-only \
-      config-pins gate-killed-signal missing-file-signal ;;
+      config-pins gate-self-exit-signal missing-file-signal ;;
     3) printf '%s\n' \
       reuse-contained reuse-ancestry-error branch-clean branch-detach branch-switch-rewrite \
       rescue-reuse scope-rename-committed safety-untracked safety-scan earned-history-reuse \
@@ -65,7 +65,7 @@ list_cases() {
       earned-modes verify-whitespace verify-subdir racy-index atomic-save \
       changes stray-commit forged usage stale \
       gate empty signal post-head unset-crash \
-      reason-table log-failure gate-fail-signal invalid-marker timer-kill \
+      reason-table log-failure gate-cancel-before-failure invalid-marker timer-kill \
       ignored-pipe scope-signal sequential timer-own125 capture-fail \
       capture-fail-rm keep-write-fail revert-fail binary-patch capture-step \
       rm-remove-fail binary-delete ;;
@@ -126,7 +126,7 @@ if [ "${1:-}" != --case ]; then
       timeout) label='worker timeout is hung' ;;
       signal) label='worker interruption has one result' ;;
       post-head) label='post-worker HEAD lookup failure' ;;
-      gate-signal) label='TERM during gate is deferred to one result' ;;
+      gate-signal) label='TERM during gate stops it with one result' ;;
       unknown-pair) label='unknown result pair becomes internal error' ;;
       reserved-pair) label='snapshot failure result is emitted' ;;
       unset-crash) label='unset variable crash gets a final result' ;;
@@ -1003,7 +1003,7 @@ TIMER
   *) printf 'change\n' >> "$RESULT_REPO/tracked.txt"; if [ "$RESULT_CASE" = patch-directory ] || [ "$RESULT_CASE" = scope-signal ]; then printf new > "$RESULT_REPO/new.txt"; fi ;;
 esac
 case "$RESULT_CASE" in
-  changes|forged|gate|gate-lines|log-failure|env-slug|limit|limit-*|empty-common-dir|gate-signal|gate-fail-signal|post-gate-signal|gate-killed-signal|stale-environment|reason-table)
+  changes|forged|gate|gate-lines|log-failure|env-slug|limit|limit-*|empty-common-dir|gate-signal|gate-cancel-before-failure|after-gate-failure-signal|gate-self-exit-signal|stale-environment|reason-table)
     git -C "$RESULT_REPO" add tracked.txt
     git -C "$RESULT_REPO" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm worker ;;
 esac
@@ -1078,7 +1078,7 @@ if [ "$RESULT_CASE" = post-head ] && [ "$*" = 'rev-parse HEAD' ] && [ -f "$RESUL
 if { [ "$RESULT_CASE" = pre-signal ] || [ "$RESULT_CASE" = pre-worktree ] || [ "$RESULT_CASE" = prelaunch-dirty ] || [ "$RESULT_CASE" = remove-fail-pre ]; } && [ "$*" = 'status --porcelain --untracked-files=all -- :/' ]; then
   kill -TERM "$RESULT_DISPATCH_PID"; sleep 1
 fi
-if [ "$RESULT_CASE" = post-gate-signal ] && [ -f "$RESULT_REPO/.git/gate-finished" ] && [ "$*" = 'status --porcelain=v2' ]; then
+if [ "$RESULT_CASE" = after-gate-failure-signal ] && [ -f "$RESULT_REPO/.git/gate-finished" ] && [ "$*" = 'add -A -- :/' ]; then
   rm -f "$RESULT_REPO/.git/gate-finished"
   kill -TERM "$RESULT_DISPATCH_PID"; sleep 1
 fi
@@ -1149,7 +1149,7 @@ CP_ATOMIC
         args=(--worktree); export CODING_DISPATCH_WORKTREE=failure
         expected_rc=2; expected='error reason=marker-tracked'; reached=0 ;;
     esac ;;
-  binary-last|binary-last-rm|binary-only|binary-delete|config-pins|verify-fail|salvage-hint-safe|gate-killed-signal|prelaunch-dirty|missing-file-signal|capture-index-copy|add-fail-branch|binary-patch|binary-patch-rm|capture-step|reentry-keeps-patch|rm-remove-fail|rm-keeps-branch|stale-environment|salvage-write-fail)
+  binary-last|binary-last-rm|binary-only|binary-delete|config-pins|verify-fail|salvage-hint-safe|gate-self-exit-signal|prelaunch-dirty|missing-file-signal|capture-index-copy|add-fail-branch|binary-patch|binary-patch-rm|capture-step|reentry-keeps-patch|rm-remove-fail|rm-keeps-branch|stale-environment|salvage-write-fail)
     gate=false; expected_rc=1; expected='build-failed reason=gate'
     case "$test_case" in
       binary-last-rm|binary-patch-rm|rm-remove-fail|rm-keeps-branch) args=(--worktree); export CODING_DISPATCH_RM_ON_FAIL=1 CODING_DISPATCH_WORKTREE=failure ;;
@@ -1158,7 +1158,7 @@ CP_ATOMIC
           git -C "$repo" config "${setting%%=*}" "${setting#*=}"
         done ;;
       salvage-hint-safe) args=(--worktree); export CODING_DISPATCH_WORKTREE=failure ;;
-      gate-killed-signal) gate='kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$'; expected_rc=143; expected='interrupted reason=signal' ;;
+      gate-self-exit-signal) gate='kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$'; expected_rc=143; expected='interrupted reason=signal' ;;
       prelaunch-dirty) args=(--worktree); export CODING_DISPATCH_WORKTREE=failure; expected_rc=2; expected='error reason=marker-tracked'; reached=0 ;;
       add-fail-branch) args=(--worktree); export CODING_DISPATCH_WORKTREE=failure; expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
       missing-file-signal) gate=true; args=(--in-place --require-file missing.txt); expected_rc=143; expected='interrupted reason=signal' ;;
@@ -1222,8 +1222,8 @@ STUB
     if [ "$test_case" = reserved-pair ]; then expected_rc=12; expected='build-unverified reason=snapshot-failed'; fi ;;
   gate-lines) gate=$'printf "gate output\\n"\ntrue' ;;
   pre-signal) expected_rc=143; expected='interrupted reason=signal'; reached=0 ;;
-  gate-fail-signal) gate='kill -TERM "$RESULT_DISPATCH_PID"; sleep 1; false'; expected_rc=143; expected='interrupted reason=signal' ;;
-  post-gate-signal) args=(--in-place --require-file tracked.txt); gate='touch "$RESULT_REPO/.git/gate-finished"; kill -TERM "$RESULT_DISPATCH_PID"'; expected_rc=143; expected='interrupted reason=signal' ;;
+  gate-cancel-before-failure) gate='kill -TERM "$RESULT_DISPATCH_PID"; sleep 1; false'; expected_rc=143; expected='interrupted reason=signal' ;;
+  after-gate-failure-signal) args=(--in-place --require-file tracked.txt); gate='touch "$RESULT_REPO/.git/gate-finished"; false'; expected_rc=143; expected='interrupted reason=signal' ;;
   final-signal) args=(--worktree); expected_rc=143; expected='interrupted reason=signal' ;;
   worker-exit) expected_rc=10; expected='unfinished reason=worker-exit' ;;
   invalid-marker) expected_rc=10; expected='unfinished reason=invalid-marker' ;;
@@ -1387,7 +1387,7 @@ bash "$BIN_DIR/coding-dispatch.sh" ${args[@]+${args[@]+"${args[@]}"}} codex "$re
 [ "$rc" -eq "$expected_rc" ] || { cat "$case_dir/out" "$case_dir/err"; exit 1; }
 [ "$(grep -c '^DISPATCH_RESULT ' "$case_dir/out")" -eq 1 ]
 case "$test_case" in
-  changes|empty|gate|scope|worker-exit|timeout|post-head|gate-signal|gate-fail-signal|post-gate-signal)
+  changes|empty|gate|scope|worker-exit|timeout|post-head|gate-signal|gate-cancel-before-failure|after-gate-failure-signal)
     [ "$(grep -c '^WORKER_MESSAGE ' "$case_dir/out")" -eq 1 ] || exit 1 ;;
 esac
 if [ "$reached" -eq 0 ]; then
@@ -1408,7 +1408,9 @@ if [ "$reached" -eq 1 ] && [ "$test_case" != log-failure ] && [ "$test_case" != 
   [ "$(grep -c ' DISPATCH_EVIDENCE ' "$log")" -eq 1 ]
   [ "$(grep -c ' DISPATCH_GATE_CMD ' "$log")" -eq 1 ]
   [ "$(grep -c ' DISPATCH_RESULT ' "$log")" -eq 1 ]
-  case "$test_case" in final-signal|ok-signal|remove-signal|scope-signal|gate-fail-signal|reentry-keeps-patch|missing-file-signal) grep -q "DISPATCH_RESULT kind=$expected reached=" "$case_dir/plain-log" ;; *) [ "$(tail -1 "$case_dir/plain-log")" = "DISPATCH_RESULT kind=$expected" ] ;; esac
+  case "$test_case" in
+    gate-self-exit-signal) grep -Eq "^DISPATCH_RESULT kind=$expected( reached=build-unverified/untrusted-tree)?$" "$case_dir/plain-log" ;;
+    final-signal|ok-signal|remove-signal|scope-signal|after-gate-failure-signal|reentry-keeps-patch|missing-file-signal) grep -q "DISPATCH_RESULT kind=$expected reached=" "$case_dir/plain-log" ;; *) [ "$(tail -1 "$case_dir/plain-log")" = "DISPATCH_RESULT kind=$expected" ] ;; esac
   [ "$(sed -n '2p' "$case_dir/plain-log")" = "DISPATCH_GATE_CMD $(printf '%s' "${gate:-none}" | tr '\n' ' ')" ]
   [ "$(head -1 "$case_dir/out")" = "$(head -1 "$case_dir/plain-log")" ]
 elif [ "$test_case" = log-failure ]; then
@@ -1464,7 +1466,10 @@ case "$test_case" in
     if [ "$test_case" = binary-last-rm ]; then if grep -q 'failure$' <<< "$(git -C "$repo" worktree list --porcelain)"; then exit 1; fi; fi ;;
   verify-fail) grep -q 'patch capture FAILED (verify: error: verification denied)' "$case_dir/out"; grep -q change "$repo/tracked.txt" ;;
   capture-index-copy) grep -q 'patch capture FAILED (index copy:' "$case_dir/out"; grep -q change "$repo/tracked.txt" ;;
-  gate-killed-signal) if grep -q 'reached=' "$log"; then exit 1; fi; if grep -q 'during build/vet failed' "$case_dir/err"; then exit 1; fi ;;
+  gate-self-exit-signal)
+    # Self-termination may finish before the parent observes its pending signal.
+    if grep -q 'reached=' "$log"; then grep -q 'reached=build-unverified/untrusted-tree$' "$log"; fi
+    if grep -q 'during build/vet failed' "$case_dir/err"; then exit 1; fi ;;
   missing-file-signal) grep -q 'reached=rejected/missing-file$' "$log" ;;
   add-fail-branch) if git -C "$repo" show-ref --verify --quiet refs/heads/failure; then exit 1; fi; grep -q 'no worktree was registered' "$case_dir/err" ;;
   prelaunch-dirty)
@@ -1518,7 +1523,7 @@ case "$test_case" in
     usage_rc=0
     _cap_dir="$case_dir/canary-dir" _injected_prompt="$case_dir/canary-file" bash "$BIN_DIR/coding-dispatch.sh" --in-place --base > "$case_dir/usage.out" 2> "$case_dir/usage.err" || usage_rc=$?
     [ "$usage_rc" -eq 2 ]; [ -d "$case_dir/canary-dir" ]; [ -f "$case_dir/canary-file" ]
-    RESULT_CASE=gate-killed-signal _reached_pending=ok/changes bash "$BIN_DIR/coding-dispatch.sh" --in-place codex "$repo" "$case_dir/prompt" 'kill -TERM "$RESULT_DISPATCH_PID"; kill -TERM $$' > "$case_dir/interrupted.out" 2> "$case_dir/interrupted.err" || [ "$?" -eq 143 ]
+    RESULT_CASE=gate-self-exit-signal _reached_pending=ok/changes bash "$BIN_DIR/coding-dispatch.sh" --in-place codex "$repo" "$case_dir/prompt" 'kill -TERM "$RESULT_DISPATCH_PID"; sleep 2' > "$case_dir/interrupted.out" 2> "$case_dir/interrupted.err" || [ "$?" -eq 143 ]
     if [[ "$(tail -1 "$log")" = *reached=* ]]; then exit 1; fi
     [ "$(find "$repo/.git/coding-dispatch-fail-patches" -name '*.patch' | wc -l | tr -d ' ')" = 2 ]; grep -q '^+change' "$repo/.git/coding-dispatch-fail-patches"/*.patch; grep -q change "$repo/tracked.txt" ;;
   salvage-write-fail) grep -q 'worktree kept; save its work before removing it' "$case_dir/out"; ! grep -q 'worktree remove' "$case_dir/out" || exit 1 ;;
@@ -1582,8 +1587,8 @@ case "$test_case" in
   limit-fraction) grep -q ' limit=2s ' "$case_dir/out" ;;
   limit-hours) grep -q ' limit=3960s ' "$case_dir/out" ;;
   pre-signal) grep -q 'before worker launch' "$case_dir/err"; [ ! -e "$repo/.git/worker-ran" ]; if grep -q '^DISPATCH_EVIDENCE' "$case_dir/out"; then exit 1; fi ;;
-  gate-signal|gate-fail-signal|post-gate-signal)
-    [ "$test_case" != gate-fail-signal ] || grep -q "reached=build-failed/gate$" "$log"
+  gate-signal|gate-cancel-before-failure|after-gate-failure-signal)
+    [ "$test_case" != after-gate-failure-signal ] || grep -q "reached=build-failed/gate$" "$log"
     [ "$(git -C "$repo" rev-parse HEAD)" != "$base" ]
     [ -z "$(git -C "$repo" status --porcelain)" ]
     [ -s "$(printf '%s\n' "$repo/.git/coding-dispatch-fail-patches"/*.patch)" ]
@@ -1678,6 +1683,6 @@ case "$test_case" in
 esac
 
 case "$test_case" in
-  capture-step|capture-fail|capture-fail-rm|reentry-keeps-patch|gate-fail-signal)
+  capture-step|capture-fail|capture-fail-rm|reentry-keeps-patch|gate-cancel-before-failure)
     [ -z "$(find "$case_dir/tmp" -name 'coding-dispatch-index*' -o -name 'coding-dispatch-capture*')" ] ;;
 esac

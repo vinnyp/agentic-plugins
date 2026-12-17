@@ -25,7 +25,7 @@ set -m
 bounded_run 0 0 check || { echo "FAIL: command environment without deadline" >&2; exit 1; }
 case $- in *m*) :;; *) echo "FAIL: monitor mode not restored to on" >&2; exit 1;; esac
 set +m
-[ "$bounded_timed_out" = 0 ] || { echo "FAIL: unlimited command marked timed out" >&2; exit 1; }
+[ "$bounded_stopped" = 0 ] && [ "$bounded_timed_out" = 0 ] || { echo "FAIL: unlimited command marked timed out" >&2; exit 1; }
 for rc in 124 137; do
   bounded_run 0 0 sh -c "exit $rc"
   [ "$?" = "$rc" ] && [ "$bounded_timed_out" = 0 ] || { echo "FAIL: exit status $rc changed or marked timed out" >&2; exit 1; }

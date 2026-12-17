@@ -30,6 +30,7 @@
 #     --no-venv/DISPATCH_NO_VENV) and prints a "gate-env: python=... ruff=..." disclosure line
 #     to stderr naming the resolved tools before the gate runs (#180) — the interpreter/tool
 #     mismatch that caused a false-red hard-revert of a clean build is now visible up front.
+#   env CODING_DISPATCH_GATE_TIMEOUT (default 30m) — build gate limit; 0 disables.
 #   env CODING_DISPATCH_SETUP_TIMEOUT (default 10m) — new-worktree setup timeout.
 #   env CODING_DISPATCH_TIMEOUT    (default 15m) — internal per-dispatch agent timeout.
 #   env CODING_DISPATCH_WORKTREE   (worktree mode) — stable per-phase branch/worktree slug.
@@ -66,7 +67,7 @@
 # Exit 9   = review pin active or undetermined.
 # Exit 10  = unfinished worker (with or without changes).
 # Exit 11  = worker timeout (with or without changes).
-# Exit 12  = build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved;
+# Exit 12  = build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout;
 #            tree disposition as 1.
 # Exit 13  = marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection; tree disposition as 1.
 #
@@ -74,7 +75,7 @@
 # marker, after policy checks and the noop build gate pass.
 # Exit 143 = interrupted by HUP/INT/TERM. Stop the worker before reverting in-place
 #            changes or salvaging worktree changes; remove a fresh empty worktree.
-#            Foreground build gates defer trapped signals until the gate returns.
+#            Signals stop the build gate group before restoring the snapshot.
 #            Internal agent timeouts instead follow the normal failure/salvage exits.
 #
 # Count strikes by kind AND reason using docs/commands.md, "The 3-strike rule".
@@ -90,6 +91,9 @@ while [ -L "$_src" ]; do
   case "$_src" in /*) ;; *) _src="$_dir/$_src" ;; esac
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
+[ -r "$SCRIPT_DIR/lib/bounded-run.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/bounded-run.sh" >&2; exit 3; }
+# shellcheck source=lib/bounded-run.sh
+. "$SCRIPT_DIR/lib/bounded-run.sh"
 [ -r "$SCRIPT_DIR/lib/timeout-bin.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/timeout-bin.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/agy-models.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agy-models.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/hash.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/hash.sh" >&2; exit 3; }
@@ -122,7 +126,7 @@ unavailable capacity
 refused review-pin review-pin-unknown
 unfinished worker-exit no-marker invalid-marker
 hung timeout
-build-unverified uncommitted no-gate untrusted-tree snapshot-failed restore-failed head-moved
+build-unverified uncommitted no-gate untrusted-tree snapshot-failed restore-failed head-moved gate-timeout
 rejected marker-committed mutation-marker scope missing-file history-rewritten branch-switched
 interrupted signal'
 _result_printed=0
@@ -511,6 +515,12 @@ set -- ${_args[@]+"${_args[@]}"}
 
 agent="${1:-}"; workdir="${2:-}"; prompt_file="${3:-}"
 build_cmd="${4:-}"
+duration_seconds() {
+  printf '%s\n' "$1" | awk '{ n=$0; unit=substr(n,length(n)); factor=1; if (unit ~ /[smhd]/) { n=substr(n,1,length(n)-1); if(unit=="m") factor=60; if(unit=="h") factor=3600; if(unit=="d") factor=86400 }; n*=factor; rounded=int(n+0.000001); if(n-rounded>0.000001) rounded++; if(n>0 && rounded<1) rounded=1; printf "%d\n",rounded }'
+}
+GATE_TIMEOUT="${CODING_DISPATCH_GATE_TIMEOUT:-30m}"
+[[ "$GATE_TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_GATE_TIMEOUT: $GATE_TIMEOUT"
+_gate_limit=$(duration_seconds "$GATE_TIMEOUT")
 TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 [[ "$TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_TIMEOUT: $TIMEOUT"
 
@@ -1219,31 +1229,62 @@ run_final_gates() {
   fi
   [ "$_sig_pending" -eq 0 ] || cleanup_signal
   rm -f "$verdict"
-  trap '_sig_pending=1' HUP INT TERM
-  CODING_DISPATCH_BASE_SHA="$BASE" "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
-  if [ "$_sig_pending" -eq 1 ]; then
-    case "$gate_rc" in 129|130|137|143) cleanup_signal ;; esac
+  local gate_locks=""
+  bounded_signal=0
+  bounded_signal_grace=15
+  trap '_sig_pending=1; bounded_signal=1' HUP INT TERM
+  bounded_signal=$_sig_pending
+  # shellcheck disable=SC2016 # Perl owns these signal variables.
+  CODING_DISPATCH_BASE_SHA="$BASE" bounded_run "$_gate_limit" 30 /usr/bin/perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
+    "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
+  if [ "$bounded_stopped" = 1 ]; then
+    local lock git_dir
+    git_dir=$(git rev-parse --absolute-git-dir)
+    for lock in index.lock HEAD.lock; do
+      if [ -f "$git_dir/$lock" ]; then
+        gate_locks="$gate_locks $git_dir/$lock"
+        note "stopped gate left git lock: $git_dir/$lock"
+      fi
+    done
+    rm -f "$verdict"
+    if [ "$bounded_signal" = 1 ]; then
+      _reached_pending=
+      [ -z "$gate_locks" ] || _failure_label="gate stopped; git lock:$gate_locks"
+      cleanup_signal
+    fi
   fi
-  local restore_rc=0
+  local live_head restore_rc=0
+  live_head=$(git rev-parse HEAD 2>/dev/null) || live_head=none
   dispatch_restore_snapshot || restore_rc=$?
   # Require one complete record, including its final newline; reject trailing bytes.
+  local trusted=0 verdict_moved=0
   local verdict_re='^GATE_VERDICT tree=(trusted|untrusted) code=([0-9]+) pre_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>) post_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>)$'
-  if [ -f "$verdict" ] && [ -r "$verdict" ] &&
+  if [ "$bounded_timed_out" = 0 ] && [ -f "$verdict" ] && [ -r "$verdict" ] &&
      [ "$(wc -l < "$verdict" | tr -d ' ')" = 1 ] &&
      IFS= read -r line < "$verdict" && [[ "$line" =~ $verdict_re ]] &&
      [ "$(wc -c < "$verdict" | tr -d ' ')" = "$((${#line} + 1))" ] &&
      [ "${BASH_REMATCH[1]}" = trusted ] && [ "${BASH_REMATCH[2]}" = "$gate_rc" ] &&
      [ "${BASH_REMATCH[3]}" = "$_gated" ]; then
-    if [ "${BASH_REMATCH[4]}" != "$_gated" ]; then reason=head-moved; fi
-  else
-    reason=untrusted-tree
+    trusted=1
+    [ "${BASH_REMATCH[4]}" = "$_gated" ] || verdict_moved=1
   fi
-  if [ "$restore_rc" = 2 ]; then reason=head-moved
-  elif [ "$restore_rc" != 0 ]; then reason=restore-failed; fi
-  if [ -n "$reason" ]; then
+  # Keep result precedence here, including HEAD checks without a snapshot.
+  if [ "$restore_rc" != 0 ] && [ "$restore_rc" != 2 ]; then reason=restore-failed
+  elif [ "$restore_rc" = 2 ] || [ "$live_head" != "$_gated" ] || [ "$verdict_moved" = 1 ]; then reason="head-moved"
+  elif [ "$bounded_timed_out" = 1 ]; then reason=gate-timeout
+  elif [ "$trusted" = 0 ]; then reason=untrusted-tree
+  elif [ "$gate_rc" -ne 0 ]; then
+    reason=gate
+    [ "$mode" != noop ] || reason=noop-gate
+  fi
+  if [ "$reason" = gate ] || [ "$reason" = noop-gate ]; then
+    label="build/vet failed ($build_cmd)"
+    _reached_pending="build-failed/$reason"
+  elif [ -n "$reason" ]; then
     label="build unverified: the gate's tree could not be trusted ($build_cmd)"
     [ "$reason" != head-moved ] || label="build unverified: the gate moved HEAD ($build_cmd)"
     [ "$reason" != restore-failed ] || label="build unverified: snapshot restore failed"
+    [ "$reason" != gate-timeout ] || label="build unverified: gate exceeded $GATE_TIMEOUT (CODING_DISPATCH_GATE_TIMEOUT)"
     if [ "$reason" = head-moved ] || [ "$reason" = restore-failed ]; then
       if [ "$WORKTREE" = 1 ]; then
         if [ "${SNAPSHOT_SHA:-none}" = none ]; then
@@ -1254,13 +1295,12 @@ run_final_gates() {
       fi
     fi
     _reached_pending="build-unverified/$reason"
-  elif [ "$gate_rc" -ne 0 ]; then
-    reason=gate
-    [ "$mode" != noop ] || reason=noop-gate
-    label="build/vet failed ($build_cmd)"
-    _reached_pending="build-failed/$reason"
   fi
+  [ -z "$gate_locks" ] || label="$label; stopped gate left git lock:$gate_locks"
   _failure_label=$label
+  if [ "$_sig_pending" = 1 ] && [ -z "$reason" ]; then
+    if [ "$mode" = noop ]; then _reached_pending=ok/noop; else _reached_pending=ok/changes; fi
+  fi
   [ "$_sig_pending" -eq 0 ] || cleanup_signal
   trap cleanup_signal HUP INT TERM
   if [ -n "$reason" ]; then
@@ -1405,7 +1445,8 @@ else
 fi
 fi
 if [ -n "$TIMEOUT_BIN" ]; then
-  _limit=$(printf '%s\n' "$TIMEOUT" | awk '{ n=$0; unit=substr(n,length(n)); factor=1; if (unit ~ /[smhd]/) { n=substr(n,1,length(n)-1); if(unit=="m") factor=60; if(unit=="h") factor=3600; if(unit=="d") factor=86400 }; n*=factor; if(n==0) {print "none"; exit}; rounded=int(n+0.000001); if(n-rounded>0.000001) rounded++; if(rounded<1) rounded=1; printf "%ds",rounded }')
+  _limit=$(duration_seconds "$TIMEOUT")
+  if [ "$_limit" = 0 ]; then _limit=none; else _limit="${_limit}s"; fi
 fi
 if [ -n "$build_cmd" ]; then
   _gate_kind=given
