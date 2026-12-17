@@ -30,6 +30,7 @@
 #     --no-venv/DISPATCH_NO_VENV) and prints a "gate-env: python=... ruff=..." disclosure line
 #     to stderr naming the resolved tools before the gate runs (#180) — the interpreter/tool
 #     mismatch that caused a false-red hard-revert of a clean build is now visible up front.
+#   env CODING_DISPATCH_GATE_TIMEOUT (default 30m) — build gate limit; 0 disables.
 #   env CODING_DISPATCH_SETUP_TIMEOUT (default 10m) — new-worktree setup timeout.
 #   env CODING_DISPATCH_TIMEOUT    (default 15m) — internal per-dispatch agent timeout.
 #   env CODING_DISPATCH_WORKTREE   (worktree mode) — stable per-phase branch/worktree slug.
@@ -66,20 +67,23 @@
 # Exit 9   = review pin active or undetermined.
 # Exit 10  = unfinished worker (with or without changes).
 # Exit 11  = worker timeout (with or without changes).
-# Exit 12  = build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved;
+# Exit 12  = build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout;
 #            tree disposition as 1.
-# Exit 13  = marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection; tree disposition as 1.
+# Exit 13  = marker, scope, required-file, mutation-marker, branch-switched, history-rewritten, or shared-config rejection; tree disposition as 1.
 #
 # DISPATCH=ok-noop (exit 0): rc=0, no changes, and a valid worker completion
 # marker, after policy checks and the noop build gate pass.
 # Exit 143 = interrupted by HUP/INT/TERM. Stop the worker before reverting in-place
 #            changes or salvaging worktree changes; remove a fresh empty worktree.
-#            Foreground build gates defer trapped signals until the gate returns.
+#            Signals stop the build gate group before restoring the snapshot.
 #            Internal agent timeouts instead follow the normal failure/salvage exits.
 #
 # Count strikes by kind AND reason using docs/commands.md, "The 3-strike rule".
 # This includes hung and build-unverified uncommitted; other exit 12 reasons stop retries.
 # History rewrites and branch switches stop retries until recovered.
+# Shared/worktree settings are recorded after setup and compared after worker/gate.
+# Critical drift rejects the run, keeps worktrees and saves original config bytes.
+# Settings are never restored; another session may have changed the shared state.
 # After 3 consecutive strikes, stop delegating and finish the task yourself.
 set -uo pipefail
 
@@ -91,12 +95,16 @@ while [ -L "$_src" ]; do
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/timeout-bin.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/timeout-bin.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/perl-bin.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/perl-bin.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/agy-models.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agy-models.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/hash.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/hash.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/snapshot.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/snapshot.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/result-kinds.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/result-kinds.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/guards.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/guards.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/agent-unavailable.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agent-unavailable.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/bounded-run.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/bounded-run.sh" >&2; exit 3; }
+# shellcheck source=lib/bounded-run.sh
+. "$SCRIPT_DIR/lib/bounded-run.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/timeout-bin.sh"
 # shellcheck disable=SC1091
@@ -109,6 +117,8 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 . "$SCRIPT_DIR/lib/result-kinds.sh"
 # shellcheck source=lib/guards.sh
 . "$SCRIPT_DIR/lib/guards.sh"
+# shellcheck source=lib/repo-state.sh
+. "$SCRIPT_DIR/lib/repo-state.sh"
 SNAPSHOT_SHA=none
 SNAPSHOT_REF=""
 # shellcheck disable=SC1091
@@ -122,8 +132,8 @@ unavailable capacity
 refused review-pin review-pin-unknown
 unfinished worker-exit no-marker invalid-marker
 hung timeout
-build-unverified uncommitted no-gate untrusted-tree snapshot-failed restore-failed head-moved
-rejected marker-committed mutation-marker scope missing-file history-rewritten branch-switched
+build-unverified uncommitted no-gate untrusted-tree snapshot-failed restore-failed head-moved gate-timeout
+rejected marker-committed mutation-marker scope missing-file history-rewritten branch-switched shared-config
 interrupted signal'
 _result_printed=0
 _evidence_printed=0
@@ -343,6 +353,20 @@ remove_empty_worktree() {
   return 1
 }
 
+shared_config_guard_failed() {
+  if [ "$WORKTREE" = 1 ] && [ "$CREATED_HERE" = 1 ]; then
+    # Git cannot safely read an unreadable config, even to remove this fresh tree.
+    case "$_shared_gitdir" in
+      "$_shared_common"/worktrees/*)
+        if cd "$PARENT_ROOT" && rm -rf "$WT_DIR" "$_shared_gitdir"; then
+          _worktree_removed=1
+          note "removed newly created worktree; branch $SLUG kept for recovery"
+        fi ;;
+    esac
+  fi
+  die guard-failed 'cannot record shared config; worker did not start'
+}
+
 resolve_worktree_base() {
   WORKTREE_BASE_REF="${BASE_REF:-HEAD}"
   WORKTREE_BASE_SHA="$(git rev-parse --verify "${WORKTREE_BASE_REF}^{commit}" 2>/dev/null)" \
@@ -511,12 +535,20 @@ set -- ${_args[@]+"${_args[@]}"}
 
 agent="${1:-}"; workdir="${2:-}"; prompt_file="${3:-}"
 build_cmd="${4:-}"
+duration_seconds() {
+  printf '%s\n' "$1" | awk '{ n=$0; unit=substr(n,length(n)); factor=1; if (unit ~ /[smhd]/) { n=substr(n,1,length(n)-1); if(unit=="m") factor=60; if(unit=="h") factor=3600; if(unit=="d") factor=86400 }; n*=factor; rounded=int(n+0.000001); if(n-rounded>0.000001) rounded++; if(n>0 && rounded<1) rounded=1; printf "%d\n",rounded }'
+}
+GATE_TIMEOUT="${CODING_DISPATCH_GATE_TIMEOUT:-30m}"
+[[ "$GATE_TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_GATE_TIMEOUT: $GATE_TIMEOUT"
+_gate_limit=$(duration_seconds "$GATE_TIMEOUT")
 TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 [[ "$TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_TIMEOUT: $TIMEOUT"
 
 SETUP_TIMEOUT="${CODING_DISPATCH_SETUP_TIMEOUT:-10m}"
 [[ "$SETUP_TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_SETUP_TIMEOUT: $SETUP_TIMEOUT"
 command -v jq >/dev/null 2>&1 || die environment "jq is required"
+DISPATCH_PERL=$(dispatch_perl_bin) ||
+  die environment "Perl with MIME::Base64 and Digest::SHA is required; install Perl (brew install perl)"
 [ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]; --in-place workers commit on the caller's current branch; repository hooks run on unchecked work, including a post-commit hook that pushes"
 case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|agy)";; esac
 [ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
@@ -867,6 +899,8 @@ if [ "$WORKTREE" -eq 1 ]; then
     die worktree-failed "workdir target missing: $target"
   fi
   cd "$target" || die worktree-failed "cannot enter target $target"
+  _shared_common=$(git rev-parse --path-format=absolute --git-common-dir) || die guard-failed 'cannot locate shared config'
+  _shared_gitdir=$(git rev-parse --absolute-git-dir) || die guard-failed 'cannot locate worktree config'
   if [ "$CREATED_HERE" -eq 1 ] && [ "$SETUP_SET" -eq 1 ]; then
     setup_timer=$(dispatch_timeout_bin || true)
     setup_rc=0
@@ -883,6 +917,7 @@ if [ "$WORKTREE" -eq 1 ]; then
         else setup_problem="setup command exited nonzero (rc=$setup_rc)"; fi ;;
       *) setup_problem="setup command exited nonzero (rc=$setup_rc)" ;;
     esac
+    repo_state_dispatch_files_safe "$_shared_common" "$_shared_gitdir" || shared_config_guard_failed
     setup_status=$(dispatch_status) || setup_problem="git status failed"
     [ -z "$setup_status" ] || setup_problem="setup left changed paths: $setup_status"
     for dependency_dir in "$target" "$WT_DIR"; do
@@ -899,7 +934,8 @@ if [ "$WORKTREE" -eq 1 ]; then
     fi
     : > "$STATE_DIR/setup-done"
   fi
-  BASE="$(git rev-parse HEAD)"
+  repo_state_dispatch_files_safe "$_shared_common" "$_shared_gitdir" || shared_config_guard_failed
+  BASE="$(git rev-parse HEAD)" || shared_config_guard_failed
 
 else
   # In-place mode: require a clean tree — the revert net hard-resets to HEAD, which would
@@ -908,6 +944,8 @@ else
     die worktree-dirty "working tree not clean — commit or stash before dispatch (the revert net hard-resets to HEAD), or use --worktree"
   fi
   BASE="$(git rev-parse HEAD)"
+  _shared_common=$(git rev-parse --path-format=absolute --git-common-dir) || die guard-failed 'cannot locate shared config'
+  _shared_gitdir=$(git rev-parse --absolute-git-dir) || die guard-failed 'cannot locate worktree config'
 fi
 if git cat-file -e "$BASE:./_coding-result.json" 2>/dev/null; then
   if [ "$WORKTREE" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
@@ -916,6 +954,15 @@ if git cat-file -e "$BASE:./_coding-result.json" 2>/dev/null; then
   die marker-tracked "the completion marker _coding-result.json is tracked in the repository — untrack it (git rm --cached _coding-result.json) and add it to .gitignore"
 fi
 rm -f _coding-result.json
+unset REPO_STATE_SALT
+# shellcheck disable=SC2034 # Used by the sourced config redactor.
+REPO_STATE_SALT=$("$DISPATCH_PERL" -e 'open my $r, "<", "/dev/urandom" or die; read($r, my $s, 16) == 16 or die; print unpack("H*", $s)') || shared_config_guard_failed
+_shared_bad=0 _shared_unreadable=0 _shared_saved=0 _shared_phase=worker
+if ! repo_state_dispatch_record "$PWD" "$_shared_common" "$_shared_gitdir" "${WT_DIR:-$PARENT_ROOT}"; then
+  shared_config_guard_failed
+fi
+_shared_initial=$REPO_STATE_DISPATCH_OUT
+_shared_before=$_shared_initial
 
 # The preamble was read and validated during argument checking, above. Only the
 # {{DIRTY_PATHS}} substitution happens here, because it must be read from the
@@ -1108,7 +1155,7 @@ report_fail() {
     if [ -n "$saved_patch" ]; then patch_note="patch: $saved_patch"; return 0; fi
     if [ "$capture_ok" -ne 1 ]; then patch_note="patch not saved: patch capture FAILED ($capture_step: ${capture_error:-failed})"; return 1; fi
     if [ "$patch_nonempty" -eq 0 ]; then patch_note="nothing to save"; [ "${_history_rewritten:-0}" = 0 ] || patch_note="starting commit dropped; rescue ref: $_rescue_ref"; return 0; fi
-    if mkdir -p "$write_dir" && tmp=$(mktemp "$write_dir/.patch.XXXXXX") &&
+    if (umask 077; mkdir -p "$write_dir") && tmp=$(mktemp "$write_dir/.patch.XXXXXX") &&
        cp "$_capture_tmp/patch" "$tmp" && cmp -s "$_capture_tmp/patch" "$tmp"; then
       candidate=$patch_path
       while [ -e "$candidate" ]; do
@@ -1128,7 +1175,7 @@ report_fail() {
   if [ "$WORKTREE" -eq 1 ]; then
     local recovery_needed=0
     case "$_reached_pending" in
-      build-unverified/head-moved|build-unverified/restore-failed|rejected/branch-switched) recovery_needed=1 ;;
+      build-unverified/head-moved|build-unverified/restore-failed|rejected/branch-switched|rejected/shared-config) recovery_needed=1 ;;
     esac
     [ "${_history_rewritten:-0}" = 0 ] || recovery_needed=1
     [ ! -f "$_fail_git_dir/locked" ] || recovery_needed=1
@@ -1169,6 +1216,88 @@ report_fail() {
   else
     _emit "DISPATCH=fail: $label — $patch_note; tree left intact, NOT reverted"
   fi
+}
+
+
+shared_config_save() {
+  [ "$_shared_saved" = 0 ] || return 0
+  _shared_saved=1
+  local dir="$_shared_common/coding-dispatch-fail-patches" stem kind name value
+  stem="$_evidence_slug-$(date +%Y%m%d%H%M%S)-$$"
+  [ -z "$_failure_patch_path" ] || stem=${_failure_patch_path##*/}
+  stem=${stem%.patch}
+  (umask 077; mkdir -p "$dir") || return 1
+  while IFS=$'\t' read -r kind name value; do
+    [ "$kind" = bytes ] && [ "$value" != '(absent)' ] || continue
+    if (umask 077; printf '%s' "$value" | base64 -d > "$dir/$stem.patch.$name" && chmod 600 "$dir/$stem.patch.$name"); then
+      note "saved config: $dir/$stem.patch.$name; can hold credentials; delete it after repair"
+    else note 'could not save recorded config'; fi
+  done <<< "$_shared_initial"
+}
+shared_config_cleanup_overrides() {
+  [ "${_shared_overrides:-0}" = 0 ] || return 0
+  _shared_overrides=1
+  # Only dispatch cleanup inherits these overrides; a rejected run has no gate.
+  export GIT_NO_REPLACE_OBJECTS=1
+  local config_count=${GIT_CONFIG_COUNT:-0}
+  export "GIT_CONFIG_KEY_$config_count=core.fsmonitor" "GIT_CONFIG_VALUE_$config_count=false"
+  config_count=$((config_count+1))
+  export "GIT_CONFIG_KEY_$config_count=core.hooksPath" "GIT_CONFIG_VALUE_$config_count=/dev/null"
+  export GIT_CONFIG_COUNT=$((config_count+1))
+}
+shared_config_check() {
+  local phase=$1 rc=0 kind key value
+  _shared_phase=$phase
+  [ "$_sig_pending" = 0 ] || return 0
+  _shared_bad=0
+  if repo_state_dispatch_record "$PWD" "$_shared_common" "$_shared_gitdir" "${WT_DIR:-$PARENT_ROOT}"; then
+    [ "$_sig_pending" = 0 ] || cleanup_signal
+    repo_state_dispatch_compare "$_shared_before" "$REPO_STATE_DISPATCH_OUT" "$PWD" || rc=$?
+    [ "$rc" -le 2 ] || _shared_unreadable=1
+    if [ "$rc" = 2 ]; then
+      while IFS=$'\t' read -r kind key value; do
+        [ "$kind" = metadata ] || continue
+        case "$value" in type:*)
+          if ! grep -Fxq "$kind"$'\t'"$key"$'\t'"$value" <<< "$_shared_before"; then _shared_unreadable=1; fi ;; esac
+      done <<< "$REPO_STATE_DISPATCH_OUT"
+    fi
+  else
+    rc=3
+    REPO_STATE_DISPATCH_DIFF='config: <unreadable after run>'
+    _shared_unreadable=1
+  fi
+  _shared_before=$REPO_STATE_DISPATCH_OUT
+  [ "$_sig_pending" = 0 ] || cleanup_signal
+  if [ "$rc" -gt 1 ]; then
+    shared_config_cleanup_overrides
+  fi
+  if [ "$rc" != 0 ]; then
+    [ "$rc" = 1 ] || _shared_bad=1
+    if [ "$rc" = 1 ]; then
+      printf '%s\n' "note: shared config changed after the $phase: $REPO_STATE_DISPATCH_DIFF" | _repo_state_escape_output >&2
+    else
+      note "shared config changed after the $phase; another session using the same repository may have made the change"
+      printf '%s\n' "${REPO_STATE_DISPATCH_DIFF:-state: comparison failed}" | _repo_state_escape_output >&2
+    fi
+  fi
+}
+shared_config_fail() {
+  local replaced=$1 phase=${2:-worker}
+  local message="shared git settings changed (found after the $phase; the run would have ended $replaced)"
+  _reached_pending=rejected/shared-config
+  if [ "$_shared_unreadable" = 1 ]; then
+    message="shared git settings could not be read after the $phase; result is unknown"
+    if [ "$phase" = gate ] && [ -n "${SNAPSHOT_RECOVERY:-}" ]; then
+      message="$message; recover with: $SNAPSHOT_RECOVERY"
+    fi
+    _worker_observed=1 _head_after_worker=none
+    _compat="DISPATCH=fail: $message; no patch could be saved; tree was left as it is"
+    _compat_stream=out
+  else
+    report_fail "$message"
+  fi
+  shared_config_save || true
+  finish rejected shared-config
 }
 
 
@@ -1219,31 +1348,81 @@ run_final_gates() {
   fi
   [ "$_sig_pending" -eq 0 ] || cleanup_signal
   rm -f "$verdict"
-  trap '_sig_pending=1' HUP INT TERM
-  CODING_DISPATCH_BASE_SHA="$BASE" "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
-  if [ "$_sig_pending" -eq 1 ]; then
-    case "$gate_rc" in 129|130|137|143) cleanup_signal ;; esac
-  fi
-  local restore_rc=0
-  dispatch_restore_snapshot || restore_rc=$?
+  local gate_locks=""
+  bounded_signal=0
+  bounded_stopped=0
+  bounded_timed_out=0
+  # shellcheck disable=SC2034 # Read by bounded_run in the sourced helper.
+  bounded_signal_grace=15
+  trap '_sig_pending=1; bounded_signal=1' HUP INT TERM
+  bounded_signal=$_sig_pending
+  # shellcheck disable=SC2016 # Perl owns these signal variables.
+  CODING_DISPATCH_BASE_SHA="$BASE" bounded_run "$_gate_limit" 30 "$DISPATCH_PERL" -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
+    "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
   # Require one complete record, including its final newline; reject trailing bytes.
+  local trusted=0 verdict_moved=0
   local verdict_re='^GATE_VERDICT tree=(trusted|untrusted) code=([0-9]+) pre_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>) post_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>)$'
-  if [ -f "$verdict" ] && [ -r "$verdict" ] &&
+  if [ "$bounded_timed_out" = 0 ] && [ -f "$verdict" ] && [ -r "$verdict" ] &&
      [ "$(wc -l < "$verdict" | tr -d ' ')" = 1 ] &&
      IFS= read -r line < "$verdict" && [[ "$line" =~ $verdict_re ]] &&
      [ "$(wc -c < "$verdict" | tr -d ' ')" = "$((${#line} + 1))" ] &&
      [ "${BASH_REMATCH[1]}" = trusted ] && [ "${BASH_REMATCH[2]}" = "$gate_rc" ] &&
      [ "${BASH_REMATCH[3]}" = "$_gated" ]; then
-    if [ "${BASH_REMATCH[4]}" != "$_gated" ]; then reason=head-moved; fi
-  else
-    reason=untrusted-tree
+    trusted=1
+    [ "${BASH_REMATCH[4]}" = "$_gated" ] || verdict_moved=1
   fi
-  if [ "$restore_rc" = 2 ]; then reason=head-moved
-  elif [ "$restore_rc" != 0 ]; then reason=restore-failed; fi
-  if [ -n "$reason" ]; then
+  local gate_replaced=ok/changes
+  [ "$mode" != noop ] || gate_replaced=ok/noop
+  if [ "$bounded_timed_out" = 1 ]; then gate_replaced=build-unverified/gate-timeout
+  elif [ "$trusted" = 0 ]; then gate_replaced=build-unverified/untrusted-tree
+  elif [ "$gate_rc" -ne 0 ]; then
+    gate_replaced=build-failed/gate
+    [ "$mode" != noop ] || gate_replaced=build-failed/noop-gate
+  fi
+  if [ "$bounded_stopped" = 1 ]; then
+    local lock git_dir
+    git_dir=$_shared_gitdir
+    for lock in index.lock HEAD.lock; do
+      if [ -f "$git_dir/$lock" ]; then
+        gate_locks="$gate_locks $git_dir/$lock"
+        note "stopped gate left git lock: $git_dir/$lock"
+      fi
+    done
+  fi
+  shared_config_check gate
+  if [ "$_shared_unreadable" = 1 ]; then _restore_attempted=1; shared_config_fail "$gate_replaced" gate; fi
+  if [ "$bounded_stopped" = 1 ]; then
+    rm -f "$verdict"
+    if [ "$bounded_signal" = 1 ]; then
+      _reached_pending=
+      [ -z "$gate_locks" ] || _failure_label="gate stopped; git lock:$gate_locks"
+      cleanup_signal
+    fi
+  fi
+  local live_head restore_rc=0
+  live_head=$(git rev-parse HEAD 2>/dev/null) || live_head=none
+  dispatch_restore_snapshot || restore_rc=$?
+  # Keep result precedence here, including HEAD checks without a snapshot.
+  if [ "$restore_rc" != 0 ] && [ "$restore_rc" != 2 ]; then reason=restore-failed
+  elif [ "$restore_rc" = 2 ] || [ "$live_head" != "$_gated" ] || [ "$verdict_moved" = 1 ]; then reason="head-moved"
+  elif [ "$_shared_bad" = 1 ]; then reason=shared-config
+  elif [ "$bounded_timed_out" = 1 ]; then reason=gate-timeout
+  elif [ "$trusted" = 0 ]; then reason=untrusted-tree
+  elif [ "$gate_rc" -ne 0 ]; then
+    reason=gate
+    [ "$mode" != noop ] || reason=noop-gate
+  fi
+  if [ "$reason" = shared-config ]; then
+    shared_config_fail "$gate_replaced" gate
+  fi
+  if [ "$reason" = gate ] || [ "$reason" = noop-gate ]; then
+    label="build/vet failed ($build_cmd)"
+    _reached_pending="build-failed/$reason"
+  elif [ -n "$reason" ]; then
     label="build unverified: the gate's tree could not be trusted ($build_cmd)"
     [ "$reason" != head-moved ] || label="build unverified: the gate moved HEAD ($build_cmd)"
     [ "$reason" != restore-failed ] || label="build unverified: snapshot restore failed"
+    [ "$reason" != gate-timeout ] || label="build unverified: gate exceeded $GATE_TIMEOUT (CODING_DISPATCH_GATE_TIMEOUT)"
     if [ "$reason" = head-moved ] || [ "$reason" = restore-failed ]; then
       if [ "$WORKTREE" = 1 ]; then
         if [ "${SNAPSHOT_SHA:-none}" = none ]; then
@@ -1254,17 +1433,17 @@ run_final_gates() {
       fi
     fi
     _reached_pending="build-unverified/$reason"
-  elif [ "$gate_rc" -ne 0 ]; then
-    reason=gate
-    [ "$mode" != noop ] || reason=noop-gate
-    label="build/vet failed ($build_cmd)"
-    _reached_pending="build-failed/$reason"
   fi
+  [ -z "$gate_locks" ] || label="$label; stopped gate left git lock:$gate_locks"
   _failure_label=$label
+  if [ "$_sig_pending" = 1 ] && [ -z "$reason" ]; then
+    if [ "$mode" = noop ]; then _reached_pending=ok/noop; else _reached_pending=ok/changes; fi
+  fi
   [ "$_sig_pending" -eq 0 ] || cleanup_signal
   trap cleanup_signal HUP INT TERM
   if [ -n "$reason" ]; then
     report_fail "$label"
+    if [ "$_shared_bad" = 1 ]; then shared_config_save || true; fi
     case "$reason" in gate|noop-gate) finish build-failed "$reason" ;; *) finish build-unverified "$reason" ;; esac
   fi
 }
@@ -1308,6 +1487,9 @@ _human_writer=""
 # shellcheck disable=SC2329 # invoked by the signal trap
 cleanup_signal() {
   local signal_restore=0
+  # Recover the worker if a signal arrived between its fork and child assignment.
+  if [ -z "$child" ] && [ -n "$_tee_err" ] && [ "${!:-}" != "$_tee_err" ]; then child=$!; fi
+  if [ "$_worker_reached" = 1 ] || [ -n "$child" ]; then shared_config_cleanup_overrides; fi
   dispatch_restore_snapshot || signal_restore=$?
   if [ "$signal_restore" = 2 ]; then
     _reached_pending=build-unverified/head-moved
@@ -1318,8 +1500,6 @@ cleanup_signal() {
     report_fail "build unverified: snapshot restore failed" err 1
     finish build-unverified restore-failed
   fi
-  # Recover the worker if a signal arrived between its fork and child assignment.
-  if [ -z "$child" ] && [ -n "$_tee_err" ] && [ "${!:-}" != "$_tee_err" ]; then child=$!; fi
   trap '' HUP INT TERM
   if [ -n "$child" ]; then
     _worker_reached=1
@@ -1345,6 +1525,11 @@ cleanup_signal() {
     if wait "$child" 2>/dev/null; then agent_rc=0; else agent_rc=$?; fi
   fi
   if [ "$_worker_reached" -eq 1 ]; then
+    if [ "${_shared_phase:-worker}" = gate ]; then
+      note "interrupted: shared settings were not compared after the gate"
+    else
+      note "interrupted: worker had started; shared settings were not compared"
+    fi
     if [ -z "${agent_rc+x}" ]; then
       agent_rc=none
       _elapsed=$((SECONDS - _worker_start))
@@ -1405,7 +1590,8 @@ else
 fi
 fi
 if [ -n "$TIMEOUT_BIN" ]; then
-  _limit=$(printf '%s\n' "$TIMEOUT" | awk '{ n=$0; unit=substr(n,length(n)); factor=1; if (unit ~ /[smhd]/) { n=substr(n,1,length(n)-1); if(unit=="m") factor=60; if(unit=="h") factor=3600; if(unit=="d") factor=86400 }; n*=factor; if(n==0) {print "none"; exit}; rounded=int(n+0.000001); if(n-rounded>0.000001) rounded++; if(rounded<1) rounded=1; printf "%ds",rounded }')
+  _limit=$(duration_seconds "$TIMEOUT")
+  if [ "$_limit" = 0 ]; then _limit=none; else _limit="${_limit}s"; fi
 fi
 if [ -n "$build_cmd" ]; then
   _gate_kind=given
@@ -1475,6 +1661,8 @@ if { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]; }; then
   fi
 fi
 
+shared_config_check worker
+if [ "$_shared_unreadable" = 1 ]; then shared_config_fail guard-failed; fi
 observe_worker
 _worker_ref=$(git symbolic-ref -q HEAD) || _worker_ref=$(git rev-parse HEAD)
 _branch_switched=0
@@ -1552,6 +1740,15 @@ elif [ "$_history_rewritten" -eq 1 ]; then
   _reached_pending=rejected/history-rewritten
   _empty_reason=$_label
 fi
+if [ "$_shared_bad" = 1 ]; then
+  case "$_reason" in
+    branch-switched|history-rewritten) : ;;
+    *) if [ "$_kind" = ok ]; then
+         if [ "$_has_changes" = 0 ]; then _reason=noop; else _reason=changes; fi
+       fi
+       shared_config_fail "$_kind/$_reason" ;;
+  esac
+fi
 # Capacity applies only to an otherwise unfinished run without changes.
 if [ "$_kind" = unfinished ] && [ "$_has_changes" -eq 0 ] && { [ -z "$TIMEOUT_BIN" ] || [ "$agent_rc" -ne 137 ]; }; then
   if [ "$agent" = codex ] && _unavail_line="$(agent_unavailable_proof "$_cap_dir/err.log")"; then
@@ -1574,6 +1771,7 @@ if [ "$_kind" != ok ]; then
     _compat_stream=out
     _compat="DISPATCH=fail: $_empty_reason — $_worktree_cleanup"
   fi
+  if [ "$_shared_bad" = 1 ]; then shared_config_save || true; fi
   finish "$_kind" "$_reason"
 fi
 

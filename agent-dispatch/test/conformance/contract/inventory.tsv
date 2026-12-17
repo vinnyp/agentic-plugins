@@ -1,7 +1,9 @@
 command	kind	name	meaning	source
+agent-dispatch-doctor	env	CLAUDE_CONFIG_DIR	`CLAUDE_CONFIG_DIR` (default `~/.claude`). Project/local records override user	docs/commands.md
 agent-dispatch-doctor	env	FAIL	Each result is `PASS`, `FAIL`, or `NOT RUN`; missing agents are `NOT RUN`.	docs/commands.md
 agent-dispatch-doctor	env	PASS	Each result is `PASS`, `FAIL`, or `NOT RUN`; missing agents are `NOT RUN`.	docs/commands.md
 agent-dispatch-doctor	env	PATH	`PATH`, `--install` tells you and prints the line to add to your shell profile.	docs/commands.md
+agent-dispatch-doctor	exit	0	Exit 0 does not mean check 7 ran; read the `not evaluated` count.	docs/commands.md
 agent-dispatch-doctor	exit	0	Exit codes (both modes): 0 = all PASS, 1 = any FAIL, 2 = any WARN (and no FAIL).	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	exit	0	Exit codes, in **both** verify and `--install` mode: `0` all pass, `1` any FAIL, `2` any WARN and no	docs/commands.md
 agent-dispatch-doctor	exit	0	Live mode exits `0` only when all five pass, otherwise `1`. Only a fully green	docs/commands.md
@@ -13,6 +15,7 @@ agent-dispatch-doctor	exit	1	literal exit 1	bin/agent-dispatch-doctor
 agent-dispatch-doctor	exit	2	Exit codes (both modes): 0 = all PASS, 1 = any FAIL, 2 = any WARN (and no FAIL).	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	exit	2	Exit codes, in **both** verify and `--install` mode: `0` all pass, `1` any FAIL, `2` any WARN and no	docs/commands.md
 agent-dispatch-doctor	exit	2	literal exit 2	bin/agent-dispatch-doctor
+agent-dispatch-doctor	exit	7	Exit 0 does not mean check 7 ran; read the `not evaluated` count.	docs/commands.md
 agent-dispatch-doctor	flag	--help	  agent-dispatch-doctor -h|--help  show this help	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	flag	--help	agent-dispatch-doctor --help	docs/commands.md
 agent-dispatch-doctor	flag	--install	  agent-dispatch-doctor --install  symlink entrypoints into ~/.local/bin	help/agent-dispatch-doctor.txt
@@ -25,11 +28,17 @@ agent-dispatch-doctor	flag	--live	  agent-dispatch-doctor --live     run attende
 agent-dispatch-doctor	flag	--live	`--live` runs five bounded runtime checks using `agy`, `codex`, and `claude` from	docs/commands.md
 agent-dispatch-doctor	flag	--live	agent-dispatch-doctor --live       # attended runtime smoke checks	docs/commands.md
 agent-dispatch-doctor	flag	--print-entrypoints	`--print-entrypoints` lists the installed command names.	docs/commands.md
+agent-dispatch-doctor	line	text	     Matching versions: PASS; differing code: NOTE; behind upstream: WARN	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	     Mismatch or broken input: FAIL; absent/disabled plugin: NOTE, not evaluated	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	     Missing jq or conflicting enabled versions: WARN, not evaluated	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  1. Each entrypoint is on PATH and executable	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  2. lib/ is NOT on PATH (guard for future lib extraction)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  3. codex is on PATH (WARN if missing — codex-runtime dispatch unavailable)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  4. agy is on PATH (WARN if missing — agy-runtime dispatch/review unavailable)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  5. If agy present: probe 'agy models' works	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	  6. Lint entrypoints with shellcheck	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	  7. Compare PATH versions with the enabled Claude Code installation (not code)	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	  Perl with MIME::Base64 and Digest::SHA is required.	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor            run health checks (verify mode)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor --install  symlink entrypoints into ~/.local/bin	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor --live     run attended, bounded runtime smoke checks	help/agent-dispatch-doctor.txt
@@ -38,11 +47,17 @@ agent-dispatch-doctor	line	text	## `agent-dispatch-doctor`	docs/commands.md
 agent-dispatch-doctor	line	text	(using the failure vocabulary in `agy-auth-probe.sh`), codex read-only refusal,	docs/commands.md
 agent-dispatch-doctor	line	text	2, not 0 — an installer script must not read that as "done". If `~/.local/bin` is not on your	docs/commands.md
 agent-dispatch-doctor	line	text	A HOME cache inside TMPDIR is refused.	docs/commands.md
+agent-dispatch-doctor	line	text	A non-release record version falls back to the installed manifest.	docs/commands.md
+agent-dispatch-doctor	line	text	Check 7 compares each linked PATH source tree's manifest version with the enabled	docs/commands.md
+agent-dispatch-doctor	line	text	Claude Code installation in `plugins/installed_plugins.json` under	docs/commands.md
 agent-dispatch-doctor	line	text	Each result is `PASS`, `FAIL`, or `NOT RUN`; missing agents are `NOT RUN`.	docs/commands.md
+agent-dispatch-doctor	line	text	Exit 0 does not mean check 7 ran; read the `not evaluated` count.	docs/commands.md
 agent-dispatch-doctor	line	text	Exit codes (both modes): 0 = all PASS, 1 = any FAIL, 2 = any WARN (and no FAIL).	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	Exit codes, in **both** verify and `--install` mode: `0` all pass, `1` any FAIL, `2` any WARN and no	docs/commands.md
 agent-dispatch-doctor	line	text	FAIL. So an `--install` that skipped an entrypoint (a foreign symlink it refused to replace) exits	docs/commands.md
 agent-dispatch-doctor	line	text	Live mode exits `0` only when all five pass, otherwise `1`. Only a fully green	docs/commands.md
+agent-dispatch-doctor	line	text	NOTE    7. not evaluated: no plugin record	docs/commands.md
+agent-dispatch-doctor	line	text	NOTE changes neither failures nor warnings. Each distinct checkout behind its	docs/commands.md
 agent-dispatch-doctor	line	text	PASS    1. all 13 entrypoints on PATH + executable	docs/commands.md
 agent-dispatch-doctor	line	text	PASS    2. lib/ is not on PATH (…/agent-dispatch/bin/../lib)	docs/commands.md
 agent-dispatch-doctor	line	text	PASS    3. codex on PATH (/usr/local/bin/codex)	docs/commands.md
@@ -52,15 +67,20 @@ agent-dispatch-doctor	line	text	PASS    5. coding default model present: <coding
 agent-dispatch-doctor	line	text	PASS    5. review default model present: <review pin>	docs/commands.md
 agent-dispatch-doctor	line	text	PASS    6. shellcheck clean (entrypoints, severity>=warning)	docs/commands.md
 agent-dispatch-doctor	line	text	PATH: agy output in a clone, its auth response	docs/commands.md
-agent-dispatch-doctor	line	text	Summary: 0 fail, 0 warn	docs/commands.md
+agent-dispatch-doctor	line	text	Settings precedence is project local,	docs/commands.md
+agent-dispatch-doctor	line	text	Summary: 0 fail, 0 warn, 1 not evaluated	docs/commands.md
+agent-dispatch-doctor	line	text	The install summary is unchanged.	docs/commands.md
+agent-dispatch-doctor	line	text	The verify summary counts comparisons that could not run as `not evaluated`.	docs/commands.md
 agent-dispatch-doctor	line	text	This mode makes real agent calls and is attended. Each call has a 20-second	docs/commands.md
 agent-dispatch-doctor	line	text	Usage:	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	Verify checks Perl with `MIME::Base64` and `Digest::SHA` and prints a per-check report:	docs/commands.md
 agent-dispatch-doctor	line	text	Verify mode checks:	help/agent-dispatch-doctor.txt
-agent-dispatch-doctor	line	text	Verify prints a per-check report:	docs/commands.md
+agent-dispatch-doctor	line	text	Verify summary: N fail, N warn, N not evaluated (NOTE does not change exit).	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	`$HOME/.cache/agent-dispatch-live`, physically outside TMPDIR; only the deliberate	docs/commands.md
 agent-dispatch-doctor	line	text	`--install` symlinks every entrypoint into `~/.local/bin`. It is idempotent. It refuses to	docs/commands.md
 agent-dispatch-doctor	line	text	`--live` runs five bounded runtime checks using `agy`, `codex`, and `claude` from	docs/commands.md
 agent-dispatch-doctor	line	text	`--print-entrypoints` lists the installed command names.	docs/commands.md
+agent-dispatch-doctor	line	text	`CLAUDE_CONFIG_DIR` (default `~/.claude`). Project/local records override user	docs/commands.md
 agent-dispatch-doctor	line	text	`INFO agy-tmpdir: no output (denial trap active)`, plus the return code. A timeout	docs/commands.md
 agent-dispatch-doctor	line	text	`PATH`, `--install` tells you and prints the line to add to your shell profile.	docs/commands.md
 agent-dispatch-doctor	line	text	```	docs/commands.md
@@ -78,9 +98,20 @@ agent-dispatch-doctor	line	text	in disposable fixtures and is removed after the 
 agent-dispatch-doctor	line	text	or non-zero return code reports `INFO agy-tmpdir: inconclusive`. INFO never affects	docs/commands.md
 agent-dispatch-doctor	line	text	overwrite a real file, and it refuses to re-point a same-named symlink unless that symlink already	docs/commands.md
 agent-dispatch-doctor	line	text	points into an agent-dispatch checkout — so it cannot silently hijack another tool's command.	docs/commands.md
+agent-dispatch-doctor	line	text	project shared, then user; the first setting for a key decides whether it is enabled.	docs/commands.md
+agent-dispatch-doctor	line	text	records for the deepest matching project; local wins over project at the same folder.	docs/commands.md
 agent-dispatch-doctor	line	text	run atomically updates `${XDG_STATE_HOME:-$HOME/.local/state}/agent-dispatch/last-live.json`;	docs/commands.md
 agent-dispatch-doctor	line	text	shell command execution. It reports `INFO agy-tmpdir: output present` or	docs/commands.md
 agent-dispatch-doctor	line	text	status and is not counted as a check. The linked worktree is removed on exit.	docs/commands.md
+agent-dispatch-doctor	line	text	upstream also gets a WARN with its commit count, using existing refs without fetching.	docs/commands.md
+agent-dispatch-doctor	line	text	| Broken record or settings JSON | FAIL |	docs/commands.md
+agent-dispatch-doctor	line	text	| Check 7 result | Report |	docs/commands.md
+agent-dispatch-doctor	line	text	| Matching versions with different bin files (excluding tests) | PASS plus a code-difference NOTE |	docs/commands.md
+agent-dispatch-doctor	line	text	| Missing jq or enabled keys with different versions | WARN, not evaluated |	docs/commands.md
+agent-dispatch-doctor	line	text	| No record, unlisted or disabled plugin | NOTE, not evaluated |	docs/commands.md
+agent-dispatch-doctor	line	text	| Versions differ, or required paths/manifests are broken | FAIL with a repair command |	docs/commands.md
+agent-dispatch-doctor	line	text	| Versions match | PASS; versions compared, not code |	docs/commands.md
+agent-dispatch-doctor	line	text	|---|---|	docs/commands.md
 coding-build-phase.sh	env	CODING_BUILD_CMD	(the dispatch has already reverted or salvaged). `--build-cmd` is required — set `CODING_BUILD_CMD`	docs/commands.md
 coding-build-phase.sh	env	CODING_BUILD_CMD	| `CODING_BUILD_CMD` | `coding-build-phase.sh` | default for `--build-cmd` |	docs/commands.md
 coding-build-phase.sh	env	CODING_BUILD_PHASE_DISPATCH	Dispatch is resolved beside the phase script. `CODING_BUILD_PHASE_DISPATCH` is a test-only	docs/commands.md
@@ -218,6 +249,7 @@ coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	Every gate receives `CODING_DISP
 coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	`CODING_DISPATCH_BASE_SHA` still use HEAD at run start. Reuse checks stranded	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	`CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_CHILD_ENV	| `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent's environment, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_GATE_TIMEOUT	| `CODING_DISPATCH_GATE_TIMEOUT` | `coding-dispatch.sh` | `30m` — build gate limit; 0 disables; same duration syntax and rounding as `CODING_DISPATCH_TIMEOUT` |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_MUT_EXEMPT	| `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_PREAMBLE	| `CODING_DISPATCH_PREAMBLE` | `coding-dispatch.sh` | path to the file holding the dispatch-preamble block (default: the plugin's `docs/dispatch-preamble.md`). A missing or empty block is a hard refusal (exit 2) before any side effect — a brief without the ground rules is the failure this exists to prevent. |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_RM_ON_FAIL	| `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |	docs/commands.md
@@ -246,14 +278,15 @@ coding-dispatch.sh	exit	11	| `11` | worker timed out, with or without changes |	
 coding-dispatch.sh	exit	12	For `unavailable`, finish the task yourself; do not retry the agent. Exit 12 alone	docs/commands.md
 coding-dispatch.sh	exit	12	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
 coding-dispatch.sh	exit	12	literal exit 12	bin/coding-dispatch.sh
-coding-dispatch.sh	exit	12	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |	docs/commands.md
+coding-dispatch.sh	exit	12	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout; tree disposition below |	docs/commands.md
 coding-dispatch.sh	exit	124	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md
 coding-dispatch.sh	exit	125	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md
 coding-dispatch.sh	exit	126	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md
 coding-dispatch.sh	exit	127	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md
+coding-dispatch.sh	exit	13	A critical change is `rejected shared-config` (exit 13). Settings are never	docs/commands.md
 coding-dispatch.sh	exit	13	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
 coding-dispatch.sh	exit	13	literal exit 13	bin/coding-dispatch.sh
-coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |	docs/commands.md
+coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker, branch-switched, history-rewritten or shared-config rejection |	docs/commands.md
 coding-dispatch.sh	exit	137	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md
 coding-dispatch.sh	exit	137	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md
 coding-dispatch.sh	exit	143	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
@@ -347,6 +380,8 @@ coding-dispatch.sh	line	text	(or worker commits in place); diff against `CODING_
 coding-dispatch.sh	line	text	(see [Worktree isolation](worktree-isolation.md)).	docs/commands.md
 coding-dispatch.sh	line	text	**Validation order:** worker exit code → completion marker → mutation-marker guard →	docs/commands.md
 coding-dispatch.sh	line	text	A branch without a worktree returns `error branch-exists` and prints the exact	docs/commands.md
+coding-dispatch.sh	line	text	A critical change is `rejected shared-config` (exit 13). Settings are never	docs/commands.md
+coding-dispatch.sh	line	text	A gate reads `/dev/null`. Its limit sends TERM to the process group, then KILL	docs/commands.md
 coding-dispatch.sh	line	text	A gate that `exec`s or exits from its own EXIT trap ends `build-unverified`.	docs/commands.md
 coding-dispatch.sh	line	text	A gate using HEAD or the index to select changed files sees none on the snapshot	docs/commands.md
 coding-dispatch.sh	line	text	A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing	docs/commands.md
@@ -357,11 +392,13 @@ coding-dispatch.sh	line	text	A pre-worker signal removes a fresh empty worktree 
 coding-dispatch.sh	line	text	A rewritten or branch-switched worktree stays available even when removal on failure was requested.	docs/commands.md
 coding-dispatch.sh	line	text	A run ID with evidence but no result (for example SIGKILL during the gate) has no verdict and must not be counted.	docs/commands.md
 coding-dispatch.sh	line	text	A signal during failure cleanup re-enters with `interrupted (signal) during <label>`.	docs/commands.md
+coding-dispatch.sh	line	text	A signal observed after the gate finishes retains the classified `reached=` outcome.	docs/commands.md
 coding-dispatch.sh	line	text	A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.	docs/commands.md
 coding-dispatch.sh	line	text	A worker branch switch is `rejected branch-switched`, taking precedence over a history rewrite.	docs/commands.md
 coding-dispatch.sh	line	text	Add a --json flag to cmd/report that prints the same summary as JSON.	docs/commands.md
 coding-dispatch.sh	line	text	After an interruption, `rc` is the timer's own status for a signal: 143 under GNU `timeout` and the bundled helper, 124 under uutils `timeout`; `kind`/`reason` are the verdict.	docs/commands.md
 coding-dispatch.sh	line	text	After marker, mutation, scope and required-file checks, in-place work must be	docs/commands.md
+coding-dispatch.sh	line	text	After setup and before worker launch, dispatch records the shared config and	docs/commands.md
 coding-dispatch.sh	line	text	Agy limits and unproven Codex limits stay `unfinished` (exit 10), with	docs/commands.md
 coding-dispatch.sh	line	text	Allowed result pairs (phase-only reasons are reserved for the phase command):	docs/commands.md
 coding-dispatch.sh	line	text	An ancestry-check error stops dispatch with an internal error. Unknown ref kinds print	docs/commands.md
@@ -384,6 +421,7 @@ coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<sl
 coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=…	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=build-failed reason=gate	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=ok reason=changes	docs/commands.md
+coding-dispatch.sh	line	text	Direct calls to `gate-run.sh` remain unlimited.	docs/commands.md
 coding-dispatch.sh	line	text	Dispatch never synthesizes it. Dispatch removes the marker before launch and reads it once	docs/commands.md
 coding-dispatch.sh	line	text	Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<slug>/<run id>/history`	docs/commands.md
 coding-dispatch.sh	line	text	EOF	docs/commands.md
@@ -402,6 +440,8 @@ coding-dispatch.sh	line	text	For `/branch`, if the ref is already an ancestor of
 coding-dispatch.sh	line	text	For `/history`, run `git -C <wt> reset --keep <ref>`.	docs/commands.md
 coding-dispatch.sh	line	text	For `unavailable`, finish the task yourself; do not retry the agent. Exit 12 alone	docs/commands.md
 coding-dispatch.sh	line	text	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
+coding-dispatch.sh	line	text	Global `user.*`, `credential.*`, `url.*`, `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `include.path`, and	docs/commands.md
+coding-dispatch.sh	line	text	HUP, INT or TERM during the gate stops its group with TERM, then KILL after a	docs/commands.md
 coding-dispatch.sh	line	text	If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty	docs/commands.md
 coding-dispatch.sh	line	text	Ignored files the gate could see are not part of the delivered change. A gate that	docs/commands.md
 coding-dispatch.sh	line	text	In both modes, after a worktree snapshot or an in-place worker commit, `git diff`, `git diff --cached`, `git status --porcelain` and `pre-commit run` without `--all-files` see no changes. A gate selecting changed files must diff against `$CODING_DISPATCH_BASE_SHA`. This advisory is the only warning and does not affect the verdict.	docs/commands.md
@@ -411,6 +451,8 @@ coding-dispatch.sh	line	text	Invalid UTF-8 bytes are removed first. Perl is need
 coding-dispatch.sh	line	text	Invalid values fail with usage exit 2 before launch. The gate	docs/commands.md
 coding-dispatch.sh	line	text	It saves the worker HEAD in `refs/coding-dispatch/rescue/<slug>/<run id>/branch` and prints a `switch` recovery command	docs/commands.md
 coding-dispatch.sh	line	text	Its `reset -q` keeps working files but returns the index to HEAD, losing worker	docs/commands.md
+coding-dispatch.sh	line	text	Local and worktree settings can reject the run. New remotes, branch tracking,	docs/commands.md
+coding-dispatch.sh	line	text	Metadata links to existing nonregular files reject the run as unreadable settings.	docs/commands.md
 coding-dispatch.sh	line	text	Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.	docs/commands.md
 coding-dispatch.sh	line	text	Named worktrees stay after empty failures and successful no-ops; unnamed empty	docs/commands.md
 coding-dispatch.sh	line	text	On failure instead:	docs/commands.md
@@ -478,11 +520,15 @@ coding-dispatch.sh	line	text	`coding-dispatch-results.log` in the workdir's abso
 coding-dispatch.sh	line	text	`coding-dispatch/` and survive signal cleanup.	docs/commands.md
 coding-dispatch.sh	line	text	`coding-dispatch/`; successful setup writes `setup-done`. The run base and	docs/commands.md
 coding-dispatch.sh	line	text	`gated=<sha>` before HEAD moves. After the gate, dispatch restores the saved HEAD	docs/commands.md
+coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, added submodule URL and active settings, regular exclude and attributes changes print one note.	docs/commands.md
 coding-dispatch.sh	line	text	`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.	docs/commands.md
+coding-dispatch.sh	line	text	`includeIf.*.path` changes print a warning with values hidden; other global and	docs/commands.md
+coding-dispatch.sh	line	text	`info/exclude`, `info/attributes`, `info/grafts`, `shallow`,	docs/commands.md
 coding-dispatch.sh	line	text	`kind=error reason=internal`.	docs/commands.md
 coding-dispatch.sh	line	text	`no build gate ran` for a valid no-op. No-op required files must be tracked blobs	docs/commands.md
 coding-dispatch.sh	line	text	`noop-gate` means the gate failed on a run with no changes.	docs/commands.md
 coding-dispatch.sh	line	text	`nothing to revert`; salvage, keep-on-fail and RM_ON_FAIL say `nothing to save`.	docs/commands.md
+coding-dispatch.sh	line	text	`objects/info/alternates` and `refs/replace/*`. Records stay in memory. It compares after the worker	docs/commands.md
 coding-dispatch.sh	line	text	`patch capture FAILED (<step>: <first stderr line or failed>)` means the snapshot could not be read reliably; the tree stays intact.	docs/commands.md
 coding-dispatch.sh	line	text	`patch write FAILED (<path>)` means saving failed; the tree stays intact and no `patch: `	docs/commands.md
 coding-dispatch.sh	line	text	`patch: <path>` whenever a patch was written. Do not parse the intervening prose.	docs/commands.md
@@ -495,7 +541,10 @@ coding-dispatch.sh	line	text	`worker-exec-failed` means rc 126/127, or 125 under
 coding-dispatch.sh	line	text	`⚠ WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing: <cmd>`.	docs/commands.md
 coding-dispatch.sh	line	text	a different post-gate HEAD returns `build-unverified head-moved`.	docs/commands.md
 coding-dispatch.sh	line	text	a marker committed by the worker is rejected (`marker-committed`) and left intact.	docs/commands.md
+coding-dispatch.sh	line	text	after 30 seconds. The result is `build-unverified gate-timeout`.	docs/commands.md
+coding-dispatch.sh	line	text	and again after the gate against the post-worker state, including no-op runs.	docs/commands.md
 coding-dispatch.sh	line	text	and removes the worktree and branch created by this run.	docs/commands.md
+coding-dispatch.sh	line	text	and repository-configured hooks outside the worker tree. It also records shared	docs/commands.md
 coding-dispatch.sh	line	text	and submodule output. A second index checks `git apply --cached --check` against the base	docs/commands.md
 coding-dispatch.sh	line	text	and survive worktree removal; the result prints the saved path.	docs/commands.md
 coding-dispatch.sh	line	text	are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes.	docs/commands.md
@@ -522,7 +571,9 @@ coding-dispatch.sh	line	text	command. If no `DISPATCH_RESULT` appears, inspect t
 coding-dispatch.sh	line	text	commands: switch to the slug branch once before recovering any refs if HEAD is elsewhere.	docs/commands.md
 coding-dispatch.sh	line	text	committed by the worker. Uncommitted work returns `build-unverified uncommitted`	docs/commands.md
 coding-dispatch.sh	line	text	committed, a regular JSON object with status complete is valid, missing is absent,	docs/commands.md
+coding-dispatch.sh	line	text	copies are saved beside failure patches with mode 0600. They can contain	docs/commands.md
 coding-dispatch.sh	line	text	creating checkout is gone, it also recognizes linked entries detached at the	docs/commands.md
+coding-dispatch.sh	line	text	credentials: delete them after repair. An unreadable post-run config keeps the	docs/commands.md
 coding-dispatch.sh	line	text	directories or unlocked worktrees off their snapshot. It never matches the main	docs/commands.md
 coding-dispatch.sh	line	text	directory whose physical path escapes it returns `error setup-failed`. The error	docs/commands.md
 coding-dispatch.sh	line	text	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md
@@ -535,9 +586,11 @@ coding-dispatch.sh	line	text	form and exact index bytes. Worker commits remain o
 coding-dispatch.sh	line	text	four positional arguments produce `error usage`. Options may appear among positionals.	docs/commands.md
 coding-dispatch.sh	line	text	gate still includes the collected message. The message is not stored in the results log.	docs/commands.md
 coding-dispatch.sh	line	text	gate use that target. A missing prefix directory returns `error worktree-failed`	docs/commands.md
+coding-dispatch.sh	line	text	grace period of 15 seconds. Dispatch restores the snapshot and returns `interrupted signal`.	docs/commands.md
 coding-dispatch.sh	line	text	hash covers the exact command text and falls back to a non-md5 checksum where md5	docs/commands.md
 coding-dispatch.sh	line	text	how to write `_coding-result.json`, and whether to commit. This final completion	docs/commands.md
 coding-dispatch.sh	line	text	in HEAD; other required files must have been delivered in the change.	docs/commands.md
+coding-dispatch.sh	line	text	in-place uncommitted edits are reverted after saving a patch. Recorded config	docs/commands.md
 coding-dispatch.sh	line	text	incomplete setup marks (`error needs-setup`). Setup is never rerun on reuse.	docs/commands.md
 coding-dispatch.sh	line	text	index copy. The binary diff pins relative paths, prefixes, context, color, external diff, textconv	docs/commands.md
 coding-dispatch.sh	line	text	inference; otherwise the result is `build-unverified no-gate`. A clean tree at	docs/commands.md
@@ -568,6 +621,7 @@ coding-dispatch.sh	line	text	rc=0	docs/commands.md
 coding-dispatch.sh	line	text	reattach command: `git -C <toplevel> worktree add <WT_DIR> <slug>`.	docs/commands.md
 coding-dispatch.sh	line	text	recorded SHA, or locked with coding-dispatch/head.saved in their Git directory. Both fallback matches require coding-dispatch/slug to equal the record slug exactly. It lists stranded or still	docs/commands.md
 coding-dispatch.sh	line	text	rescue a missing marker. Changed paths in `files=` come from Git, never the marker.	docs/commands.md
+coding-dispatch.sh	line	text	restored automatically. The worktree stays, including with removal requested;	docs/commands.md
 coding-dispatch.sh	line	text	result line. Worker and gate output streams live to stderr. After `DISPATCH_EVIDENCE`,	docs/commands.md
 coding-dispatch.sh	line	text	returning to the starting branch. A history rewrite overrides other worker classifications except `interrupted`.	docs/commands.md
 coding-dispatch.sh	line	text	rewrites the tree it checks is not compared with what was delivered. `ok noop`	docs/commands.md
@@ -588,8 +642,10 @@ coding-dispatch.sh	line	text	starting on a whole line when possible and preservi
 coding-dispatch.sh	line	text	stdout includes the worker's collected stdout as `WORKER_MESSAGE bytes=<total> shown=<kept>`,	docs/commands.md
 coding-dispatch.sh	line	text	stream: ordinary failure dispositions use stdout; scope and required-file rejections, interruption, and final snapshot restore	docs/commands.md
 coding-dispatch.sh	line	text	symlinks and everything else are invalid; none means not observed. Timeout values matching `^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$` are converted to seconds	docs/commands.md
+coding-dispatch.sh	line	text	system changes are silent. Hooks named only by global config are ignored.	docs/commands.md
 coding-dispatch.sh	line	text	that cannot restore returns `restore-failed`, retaining the record, lock and	docs/commands.md
 coding-dispatch.sh	line	text	the base commit is a no-op: its gate, if present, must also pass and provide a	docs/commands.md
+coding-dispatch.sh	line	text	the comparison and report that settings were not compared.	docs/commands.md
 coding-dispatch.sh	line	text	the gate text with newlines replaced by spaces (or none), and its result to	docs/commands.md
 coding-dispatch.sh	line	text	the lock and record succeed, before moving HEAD. If moving HEAD then fails,	docs/commands.md
 coding-dispatch.sh	line	text	the repository's hooks on unchecked work, including a post-commit hook that pushes.	docs/commands.md
@@ -599,6 +655,7 @@ coding-dispatch.sh	line	text	the worker timeout; without a timer binary setup is
 coding-dispatch.sh	line	text	this run's unconditional `recover with:` line. Without a snapshot, a gate that	docs/commands.md
 coding-dispatch.sh	line	text	timeout, tracked or untracked changes anywhere in the worktree, or a dependency	docs/commands.md
 coding-dispatch.sh	line	text	token is emitted. `revert FAILED` means reset or clean failed; the tree may be partly reverted,	docs/commands.md
+coding-dispatch.sh	line	text	tree intact and reports that no patch could be saved. Interrupted workers skip	docs/commands.md
 coding-dispatch.sh	line	text	trigger refusal or a partial-gate advisory.	docs/commands.md
 coding-dispatch.sh	line	text	trusted verdict. Any worker commit counts as a change, including an undo commit.	docs/commands.md
 coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch` is printed.	docs/commands.md
@@ -617,6 +674,7 @@ coding-dispatch.sh	line	text	with the saved patch directory. It clears stale rec
 coding-dispatch.sh	line	text	without changing the result. If no build gate runs, stderr reports	docs/commands.md
 coding-dispatch.sh	line	text	without running a gate. Changes require an explicit gate or the existing `go.mod`	docs/commands.md
 coding-dispatch.sh	line	text	working tree, including untracked files, before discarding anything. Both modes use	docs/commands.md
+coding-dispatch.sh	line	text	worktree config bytes, effective config with scopes and origins, shared hooks,	docs/commands.md
 coding-dispatch.sh	line	text	worktree even under `CODING_DISPATCH_RM_ON_FAIL=1`.	docs/commands.md
 coding-dispatch.sh	line	text	your real index. Worktree patches live under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`	docs/commands.md
 coding-dispatch.sh	line	text	| Exit | Meaning |	docs/commands.md
@@ -641,8 +699,8 @@ coding-dispatch.sh	line	text	| `--worktree` | usage error | accepted | accepted 
 coding-dispatch.sh	line	text	| `0` | success: worker committed in place, worktree changes left for review, or a valid no-op |	docs/commands.md
 coding-dispatch.sh	line	text	| `10` | worker unfinished: non-zero exit or missing/invalid marker |	docs/commands.md
 coding-dispatch.sh	line	text	| `11` | worker timed out, with or without changes |	docs/commands.md
-coding-dispatch.sh	line	text	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |	docs/commands.md
-coding-dispatch.sh	line	text	| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |	docs/commands.md
+coding-dispatch.sh	line	text	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout; tree disposition below |	docs/commands.md
+coding-dispatch.sh	line	text	| `13` | marker, scope, required-file, mutation-marker, branch-switched, history-rewritten or shared-config rejection |	docs/commands.md
 coding-dispatch.sh	line	text	| `143` | interrupted by HUP, INT or TERM; tree disposition below |	docs/commands.md
 coding-dispatch.sh	line	text	| `1` | build gate failed; tree disposition below |	docs/commands.md
 coding-dispatch.sh	line	text	| `2` | can follow worker edits: usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |	docs/commands.md
@@ -654,12 +712,13 @@ coding-dispatch.sh	line	text	| `build-cmd` | the gate. If given it always runs. 
 coding-dispatch.sh	line	text	| build-failed | gate | **strike** |	docs/commands.md
 coding-dispatch.sh	line	text	| build-failed | gate, noop-gate |	docs/commands.md
 coding-dispatch.sh	line	text	| build-failed | noop-gate | **stop and fix**; do not re-dispatch |	docs/commands.md
+coding-dispatch.sh	line	text	| build-unverified | gate-timeout | **stop and fix**; do not re-dispatch; raise the limit or fix the gate |	docs/commands.md
 coding-dispatch.sh	line	text	| build-unverified | head-moved | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| build-unverified | no-gate | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| build-unverified | restore-failed | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| build-unverified | snapshot-failed | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| build-unverified | uncommitted | **strike** |	docs/commands.md
-coding-dispatch.sh	line	text	| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |	docs/commands.md
+coding-dispatch.sh	line	text	| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved, gate-timeout |	docs/commands.md
 coding-dispatch.sh	line	text	| build-unverified | untrusted-tree | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| error | branch-exists | **stop and fix**; do not re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| error | commit-failed | **stop and fix**; do not re-dispatch |	docs/commands.md
@@ -693,10 +752,11 @@ coding-dispatch.sh	line	text	| refused | review-pin-unknown | **stop and fix**; 
 coding-dispatch.sh	line	text	| rejected | branch-switched | **stop and fix**; recover before re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | history-rewritten | **stop and fix**; recover before re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | marker-committed | **strike** |	docs/commands.md
-coding-dispatch.sh	line	text	| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched |	docs/commands.md
+coding-dispatch.sh	line	text	| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched, shared-config |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | missing-file | **strike** |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | mutation-marker | **strike** |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | scope | **strike** |	docs/commands.md
+coding-dispatch.sh	line	text	| rejected | shared-config | **stop and fix**; repair settings before dispatching again, because the next run records them as its starting point |	docs/commands.md
 coding-dispatch.sh	line	text	| unavailable | capacity |	docs/commands.md
 coding-dispatch.sh	line	text	| unavailable | capacity | finish the task yourself; do not retry the agent |	docs/commands.md
 coding-dispatch.sh	line	text	| unfinished | invalid-marker | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |	docs/commands.md
@@ -1323,11 +1383,14 @@ mutation-sweep.sh	flag	--help	(rc 4), after a 50-poll (about five-second) leader
 mutation-sweep.sh	flag	--mutants	mutation-sweep.sh --copy-root <dir> --mutants <file> [-j N] [--timeout S] [--out <dir>]	docs/commands.md
 mutation-sweep.sh	flag	--out	`Sweep dir: <path>` identifies retained results, either `--out` or a temporary	docs/commands.md
 mutation-sweep.sh	flag	--out	mutation-sweep.sh --copy-root <dir> --mutants <file> [-j N] [--timeout S] [--out <dir>]	docs/commands.md
+mutation-sweep.sh	flag	--timeout	A `--timeout` on a mutants line is ignored.	docs/commands.md
+mutation-sweep.sh	flag	--timeout	The sweep disables the inner verifier limit with `--timeout 0` and uses its own limit.	docs/commands.md
 mutation-sweep.sh	flag	--timeout	`--timeout S` overrides `MUTATION_VERIFY_SWEEP_TIMEOUT` (default `600`); both	docs/commands.md
 mutation-sweep.sh	flag	--timeout	mutation-sweep.sh --copy-root <dir> --mutants <file> [-j N] [--timeout S] [--out <dir>]	docs/commands.md
 mutation-sweep.sh	line	text	## mutation-sweep.sh	docs/commands.md
 mutation-sweep.sh	line	text	(`; & | < >`), newlines, and ANSI-C quoting (`$'…'`) are also refused.	docs/commands.md
 mutation-sweep.sh	line	text	(rc 4), after a 50-poll (about five-second) leader-exit grace. `-h` / `--help` prints	docs/commands.md
+mutation-sweep.sh	line	text	A `--timeout` on a mutants line is ignored.	docs/commands.md
 mutation-sweep.sh	line	text	Argument parsing runs in an empty scratch directory. This check is a guard,	docs/commands.md
 mutation-sweep.sh	line	text	Blank lines and lines whose first non-whitespace character is `#` are ignored.	docs/commands.md
 mutation-sweep.sh	line	text	Concurrency defaults to min(cores, 8). `MUTATION_VERIFY_SWEEP_JOBS` supplies the	docs/commands.md
@@ -1342,6 +1405,7 @@ mutation-sweep.sh	line	text	Per-mutant lines and the final summary appear in inp
 mutation-sweep.sh	line	text	Run from inside the root (including a subdirectory). The sweep snapshots the tree	docs/commands.md
 mutation-sweep.sh	line	text	SWEEP: <c> caught, <u1> unconfirmed-survived, <u3> unconfirmed-unrelated, <e> errors, <m> missing of <N> tree=<h>	docs/commands.md
 mutation-sweep.sh	line	text	The mutants file contains one shell-quoted argument list for `mutation-verify.sh`	docs/commands.md
+mutation-sweep.sh	line	text	The sweep disables the inner verifier limit with `--timeout 0` and uses its own limit.	docs/commands.md
 mutation-sweep.sh	line	text	Treat the file as trusted shell input, not a sandboxed data format.	docs/commands.md
 mutation-sweep.sh	line	text	Use a relative `--file`; absolute values of `--file` and references to the real	docs/commands.md
 mutation-sweep.sh	line	text	`--timeout S` overrides `MUTATION_VERIFY_SWEEP_TIMEOUT` (default `600`); both	docs/commands.md
@@ -1394,6 +1458,8 @@ mutation-verify.sh	env	MUTATION_VERIFY_COPY_ROOT	`MUTATION_VERIFY_COPY_ROOT` and
 mutation-verify.sh	env	MUTATION_VERIFY_COPY_ROOT	| `MUTATION_VERIFY_COPY_ROOT` | commands in `mutation-verify.sh` copy mode | output-only current phase root; caller values are not inputs |	docs/commands.md
 mutation-verify.sh	env	MUTATION_VERIFY_FILE	`MUTATION_VERIFY_COPY_ROOT` and `MUTATION_VERIFY_FILE` are output-only variables	docs/commands.md
 mutation-verify.sh	env	MUTATION_VERIFY_FILE	| `MUTATION_VERIFY_FILE` | commands in `mutation-verify.sh` copy mode | output-only absolute copied subject path; caller values are not inputs |	docs/commands.md
+mutation-verify.sh	env	MUTATION_VERIFY_TIMEOUT	`--timeout <seconds>` overrides `MUTATION_VERIFY_TIMEOUT` (default 1800).	docs/commands.md
+mutation-verify.sh	env	MUTATION_VERIFY_TIMEOUT	| `MUTATION_VERIFY_TIMEOUT` | `mutation-verify.sh` | 1800 seconds per command; 0 disables; overridden by `--timeout` |	docs/commands.md
 mutation-verify.sh	env	TMPDIR	`TMPDIR` inside the root is refused to prevent recursive copying. Copy failures	docs/commands.md
 mutation-verify.sh	env	TMPDIR	non-APFS `TMPDIR`, allow disk space for the pristine tree plus the live phase	docs/commands.md
 mutation-verify.sh	exit	0	Exit codes: `0` the test caught the mutation, `1` false green, `2` harness error (bad args,	docs/commands.md
@@ -1408,6 +1474,7 @@ mutation-verify.sh	exit	1	stays exit `1`). If its output still contains any expe
 mutation-verify.sh	exit	141	literal exit 141	bin/mutation-verify.sh
 mutation-verify.sh	exit	2	A green canary exits `2` with:	docs/commands.md
 mutation-verify.sh	exit	2	A red control without its own expected text exits `2` with	docs/commands.md
+mutation-verify.sh	exit	2	A timeout exits 2 with the stable marker `mutation-verify.sh: TIMED OUT`;	docs/commands.md
 mutation-verify.sh	exit	2	Exit codes: `0` the test caught the mutation, `1` false green, `2` harness error (bad args,	docs/commands.md
 mutation-verify.sh	exit	2	Refusals, all exit `2`: an empty command; one that does not start with `--test-cmd` (the same	docs/commands.md
 mutation-verify.sh	exit	2	`--copy-root` is refused with exit `2`. The real subject is	docs/commands.md
@@ -1442,7 +1509,7 @@ mutation-verify.sh	flag	--control-sed	**Control mutant (recommended, not require
 mutation-verify.sh	flag	--copy-root	In copy mode (`--copy-root`) a control is required, which runs first as a canary; a copy-mode or parallel exit 1 or 3 is INCONCLUSIVE until a serial in-place run confirms it. In place, a control remains recommended, not required.	docs/commands.md
 mutation-verify.sh	flag	--copy-root	`--copy-root <dir>` canonicalises the root and subject's parent directory with	docs/commands.md
 mutation-verify.sh	flag	--copy-root	`--copy-root` is refused with exit `2`. The real subject is	docs/commands.md
-mutation-verify.sh	flag	--copy-root	mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>	docs/commands.md
+mutation-verify.sh	flag	--copy-root	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	flag	--copy-root	never run two in-place mutants concurrently in one tree — use `--copy-root` /	docs/commands.md
 mutation-verify.sh	flag	--copy-root	physical paths, accepting `--copy-root .` and roots reached through symlinked	docs/commands.md
 mutation-verify.sh	flag	--cover-check	                   [--syntax-cmd <cmd>] [--cover-check <line-or-symbol>]	docs/commands.md
@@ -1473,7 +1540,7 @@ mutation-verify.sh	flag	--expect-marker	`--expect-anchor` / `--expect-marker` ve
 mutation-verify.sh	flag	--expect-marker	you intend to mutate is present *before* mutating, `--expect-marker` asserts your mutation	docs/commands.md
 mutation-verify.sh	flag	--file	`--expect-anchor` / `--expect-marker` verify the main mutation. It must edit only `--file`	docs/commands.md
 mutation-verify.sh	flag	--file	in-place output has no `tree=`. Copy-mode messages retain the caller's `--file`	docs/commands.md
-mutation-verify.sh	flag	--file	mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>	docs/commands.md
+mutation-verify.sh	flag	--file	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	flag	--help	Conventional help option; usage text describes the operation rather than listing itself.	undocumented.tsv
 mutation-verify.sh	flag	--ignore	filter that runs only the hazard test. An extra runner flag (`--lib`, `--ignore`), an	docs/commands.md
 mutation-verify.sh	flag	--knockout-cmd	                   [--knockout-cmd <cmd> (--knockout-expect-output <str>... | --knockout-delta-line <prefix>)]	docs/commands.md
@@ -1510,9 +1577,11 @@ mutation-verify.sh	flag	--test-cmd	The tool enforces these shapes: the part of `
 mutation-verify.sh	flag	--test-cmd	`--test-cmd` makes every different-behavior control inert; use the whole suite or file the hazard	docs/commands.md
 mutation-verify.sh	flag	--test-cmd	`--test-cmd` runs **twice**: once as a baseline against the unmutated file (if that fails, the	docs/commands.md
 mutation-verify.sh	flag	--test-cmd	cargo `--test-cmd` with its own `--` section; no	docs/commands.md
-mutation-verify.sh	flag	--test-cmd	mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>	docs/commands.md
+mutation-verify.sh	flag	--test-cmd	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	flag	--test-cmd	shape, `--test-cmd` must not contain its own `--` section (such as `-- --nocapture`): the appended	docs/commands.md
 mutation-verify.sh	flag	--test-cmd	| Runner | `--test-cmd` | append to make `--knockout-cmd` | scope proof |	docs/commands.md
+mutation-verify.sh	flag	--timeout	`--timeout <seconds>` overrides `MUTATION_VERIFY_TIMEOUT` (default 1800).	docs/commands.md
+mutation-verify.sh	flag	--timeout	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	line	text	                    --control-expect-fail-output <str>...	docs/commands.md
 mutation-verify.sh	line	text	                    [--control-anchor <str>]... [--control-marker <str>]...]	docs/commands.md
 mutation-verify.sh	line	text	                   (--mutate-sed <expr> | --mutate-cmd <cmd>)	docs/commands.md
@@ -1575,6 +1644,7 @@ mutation-verify.sh	line	text	A command that names the root literally aborts (inc
 mutation-verify.sh	line	text	A green canary exits `2` with:	docs/commands.md
 mutation-verify.sh	line	text	A red control without its own expected text exits `2` with	docs/commands.md
 mutation-verify.sh	line	text	A restore refreshes the file's mtime, forcing one rebuild of dependents. After a mutation,	docs/commands.md
+mutation-verify.sh	line	text	A timeout exits 2 with the stable marker `mutation-verify.sh: TIMED OUT`;	docs/commands.md
 mutation-verify.sh	line	text	APFS clonefile may reduce physical use but is not assumed.	docs/commands.md
 mutation-verify.sh	line	text	Baseline and control copies are deleted as soon as their phases finish. On a	docs/commands.md
 mutation-verify.sh	line	text	CAUGHT. Every CAUGHT row in a review log quotes `matched:` and the knock-out and control clauses.	docs/commands.md
@@ -1586,6 +1656,8 @@ mutation-verify.sh	line	text	Every terminal verdict or refusal after the pristin
 mutation-verify.sh	line	text	Exit codes: `0` the test caught the mutation, `1` false green, `2` harness error (bad args,	docs/commands.md
 mutation-verify.sh	line	text	For any other runner (node included) there is no verified exact form: record the mutant as	docs/commands.md
 mutation-verify.sh	line	text	How the tool checks the scope proof, on the unmutated file and again on the mutant:	docs/commands.md
+mutation-verify.sh	line	text	INT, TERM and HUP are default only when default at script startup.	docs/commands.md
+mutation-verify.sh	line	text	If INT was ignored at startup, launch an external command through	docs/commands.md
 mutation-verify.sh	line	text	In copy mode (`--copy-root`) a control is required, which runs first as a canary; a copy-mode or parallel exit 1 or 3 is INCONCLUSIVE until a serial in-place run confirms it. In place, a control remains recommended, not required.	docs/commands.md
 mutation-verify.sh	line	text	One pristine snapshot excludes the root's `.git` entry. Three independent phase	docs/commands.md
 mutation-verify.sh	line	text	Otherwise the verdict says the control "went RED for its own reason without the expected text",	docs/commands.md
@@ -1599,6 +1671,7 @@ mutation-verify.sh	line	text	The scope is narrow: the canary proves only that th
 mutation-verify.sh	line	text	The tool enforces these shapes: the part of `--knockout-cmd` after `--test-cmd` must be exactly	docs/commands.md
 mutation-verify.sh	line	text	The verdict-line marker is `mutation-verify.sh: `: select the LAST line starting	docs/commands.md
 mutation-verify.sh	line	text	UNPROVEN, never CAUGHT, until one exists.	docs/commands.md
+mutation-verify.sh	line	text	Use `0` to disable it. Each command reads `/dev/null` and has its own limit.	docs/commands.md
 mutation-verify.sh	line	text	What it shows: with that command's one test removed and everything else the same, this mutant no	docs/commands.md
 mutation-verify.sh	line	text	What one passing control shows, and what it does not: it shows that this one other failure does	docs/commands.md
 mutation-verify.sh	line	text	Write subject paths relative to the cwd or as `'$MUTATION_VERIFY_FILE'`.	docs/commands.md
@@ -1614,6 +1687,7 @@ mutation-verify.sh	line	text	`--syntax-cmd` checks; `--control-anchor` / `--cont
 mutation-verify.sh	line	text	`--syntax-cmd` clears `[UNVERIFIED APPLICATION]`, because a broken main mutant shows up as a RED	docs/commands.md
 mutation-verify.sh	line	text	`--test-cmd` makes every different-behavior control inert; use the whole suite or file the hazard	docs/commands.md
 mutation-verify.sh	line	text	`--test-cmd` runs **twice**: once as a baseline against the unmutated file (if that fails, the	docs/commands.md
+mutation-verify.sh	line	text	`--timeout <seconds>` overrides `MUTATION_VERIFY_TIMEOUT` (default 1800).	docs/commands.md
 mutation-verify.sh	line	text	`/private/var` spellings); other escapes (aliases, env, PATH) are caught by the canary.	docs/commands.md
 mutation-verify.sh	line	text	`2`, naming the text). Only when the text disappears does CAUGHT stand; the verdict names the	docs/commands.md
 mutation-verify.sh	line	text	`; INCONCLUSIVE in copy mode — confirm with a serial in-place run tree=<h>`.	docs/commands.md
@@ -1626,6 +1700,7 @@ mutation-verify.sh	line	text	```text	docs/commands.md
 mutation-verify.sh	line	text	`git checkout -- <file>` on an uncommitted diff, which restores the last commit and throws away	docs/commands.md
 mutation-verify.sh	line	text	`go test -shuffle=on -failfast`). The review gate requires the knock-out; a CAUGHT whose deselect	docs/commands.md
 mutation-verify.sh	line	text	`mutation-sweep.sh` for parallel mutants. It **never** invokes git — the pass this exists to protect against is	docs/commands.md
+mutation-verify.sh	line	text	`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' command` to reset it.	docs/commands.md
 mutation-verify.sh	line	text	abort with exit `2` and clean up partial copies. `--cover-check` is refused in	docs/commands.md
 mutation-verify.sh	line	text	actually landed, `--syntax-cmd` rejects a mutation that merely broke the parse, and	docs/commands.md
 mutation-verify.sh	line	text	always with `--control-expect-fail-output`, the line the control's own test prints when it fails)	docs/commands.md
@@ -1654,6 +1729,7 @@ mutation-verify.sh	line	text	evidence that the text is not specific, not a bad p
 mutation-verify.sh	line	text	failed for the reason its message names; or anything beyond one run. A sibling that prints the text	docs/commands.md
 mutation-verify.sh	line	text	failing baseline, no-op mutation, failed verification, failed restore, an	docs/commands.md
 mutation-verify.sh	line	text	filter that runs only the hazard test. An extra runner flag (`--lib`, `--ignore`), an	docs/commands.md
+mutation-verify.sh	line	text	finished command is not stopped. Limits use whole seconds: a limit of N stops	docs/commands.md
 mutation-verify.sh	line	text	flagged `[UNVERIFIED CONTROL]` unless `--syntax-cmd` checked the control-mutated file (a marker proves	docs/commands.md
 mutation-verify.sh	line	text	for that reason); never combine fail-fast with a randomized order (`pytest -p randomly -x`,	docs/commands.md
 mutation-verify.sh	line	text	granularity; 2-second FAT/exFAT timestamps are not covered.	docs/commands.md
@@ -1678,7 +1754,7 @@ mutation-verify.sh	line	text	may go undetected.	docs/commands.md
 mutation-verify.sh	line	text	message, and it exits `3` instead of reporting a catch. Treat exit `3` as a surviving mutant (a	docs/commands.md
 mutation-verify.sh	line	text	must match exactly one test, and the default forms do not (pytest `--deselect` matches a node-id	docs/commands.md
 mutation-verify.sh	line	text	mutation check it relies on and recommends a control; when the runner cannot deselect the single	docs/commands.md
-mutation-verify.sh	line	text	mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>	docs/commands.md
+mutation-verify.sh	line	text	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	line	text	mutation-verify.sh: CONTROL STAYED GREEN IN THE COPY — the test did not read the copy, or the control is inert; run the control in place to tell which tree=<h>	docs/commands.md
 mutation-verify.sh	line	text	never run two in-place mutants concurrently in one tree — use `--copy-root` /	docs/commands.md
 mutation-verify.sh	line	text	never written or restored by the tool.	docs/commands.md
@@ -1691,6 +1767,7 @@ mutation-verify.sh	line	text	only the hazard test deselected, plus a required sc
 mutation-verify.sh	line	text	only when the main run would be CAUGHT: a RED main run without the expected text stays exit `3`	docs/commands.md
 mutation-verify.sh	line	text	only, in these exact forms:	docs/commands.md
 mutation-verify.sh	line	text	out that one sibling only (its text in the main run is refused); other siblings stay unexcluded.	docs/commands.md
+mutation-verify.sh	line	text	parameters. A process that deliberately leaves its process group is not stopped.	docs/commands.md
 mutation-verify.sh	line	text	passes by construction, so expected texts must not embed mutant-specific values. A refusal is	docs/commands.md
 mutation-verify.sh	line	text	paths. The subject must be under the root; a symlink subject is refused. A	docs/commands.md
 mutation-verify.sh	line	text	physical paths, accepting `--copy-root .` and roots reached through symlinked	docs/commands.md
@@ -1724,9 +1801,11 @@ mutation-verify.sh	line	text	text, prints nothing, or prints exactly what the fu
 mutation-verify.sh	line	text	that assertion), so only the rendering of the text was wrong. Then cite that location and both	docs/commands.md
 mutation-verify.sh	line	text	that command deselects. Without a knock-out it says "knock-out NOT run".	docs/commands.md
 mutation-verify.sh	line	text	that run's output shows the hazard test itself failing at its own call site (not a shared	docs/commands.md
+mutation-verify.sh	line	text	the command between N and N+2 seconds. Evaluated commands have no positional	docs/commands.md
 mutation-verify.sh	line	text	the edit landed, not that the file is valid). The main mutant keeps its older rule: a marker or a	docs/commands.md
 mutation-verify.sh	line	text	the in-flight fix while reporting a clean "mutation-proof" result.	docs/commands.md
 mutation-verify.sh	line	text	the mutant).	docs/commands.md
+mutation-verify.sh	line	text	the result is neither caught nor survived. A background process left by a	docs/commands.md
 mutation-verify.sh	line	text	then the control as a canary, then the main mutant (shared with the mutant knock-out).	docs/commands.md
 mutation-verify.sh	line	text	together on stdout once the run finishes. Without the flag, a caught verdict says its cause was	docs/commands.md
 mutation-verify.sh	line	text	unanchored or unquoted go pattern, a cargo `--skip` without `--exact`, or anything chained after the	docs/commands.md
@@ -1812,7 +1891,7 @@ repo-state-check	line	text	```text	docs/commands.md
 repo-state-check	line	text	`config: <unreadable after review>`; stop and investigate, do not re-run. Compare	docs/commands.md
 repo-state-check	line	text	`core.sparsecheckoutcone`. Existing remote URL changes stay critical.	docs/commands.md
 repo-state-check	line	text	`gc.*`; `maintenance.*`; `extensions.worktreeconfig`; `core.sparsecheckout`; and	docs/commands.md
-repo-state-check	line	text	`objects/info/alternates`; changes to these files are critical.	docs/commands.md
+repo-state-check	line	text	`objects/info/alternates`; exclude and attributes changes are notes, while alternates changes are critical.	docs/commands.md
 repo-state-check	line	text	`remote.*.fetch`; `remote.*.gh-resolved`; a new remote's `url`/`fetch`/`gh-resolved`;	docs/commands.md
 repo-state-check	line	text	`repo-state-*` directories in `TMPDIR` (they hold no secrets). A successful snapshot	docs/commands.md
 repo-state-check	line	text	`repo-state-check: snapshot: <repo> must be an absolute path`, after the `unreadable` pre-mark.	docs/commands.md

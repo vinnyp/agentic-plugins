@@ -6,6 +6,12 @@
 }
 # shellcheck source=portable-stat.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/portable-stat.sh"
+[ -r "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/perl-bin.sh" ] || {
+  echo "repo-state.sh: broken install: perl-bin.sh not readable" >&2
+  return 2 2>/dev/null || exit 2
+}
+# shellcheck source=perl-bin.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/perl-bin.sh"
 _REPO_STATE_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/repo-state.sh"
 # Cancel state belongs to one invocation: never inherit it, never export it.
 unset REPO_STATE_BOUND_PID REPO_STATE_BOUND_WATCHDOG REPO_STATE_BOUND_PRIVATE
@@ -316,6 +322,10 @@ repo_state_mark_unreadable() (
   chmod 600 "$1"
 )
 
+_repo_state_redact_key() {
+  LC_ALL=C sed -E 's#(//)[^/]*@#\1#g; s#[?].*#?<redacted>#'
+}
+
 _repo_state_display() {
   local key=$1 value
   value=$(_repo_state_decode "$2")
@@ -323,14 +333,17 @@ _repo_state_display() {
   case "$key" in
     core.editor|core.pager|core.fsmonitor)
       if [[ "$value" =~ ^[[:space:]]*([^[:space:]]+)([[:space:]]+.*)?$ ]]; then
-        value=${BASH_REMATCH[1]}${BASH_REMATCH[2]:+…}
+        case "${BASH_REMATCH[1]}" in
+          *=*) value='<changed>' ;;
+          *) value=${BASH_REMATCH[1]}${BASH_REMATCH[2]:+…} ;;
+        esac
       fi ;;
     core.hookspath) case "$value" in true|false|/*) ;; *) value='<changed>' ;; esac ;;
     core.*) case "$value" in true|false) ;; *) value='<changed>' ;; esac ;;
     commit.gpgsign|tag.gpgsign) ;;
     *) value='<changed>' ;;
   esac
-  value=$(printf '%s' "$value" | sed -E 's#(//)[^/]*@#\1#g; s#[?].*#?<redacted>#')
+  value=$(printf '%s' "$value" | _repo_state_redact_key)
   _repo_state_escape_value "$value"
 }
 
@@ -450,6 +463,7 @@ repo_state_compare() {
 
 _repo_state_compare_text() (
   set -o pipefail
+  local dispatch=${3:-0}
   local before=$1 after=$2 first='' scope origin key old new rc=0 remote line found
   local feed_status=()
   local diff records exclude='' exclude_ready=0 commits dirty
@@ -489,6 +503,8 @@ _repo_state_compare_text() (
     [ -n "$key" ] || continue
     [ "$rc" -ge 1 ] || rc=1
     case "$key" in
+      submodule.*.url|submodule.*.active)
+        if [ "$dispatch" != 1 ] || [ "$old" != '(absent)' ]; then rc=2; fi ;;
       branch.*.pushremote) rc=2 ;;
       branch.*.remote)
         remote=$(_repo_state_decode "$new")
@@ -516,7 +532,7 @@ _repo_state_compare_text() (
       *) rc=2 ;;
     esac
     printf 'config %s (%s:%s): %s -> %s\n' \
-      "$(printf '%s' "$key" | sed -E 's#(//)[^/]*@#\1#g; s#[?].*#?<redacted>#')" "$scope" "$origin" \
+      "$(printf '%s' "$key" | _repo_state_redact_key)" "$scope" "$origin" \
       "$(_repo_state_display "$key" "$old")" "$(_repo_state_display "$key" "$new")"
   done; exit "$rc"; }; then
     feed_status=("${PIPESTATUS[@]}")
@@ -545,7 +561,11 @@ _repo_state_compare_text() (
     [ "$rc" -ge 1 ] || rc=1
     case "$kind" in
       metadata)
-        case "$key" in objects/info/alternates|info/grafts|shallow) rc=2 ;; esac
+        case "$key" in objects/info/alternates|info/grafts|shallow|refs/replace/*) rc=2 ;; esac
+        if [ "$dispatch" = 1 ]; then
+          case "$old" in type:*) rc=2 ;; esac
+          case "$new" in type:*) rc=2 ;; esac
+        fi
         printf 'metadata %s: <changed>\n' "$key" ;;
       hooks)
         rc=2
@@ -885,3 +905,179 @@ repo_state_run_bounded() {
   REPO_STATE_BOUND_PRIVATE='' REPO_STATE_BOUND_PID='' REPO_STATE_BOUND_WATCHDOG=''
   return "$result"
 }
+
+# Keep raw credentials in memory; one Perl process inspects every protected file.
+repo_state_dispatch_files_safe() {
+  local file
+  for file in "$1/config" "$2/config.worktree"; do
+    if [ -e "$file" ] || [ -L "$file" ]; then
+      if [ ! -f "$file" ]; then
+        printf '%s\n' 'shared settings: nonregular config' >&2
+        return 1
+      elif [ ! -r "$file" ]; then
+        printf '%s\n' 'shared settings: config unreadable' >&2
+        return 1
+      fi
+    fi
+  done
+}
+
+repo_state_dispatch_record() {
+  # shellcheck disable=SC2034 # Returned to the caller in shell memory.
+  [ -n "${DISPATCH_PERL:-}" ] || DISPATCH_PERL=$(dispatch_perl_bin) || return 3
+  # shellcheck disable=SC2034 # Returned in shell memory.
+  REPO_STATE_DISPATCH_OUT=$("$DISPATCH_PERL" - "$1" "$2" "$3" "${4:-$1}" <<'PERL'
+use strict;
+use warnings;
+use MIME::Base64 qw(encode_base64);
+use Digest::SHA qw(sha256_hex);
+use Cwd qw(abs_path);
+open my $diagnostic, '>&', \*STDERR or exit 3;
+open STDERR, '>', '/dev/null' or exit 3;
+sub fail { print {$diagnostic} "shared settings: ", shift; exit 3 }
+
+my ($tree, $common, $gitdir, $root) = @ARGV;
+$root = abs_path($root) // fail "tree unreadable\n";
+sub enc { my $s = shift; $s =~ s/%/%25/g; $s =~ s/\t/%09/g; $s =~ s/\n/%0A/g; return $s }
+sub bytes {
+    my ($p) = @_;
+    return '(absent)' unless -e $p || -l $p;
+    fail "nonregular config\n" unless -f $p;
+    open my $fh, '<', $p or fail "config unreadable\n";
+    binmode $fh;
+    local $/;
+    return encode_base64(<$fh> // '', '');
+}
+print "bytes\tconfig\t", bytes("$common/config"), "\n";
+print "bytes\tconfig.worktree\t", bytes("$gitdir/config.worktree"), "\n";
+open my $git, '-|', 'git', '-C', $tree, 'config', '--list', '--show-scope', '--show-origin', '-z' or fail "config failed\n";
+local $/;
+my $config = <$git> // '';
+close $git or fail "config failed\n";
+print "raw\t", encode_base64($config, ''), "\n";
+sub record {
+    my ($kind, $name, $p) = @_;
+    my @st = lstat $p;
+    return unless @st;
+    my $type = $st[2] & 0170000;
+    my $value = sprintf('%o', $st[2] & 07777);
+    if (-l _) {
+        $value .= ':link:' . enc(readlink $p);
+        $value .= -x $p ? ':exec' : ':noexec';
+        if (-f $p) {
+            open my $fh, '<', $p or fail "link unreadable\n";
+            binmode $fh;
+            $value .= ':' . sha256_hex(<$fh> // '');
+        } elsif (-e $p) { $value = 'type:' . ((stat $p)[2] & 0170000) . ':' . $value }
+    } elsif (-f _) {
+        open my $fh, '<', $p or fail "file unreadable\n";
+        binmode $fh;
+        $value .= ':' . sha256_hex(<$fh> // '');
+    } else { $value = "type:$type" }
+    print "$kind\t", enc($name), "\t", enc($value), "\n";
+}
+my %replace;
+if (-e "$common/packed-refs" || -l "$common/packed-refs") {
+    fail "nonregular packed refs\n" unless -f "$common/packed-refs";
+    local $/ = "\n";
+    open my $packed, '<', "$common/packed-refs" or fail "packed refs unreadable\n";
+    while (my $line = <$packed>) {
+        $replace{$2} = $1 if $line =~ /^([0-9a-f]+) (refs\/replace\/[^\s]+)\s*$/;
+    }
+}
+sub loose_replace {
+    my ($dir, $prefix) = @_;
+    opendir my $refs, $dir or fail "replace refs unreadable\n";
+    for my $name (sort readdir $refs) {
+        next if $name eq '.' || $name eq '..';
+        my $path = "$dir/$name";
+        if (-d $path && !-l $path) { loose_replace($path, "$prefix$name/"); next }
+        fail "nonregular replace ref\n" unless -f $path;
+        open my $ref, '<', $path or fail "replace ref unreadable\n";
+        my $value = <$ref> // '';
+        $value =~ s/\s+$//;
+        $replace{"refs/replace/$prefix$name"} = $value;
+    }
+}
+loose_replace("$common/refs/replace", '') if -d "$common/refs/replace";
+for my $name (sort keys %replace) {
+    print "metadata\t", enc($name), "\t", enc($replace{$name}), "\n";
+}
+my @folders = (["$common/hooks", '']);
+my @cfg = split /\0/, $config;
+my $custom;
+while (@cfg) {
+    my ($scope, $origin, $kv) = splice @cfg, 0, 3;
+    next unless defined $kv && $scope =~ /^(local|worktree)$/;
+    my ($key, $value) = split /\n/, $kv, 2;
+    $custom = $value if lc($key) eq 'core.hookspath';
+}
+if (defined $custom) {
+    if ($custom =~ m{^~([^/]*)(/.*)?$}) {
+        my ($user, $rest) = ($1, $2 // '');
+        my $home = length($user) ? (getpwnam($user))[7] : $ENV{HOME};
+        $custom = "$home$rest" if defined $home;
+    }
+    $custom = "$root/$custom" unless $custom =~ m{^/};
+    my $physical = abs_path($custom);
+    my $shared = abs_path($common);
+    my $in_shared = defined $physical && defined $shared && ($physical eq $shared || index($physical, "$shared/") == 0);
+    push @folders, [$custom, 'core.hooksPath/'] if defined $physical && ($in_shared || ($physical ne $root && index($physical, "$root/") != 0)) && $physical ne (abs_path("$common/hooks") // "$common/hooks");
+}
+for my $folder (@folders) {
+    my ($dir, $prefix) = @$folder;
+    next unless -d $dir;
+    opendir my $dh, $dir or fail "hooks unreadable\n";
+    for my $name (sort readdir $dh) {
+        next if $name eq '.' || $name eq '..';
+        record('hooks', "$prefix$name", "$dir/$name");
+    }
+    closedir $dh;
+}
+for my $name (qw(info/exclude info/attributes info/grafts shallow objects/info/alternates)) {
+    record('metadata', $name, "$common/$name");
+}
+PERL
+  )
+}
+
+_repo_state_dispatch_snapshot() (
+  set -o pipefail
+  local record=$1 kind key value raw=''
+  printf 'repo\t%s\n' "$(_repo_state_encode "$2")"
+  while IFS=$'\t' read -r kind key value; do
+    case "$kind" in
+      raw) raw=$key ;;
+      hooks|metadata) printf '%s\t%s\t%s\n' "$kind" "$key" "$value" ;;
+    esac
+  done < <(printf '%s\n' "$record")
+  printf '%s' "$raw" | base64 -d | _repo_state_configs |
+    awk -F '\t' '$2=="local" || $2=="worktree"'
+)
+
+repo_state_dispatch_compare() {
+  local before=$1 after=$2 tree=$3 old new rc=0 oldraw newraw warnings pairs
+  REPO_STATE_DISPATCH_DIFF=''
+  [ "$before" != "$after" ] || return 0
+  old=$(_repo_state_dispatch_snapshot "$before" "$tree") || return 3
+  new=$(_repo_state_dispatch_snapshot "$after" "$tree") || return 3
+  # shellcheck disable=SC2034 # Returned to the caller in shell memory.
+  REPO_STATE_DISPATCH_DIFF=$(_repo_state_compare_text "$old" "$new" 1) || rc=$?
+  # Global changes never reject a worker, but identity and execution keys deserve notice.
+  oldraw=$(printf '%s\n' "$before" | awk -F '\t' '$1=="raw" {print $2}') || return 3
+  newraw=$(printf '%s\n' "$after" | awk -F '\t' '$1=="raw" {print $2}') || return 3
+  old=$(_repo_state_dispatch_configs "$oldraw") || return 3
+  new=$(_repo_state_dispatch_configs "$newraw") || return 3
+  pairs=$(_repo_state_pairs config "$old" "$new") || return 3
+  warnings=$(printf '%s\n' "$pairs" | awk -F '\t' '$1=="global" && ($3 ~ /^(user|credential|url)\./ || $3=="core.fsmonitor" || $3=="core.hookspath" || $3=="core.sshcommand" || $3=="include.path" || $3 ~ /^includeif\..*\.path$/) {if(!seen[$3]++) print $3}') || return 3
+  while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    printf 'warning: global config %s: <changed>\n' "$(printf '%s' "$key" | _repo_state_redact_key)" | _repo_state_escape_output >&2
+  done <<< "$warnings"
+  return "$rc"
+}
+
+_repo_state_dispatch_configs() (
+  set -o pipefail
+  printf '%s' "$1" | base64 -d | _repo_state_configs
+)

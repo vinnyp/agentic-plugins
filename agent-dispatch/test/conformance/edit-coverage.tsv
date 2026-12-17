@@ -56,13 +56,13 @@ coding-dispatch.sh	exit	124	`unfinished worker-exit`. Without a timer, 124/137 a
 coding-dispatch.sh	exit	125	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	exit	126	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
 coding-dispatch.sh	exit	127	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md	edit-usage	rc=2
-coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |	docs/commands.md	edit-scope	rc=13
+coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker, branch-switched, history-rewritten or shared-config rejection |	docs/commands.md	edit-scope	rc=13
 coding-dispatch.sh	exit	137	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md	edit-timeout	rc=11
 coding-dispatch.sh	exit	11	| `11` | worker timed out, with or without changes |	docs/commands.md	edit-hung-edits	rc=11
 coding-dispatch.sh	line	text	| unfinished | worker-exit, no-marker, invalid-marker |	docs/commands.md	edit-worker-exit	DISPATCH_RESULT kind=unfinished reason=worker-exit
 coding-dispatch.sh	exit	0	| `0` | success: worker committed in place, worktree changes left for review, or a valid no-op |	docs/commands.md	edit-ok	rc=0
 coding-dispatch.sh	exit	12	literal exit 12	bin/coding-dispatch.sh	edit-no-gate	rc=12
-coding-dispatch.sh	exit	12	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |	docs/commands.md	edit-no-gate	rc=12
+coding-dispatch.sh	exit	12	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout; tree disposition below |	docs/commands.md	edit-no-gate	rc=12
 coding-dispatch.sh	exit	1	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-build-fail	rc=1
 coding-dispatch.sh	exit	10	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-empty	rc=10
 coding-dispatch.sh	exit	11	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md	edit-timeout	rc=11
@@ -86,3 +86,4 @@ coding-dispatch.sh	exit	10	Agy limits and unproven Codex limits stay `unfinished
 coding-dispatch.sh	exit	137	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md	edit-empty	rc=10
 coding-dispatch.sh	exit	6	Codex reports `unavailable capacity` (exit 6) only when its header identifies a	docs/commands.md	edit-unavailable	rc=6
 coding-dispatch.sh	exit	6	(default `~/.codex`). A Codex that keeps logs elsewhere can never report exit 6.	docs/commands.md	edit-unavailable	rc=6
+coding-dispatch.sh	exit	13	A critical change is `rejected shared-config` (exit 13). Settings are never	docs/commands.md	edit-scope	rc=13

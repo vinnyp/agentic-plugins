@@ -10,6 +10,7 @@
 #   6. run-tests.sh handles pass, runs all suites, and zero-suite cases
 #
 # Uses a mktemp dir as HOME so the real ~/.local/bin is never touched.
+# shellcheck disable=SC2015,SC2329
 set -uo pipefail
 unset RUN_TESTS_JOBS RUN_TESTS_TIMEOUT RUN_TESTS_KEEP_LOGS RUN_TESTS__PS_AVAILABLE
 for run_tests_hook in ${!RUN_TESTS__TEST_@}; do unset "$run_tests_hook"; done
@@ -34,6 +35,11 @@ if [ ! -x "$RUN_TESTS_BIN" ]; then
   echo "FAIL: run-tests.sh not found or not executable at $RUN_TESTS_BIN"
   exit 1
 fi
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/doctor-test.XXXXXX")"
+[ -n "$TMP" ] || exit 1
+TMP="$(cd "$TMP" && pwd -P)"
+export HOME="$TMP" CLAUDE_CONFIG_DIR="$TMP/claude-config"
 
 ENTRYPOINTS=()
 while IFS= read -r entrypoint || [ -n "$entrypoint" ]; do
@@ -98,7 +104,6 @@ assert_registry_complete() {
 # ---------------------------------------------------------------------------
 # Set up a temp HOME
 # ---------------------------------------------------------------------------
-TMP="$(mktemp -d)"
 export TMPDIR="$TMP"
 UNREGISTERED_FIXTURE=""
 cleanup() {
@@ -112,6 +117,22 @@ trap cleanup EXIT
 trap 'exit 1' INT TERM
 
 FAKE_LOCAL_BIN="$TMP/.local/bin"
+
+# Check the real entrypoints before any PATH stubs can mask lint findings.
+if command -v shellcheck >/dev/null 2>&1; then
+  sc_targets=()
+  for name in "${ENTRYPOINTS[@]}"; do
+    [ ! -f "$BIN_DIR/$name" ] || sc_targets+=("$BIN_DIR/$name")
+  done
+  if sc_output=$(shellcheck --severity=warning "${sc_targets[@]}" 2>&1); then
+    pass "real entrypoints pass doctor check 6 shellcheck command"
+  else
+    printf '%s\n' "$sc_output"
+    fail "real entrypoints fail doctor check 6 shellcheck command"
+  fi
+else
+  echo "SKIP: real entrypoint lint (shellcheck not installed)"
+fi
 
 # ---------------------------------------------------------------------------
 # Test 1: --install creates correct symlinks
@@ -459,14 +480,14 @@ else
 fi
 
 # A partial installation must diagnose every required review helper.
-for missing_helper in repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh; do
+for missing_helper in perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
   fake_install="$TMP/missing-$missing_helper"
   mkdir -p "$fake_install/lib"
   fake_install="$(cd "$fake_install" && pwd -P)"
   cp "$DOCTOR_BIN" "$fake_install/agent-dispatch-doctor"
   cp "$(dirname "$DOCTOR_BIN")/lib/portable-timeout" "$(dirname "$DOCTOR_BIN")/lib/portable-stat.sh" "$fake_install/lib/"
   cp "$(dirname "$DOCTOR_BIN")/lib/agy-models.sh" "$fake_install/lib/agy-models.sh"
-  for helper in repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh; do
+  for helper in perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
     if [ "$helper" != "$missing_helper" ]; then
       cp "$(dirname "$DOCTOR_BIN")/lib/$helper" "$fake_install/lib/$helper"
     fi
@@ -481,6 +502,7 @@ for missing_helper in repo-state.sh review-clone.sh timeout-bin.sh result-kinds.
 done
 
 cp "$(dirname "$DOCTOR_BIN")/lib/timeout-bin.sh" "$(dirname "$DOCTOR_BIN")/lib/result-kinds.sh" "$(dirname "$DOCTOR_BIN")/lib/guards.sh" "$fake_install/lib/"
+cp "$BIN_DIR/lib/bounded-run.sh" "$fake_install/lib/"
 chmod -x "$fake_install/lib/portable-timeout"
 missing_rc=0
 missing_out="$(bash "$fake_install/agent-dispatch-doctor" 2>&1)" || missing_rc=$?
@@ -489,6 +511,250 @@ if [ "$missing_rc" = 1 ] && printf '%s\n' "$missing_out" | grep -qF 'FAIL broken
 else
   fail "nonexecutable timer helper was not diagnosed: $missing_out"
 fi
+
+# Version checks use linked entrypoints and an isolated Claude configuration.
+VERSION_TREE="$TMP/version tree"
+INSTALLED_TREE="$TMP/installed tree"
+VERSION_LINKS="$TMP/version-links"
+mkdir -p "$VERSION_TREE" "$INSTALLED_TREE" "$VERSION_LINKS" "$CLAUDE_CONFIG_DIR/plugins"
+cp -R "$BIN_DIR" "$VERSION_TREE/bin"
+cp -R "$BIN_DIR" "$INSTALLED_TREE/bin"
+mkdir -p "$VERSION_TREE/.claude-plugin" "$INSTALLED_TREE/.claude-plugin"
+version_manifest() {
+  printf '{"name":"agent-dispatch","version":"%s"}\n' "$2" > "$1/.claude-plugin/plugin.json"
+}
+version_manifest "$VERSION_TREE" 1.9.0
+version_manifest "$INSTALLED_TREE" 1.9.0
+for name in "${ENTRYPOINTS[@]}"; do ln -s "$VERSION_TREE/bin/$name" "$VERSION_LINKS/$name"; done
+printf '{"enabledPlugins":{"agent-dispatch@fixture":true}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+version_record() {
+  jq -n --arg path "$INSTALLED_TREE" --arg version "$1" \
+    '{version:2,plugins:{"agent-dispatch@fixture":[{scope:"user",installPath:$path,version:$version}]}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+}
+version_run() {
+  version_rc=0
+  version_out=$(PATH="$VERSION_LINKS:$FAKE_RUNTIME_BIN:$PATH" "$VERSION_TREE/bin/agent-dispatch-doctor" 2>&1) || version_rc=$?
+}
+version_expect() {
+  printf '%s\n' "$version_out" | grep -q "$1" || fail "version check expected $1: $version_out"
+}
+# Settings cannot prevent an unevaluated comparison from remaining a note.
+echo '{' > "$CLAUDE_CONFIG_DIR/settings.json"
+version_run
+[ "$version_rc" = 0 ] || fail "no record with unreadable settings: $version_out"
+version_expect '^NOTE *7[.] .*not evaluated'
+printf '{"plugins":{}}\n' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+version_run
+[ "$version_rc" = 0 ] || fail "no entry with unreadable settings: $version_out"
+version_expect '^NOTE *7[.] .*not evaluated'
+printf '{"enabledPlugins":{"agent-dispatch@fixture":true}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+version_manifest "$VERSION_TREE" 2.1.0-rc1
+version_record 2.1.0
+version_run
+[ "$version_rc" = 1 ] || fail 'suffix mismatch must fail'
+version_expect 'versions differ; order not decided'
+version_expect 'doctor.*--install or claude plugin update'
+version_manifest "$VERSION_TREE" 1.9.0
+# Exercise the same resolver in doctor and dispatch without changing system Perl.
+cp "$VERSION_TREE/bin/lib/perl-bin.sh" "$TMP/perl-helper"
+for perl_case in missing path; do
+  cp "$TMP/perl-helper" "$VERSION_TREE/bin/lib/perl-bin.sh"
+  perl -pi -e 's@/usr/bin/perl@/missing-dispatch-perl@g' "$VERSION_TREE/bin/lib/perl-bin.sh"
+  if [ "$perl_case" = missing ]; then
+    perl -pi -e 's@command -v perl@command -v missing-dispatch-perl@g' "$VERSION_TREE/bin/lib/perl-bin.sh"
+  fi
+  version_record 1.9.0
+  version_run
+  if [ "$perl_case" = missing ]; then
+    [ "$version_rc" = 1 ] || fail 'missing Perl status'
+    version_expect '^FAIL.*Perl.*MIME::Base64.*Digest::SHA.*brew install perl'
+  else
+    version_expect '^PASS.*Perl.*MIME::Base64.*Digest::SHA'
+  fi
+done
+cp "$TMP/perl-helper" "$VERSION_TREE/bin/lib/perl-bin.sh"
+version_record 1.9.0
+version_run
+version_expect '^PASS *7[.] .*1.9.0'
+for scope in project local; do
+  for project_path in empty missing; do
+    version_record 1.9.0
+    jq --arg scope "$scope" --arg shape "$project_path" \
+      '.plugins["agent-dispatch@fixture"] += [(.plugins["agent-dispatch@fixture"][0] + {scope:$scope,version:"9.9.9"} | if $shape == "empty" then .projectPath="" else del(.projectPath) end)]' \
+      "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" > "$TMP/empty-project-record"
+    cp "$TMP/empty-project-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+    version_run
+    [ "$version_rc" = 0 ] || fail "$scope $project_path projectPath displaced user entry: $version_out"
+    version_expect '^PASS *7[.] .*1.9.0.*user'
+  done
+done
+version_record 1.10.0
+version_run
+[ "$version_rc" = 1 ] || fail 'record-only mismatch must fail'
+version_expect '^FAIL *7[.] .*1.9.0.*1.10.0'
+version_expect "installed tree/bin/agent-dispatch-doctor.*--install"
+version_manifest "$VERSION_TREE" 1.11.0
+version_run
+version_expect "^FAIL *7[.] .*claude plugin update 'agent-dispatch@fixture'"
+version_manifest "$VERSION_TREE" 1.10.0
+version_run
+version_expect '^PASS *7[.] .*1.10.0'
+printf '# fixture difference\n' >> "$VERSION_TREE/bin/review-pin.sh"
+version_run
+version_expect 'NOTE.*code differs.*agent-dispatch@fixture, user,'
+version_record abcdef
+version_run
+version_expect '^FAIL *7[.] .*1.10.0.*1.9.0'
+version_manifest "$VERSION_TREE" 1.9.0
+version_run
+version_expect '^PASS *7[.] .*1.9.0'
+for broken in record settings manifest path missing-version no-manifest; do
+  version_record 1.9.0
+  version_manifest "$VERSION_TREE" 1.9.0
+  printf '{"enabledPlugins":{"agent-dispatch@fixture":true}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+  case "$broken" in
+    record) echo '{' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" ;;
+    settings) echo '{' > "$CLAUDE_CONFIG_DIR/settings.json" ;;
+    manifest) echo '{' > "$VERSION_TREE/.claude-plugin/plugin.json" ;;
+    path) version_record 1.9.0; mv "$INSTALLED_TREE" "$TMP/saved-installed" ;;
+    missing-version) echo '{"name":"agent-dispatch"}' > "$VERSION_TREE/.claude-plugin/plugin.json" ;;
+    no-manifest) rm "$VERSION_TREE/.claude-plugin/plugin.json" ;;
+  esac
+  version_run
+  [ "$version_rc" = 1 ] || fail "$broken must fail: $version_out"
+  version_expect '^FAIL *7[.] '
+  [ "$broken" != path ] || mv "$TMP/saved-installed" "$INSTALLED_TREE"
+done
+version_manifest "$VERSION_TREE" 1.9.0
+for broken_installed in invalid-json missing-version; do
+  version_record hash
+  case "$broken_installed" in
+    invalid-json) echo '{' > "$INSTALLED_TREE/.claude-plugin/plugin.json" ;;
+    missing-version) echo '{"name":"agent-dispatch"}' > "$INSTALLED_TREE/.claude-plugin/plugin.json" ;;
+  esac
+  version_run
+  [ "$version_rc" = 1 ] || fail "$broken_installed installed manifest accepted"
+  version_expect '^FAIL *7[.] .*installed manifest.*agent-dispatch@fixture, user,'
+done
+version_manifest "$INSTALLED_TREE" 1.9.0
+for absent in no-record unlisted disabled; do
+  version_record 1.9.0
+  case "$absent" in
+    no-record) rm "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" ;;
+    unlisted) echo '{"plugins":{}}' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" ;;
+    disabled) echo '{"enabledPlugins":{"agent-dispatch@fixture":false}}' > "$CLAUDE_CONFIG_DIR/settings.json" ;;
+  esac
+  version_run
+  version_expect '^NOTE *7[.] .*not evaluated'
+  version_expect '1 not evaluated'
+  [ "$version_rc" != 1 ] || fail "$absent changed exit status: $version_out"
+  if printf '%s\n' "$version_out" | grep -q '^PASS *7[.] '; then fail "$absent falsely passed"; fi
+done
+# Split trees report the offending commands only.
+printf '{"enabledPlugins":{"agent-dispatch@fixture":true}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+version_record 1.9.0
+rm "$VERSION_LINKS/review-pin.sh"
+ln -s "$INSTALLED_TREE/bin/review-pin.sh" "$VERSION_LINKS/review-pin.sh"
+version_manifest "$VERSION_TREE" 1.8.0
+version_run
+version_expect '^FAIL *7[.] .*1.8.0.*1.9.0'
+if printf '%s\n' "$version_out" | grep '^FAIL *7[.] ' | grep -q 'review-pin.sh'; then fail 'matching split command falsely failed'; fi
+version_expect '^PASS *7[.] .*review-pin.sh'
+version_manifest "$VERSION_TREE" 1.9.0
+rm "$VERSION_LINKS/review-pin.sh"
+ln -s "$VERSION_TREE/bin/review-pin.sh" "$VERSION_LINKS/review-pin.sh"
+
+project_run() {
+  local previous=$PWD
+  cd "$PROJECT/subfolder" || return 1
+  version_run
+  cd "$previous" || return 1
+}
+PROJECT="$TMP/project"
+mkdir -p "$PROJECT/.claude" "$PROJECT/subfolder" "$TMP/other-project"
+printf '{"enabledPlugins":{"agent-dispatch@fixture":false}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+printf '{"enabledPlugins":{"agent-dispatch@fixture":true}}\n' > "$PROJECT/.claude/settings.json"
+jq --arg project "$PROJECT" --arg other "$TMP/other-project" \
+  '.plugins["agent-dispatch@fixture"] += [(.plugins["agent-dispatch@fixture"][0] + {scope:"project",projectPath:$project}),(.plugins["agent-dispatch@fixture"][0] + {scope:"local",projectPath:$other,version:"9.9.9"})] | .plugins["agent-dispatch@fixture"][0].version="8.8.8"' \
+  "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" > "$TMP/project-record"
+cp "$TMP/project-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+project_run
+version_expect '^PASS *7[.] .*1.9.0.*project'
+for order in project-first local-first; do
+  jq --arg project "$PROJECT" --arg order "$order" '
+    .plugins["agent-dispatch@fixture"] = [
+      (.plugins["agent-dispatch@fixture"][0] + {scope:"project",projectPath:$project,version:"1.9.0"}),
+      (.plugins["agent-dispatch@fixture"][0] + {scope:"local",projectPath:$project,version:"9.9.9"})
+    ] | if $order == "local-first" then .plugins["agent-dispatch@fixture"] |= reverse else . end' \
+    "$TMP/project-record" > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+  project_run
+  [ "$version_rc" = 1 ] || fail "local precedence failed: $order: $version_out"
+  version_expect 'local'
+done
+cp "$TMP/project-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+printf '{"enabledPlugins":{"agent-dispatch@fixture":false}}\n' > "$PROJECT/.claude/settings.local.json"
+project_run
+version_expect '^NOTE *7[.] .*not evaluated'
+echo '{' > "$PROJECT/.claude/settings.local.json"
+project_run
+version_expect '^FAIL *7[.] .*settings'
+
+printf '{"enabledPlugins":{"agent-dispatch@fixture":true,"agent-dispatch@other":true}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+version_record 1.9.0
+jq '.plugins["agent-dispatch@other"]=[(.plugins["agent-dispatch@fixture"][0] + {version:"2.0.0"})]' \
+  "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" > "$TMP/conflict-record"
+cp "$TMP/conflict-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+version_run
+version_expect '^WARN *7[.] .*not evaluated.*different versions'
+version_expect 'agent-dispatch@other, user,'
+version_expect '1 not evaluated'
+version_record 1.9.0
+NO_JQ="$TMP/no-jq"
+mkdir -p "$NO_JQ"
+for tool in bash dirname basename readlink sed git grep perl cmp find sort shellcheck; do
+  location=$(command -v "$tool") || continue
+  ln -s "$location" "$NO_JQ/$tool"
+done
+version_rc=0
+version_out=$(PATH="$VERSION_LINKS:$NO_JQ:$FAKE_RUNTIME_BIN" "$VERSION_TREE/bin/agent-dispatch-doctor" 2>&1) || version_rc=$?
+version_expect '^WARN *7[.] .*not evaluated.*jq missing'
+
+# Existing refs suffice for both the behind warning and fast-forward repair.
+git -C "$VERSION_TREE" init -q
+git -C "$VERSION_TREE" add .
+git -C "$VERSION_TREE" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
+version_manifest "$VERSION_TREE" 1.9.1
+git -C "$VERSION_TREE" add .
+git -C "$VERSION_TREE" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm next
+version_manifest "$VERSION_TREE" 1.9.2
+git -C "$VERSION_TREE" add .
+git -C "$VERSION_TREE" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm last
+git -C "$VERSION_TREE" branch fixture-upstream
+git -C "$VERSION_TREE" checkout -qb fixture-old HEAD~2
+git -C "$VERSION_TREE" branch --set-upstream-to=fixture-upstream >/dev/null
+GIT_WRAPPER="$TMP/git-wrapper"
+mkdir -p "$GIT_WRAPPER"
+REAL_GIT=$(command -v git)
+export REAL_GIT GIT_CALL_LOG="$TMP/git-calls"
+cat > "$GIT_WRAPPER/git" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GIT_CALL_LOG"
+[ "${GIT_OPTIONAL_LOCKS:-}" = 0 ] || exit 99
+exec "$REAL_GIT" "$@"
+STUB
+chmod +x "$GIT_WRAPPER/git"
+version_record 1.10.0
+version_out=$(PATH="$VERSION_LINKS:$GIT_WRAPPER:$FAKE_RUNTIME_BIN:$PATH" "$VERSION_TREE/bin/agent-dispatch-doctor" 2>&1)
+version_expect '^WARN *7[.] .*2 commits behind'
+version_expect "git -C '.*version tree' merge --ff-only '@{upstream}'"
+[ "$(printf '%s\n' "$version_out" | grep -c 'commits behind')" = 1 ] || fail 'duplicate checkout warning'
+if grep -E '(^| )(fetch|pull)( |$)|remote update' "$GIT_CALL_LOG"; then fail 'doctor contacted remote'; fi
+rm -f "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+version_out=$(PATH="$VERSION_LINKS:$GIT_WRAPPER:$FAKE_RUNTIME_BIN:$PATH" "$VERSION_TREE/bin/agent-dispatch-doctor" 2>&1)
+version_expect '^WARN *7[.] .*2 commits behind'
+version_expect '^NOTE *7[.] .*not evaluated'
+
+rm -f "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 
 # Live checks use only these PATH stubs, never an installed agent.
 LIVE_BIN="$TMP/live-bin"

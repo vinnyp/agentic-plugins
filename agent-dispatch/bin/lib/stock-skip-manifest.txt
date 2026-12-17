@@ -33,3 +33,4 @@ bin/test-portable-timeout.sh	require	descendant-INT (helper) PASS
 bin/test-portable-timeout.sh	require	descendant-HUP (helper) PASS
 bin/test-audit-test-skips.sh	require	stock gate fixtures PASS
 bin/test-snapshot.sh	skip	^SKIP: reference-transaction hook requires git 2.28$
+bin/test-agent-dispatch-doctor.sh	skip	^SKIP: real entrypoint lint \(shellcheck not installed\)$

@@ -89,6 +89,8 @@ contain the agent it launches.
 
 ## Requirements
 
+`coding-dispatch.sh` also requires `/usr/bin/perl` with `MIME::Base64` and `Digest::SHA`.
+
 `bash` 3.2+, `git`, and `jq` are needed for the core dispatch commands; `timeout`, `gtimeout`, or the bundled
 `perl` helper bounds agent runs. Runs are unbounded only if none is usable; coreutils is
 not required for a bound. The agent CLIs (`codex`, `agy`, `claude`), `tmux`/`cmux` for the drive scripts,
@@ -111,7 +113,9 @@ agent-dispatch-doctor --install     # symlinks every entrypoint into ~/.local/bi
 ```
 
 `--install` is idempotent: it refuses to overwrite a real file or hijack another tool's command.
-Verify with `agent-dispatch-doctor` (exit `0` all pass, `1` any FAIL, `2` any WARN). See
+Verify with `agent-dispatch-doctor`; check 7 compares PATH versions with the enabled
+Claude Code plugin installation and reports a repair command for mismatches
+(exit `0` all pass, `1` any FAIL, `2` any WARN). See
 [`agent-dispatch-doctor`](docs/commands.md#agent-dispatch-doctor) for the full report and exit-code
 contract.
 
@@ -360,3 +364,8 @@ to stderr; see [the conformance harness](test/conformance/README.md).
 
 The coding dispatch and build-phase tools share their result-kind exit codes through
 `bin/lib/result-kinds.sh`. Keep the whole `bin/lib/` directory beside the tools when copying an installation.
+
+Dispatch requires Perl with MIME::Base64 and Digest::SHA. It uses a usable
+`/usr/bin/perl`, then Perl on PATH. The settings check reports changes; it is
+not a sandbox. New submodule URL and active keys are notes; changing existing
+keys or replace refs rejects the run.

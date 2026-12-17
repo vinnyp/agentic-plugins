@@ -6,9 +6,8 @@ The per-command exit-code tables live in the [command reference](commands.md).
 A HUP, INT, or TERM to `coding-dispatch.sh` stops the worker before reverting or
 salvaging changes and exits 143. With timeout available, escalation kills the worker's
 process group after about five seconds. Without timeout, only the worker PID is signalled.
-Both in-place and worktree modes defer a trapped signal during a foreground build gate
-until that gate returns. A supervisor that escalates to SIGKILL during a long gate kills
-the script without cleanup; the next in-place run then fails closed on the dirty tree.
+During a build gate, these signals stop the gate's process group with TERM and
+KILL after 15 seconds, then restore the snapshot and exit 143.
 
 ## Operating rules
 
@@ -57,6 +56,14 @@ that both pinned agy role models still exist (missing models fail loudly), and t
 entrypoints are shellcheck-clean. If preflight, dispatch-worker or the doctor reports a
 missing model, run `agy models` and update `bin/lib/agy-models.sh`. Use `--model`/`MODEL`
 on dispatch-worker or `AGY_MODEL` for coding as a validated one-off override.
+
+When doctor check 7 fails, use the repair command it prints: fast-forward a
+checkout that is behind upstream, relink PATH commands with the installed
+plugin's full doctor path, or update the installed plugin when PATH is newer.
+A checkout kept ahead on purpose still fails until the plugin is updated.
+A doctor from before check 7 cannot report this mismatch; run the installed
+plugin's doctor to diagnose an older PATH copy. The comparison checks versions;
+a code-difference NOTE can accompany matching versions.
 
 **"agy not authenticated" (exit 7) when agy looks signed in.** Auth freshness is probed by a *live
 call*, not by reading a token expiry — a token file can look valid while the session is not. Run
@@ -254,9 +261,11 @@ is retained and may cause `error branch-exists` when the same slug is requested.
 
 ## Hung gates, housekeeping and rollback
 
-For a hung foreground gate, kill the gate's process rather than dispatching again.
-Dispatch defers TERM while the foreground gate runs; signalling dispatch alone
-will not stop that gate.
+Build gates default to a 30-minute limit. After `gate-timeout`, stop and fix the
+gate or raise `CODING_DISPATCH_GATE_TIMEOUT`; do not re-dispatch unchanged.
+Use 0 to disable the limit. To cancel a running gate, signal dispatch itself.
+The gate's group receives TERM, then KILL after 15 seconds if needed.
+Check any named `index.lock` or `HEAD.lock` before recovering the worktree.
 
 Prune old patches under `<git common dir>/coding-dispatch-fail-patches/` and old
 lines of `<git common dir>/coding-dispatch-results.log` when no longer needed.
@@ -290,3 +299,29 @@ run its printed `recover with:` command before dispatching to that worktree agai
 Before rolling back to 1.9.7, run every printed recovery command. That release
 treats a stranded worktree as clean and would reuse it on a detached HEAD.
 The refs, state directories and patch directory are otherwise inert under 1.9.7.
+
+### Shared config rejection
+
+`rejected shared-config` stops retries. Read the changed setting names and check
+whether another session using the repository made the change. A first
+`npm install` or `pre-commit install` can write hooks or `core.hooksPath`; run
+that provisioning in `--setup`, before dispatch records settings.
+
+Repair the settings before dispatching again: the next run records the current
+settings as its starting point. Dispatch names saved config copies beside the
+failure patches. Compare the saved copy with the current shared `config` (or
+worktree `config.worktree`), then copy back the saved bytes only after checking
+that doing so will not overwrite another session's intended changes. Repair
+hooks and metadata separately; their contents are not backed up. Nothing is
+restored automatically. Saved config copies have mode 0600 and can contain
+credentials; delete them after repair. If config became unreadable, the tree
+stays intact and no patch can be saved until Git works again.
+
+The shared settings check reports changes; it is not a sandbox. If settings
+cannot be read after a run, its result is unknown. Repair settings before
+retrying and use any printed snapshot recovery command.
+
+A stopped gate reports leftover `index.lock` and `HEAD.lock` paths even when
+settings are unreadable. Check that no git process owns a lock before removing it.
+
+A gate process that survives KILL is reported on stderr as still running, can still write to the worktree, and must be checked before the changes are used.

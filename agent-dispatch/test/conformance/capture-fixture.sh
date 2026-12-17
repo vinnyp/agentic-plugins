@@ -56,6 +56,9 @@ PY
     echo 'injected prompt removed'
     ;;
   capture-shared-config)
+    # Drop platform defaults so the saved settings match across systems.
+    git -C "$SCN_REPO" config --local --unset-all core.ignorecase || [ "$?" = 5 ]
+    git -C "$SCN_REPO" config --local --unset-all core.precomposeunicode || [ "$?" = 5 ]
     cat > "$SCN_TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 set -eu
@@ -71,9 +74,9 @@ printf 'worker edit\n' >> "$wd/tracked.txt"
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
     observe "$IMPL_BIN/coding-dispatch.sh" --worktree codex "$SCN_REPO" "$SCN_TMP/brief" true
-    [ "$observed_rc" = 0 ]
+    [ "$observed_rc" = 13 ]
     grep -q 'sharedWorkerWrite = true' "$SCN_REPO/.git/config"
-    echo 'known-defect vinnyp/foundry#239: shared config write accepted'
+    echo 'shared config write rejected; settings left for repair'
     ;;
   capture-limit-file)
     printf 'Selected model is at capacity\n' > "$SCN_TMP/document"

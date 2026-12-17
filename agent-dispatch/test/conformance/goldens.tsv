@@ -128,7 +128,7 @@ state-clone-source	preserve	-	5	0
 capture-agy-done	preserve	-	25	0
 capture-scope-cleanup	preserve	-	15	0
 capture-alias-cleanup	preserve	-	15	0
-capture-shared-config	known-defect	vinnyp/foundry#239	15	0
+capture-shared-config	preserve		15	0
 capture-limit-file	preserve		15	0
 capture-review-collision	preserve	-	15	0
 capture-no-setsid	preserve	-	15	0

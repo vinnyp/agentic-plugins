@@ -4,14 +4,12 @@ Preparing worktree (new branch 'cd-<TS>-<PID>')
 HEAD is now at 22d655d fixture
 ▶ brief fingerprint: 3a2c9bfff601 (18B); first line: Edit tracked.txt.
 ▶ dispatching to codex in <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> (timeout 5s, base 22d655def6c9)…
-DISPATCH_EVIDENCE mode=worktree slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=3be287a3a92f84b75ce1b027e65363e53066e468 gated=3be287a3a92f84b75ce1b027e65363e53066e468 gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-if this run prints no DISPATCH_RESULT line, recover with: git -C <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> symbolic-ref HEAD refs/heads/cd-<TS>-<PID>; git -C <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> reset -q; git -C <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> update-ref -d refs/coding-dispatch/snapshots/cd-<TS>-<PID>; git -C <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> worktree unlock <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>
-Recovery reset -q returns the index to HEAD and keeps working files; worker staging is lost.
-gate-env: python=<SCN_TMP>/bin/python3 Python fixture ruff=absent
-GATE_TREE_PRE pwd=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> top=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> head=3be287a3a92f84b75ce1b027e65363e53066e468
-GATE_TREE_POST pwd=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> top=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> head=3be287a3a92f84b75ce1b027e65363e53066e468 code=0
+shared config changed after the worker; another session using the same repository may have made the change
+config conformance.sharedworkerwrite (local:file:<SCN_TMP>/repo/.git/config): (absent) -> <changed>
+saved config: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch.config; can hold credentials; delete it after repair
+DISPATCH_EVIDENCE mode=worktree slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
 WORKER_MESSAGE none
-DISPATCH=ok worktree_ns=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> worktree=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> branch=cd-<TS>-<PID> base_sha=22d655d head=22d655def6c92ac5944765a9910bf86566ea8d86 files=tracked.txt
-DISPATCH_RESULT kind=ok reason=changes
-observed_rc=0
-known-defect vinnyp/foundry#239: shared config write accepted
+DISPATCH=fail: shared git settings changed (found after the worker; the run would have ended ok/changes) — patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch; worktree kept at <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> until recovered
+DISPATCH_RESULT kind=rejected reason=shared-config
+observed_rc=13
+shared config write rejected; settings left for repair

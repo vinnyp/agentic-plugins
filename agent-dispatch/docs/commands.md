@@ -11,6 +11,7 @@ start at the [README](../README.md); before pointing any of these at code you di
 |---|---|---|
 | `bash` 3.2+ | everything | macOS's system bash is fine; Linux bash works too |
 | `git` | every dispatch command | the snapshot/revert net is git-based |
+| `/usr/bin/perl` with `MIME::Base64` and `Digest::SHA` | `coding-dispatch.sh` | Exits 2 with an environment error before creating a worktree if unavailable. |
 | `jq` | `coding-dispatch.sh`, `dispatch-worker --runtime workflow` | `coding-dispatch.sh` exits 2 without it |
 | `python3` | `run-long-gate.sh` (launch mode) | used to detach the gate into its own session |
 | `timeout`, `gtimeout`, or `perl` | bounding agent runs | The bundled Perl helper supplies a bound without coreutils. Runs are unbounded only if none is usable. |
@@ -155,8 +156,8 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `9` | review pin active or its status could not be determined |
 | `10` | worker unfinished: non-zero exit or missing/invalid marker |
 | `11` | worker timed out, with or without changes |
-| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed or head-moved; tree disposition below |
-| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |
+| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout; tree disposition below |
+| `13` | marker, scope, required-file, mutation-marker, branch-switched, history-rewritten or shared-config rejection |
 | `143` | interrupted by HUP, INT or TERM; tree disposition below |
 
 For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch
@@ -239,9 +240,30 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 | refused | review-pin, review-pin-unknown |
 | unfinished | worker-exit, no-marker, invalid-marker |
 | hung | timeout |
-| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved |
-| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched |
+| build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved, gate-timeout |
+| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched, shared-config |
 | interrupted | signal |
+
+After setup and before worker launch, dispatch records the shared config and
+worktree config bytes, effective config with scopes and origins, shared hooks,
+and repository-configured hooks outside the worker tree. It also records shared
+`info/exclude`, `info/attributes`, `info/grafts`, `shallow`,
+`objects/info/alternates` and `refs/replace/*`. Records stay in memory. It compares after the worker
+and again after the gate against the post-worker state, including no-op runs.
+Local and worktree settings can reject the run. New remotes, branch tracking,
+`gc.*`, `maintenance.*`, added submodule URL and active settings, regular exclude and attributes changes print one note.
+Metadata links to existing nonregular files reject the run as unreadable settings.
+Global `user.*`, `credential.*`, `url.*`, `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `include.path`, and
+`includeIf.*.path` changes print a warning with values hidden; other global and
+system changes are silent. Hooks named only by global config are ignored.
+
+A critical change is `rejected shared-config` (exit 13). Settings are never
+restored automatically. The worktree stays, including with removal requested;
+in-place uncommitted edits are reverted after saving a patch. Recorded config
+copies are saved beside failure patches with mode 0600. They can contain
+credentials: delete them after repair. An unreadable post-run config keeps the
+tree intact and reports that no patch could be saved. Interrupted workers skip
+the comparison and report that settings were not compared.
 
 ### The 3-strike rule
 
@@ -285,10 +307,12 @@ means stop and fix unless its reason is `uncommitted`.
 | build-unverified | snapshot-failed | **stop and fix**; do not re-dispatch |
 | build-unverified | restore-failed | **stop and fix**; do not re-dispatch |
 | build-unverified | head-moved | **stop and fix**; do not re-dispatch |
+| build-unverified | gate-timeout | **stop and fix**; do not re-dispatch; raise the limit or fix the gate |
 | rejected | marker-committed | **strike** |
 | rejected | mutation-marker | **strike** |
 | rejected | scope | **strike** |
 | rejected | missing-file | **strike** |
+| rejected | shared-config | **stop and fix**; repair settings before dispatching again, because the next run records them as its starting point |
 | rejected | history-rewritten | **stop and fix**; recover before re-dispatch |
 | rejected | branch-switched | **stop and fix**; recover before re-dispatch |
 | interrupted | signal | **stop and fix**; do not re-dispatch |
@@ -410,6 +434,12 @@ the gate text with newlines replaced by spaces (or none), and its result to
 `coding-dispatch-results.log` in the workdir's absolute Git common directory.
 Every log line starts `v=1 run=<slug>-<pid>-<start epoch seconds> ts=<UTC YYYY-MM-DDTHH:MM:SSZ> `.
 Re-entry and demotion append ` reached=<kind>/<reason>` in the log only. It records the outcome observed before the signal, not what happened to the tree, and is absent when the signal interrupted the gate.
+A gate reads `/dev/null`. Its limit sends TERM to the process group, then KILL
+after 30 seconds. The result is `build-unverified gate-timeout`.
+HUP, INT or TERM during the gate stops its group with TERM, then KILL after a
+grace period of 15 seconds. Dispatch restores the snapshot and returns `interrupted signal`.
+A signal observed after the gate finishes retains the classified `reached=` outcome.
+Direct calls to `gate-run.sh` remain unlimited.
 The run ID is minted once. The gate command text is logged, so it must not carry secrets.
 A run ID with evidence but no result (for example SIGKILL during the gate) has no verdict and must not be counted.
 Pre-worker failures append nothing. Log write failures produce a stderr note
@@ -898,8 +928,19 @@ check only sha and warn. Successful range checks report the commit count.
 
 ## `mutation-verify.sh`
 
+`--timeout <seconds>` overrides `MUTATION_VERIFY_TIMEOUT` (default 1800).
+Use `0` to disable it. Each command reads `/dev/null` and has its own limit.
+A timeout exits 2 with the stable marker `mutation-verify.sh: TIMED OUT`;
+the result is neither caught nor survived. A background process left by a
+finished command is not stopped. Limits use whole seconds: a limit of N stops
+the command between N and N+2 seconds. Evaluated commands have no positional
+parameters. A process that deliberately leaves its process group is not stopped.
+INT, TERM and HUP are default only when default at script startup.
+If INT was ignored at startup, launch an external command through
+`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' command` to reset it.
+
 ```
-mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>
+mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>
                    (--mutate-sed <expr> | --mutate-cmd <cmd>)
                    [--expect-anchor <str>]... [--expect-marker <str>]...
                    [--syntax-cmd <cmd>] [--cover-check <line-or-symbol>]
@@ -1181,6 +1222,9 @@ Argument parsing runs in an empty scratch directory. This check is a guard,
 not a sandbox. Single-quote command strings and
 variables such as `'$MUTATION_VERIFY_FILE'` so they expand in the phase copy.
 Treat the file as trusted shell input, not a sandboxed data format.
+
+The sweep disables the inner verifier limit with `--timeout 0` and uses its own limit.
+A `--timeout` on a mutants line is ignored.
 
 Concurrency defaults to min(cores, 8). `MUTATION_VERIFY_SWEEP_JOBS` supplies the
 default; `-j N` overrides it. Both require a positive decimal integer. Each worker
@@ -1479,7 +1523,7 @@ in disposable fixtures and is removed after the run.
 
 `--print-entrypoints` lists the installed command names.
 
-Verify prints a per-check report:
+Verify checks Perl with `MIME::Base64` and `Digest::SHA` and prints a per-check report:
 
 ```
 agent-dispatch-doctor: verify
@@ -1492,9 +1536,33 @@ PASS    5. agy models: OK
 PASS    5. coding default model present: <coding pin>
 PASS    5. review default model present: <review pin>
 PASS    6. shellcheck clean (entrypoints, severity>=warning)
+NOTE    7. not evaluated: no plugin record
 
-Summary: 0 fail, 0 warn
+Summary: 0 fail, 0 warn, 1 not evaluated
 ```
+
+Check 7 compares each linked PATH source tree's manifest version with the enabled
+Claude Code installation in `plugins/installed_plugins.json` under
+`CLAUDE_CONFIG_DIR` (default `~/.claude`). Project/local records override user
+records for the deepest matching project; local wins over project at the same folder.
+Settings precedence is project local,
+project shared, then user; the first setting for a key decides whether it is enabled.
+A non-release record version falls back to the installed manifest.
+
+| Check 7 result | Report |
+|---|---|
+| Versions match | PASS; versions compared, not code |
+| Versions differ, or required paths/manifests are broken | FAIL with a repair command |
+| Broken record or settings JSON | FAIL |
+| No record, unlisted or disabled plugin | NOTE, not evaluated |
+| Missing jq or enabled keys with different versions | WARN, not evaluated |
+| Matching versions with different bin files (excluding tests) | PASS plus a code-difference NOTE |
+
+The verify summary counts comparisons that could not run as `not evaluated`.
+Exit 0 does not mean check 7 ran; read the `not evaluated` count.
+NOTE changes neither failures nor warnings. Each distinct checkout behind its
+upstream also gets a WARN with its commit count, using existing refs without fetching.
+The install summary is unchanged.
 
 Exit codes, in **both** verify and `--install` mode: `0` all pass, `1` any FAIL, `2` any WARN and no
 FAIL. So an `--install` that skipped an entrypoint (a foreign symlink it refused to replace) exits
@@ -1705,6 +1773,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 |---|---|---|
 | `MUTATION_VERIFY_COPY_ROOT` | commands in `mutation-verify.sh` copy mode | output-only current phase root; caller values are not inputs |
 | `MUTATION_VERIFY_FILE` | commands in `mutation-verify.sh` copy mode | output-only absolute copied subject path; caller values are not inputs |
+| `MUTATION_VERIFY_TIMEOUT` | `mutation-verify.sh` | 1800 seconds per command; 0 disables; overridden by `--timeout` |
 | `MUTATION_VERIFY_SWEEP_TIMEOUT` | `mutation-sweep.sh` | 600 seconds; positive decimal integer; overridden by `--timeout` |
 | `MUTATION_VERIFY_SWEEP_JOBS` | `mutation-sweep.sh` | min(cores, 8); positive decimal integer; overridden by `-j` |
 | `RUN_TESTS_JOBS` | `run-tests.sh` | min(cores, 12), detected via `nproc`, then `getconf _NPROCESSORS_ONLN`, then `sysctl -n hw.ncpu`, then 2; positive decimal integer; overridden by `-j` |
@@ -1713,6 +1782,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `RUN_TESTS_KEEP_LOGS` | `run-tests.sh` | `1` retains logs after a passing full, partial, or shard run; failure and interruption always retain them |
 | `DISPATCH_SNAPSHOT_TIMEOUT_SECS` | review setup and snapshots, `review-pin.sh`, `repo-state-check` | 1–86400 decimal seconds; default 120 for dispatcher/pins, 60 for `repo-state-check`; invalid values warn and use the default |
 | `DISPATCH_CLONE_TIMEOUT_SECS` | review clone setup | 1–86400 decimal seconds; default 600; invalid values warn and use the default; timeout refuses launch without fallback |
+| `CODING_DISPATCH_GATE_TIMEOUT` | `coding-dispatch.sh` | `30m` — build gate limit; 0 disables; same duration syntax and rounding as `CODING_DISPATCH_TIMEOUT` |
 | `CODING_DISPATCH_TIMEOUT` | `coding-dispatch.sh` | `15m` (codex) / `25m` (agy) — the external bound on the agent |
 | `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |
 | `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |
@@ -1807,7 +1877,7 @@ A non-absolute or empty `<abs-repo-dir>` exits 64 with
 If the pre-mark itself fails (for example an unusable `<file>`), snapshot exits 3 first.
 Invalid CLI arguments exit 64.
 Snapshots also hash `info/exclude`, `info/attributes`, and
-`objects/info/alternates`; changes to these files are critical.
+`objects/info/alternates`; exclude and attributes changes are notes, while alternates changes are critical.
 
 In `dispatch-worker` review runs, snapshots and changes stay in shell memory.
 The dispatcher never reopens snapshot or changes paths to decide the verdict.

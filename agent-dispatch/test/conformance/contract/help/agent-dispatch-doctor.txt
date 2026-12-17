@@ -7,10 +7,18 @@ Usage:
   agent-dispatch-doctor -h|--help  show this help
 
 Verify mode checks:
+  Perl with MIME::Base64 and Digest::SHA is required.
   1. Each entrypoint is on PATH and executable
   2. lib/ is NOT on PATH (guard for future lib extraction)
   3. codex is on PATH (WARN if missing — codex-runtime dispatch unavailable)
   4. agy is on PATH (WARN if missing — agy-runtime dispatch/review unavailable)
   5. If agy present: probe 'agy models' works
+  6. Lint entrypoints with shellcheck
+  7. Compare PATH versions with the enabled Claude Code installation (not code)
+     Mismatch or broken input: FAIL; absent/disabled plugin: NOTE, not evaluated
+     Missing jq or conflicting enabled versions: WARN, not evaluated
+     Matching versions: PASS; differing code: NOTE; behind upstream: WARN
+
+Verify summary: N fail, N warn, N not evaluated (NOTE does not change exit).
 
 Exit codes (both modes): 0 = all PASS, 1 = any FAIL, 2 = any WARN (and no FAIL).

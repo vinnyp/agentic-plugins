@@ -3,7 +3,7 @@
 # shellcheck source=lib/portable-stat.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/portable-stat.sh"
 set -eu
-unset MUTATION_VERIFY_COPY_ROOT MUTATION_VERIFY_FILE MUTATION_VERIFY_SWEEP_JOBS MUTATION_VERIFY_SWEEP_TIMEOUT
+unset MUTATION_VERIFY_TIMEOUT MUTATION_VERIFY_COPY_ROOT MUTATION_VERIFY_FILE MUTATION_VERIFY_SWEEP_JOBS MUTATION_VERIFY_SWEEP_TIMEOUT
 BIN=$(cd "$(dirname "$0")" && pwd)
 PERL=$(command -v perl || :)
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -75,10 +75,12 @@ grep -q good subject || { echo HAZARD; exit 1; }
 exit 0
 CHECK
   printf '%s\n' "$base --mutate-sed 's/good/bad/'" "$base --mutate-sed 's/good/good extra/'" "${base/bash check/bash escape-check} --mutate-sed 's/good/bad/'" "$base --mutate-sed 's/good/good odd/'" > "$TMP/lines"
-  head -2 "$TMP/lines" >> "$TMP/lines.extra"
-  head -2 "$TMP/lines" >> "$TMP/lines.extra"
-  head -1 "$TMP/lines" >> "$TMP/lines.extra"
-  tail -1 "$TMP/lines" >> "$TMP/lines.extra"
+  {
+    head -2 "$TMP/lines"
+    head -2 "$TMP/lines"
+    head -1 "$TMP/lines"
+    tail -1 "$TMP/lines"
+  } >> "$TMP/lines.extra"
   cat "$TMP/lines.extra" >> "$TMP/lines"
   MUTATION_VERIFY__REAL_SUBJECT="$PWD/subject" sweep 4 known "$TMP/lines" -j 4
   [ "$(head -1 "$TMP/known.log")" = "Sweep dir: $TMP/known" ] || fail 'Sweep dir is first line'
@@ -423,8 +425,14 @@ CHECK
   no_copies
   unset MUTATION_VERIFY__KILL_READY
 }
+inner_timeout() {
+  printf '%s\n' "$base --mutate-cmd 'sleep 3; sed s/good/bad/ subject > changed; cat changed > subject'" > "$TMP/inner-lines"
+  MUTATION_VERIFY_TIMEOUT=1 sweep 0 inner-env "$TMP/inner-lines" --timeout 20
+  printf '%s\n' "$base --mutate-cmd 'sleep 3; sed s/good/bad/ subject > changed; cat changed > subject' --timeout 1" > "$TMP/inner-lines"
+  sweep 0 inner-flag "$TMP/inner-lines" --timeout 20
+}
 selected=${1:-all}
-for test in known unsafe_lines killed_label short_child interface isolation file_env parallel subdirectory timeouts leftovers signal ignored grace_case finished_record sigkill; do
+for test in known unsafe_lines killed_label short_child interface isolation file_env parallel subdirectory timeouts leftovers signal ignored grace_case finished_record sigkill inner_timeout; do
   [ "$selected" = all ] || [ "$selected" = "$test" ] || continue
   case "$test" in
     signal|ignored|grace_case|finished_record)
