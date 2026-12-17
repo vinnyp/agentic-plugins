@@ -11,6 +11,11 @@ git -C "$SCN_REPO" add .
 git -C "$SCN_REPO" -c user.name=Conformance -c user.email=conformance@example.invalid commit -qm fixture
 printf 'Edit tracked.txt.\n' > "$SCN_TMP/brief"
 printf '### Task 1: Edit\nModify tracked.txt.\n' > "$SCN_TMP/plan"
+export CODEX_HOME="$SCN_TMP/codex-home"
+mkdir -p "$CODEX_HOME/sessions"
+if [ "$mode" = unavailable ]; then
+  cp "$here/recordings/codex/limit-overloaded/session-event.jsonl" "$CODEX_HOME/sessions/rollout-fixture-01a28247-4a1b-76b2-bc73-d643123a3425.jsonl"
+fi
 export STUB_RECORDING="$here/scenarios/$id/recording"
 export EDIT_MODE=$mode EDIT_REPLAY="$here/stubs/codex"
 cat > "$SCN_TMP/bin/codex" <<'STUB'

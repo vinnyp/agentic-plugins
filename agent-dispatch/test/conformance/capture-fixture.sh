@@ -80,12 +80,11 @@ STUB
     cat > "$SCN_TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
-cat "$SCN_TMP/document"
+cat "$SCN_TMP/document" >&2
 STUB
     observe "$IMPL_BIN/coding-dispatch.sh" --in-place codex "$SCN_REPO" "$SCN_TMP/brief" true
-    [ "$observed_rc" = 6 ]
-    grep -q 'agent unavailable' "$SCN_TMP/output"
-    echo 'known-defect vinnyp/foundry#263: printed file mistaken for service limit'
+    [ "$observed_rc" = 10 ]
+    grep -q 'possible limit, not confirmed: Selected model is at capacity' "$SCN_TMP/output"
     ;;
   capture-review-collision)
     cat > "$SCN_TMP/bin/agy" <<'STUB'

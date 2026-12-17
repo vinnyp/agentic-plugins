@@ -1,3 +1,4 @@
 DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+WORKER_MESSAGE none
 DISPATCH=fail: build unverified: changes left uncommitted in place; the worker must commit its work — uncommitted changes reverted to HEAD 22d655def6c9; patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch
 DISPATCH_RESULT kind=build-unverified reason=uncommitted

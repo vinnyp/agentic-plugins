@@ -1137,14 +1137,10 @@ dispatch_agy() {
       fi
       review_state_count
     fi
-    # Requirements-mode evidence: a PRD review's deliverable is the
-    # per-row disposition table the brief itself asks for — a row ID (R<n>.<n> / E<n> /
-    # M<n>) with ALIGN / OBJECT / ABSTAIN on the same line. It carries neither a severity
-    # token nor a file:line cite, and a small document's complete table sits under
-    # MIN_REVIEW_BYTES, so without this the gate returned rc 8 on every all-ALIGN review. A
-    # body with at least one such line is evidenced and exempt from the byte backstop;
-    # row-free prose in the same vocabulary ("Aligned rows: no objection") is neither.
-    local _rowverdict='(^|[^[:alnum:]_])(R[0-9]+\.[0-9]+|[EM][0-9]+)([^[:alnum:]_]|$).*(^|[^[:alnum:]_])(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)'
+    # Keep aligned with reviewRowVerdict in tools/review-gate/crossmodel.go;
+    # shared examples: test/row-verdict-cases.tsv. Same-line row verdicts
+    # supply evidence and exempt complete short reviews from the byte floor.
+    local _rowverdict='(^|[^[:alnum:]_])(R|AE|E|M)[0-9]+(\.[0-9]+)?[^[:alnum:]_](.*[^[:alnum:]_])?(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)'
     local has_rowverdict=0
     if [ "$agy_rc" -eq 0 ] && grep -Eq "$_rowverdict" <<< "$review_text"; then has_rowverdict=1; fi
     if [ "$agy_rc" -eq 0 ] && [ "$review_bytes" -lt "$MIN_REVIEW_BYTES" ] && [ "$has_rowverdict" -eq 0 ]; then

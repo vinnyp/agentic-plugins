@@ -1,3 +1,4 @@
 DISPATCH_EVIDENCE mode=worktree slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=89f4d6c30e4d566502513126c7a2cac891138b78 head_after_worker=89f4d6c30e4d566502513126c7a2cac891138b78 snapshot=6711c396ebed481052b93ed19e92ad048a84afcd gated=6711c396ebed481052b93ed19e92ad048a84afcd gate=given gate_hash=e544fe60f885c371d521aaca6f4ec88d
+WORKER_MESSAGE none
 DISPATCH=ok worktree_ns=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> worktree=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> branch=cd-<TS>-<PID> base_sha=89f4d6c head=89f4d6c30e4d566502513126c7a2cac891138b78 files=pkg/tracked.txt
 DISPATCH_RESULT kind=ok reason=changes

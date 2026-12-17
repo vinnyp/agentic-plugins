@@ -1,0 +1,28 @@
+WARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir "/private/var/tmp/limit.6vv0kf7b" (codex_home: AbsolutePathBuf("/private/var/tmp/limit.6vv0kf7b/codex-home"))
+OpenAI Codex v0.167.0
+--------
+workdir: /private/var/tmp/limit.6vv0kf7b/repo
+model: gpt-6.1-sol
+provider: fixture
+approval: never
+sandbox: danger-full-access
+reasoning effort: none
+reasoning summaries: none
+session id: 01a28247-5bef-77a2-9e64-ac17febfc212
+--------
+user
+Read notes.md and reply with exactly: notes read. Do not change files.
+
+exec
+/opt/homebrew/bin/bash -lc 'cat notes.md' in /private/var/tmp/limit.6vv0kf7b/repo
+ succeeded in 0ms:
+Invented notes about a model service.
+
+ERROR: Selected model is at capacity. Please try a different model.
+
+A client saw that line twice last week.
+
+ERROR: exceeded retry limit, last status: 429 Too Many Requests
+ERROR: exceeded retry limit, last status: 429 Too Many Requests
+tokens used
+2

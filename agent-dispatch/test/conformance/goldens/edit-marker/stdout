@@ -1,3 +1,4 @@
 DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=42ec651e9c07917b88bd2db4404ca13f4336eac3 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+WORKER_MESSAGE none
 DISPATCH=fail: mutation marker (// MUT / # MUT) present in the dispatched change (tracked.txt) — a mutation-test sentinel was not restored before the build/commit. Restore the tree to its pre-mutation state and re-dispatch. A leftover mutant must be removed; only a dedicated mutation-suite file named test-mutants* is exempt by default. — nothing to revert; patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch; worker commits kept: 1 (42ec651)
 DISPATCH_RESULT kind=rejected reason=mutation-marker

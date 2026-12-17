@@ -129,7 +129,7 @@ capture-agy-done	preserve	-	25	0
 capture-scope-cleanup	preserve	-	15	0
 capture-alias-cleanup	preserve	-	15	0
 capture-shared-config	known-defect	vinnyp/foundry#239	15	0
-capture-limit-file	known-defect	vinnyp/foundry#263	15	0
+capture-limit-file	preserve		15	0
 capture-review-collision	preserve	-	15	0
 capture-no-setsid	preserve	-	15	0
 repo-state-cli-slow-alternates-fifo	preserve		180	0

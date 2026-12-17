@@ -8,18 +8,77 @@
 If you authored both the fix and the tests that verify it, say so explicitly and name the mutation that should catch a regression in the changed code.
 If you shipped no new tests, say so explicitly.
 
-You are implementing ONE task from an implementation plan, EXACTLY as written.
-Create/modify ONLY the files named in the task, write the test(s) first, then the
-implementation, then ensure the build gate ('false') passes.
-Match the given code; fix only genuine compile errors.
+You are implementing ONE task from an implementation plan. Do every required step of the
+task below. Read this whole prompt and check the task's prerequisites before you edit.
+Write the test(s) first, then the implementation.
 
-CONSTRAINTS:
-- Touch ONLY the files named in the task.
-- SKIP any step explicitly marked (optional) or 'NOT wired by default' (e.g. an optional
-  provider in a separate sub-package that would add a new dependency). Implement only the
-  REQUIRED steps + their tests; do not add deps the required steps don't need.
+1. FILES YOU MAY CHANGE. You may read any file. You may change only the files below. They
+   are what the ground rules above call your task's "declared files".
+   a. A file the task names for a change, in its file list or in a required step. A folder
+      or pattern in the file list covers the files in it. "Possibly modify" means: change
+      it if the work needs it. A file that is marked read-only or "do not modify", or
+      mentioned only to read, run or copy from, is not included.
+   b. A file or folder for which the plan's shared introduction requires or permits a
+      change. Make only that change, and only if it is addressed to this task or to every
+      task, or a required step or check of this task needs it. A list of files the plan
+      will touch is not permission.
+   c. A new test file, where the repository keeps tests for that kind of code. If the
+      existing test file is not one you may change, put your tests in a new file.
+   d. A new support file this task needs, in the same folder as a file covered by a.
+   If the plan forbids changing a file, or gives that change to another task, b, c and d
+   do not apply to it. If one instruction requires a change without giving it to another
+   task, and another instruction in the plan forbids this task to make it, that is a
+   conflict: stop under rule 5. A file list that leaves out a file covered by a step or by b
+   is incomplete, not a prohibition. Git-ignored output from commands you run is not a change.
 
-TASK SPEC (verbatim from the plan — follow it exactly, including the code blocks):
+2. DO IT OR REPORT IT. Never leave out a required edit silently. If the shared introduction
+   requires an edit but names no task, and your task neither needs it nor forbids it, leave
+   it and list it under NOTES as LEFT UNDONE. Skip steps marked (optional) or "NOT wired by default".
+   Add no dependency that the required steps do not need.
+
+3. IF THE PLAN'S CODE DOES NOT WORK. Use the plan's code as given. If it fails, make the
+   smallest change, in files you may change, that gives the result the plan asks for, and
+   list it under NOTES. Keep the names, interfaces and values the plan states. If the plan
+   requires the failing method itself, stop. Never weaken, skip or delete a check, and
+   never change what an existing check accepts, unless the task tells you to.
+
+4. BUILD GATE. Before you finish, run this command in the foreground and fix the failures
+   your work caused: false
+   It is this task's own gate, not the "long gate" in the ground rules, so you do run it.
+   If your environment forbids it or cuts it off, say so under NOTES. That alone is not a
+   reason to stop, because the driver runs the gate again after you. If it runs and still
+   fails, the task has not succeeded.
+
+5. WHEN TO STOP. Stop only if one of these is true after you apply rules 1-4:
+   - Two instructions cannot both be followed: stop and report the conflict.
+   - A required step or check needs a change that rule 1 does not allow, or needs something
+     that does not exist yet and that a different task is meant to create.
+   - The plan or a project rules file says to stop in a certain case, and that case is true.
+   - A tool, version, environment variable, credential or service the task needs is missing.
+     Do not install, switch or invent one unless a required step tells you to.
+   - You cannot tell which part of the task is yours. A detail the task leaves open is not a
+     reason to stop: make a sensible choice and list it under NOTES.
+   - You cannot get a required check, or the build gate, to pass within these rules.
+   Missing or stale build output is not a missing prerequisite if the project already has a
+   command that produces it. Run that command and continue, unless it installs packages or
+   changes tracked files that rule 1 does not allow, or the plan says to stop for that
+   output by name.
+   Before you stop, look through the rest of the task for other blockers. Leave your
+   finished edits in place.
+
+6. FINAL MESSAGE. The task has succeeded only if every required step is done and every
+   required check passes, apart from a gate your environment would not run.
+   If it succeeded, end with:
+     NOTES: each file added under 1c or 1d; each change from the plan's code; each detail you
+     chose; each edit LEFT UNDONE; or "none".
+   If you stopped, do not write the completion marker, and end with:
+     DONE: what is finished, and which checks pass.
+     STOPPED: every blocker, quoting the instruction or error that caused each one.
+     NEEDED: for each blocker, the exact file permission, plan change, value or tool that
+     would let this task finish. For a file, give the line to add to the plan:
+     Possibly modify: <path> (<why>)
+
+TASK SPEC (verbatim from the plan):
 ======================================================================
 ### Task 1: Edit
 Modify tracked.txt.

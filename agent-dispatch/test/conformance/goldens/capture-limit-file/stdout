@@ -2,7 +2,7 @@
 ▶ dispatching to codex in <SCN_TMP>/repo (timeout 5s, base 22d655def6c9)…
 Selected model is at capacity
 DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-DISPATCH=fail: agent unavailable (capacity/rate limit) — rc=0, no work attempted: Selected model is at capacity — nothing to revert
-DISPATCH_RESULT kind=unavailable reason=capacity
-observed_rc=6
-known-defect vinnyp/foundry#263: printed file mistaken for service limit
+WORKER_MESSAGE none
+DISPATCH=fail: empty diff (agent changed nothing, rc=0); possible limit, not confirmed: Selected model is at capacity — nothing to revert
+DISPATCH_RESULT kind=unfinished reason=no-marker
+observed_rc=10

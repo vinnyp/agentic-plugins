@@ -13,11 +13,26 @@ set -uo pipefail
 BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 # shellcheck disable=SC1091
 . "$BIN_DIR/lib/test-env-reset.sh"
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-env-reset.XXXXXX")
+[ -n "$scratch" ] || exit 1
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$scratch/operator/sessions"
+printf 'foreign session\n' > "$scratch/operator/sessions/retain"
+export CODEX_HOME="$scratch/operator"
 reset_dispatch_env
 
 FAILS=0
 fail() { echo "FAIL: $*"; FAILS=$((FAILS + 1)); }
 pass() { echo "PASS: $*"; }
+
+# An operator session must never supply structured limit evidence to a test.
+[ "$CODEX_HOME" != "$scratch/operator" ] || fail 'operator CODEX_HOME survived reset'
+[ "$(cat "$scratch/operator/sessions/retain")" = 'foreign session' ] || fail 'operator home was modified'
+[ "$CODEX_HOME" = /nonexistent/agent-dispatch-codex-home ] && [ ! -e "$CODEX_HOME" ] || fail 'CODEX_HOME is not the nonexistent sentinel'
+if fixture_codex_limit 'fixture must reject sentinel' > "$scratch/fixture-out" 2> "$scratch/fixture-err"; then
+  fail 'limit fixture accepted the sentinel home'
+fi
+grep -q 'CODEX_HOME' "$scratch/fixture-err" || fail 'limit fixture did not explain the missing home'
 
 # ---------------------------------------------------------------------------
 # 1. REGRESSION — a suite that merely passes today proves nothing on its own,
@@ -40,7 +55,7 @@ DISPATCH_SUITE="$BIN_DIR/test-coding-dispatch.sh"
 if [ ! -f "$DISPATCH_SUITE" ]; then
   fail "regression: $DISPATCH_SUITE not found"
 else
-  out="$(CODING_DISPATCH_TIMEOUT=1s AGY_MODEL=zzz bash "$DISPATCH_SUITE" 2>&1)"
+  out="$(CODEX_HOME="$scratch/operator" CODING_DISPATCH_TIMEOUT=1s AGY_MODEL=zzz bash "$DISPATCH_SUITE" 2>&1)"
   rc=$?
   if [ "$rc" -eq 0 ]; then
     pass "regression: test-coding-dispatch.sh is green under CODING_DISPATCH_TIMEOUT=1s AGY_MODEL=zzz"

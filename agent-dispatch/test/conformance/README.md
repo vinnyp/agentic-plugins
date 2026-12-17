@@ -91,6 +91,32 @@ recording refused by design: its diagnostic includes the private home path.
 Set `DISPATCH_CONFORMANCE_ROOT` to a neutral path outside both the home directory
 and TMPDIR before recording. Work directories are private (mode 700).
 
+`recordings/codex/limit-overloaded`, `limit-usage` and `limit-rate` show codex 0.167.0 ending a
+run on a limit. Besides `stdout`, `stderr` and `rc`, each holds `session-event.jsonl`: the one
+`task_complete` line from codex's session log, exactly as codex wrote it. They were made once, with
+the same flags as `coding-dispatch.sh`, so there is no script to run. To make them again:
+
+1. Start a local HTTP server that answers `POST /v1/responses`. Its first reply is an event stream
+   whose tool call runs `cat notes.md`. Every later reply is only an error:
+   503 with `{"error":{"code":"server_is_overloaded"}}`,
+   429 with `{"error":{"type":"usage_limit_reached"}}`, or
+   429 with `{"error":{"code":"rate_limit_exceeded"}}`.
+2. Give codex an empty `HOME` and a temporary `CODEX_HOME`. Its `config.toml` names a custom
+   provider whose `base_url` is the local server. No login is needed.
+3. Run codex in a throwaway repository whose `notes.md` contains the overloaded message as text.
+   Allow three minutes, because codex retries before it gives up.
+4. Pass the files through `scrub.sh` before committing them.
+
+The file's copy of the message and codex's own error are the same line on stderr. Only the session
+log tells them apart.
+
+The limit server replies were written by us. These recordings show how Codex
+records a limit, not what the real service sends. Recorded accepted kinds are
+`server_overloaded`, `usage_limit_exceeded`, and 429 after too many attempts.
+The other accepted names, `rate_limit_exceeded`,
+`policy_capacity_unavailable`, and `flex_unavailable`, come from Codex’s
+published source.
+
 Live checks separate stdout from stderr and require explicit reply markers.
 `DISPATCH_LIVE_TIMEOUT` overrides the default 20-second probe bound for tests.
 Each probe ignores global and system Git configuration. Silent replies fail.
@@ -245,8 +271,8 @@ without `setsid` in PATH. It never runs a full gate or a real agent.
 `capture-shared-config` freezes vinnyp/foundry#239: a synthetic worker in a
 linked worktree writes the shared Git configuration, yet dispatch succeeds.
 Its golden must change when cutover change 7 detects this write.
-`capture-limit-file` freezes vinnyp/foundry#263: printing a document containing a
-capacity phrase is mistaken for an unavailable service. The existing socket
+`capture-limit-file` pins the fixed behaviour: printing a document containing a
+capacity phrase stays unfinished without session-log proof. The existing socket
 capture explicitly preserves vinnyp/foundry#267.
 
 `live-smoke.sh --models-only` is an attended metadata-only check. It compares
@@ -402,3 +428,7 @@ to `gemini-4-neon-medium` / `gemini-4-neon-high` after BASELINE 1.9.5 was captur
 The `worker-agy-*` goldens and recordings were updated by mechanical substitution of
 those IDs (and the matching stub display names), not recaptured, so a fresh
 baseline-versus-current comparison will show that model-ID difference.
+
+The unavailable edit recordings replay Codex headers and use captured completion
+events in each scenario's own `CODEX_HOME`. `capture-limit-file` preserves the
+unfinished verdict: printed limit text alone produces only a possible-limit note.

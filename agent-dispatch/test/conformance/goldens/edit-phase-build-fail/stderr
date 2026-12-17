@@ -2,7 +2,7 @@ DISPATCH_BASE base_ref=HEAD base_sha=22d655d
 DISPATCH_BASE_TRACKING base_ref=HEAD branch=main status=no-upstream
 Preparing worktree (new branch 'phase-repo-<TS>-<PID>')
 HEAD is now at 22d655d fixture
-▶ brief fingerprint: fd1ba5b617d2 (785B); first line: You are implementing ONE task from an implementation plan, EXACTLY as written.
+▶ brief fingerprint: 4591731fe485 (5057B); first line: You are implementing ONE task from an implementation plan. Do every required step of the
 ▶ dispatching to codex in <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> (timeout 5s, base 22d655def6c9)…
 if this run prints no DISPATCH_RESULT line, recover with: git -C <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> symbolic-ref HEAD refs/heads/phase-repo-<TS>-<PID>; git -C <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> reset -q; git -C <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> update-ref -d refs/coding-dispatch/snapshots/phase-repo-<TS>-<PID>; git -C <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> worktree unlock <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
 Recovery reset -q returns the index to HEAD and keeps working files; worker staging is lost.

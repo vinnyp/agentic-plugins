@@ -159,6 +159,7 @@ _failure_label=""
 _reached_pending=""
 _capture_tmp=""
 _cap_dir=""
+_output_collected=0
 _injected_prompt=""
 _worktree_cleanup=""
 _worktree_removed=0
@@ -232,6 +233,13 @@ dispatch_restore_snapshot() {
   if [ "$rc" = 1 ]; then dispatch_recovery; fi
   return "$rc"
 }
+print_worker_message() {
+  [ "$_output_collected" -eq 1 ] || return 0
+  local line
+  while IFS= read -r line; do
+    _stdout_line "$line"
+  done < <(worker_text_clean block "$_cap_dir/out.log")
+}
 finish() {
   trap '' HUP INT TERM
   [ "$_result_printed" -eq 0 ] || return 0
@@ -280,6 +288,9 @@ finish() {
     done <<< "$_result_pairs"
   fi
   print_evidence
+  print_worker_message
+  [ -z "$_cap_dir" ] || rm -rf "$_cap_dir"
+  _cap_dir=""
   _compat=${_compat%$'\n'}
   if [ -n "$_compat" ]; then
     if [ "$_compat_stream" = err ]; then printf '%s\n' "$_compat" >&2
@@ -306,8 +317,8 @@ die() {
 _dispatch_exit() {
   [ -z "$_capture_tmp" ] || rm -rf "$_capture_tmp"
   [ -z "${_injected_prompt:-}" ] || rm -f "$_injected_prompt"
-  [ -z "${_cap_dir:-}" ] || rm -rf "$_cap_dir"
   [ "$_result_printed" -eq 1 ] || finish error internal
+  [ -z "${_cap_dir:-}" ] || rm -rf "$_cap_dir"
 }
 trap _dispatch_exit EXIT
 trap '_compat="DISPATCH=fail: interrupted (signal) before worker launch"; _compat_stream=err; finish interrupted signal' HUP INT TERM
@@ -1343,7 +1354,6 @@ cleanup_signal() {
   [ -z "$_tee_out" ] || kill "$_tee_out" 2>/dev/null || true
   [ -z "$_tee_err" ] || kill "$_tee_err" 2>/dev/null || true
   [ -z "$_human_writer" ] || kill "$_human_writer" 2>/dev/null || true
-  [ -z "$_cap_dir" ] || rm -rf "$_cap_dir"
   if [ "$WORKTREE" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ] \
      && [ -z "$(dispatch_status 2>/dev/null)" ] && [ "$(git rev-parse HEAD)" = "$BASE" ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
     cd "$PARENT_ROOT" || { _compat="DISPATCH=fail: interrupted (signal) — cannot enter parent; worktree left at $WT_DIR"; _compat_stream=err; finish interrupted signal; }
@@ -1446,6 +1456,7 @@ if [ -n "$TIMEOUT_BIN" ] && { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]
 fi
 wait "$_tee_out" "$_tee_err" 2>/dev/null || true
 wait "$_human_writer" 2>/dev/null || true
+_output_collected=1
 child=""
 _tee_out=""
 _tee_err=""
@@ -1542,9 +1553,13 @@ elif [ "$_history_rewritten" -eq 1 ]; then
   _empty_reason=$_label
 fi
 # Capacity applies only to an otherwise unfinished run without changes.
-if [ "$_kind" = unfinished ] && [ "$_has_changes" -eq 0 ] && { [ -z "$TIMEOUT_BIN" ] || [ "$agent_rc" -ne 137 ]; } && _unavail_line="$(AGENT_UNAVAILABLE_PROMPT="$_effective_prompt" agent_unavailable_match "$_cap_dir/out.log" "$_cap_dir/err.log")"; then
-  _kind=unavailable _reason=capacity
-  _empty_reason="agent unavailable (capacity/rate limit) — rc=$agent_rc, no work attempted: $_unavail_line"
+if [ "$_kind" = unfinished ] && [ "$_has_changes" -eq 0 ] && { [ -z "$TIMEOUT_BIN" ] || [ "$agent_rc" -ne 137 ]; }; then
+  if [ "$agent" = codex ] && _unavail_line="$(agent_unavailable_proof "$_cap_dir/err.log")"; then
+    _kind=unavailable _reason=capacity
+    _empty_reason="agent unavailable (capacity/rate limit) — rc=$agent_rc, no work attempted: $_unavail_line"
+  elif _unavail_line="$(AGENT_UNAVAILABLE_PROMPT="$_effective_prompt" agent_unavailable_match "$_cap_dir/out.log" "$_cap_dir/err.log")"; then
+    _empty_reason="$_empty_reason; possible limit, not confirmed: $_unavail_line"
+  fi
 fi
 if [ "$_kind" != ok ]; then
   if [ "$_has_changes" -eq 1 ]; then

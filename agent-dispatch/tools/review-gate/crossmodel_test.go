@@ -634,3 +634,56 @@ func TestCrossModelDispositionPins(t *testing.T) {
 		})
 	}
 }
+
+func TestRowVerdictExamples(t *testing.T) {
+	data, err := os.ReadFile("../../test/row-verdict-cases.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, line := range strings.Split(string(data), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.SplitN(line, "\t", 2)
+		if len(fields) != 2 || (fields[0] != "0" && fields[0] != "1") {
+			t.Fatalf("invalid example: %q", line)
+		}
+		count++
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			body := strings.ReplaceAll(fields[1], `\n`, "\n")
+			if got := reviewRowVerdict.MatchString(body); got != (fields[0] == "1") {
+				t.Errorf("match=%v want %s", got, fields[0])
+			}
+			stubDispatchWorker(t, body, 0)
+			for _, runtime := range []string{"codex", "agy"} {
+				rc, out := runCapt(t, "cross-model", "--runtime", runtime, "--brief", "brief.md")
+				want := 8
+				if fields[0] == "1" {
+					want = 0
+				}
+				if rc != want {
+					t.Fatalf("rc=%d want %d: %s", rc, want, out)
+				}
+			}
+		})
+	}
+	if count == 0 {
+		t.Fatal("empty row-verdict examples")
+	}
+}
+
+func TestReviewRowCarriageReturns(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{"R1\rOBJECT", false},
+		{"R1 text\r OBJECT", false},
+		{"| R1 | OBJECT |\r\n", true},
+	} {
+		if got := reviewRowVerdict.MatchString(tc.body); got != tc.want {
+			t.Errorf("%q: got %v want %v", tc.body, got, tc.want)
+		}
+	}
+}

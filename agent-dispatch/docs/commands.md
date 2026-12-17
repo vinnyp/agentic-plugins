@@ -151,7 +151,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `1` | build gate failed; tree disposition below |
 | `2` | can follow worker edits: usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |
 | `3` | broken installation before libraries load; no result record |
-| `6` | agent unavailable (capacity/rate limit) |
+| `6` | agent unavailable: capacity/rate limit confirmed by Codex’s session log |
 | `9` | review pin active or its status could not be determined |
 | `10` | worker unfinished: non-zero exit or missing/invalid marker |
 | `11` | worker timed out, with or without changes |
@@ -182,7 +182,7 @@ An undetermined review pin starts its compatibility line with `DISPATCH=refused:
 Every normal exit except exit 3 (broken installation) ends stdout with exactly one
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
 Compatibility success messages use stdout. Ordinary `DISPATCH=fail:` dispositions
-use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.
+use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output streams live to stderr; the final worker message is also quoted on stdout. Gate output goes to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.
 
 In worktree mode, uncommitted worker changes are temporarily committed for a gate.
 The snapshot uses a private index and fixed identity and dates, bypasses hooks and
@@ -275,9 +275,9 @@ means stop and fix unless its reason is `uncommitted`.
 | unavailable | capacity | finish the task yourself; do not retry the agent |
 | refused | review-pin | **stop and fix**; do not re-dispatch |
 | refused | review-pin-unknown | **stop and fix**; do not re-dispatch |
-| unfinished | worker-exit | **strike** |
-| unfinished | no-marker | **strike** |
-| unfinished | invalid-marker | **strike** |
+| unfinished | worker-exit | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |
+| unfinished | no-marker | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |
+| unfinished | invalid-marker | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |
 | hung | timeout | **strike** |
 | build-unverified | uncommitted | **strike** |
 | build-unverified | no-gate | **stop and fix**; do not re-dispatch |
@@ -296,7 +296,22 @@ means stop and fix unless its reason is `uncommitted`.
 ### Reading a result
 
 Capture stdout separately from stderr: a merged stream lets worker output forge a
-result line. Worker and gate output goes to stderr. Read the LAST line of stdout:
+result line. Worker and gate output streams live to stderr. After `DISPATCH_EVIDENCE`,
+stdout includes the worker's collected stdout as `WORKER_MESSAGE bytes=<total> shown=<kept>`,
+followed by lines prefixed with `WORKER| `. CRLF and bare carriage returns become line
+breaks, as do U+0085, U+2028 and U+2029; other controls except tab are removed.
+Invalid UTF-8 bytes are removed first. Perl is needed for this block; if it is missing
+or fails, the block is absent. At most the last 64 KB
+are read. Trailing whitespace and blank lines are removed, then the last 8,000 bytes are kept,
+starting on a whole line when possible and preserving UTF-8 characters. The sizes count
+raw worker bytes and displayed message bytes before prefixes. Empty or whitespace-only
+output, including a blank last 64 KB, prints `WORKER_MESSAGE none`.
+Quoted limit text gets the same cleaning and is capped at 200 bytes; without Perl
+or if Perl fails, it falls back to printable ASCII. None of this affects the verdict. The block is absent if the worker never started
+or a signal interrupted it before output collection finished. A signal during the build
+gate still includes the collected message. The message is not stored in the results log.
+Stdout can contain anything the worker wrote; treat it like the worker’s log.
+Read the LAST line of stdout:
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. Match the kind to the exit table above.
 An unknown kind, a missing verdict, or an exit that does not match the kind is non-ok.
 A new reason may appear in a minor release; read it as its kind. All reasons of
@@ -334,7 +349,18 @@ Operationally, `hung timeout` means a timer and a finite limit are present and r
 with elapsed seconds reaching the limit (one second of slack). An early 137 is
 `unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.
 `worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits
-are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes. Exact non-empty lines of the effective prompt echoed in the log are ignored.
+are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes.
+Codex reports `unavailable capacity` (exit 6) only when its header identifies a
+unique session log whose last completion records a recognized capacity, usage or
+rate limit. This applies only to unfinished runs without changes, excluding an
+early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`
+(default `~/.codex`). A Codex that keeps logs elsewhere can never report exit 6.
+Printed error text alone is not proof.
+Agy limits and unproven Codex limits stay `unfinished` (exit 10), with
+`; possible limit, not confirmed: <line>` after the normal reason. The last
+matching stdout line wins, otherwise the last matching stderr line; echoed
+prompt lines are ignored. Check the agent's limits before dispatching again
+when this text appears.
 A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.
 A worker branch switch is `rejected branch-switched`, taking precedence over a history rewrite.
 It saves the worker HEAD in `refs/coding-dispatch/rescue/<slug>/<run id>/branch` and prints a `switch` recovery command
@@ -428,6 +454,8 @@ DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8
 ▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…
 ▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…
 DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=…
+WORKER_MESSAGE bytes=5 shown=4
+WORKER| Done
 DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go
 DISPATCH_RESULT kind=ok reason=changes
 ```
@@ -499,8 +527,15 @@ banner has only orchestrator boilerplate removed; spec references and other work
 are kept. Leading YAML frontmatter is dropped, and whitespace-only preambles produce no
 context block. The block is capped at `CODING_BUILD_PLAN_CONTEXT_MAX` characters, with a
 truncation note naming the absolute plan path and one stdout warning per phase. The prompt
-clarifies that orchestrator instructions are not for the worker and requires it to stop and
-report conflicts between plan context and task spec instead of guessing or claiming success. Stops at the first failure
+clarifies that orchestrator instructions are not for the worker. Workers may change files
+named for changes in their task, including required steps and file-list folders or patterns,
+and files the shared introduction permits for their work. They may add tests in the repository's
+test folders and needed support files beside task files. Read-only files, plan prohibitions,
+and changes assigned to other tasks remain excluded. Workers stop for conflicting instructions,
+required changes outside that scope, missing prerequisites, explicit stop conditions, unclear
+task ownership, or checks they cannot pass. A stop reports every blocker and the permission or
+prerequisite needed; a file permission request gives a `Possibly modify: <path> (<why>)` line
+to add to the plan. Stops at the first failure
 (the dispatch has already reverted or salvaged). `--build-cmd` is required — set `CODING_BUILD_CMD`
 instead if you prefer. Commit scope defaults to the repo directory's basename
 (`CODING_COMMIT_SCOPE` overrides). The default runs the entire invocation in one isolated
@@ -686,6 +721,10 @@ review fails closed with exit 8 rather than passing as a clean bill of health. T
 agy-only: `--runtime codex` (the default) and `--runtime claude` return the binary's own exit code,
 so judge those reviews yourself. For a whole round of lenses, see
 [the peer-review gate](peer-review-gate.md).
+
+A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line
+by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a complete short
+review from the byte floor for either runtime; one separator is enough, and other text may intervene.
 
 | Exit | Meaning |
 |---|---|

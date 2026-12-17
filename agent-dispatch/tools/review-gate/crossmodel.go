@@ -75,7 +75,10 @@ func reviewDispositionRC(rc, bodyBytes int) int {
 // Mirror dispatch-worker's label-shaped severity and file:line evidence alternatives.
 // Requirements row verdicts are checked separately below.
 var reviewEvidence = regexp.MustCompile(`(?m)(^|\|)[[:blank:]]*((#{1,6}|[0-9]+[.)]|[-*])[[:blank:]]+)*(\*\*|\[)*((?i:Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|(?i:Severity):[[:blank:]]*(\*\*)?[[:blank:]]*(?i:Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)(([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|[[:blank:]]*$))|(^|[^[:alnum:]_./-])[[:alnum:]_.-]+/[[:alnum:]_./-]*[[:alnum:]_-]:[0-9]+|(^|[^[:alnum:]_./-])[[:alnum:]_-]+\.[[:alpha:]][[:alnum:]]*:[0-9]+`)
-var reviewRowVerdict = regexp.MustCompile(`(?m)(^|[^[:alnum:]_])(R[0-9]+\.[0-9]+|[EM][0-9]+)([^[:alnum:]_]|$).*(^|[^[:alnum:]_])(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)`)
+
+// Keep aligned with bin/dispatch-worker's _rowverdict and test/row-verdict-cases.tsv.
+// Exclude line breaks between the ID and verdict when matching the whole review.
+var reviewRowVerdict = regexp.MustCompile(`(?m)(^|[^[:alnum:]_])(R|AE|E|M)[0-9]+(\.[0-9]+)?([^[:alnum:]_\r\n]+|[^[:alnum:]_\r\n][^\r\n]*[^[:alnum:]_\r\n])(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)`)
 
 func declaredBriefRepoRoot(brief string) (string, bool) {
 	b, err := os.ReadFile(brief)
@@ -169,10 +172,10 @@ func cmdCrossModel(args []string) int {
 		reviewBody := stdout.String()
 		bodyBytes := len(reviewBody)
 		dispositionRC := reviewDispositionRC(rc, bodyBytes)
-		if *runtime == "codex" && (rc == 0 || rc == 1) {
+		if rc == 0 || rc == 1 {
 			if reviewRowVerdict.MatchString(reviewBody) {
 				dispositionRC = rc
-			} else if bodyBytes > 0 && os.Getenv("DISPATCH_REVIEW_REQUIRE_EVIDENCE") != "0" && !reviewEvidence.MatchString(reviewBody) {
+			} else if *runtime == "codex" && bodyBytes > 0 && os.Getenv("DISPATCH_REVIEW_REQUIRE_EVIDENCE") != "0" && !reviewEvidence.MatchString(reviewBody) {
 				dispositionRC = 8
 			}
 		}
