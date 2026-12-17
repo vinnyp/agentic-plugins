@@ -762,6 +762,7 @@ if [[ "$2" = earned-* ]]; then
   [ -n "$scratch" ] || exit 1
   trap 'rm -rf "$scratch"' EXIT
   scratch=$(cd "$scratch" && pwd -P)
+  export CODEX_HOME="$scratch/codex-home"
   repo=$scratch/repo
   mkdir "$repo" "$scratch/bin"
   git -C "$repo" init -qb main
@@ -925,6 +926,7 @@ case_dir=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-result-test.XXXXXX")
 [ -n "$case_dir" ] || exit 1
 case_dir=$(cd "$case_dir" && pwd -P)
 trap 'chmod 600 "$case_dir/repo/unreadable" "$case_dir"/.worktrees/*/*/unreadable 2>/dev/null || true; rm -rf "$case_dir"' EXIT
+export CODEX_HOME="$case_dir/codex-home"
 repo=$case_dir/repo
 [ "$test_case" != rm-remove-fail ] || repo="$case_dir/repo with space"
 mkdir "$repo" "$case_dir/bin" "$case_dir/tmp"

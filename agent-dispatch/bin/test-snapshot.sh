@@ -290,7 +290,7 @@ recover() {
 gate='true'
 case "$c" in
   limit-proof)
-    export LIMIT_SCRATCH="$scratch" LIMIT_BIN="$BIN_DIR"
+    export LIMIT_BIN="$BIN_DIR"
     export CODING_DISPATCH_TIMEOUT=0
     cat > "$scratch/bin/codex" <<'LIMIT_WORKER'
 #!/usr/bin/env bash
@@ -345,8 +345,7 @@ case "$LIMIT_MODE" in
   foreign) cat "$CODEX_HOME/sessions/rollout-fixture-$other.jsonl" >&2 ;;
 esac
 if [ "$LIMIT_MODE" != prompt ]; then
-  awk '/^ERROR:/ {line=$0} END {print line}' "$recording/stderr" > "$LIMIT_SCRATCH/error-file"
-  cat "$LIMIT_SCRATCH/error-file" >&2
+  awk '/^ERROR:/ {line=$0} END {print line}' "$recording/stderr" >&2
 fi
 [ "$LIMIT_MODE" != stderr-last ] || printf 'rate limited last stderr\n' >&2
 [ "$LIMIT_MODE" != file1 ] || exit 1
@@ -398,6 +397,9 @@ LIMIT_WORKER
     log="$CODEX_HOME/sessions/rollout-fixture-$id.jsonl"
     cp "$recording" "$log"
     [ "$(agent_unavailable_proof "$scratch/header")" = 'Selected model is at capacity. Please try a different model.' ]
+    mv "$CODEX_HOME/sessions" "$scratch/linked-sessions"
+    ln -s "$scratch/linked-sessions" "$CODEX_HOME/sessions"
+    agent_unavailable_proof "$scratch/header" >/dev/null
     for kind in server_overloaded usage_limit_exceeded rate_limit_exceeded policy_capacity_unavailable flex_unavailable; do
       jq -c --arg kind "$kind" '.payload.error.codex_error_info=$kind' "$recording" > "$log"
       agent_unavailable_proof "$scratch/header" >/dev/null

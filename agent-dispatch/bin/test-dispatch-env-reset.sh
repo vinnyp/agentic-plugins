@@ -28,7 +28,11 @@ pass() { echo "PASS: $*"; }
 # An operator session must never supply structured limit evidence to a test.
 [ "$CODEX_HOME" != "$scratch/operator" ] || fail 'operator CODEX_HOME survived reset'
 [ "$(cat "$scratch/operator/sessions/retain")" = 'foreign session' ] || fail 'operator home was modified'
-[ -d "$CODEX_HOME" ] && [ -z "$(ls -A "$CODEX_HOME")" ] || fail 'CODEX_HOME is not an empty test home'
+[ "$CODEX_HOME" = /nonexistent/agent-dispatch-codex-home ] && [ ! -e "$CODEX_HOME" ] || fail 'CODEX_HOME is not the nonexistent sentinel'
+if fixture_codex_limit 'fixture must reject sentinel' > "$scratch/fixture-out" 2> "$scratch/fixture-err"; then
+  fail 'limit fixture accepted the sentinel home'
+fi
+grep -q 'CODEX_HOME' "$scratch/fixture-err" || fail 'limit fixture did not explain the missing home'
 
 # ---------------------------------------------------------------------------
 # 1. REGRESSION — a suite that merely passes today proves nothing on its own,

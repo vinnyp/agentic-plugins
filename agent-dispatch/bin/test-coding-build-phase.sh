@@ -5,6 +5,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 # shellcheck disable=SC1091
 . "$SELF_DIR/lib/test-env-reset.sh"
 reset_dispatch_env  # neutralize any operator-exported dispatch vars before the suite runs
+export CODEX_HOME="$TMP/codex-home"
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/coding-dispatch.sh" <<'STUB'
 #!/usr/bin/env bash

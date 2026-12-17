@@ -11,7 +11,8 @@
 #
 # FIX: source this file and call reset_dispatch_env BEFORE any test body
 # runs, in every bin/test-*.sh that shells one of those three entrypoints.
-# reset_dispatch_env unsets knobs and isolates CODEX_HOME. It must NOT be sourced by (or its list
+# reset_dispatch_env unsets knobs and disables session lookup without creating files.
+# It must NOT be sourced by (or its list
 # copied into) coding-dispatch.sh / coding-build-phase.sh / dispatch-worker
 # themselves; neutralising the operator's own knobs belongs to the test
 # harness, not to the scripts under test.
@@ -75,9 +76,7 @@ DISPATCH_ENV_VARS=(
 
 reset_dispatch_env() {
   local var
-  CODEX_HOME=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-test-codex.XXXXXX") || return 1
-  [ -n "$CODEX_HOME" ] || return 1
-  export CODEX_HOME
+  export CODEX_HOME=/nonexistent/agent-dispatch-codex-home
   for var in "${DISPATCH_ENV_VARS[@]}"; do
     unset "$var"
   done
@@ -87,6 +86,10 @@ reset_dispatch_env() {
 DISPATCH_TEST_LIMIT_EVENT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../test/conformance/recordings/codex/limit-overloaded" && pwd)/session-event.jsonl"
 export DISPATCH_TEST_LIMIT_EVENT
 fixture_codex_limit() {
+  if [ "${CODEX_HOME:-/nonexistent/agent-dispatch-codex-home}" = /nonexistent/agent-dispatch-codex-home ]; then
+    echo 'fixture_codex_limit: set CODEX_HOME inside the suite scratch directory' >&2
+    return 1
+  fi
   local id=01a28247-4a1b-76b2-bc73-d643123a3425
   mkdir -p "$CODEX_HOME/sessions"
   if [ "$#" -gt 0 ]; then

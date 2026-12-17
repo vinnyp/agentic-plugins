@@ -15,6 +15,7 @@ export TMPDIR="$TMP"
 # shellcheck disable=SC1091
 . "$SELF_DIR/lib/agy-models.sh"
 reset_dispatch_env  # neutralize any operator-exported dispatch vars before the suite runs
+export CODEX_HOME="$TMP/codex-home"
 CD="$SELF_DIR/coding-dispatch.sh"
 fail() { echo "FAIL: $1"; exit 1; }
 

@@ -24,7 +24,7 @@ agent_unavailable_proof() (
     seen && block == 1 && /^session id: / { id=substr($0,13); count++ }
   ' "$1" 2>/dev/null) || return 1
   printf '%s\n' "$id" | grep -Eq '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' || return 1
-  files=$(find "${CODEX_HOME:-$HOME/.codex}/sessions" -type f -name "rollout-*-$id.jsonl" -print 2>/dev/null) || return 1
+  files=$(find "${CODEX_HOME:-$HOME/.codex}/sessions/." -type f -name "rollout-*-$id.jsonl" -print 2>/dev/null) || return 1
   [ -n "$files" ] || return 1
   [ "$(printf '%s\n' "$files" | wc -l | tr -d ' ')" = 1 ] || return 1
   log=$files
