@@ -247,7 +247,7 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 After setup and before worker launch, dispatch records the shared config and
 worktree config bytes, effective config with scopes and origins, shared hooks,
 and repository-configured hooks outside the worker tree. It also records shared
-`info/exclude`, `info/attributes`, `info/grafts`, `shallow`, and
+`info/exclude`, `info/attributes`, `info/grafts`, `shallow`,
 `objects/info/alternates` and `refs/replace/*`. Records stay in memory. It compares after the worker
 and again after the gate against the post-worker state, including no-op runs.
 Local and worktree settings can reject the run. New remotes, branch tracking,

@@ -457,7 +457,7 @@ check_versions() {
     if ! valid_version "$version"; then version=$(jq -r '.version' "$manifest"); fi
     if ! valid_version "$version"; then report FAIL "7. missing or invalid installed version in $manifest ($selected_record)"; return; fi
     if [ -n "$installed_version" ] && [ "$version" != "$installed_version" ]; then
-      not_evaluated WARN "enabled plugin keys have different versions ($installed_record $installed_version; $key $version)"; return
+      not_evaluated WARN "enabled plugin keys have different versions ($installed_record $installed_version; $selected_record $version)"; return
     fi
     installed_version=$version; installed_path=$install
     installed_record="$key, $selected_scope, ${selected_project:-$install}"

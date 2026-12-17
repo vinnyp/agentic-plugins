@@ -706,6 +706,7 @@ jq '.plugins["agent-dispatch@other"]=[(.plugins["agent-dispatch@fixture"][0] + {
 cp "$TMP/conflict-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 version_run
 version_expect '^WARN *7[.] .*not evaluated.*different versions'
+version_expect 'agent-dispatch@other, user,'
 version_expect '1 not evaluated'
 version_record 1.9.0
 NO_JQ="$TMP/no-jq"

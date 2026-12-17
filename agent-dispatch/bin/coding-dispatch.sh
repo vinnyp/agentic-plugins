@@ -1251,6 +1251,7 @@ shared_config_check() {
   [ "$_sig_pending" = 0 ] || return 0
   _shared_bad=0
   if repo_state_dispatch_record "$PWD" "$_shared_common" "$_shared_gitdir" "${WT_DIR:-$PARENT_ROOT}"; then
+    [ "$_sig_pending" = 0 ] || cleanup_signal
     repo_state_dispatch_compare "$_shared_before" "$REPO_STATE_DISPATCH_OUT" "$PWD" || rc=$?
     [ "$rc" -le 2 ] || _shared_unreadable=1
     if [ "$rc" = 2 ]; then
@@ -1486,6 +1487,8 @@ _human_writer=""
 # shellcheck disable=SC2329 # invoked by the signal trap
 cleanup_signal() {
   local signal_restore=0
+  # Recover the worker if a signal arrived between its fork and child assignment.
+  if [ -z "$child" ] && [ -n "$_tee_err" ] && [ "${!:-}" != "$_tee_err" ]; then child=$!; fi
   if [ "$_worker_reached" = 1 ] || [ -n "$child" ]; then shared_config_cleanup_overrides; fi
   dispatch_restore_snapshot || signal_restore=$?
   if [ "$signal_restore" = 2 ]; then
@@ -1497,8 +1500,6 @@ cleanup_signal() {
     report_fail "build unverified: snapshot restore failed" err 1
     finish build-unverified restore-failed
   fi
-  # Recover the worker if a signal arrived between its fork and child assignment.
-  if [ -z "$child" ] && [ -n "$_tee_err" ] && [ "${!:-}" != "$_tee_err" ]; then child=$!; fi
   trap '' HUP INT TERM
   if [ -n "$child" ]; then
     _worker_reached=1

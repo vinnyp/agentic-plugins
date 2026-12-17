@@ -523,7 +523,7 @@ coding-dispatch.sh	line	text	`gated=<sha>` before HEAD moves. After the gate, di
 coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, added submodule URL and active settings, regular exclude and attributes changes print one note.	docs/commands.md
 coding-dispatch.sh	line	text	`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.	docs/commands.md
 coding-dispatch.sh	line	text	`includeIf.*.path` changes print a warning with values hidden; other global and	docs/commands.md
-coding-dispatch.sh	line	text	`info/exclude`, `info/attributes`, `info/grafts`, `shallow`, and	docs/commands.md
+coding-dispatch.sh	line	text	`info/exclude`, `info/attributes`, `info/grafts`, `shallow`,	docs/commands.md
 coding-dispatch.sh	line	text	`kind=error reason=internal`.	docs/commands.md
 coding-dispatch.sh	line	text	`no build gate ran` for a valid no-op. No-op required files must be tracked blobs	docs/commands.md
 coding-dispatch.sh	line	text	`noop-gate` means the gate failed on a run with no changes.	docs/commands.md

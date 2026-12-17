@@ -6,6 +6,10 @@
 }
 # shellcheck source=portable-stat.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/portable-stat.sh"
+[ -r "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/perl-bin.sh" ] || {
+  echo "repo-state.sh: broken install: perl-bin.sh not readable" >&2
+  return 2 2>/dev/null || exit 2
+}
 # shellcheck source=perl-bin.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/perl-bin.sh"
 _REPO_STATE_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/repo-state.sh"
@@ -319,7 +323,7 @@ repo_state_mark_unreadable() (
 )
 
 _repo_state_redact_key() {
-  sed -E 's#(//)[^/]*@#\1#g; s#[?].*#?<redacted>#'
+  LC_ALL=C sed -E 's#(//)[^/]*@#\1#g; s#[?].*#?<redacted>#'
 }
 
 _repo_state_display() {
