@@ -874,7 +874,7 @@ n=$((n + 1)); echo "$n" > "$RESUME_LOG/count"
 case "$RESUME_MODE:$n" in
   provision:1) ;;
   unfinished:2) echo unfinished >> "$wd/tracked.txt"; exit 0 ;;
-  unavailable:*) echo 'Selected model is at capacity'; exit 0 ;;
+  unavailable:*) fixture_codex_limit; echo 'Selected model is at capacity'; exit 0 ;;
   *) echo changed >> "$wd/tracked.txt" ;;
 esac
 printf '{"status":"complete"}' > "$wd/_coding-result.json"

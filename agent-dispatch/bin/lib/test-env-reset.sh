@@ -11,7 +11,7 @@
 #
 # FIX: source this file and call reset_dispatch_env BEFORE any test body
 # runs, in every bin/test-*.sh that shells one of those three entrypoints.
-# reset_dispatch_env only unsets — it must NOT be sourced by (or its list
+# reset_dispatch_env unsets knobs and isolates CODEX_HOME. It must NOT be sourced by (or its list
 # copied into) coding-dispatch.sh / coding-build-phase.sh / dispatch-worker
 # themselves; neutralising the operator's own knobs belongs to the test
 # harness, not to the scripts under test.
@@ -75,7 +75,25 @@ DISPATCH_ENV_VARS=(
 
 reset_dispatch_env() {
   local var
+  CODEX_HOME=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-test-codex.XXXXXX") || return 1
+  [ -n "$CODEX_HOME" ] || return 1
+  export CODEX_HOME
   for var in "${DISPATCH_ENV_VARS[@]}"; do
     unset "$var"
   done
 }
+
+# Stubbed workers use captured completion events rather than invented envelopes.
+DISPATCH_TEST_LIMIT_EVENT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../test/conformance/recordings/codex/limit-overloaded" && pwd)/session-event.jsonl"
+export DISPATCH_TEST_LIMIT_EVENT
+fixture_codex_limit() {
+  local id=01a28247-4a1b-76b2-bc73-d643123a3425
+  mkdir -p "$CODEX_HOME/sessions"
+  if [ "$#" -gt 0 ]; then
+    jq -c --arg message "$1" '.payload.error.message=$message' "$DISPATCH_TEST_LIMIT_EVENT" > "$CODEX_HOME/sessions/rollout-fixture-$id.jsonl"
+  else
+    cp "$DISPATCH_TEST_LIMIT_EVENT" "$CODEX_HOME/sessions/rollout-fixture-$id.jsonl"
+  fi
+  printf 'OpenAI Codex v0.167.0\n--------\nsession id: %s\n--------\n' "$id" >&2
+}
+export -f fixture_codex_limit

@@ -81,9 +81,15 @@ Read the `WORKER|` lines first for the worker’s final message. The agent chang
 run can also report `reason=worker-exit` for a non-zero worker exit or `reason=invalid-marker`
 for an invalid completion marker, both with exit 10. Common causes: the brief was
 unactionable, or the agent planned and stopped (the agy preamble exists to prevent this).
-A capacity or limit failure on an otherwise unfinished run with no changes reports
-`DISPATCH_RESULT kind=unavailable reason=capacity` and `DISPATCH=fail: agent unavailable`
-with exit 6, including when the agent exits 0 without producing changes.
+Codex reports `unavailable capacity` (exit 6) only when its header identifies a
+unique session log whose last completion records a recognized capacity, usage or
+rate limit. This applies only to unfinished runs without changes, excluding an
+early exit 137 under a timer. Printed error text alone is not proof.
+Agy limits and unproven Codex limits stay `unfinished` (exit 10), with
+`; possible limit, not confirmed: <line>` after the normal reason. The last
+matching stdout line wins, otherwise the last matching stderr line; echoed
+prompt lines are ignored. Check the agent's limits before dispatching again
+when this text appears.
 
 **A build gate fails that passes by hand.** Read the `gate-env: python=… ruff=…` line. The gate
 runs with `<workdir>/.venv/bin` prepended when that directory exists; a global tool of a different

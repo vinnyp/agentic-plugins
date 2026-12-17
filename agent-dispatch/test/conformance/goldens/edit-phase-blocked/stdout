@@ -1,8 +1,7 @@
 ════════ dispatching Task 1 → codex ════════
 DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=codex rc=1 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
-WORKER_MESSAGE bytes=30 shown=30
-WORKER| Selected model is at capacity
-DISPATCH=fail: agent unavailable (capacity/rate limit) — rc=1, no work attempted: Selected model is at capacity — worktree kept at <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
+WORKER_MESSAGE none
+DISPATCH=fail: agent unavailable (capacity/rate limit) — rc=1, no work attempted: Selected model is at capacity. Please try a different model. — worktree kept at <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
 DISPATCH_RESULT kind=unavailable reason=capacity
 ✗ Task 1 BLOCKED: agent unavailable (capacity/rate limit) — per AGENTS.md, finish this task locally, then resume the phase at the next task.
 PHASE=blocked-unavailable:1 kind=unavailable reason=capacity branch=none worktree=none

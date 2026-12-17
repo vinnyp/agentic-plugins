@@ -1569,9 +1569,13 @@ elif [ "$_history_rewritten" -eq 1 ]; then
   _empty_reason=$_label
 fi
 # Capacity applies only to an otherwise unfinished run without changes.
-if [ "$_kind" = unfinished ] && [ "$_has_changes" -eq 0 ] && { [ -z "$TIMEOUT_BIN" ] || [ "$agent_rc" -ne 137 ]; } && _unavail_line="$(AGENT_UNAVAILABLE_PROMPT="$_effective_prompt" agent_unavailable_match "$_cap_dir/out.log" "$_cap_dir/err.log")"; then
-  _kind=unavailable _reason=capacity
-  _empty_reason="agent unavailable (capacity/rate limit) — rc=$agent_rc, no work attempted: $_unavail_line"
+if [ "$_kind" = unfinished ] && [ "$_has_changes" -eq 0 ] && { [ -z "$TIMEOUT_BIN" ] || [ "$agent_rc" -ne 137 ]; }; then
+  if [ "$agent" = codex ] && _unavail_line="$(agent_unavailable_proof "$_cap_dir/err.log")"; then
+    _kind=unavailable _reason=capacity
+    _empty_reason="agent unavailable (capacity/rate limit) — rc=$agent_rc, no work attempted: $_unavail_line"
+  elif _unavail_line="$(AGENT_UNAVAILABLE_PROMPT="$_effective_prompt" agent_unavailable_match "$_cap_dir/out.log" "$_cap_dir/err.log")"; then
+    _empty_reason="$_empty_reason; possible limit, not confirmed: $_unavail_line"
+  fi
 fi
 if [ "$_kind" != ok ]; then
   if [ "$_has_changes" -eq 1 ]; then

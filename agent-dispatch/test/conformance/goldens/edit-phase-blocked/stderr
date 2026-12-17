@@ -4,5 +4,9 @@ Preparing worktree (new branch 'phase-repo-<TS>-<PID>')
 HEAD is now at 22d655d fixture
 ▶ brief fingerprint: d3a27172269f (784B); first line: You are implementing ONE task from an implementation plan, EXACTLY as written.
 ▶ dispatching to codex in <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> (timeout 5s, base 22d655def6c9)…
-Selected model is at capacity
+OpenAI Codex v0.167.0
+--------
+session id: 01a28247-4a1b-76b2-bc73-d643123a3425
+--------
+ERROR: Selected model is at capacity. Please try a different model.
 Deleted branch phase-repo-<TS>-<PID> (was 22d655d).

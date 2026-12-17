@@ -421,3 +421,7 @@ to `gemini-4-neon-medium` / `gemini-4-neon-high` after BASELINE 1.9.5 was captur
 The `worker-agy-*` goldens and recordings were updated by mechanical substitution of
 those IDs (and the matching stub display names), not recaptured, so a fresh
 baseline-versus-current comparison will show that model-ID difference.
+
+The unavailable edit recordings replay Codex headers and use captured completion
+events in each scenario's own `CODEX_HOME`. `capture-limit-file` preserves the
+unfinished verdict: printed limit text alone produces only a possible-limit note.

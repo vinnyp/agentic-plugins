@@ -343,7 +343,16 @@ Operationally, `hung timeout` means a timer and a finite limit are present and r
 with elapsed seconds reaching the limit (one second of slack). An early 137 is
 `unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.
 `worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits
-are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes. Exact non-empty lines of the effective prompt echoed in the log are ignored.
+are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes.
+Codex reports `unavailable capacity` (exit 6) only when its header identifies a
+unique session log whose last completion records a recognized capacity, usage or
+rate limit. This applies only to unfinished runs without changes, excluding an
+early exit 137 under a timer. Printed error text alone is not proof.
+Agy limits and unproven Codex limits stay `unfinished` (exit 10), with
+`; possible limit, not confirmed: <line>` after the normal reason. The last
+matching stdout line wins, otherwise the last matching stderr line; echoed
+prompt lines are ignored. Check the agent's limits before dispatching again
+when this text appears.
 A starting commit removed from branch history is `rejected history-rewritten`; worker commits remain on HEAD and failure recovery saves a patch.
 A worker branch switch is `rejected branch-switched`, taking precedence over a history rewrite.
 It saves the worker HEAD in `refs/coding-dispatch/rescue/<slug>/<run id>/branch` and prints a `switch` recovery command

@@ -2096,6 +2096,11 @@ for case234 in a a-wt h b c d e f i j; do
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 case "$CASE234" in
+  a|a-wt|e|f|j) fixture_codex_limit ;;
+  c) fixture_codex_limit '   Too many requests. Please try again later.   ' ;;
+  i) fixture_codex_limit "$(printf 'at capacity '; printf '%0288d' 0 | tr '0' x)" ;;
+esac
+case "$CASE234" in
   a|a-wt) echo 'Selected model is at capacity' >&2; exit 1 ;;
   h) echo 'session id: 0199f429-a1b2-4c3d'; echo 'HEAD is at a429b1c'; exit 1 ;;
   b) echo 'something broke'; exit 1 ;;
@@ -2125,7 +2130,7 @@ STUB
     a|a-wt)
       [ "$rc" -eq 6 ] || fail "#234$case234 expected 6, got $rc: $out"
       suffix234='nothing to revert'; [ "$case234" != a-wt ] || suffix234='worktree cleaned'
-      grep -qF "DISPATCH=fail: agent unavailable (capacity/rate limit) — rc=1, no work attempted: Selected model is at capacity — $suffix234" "$TMP/out234" || fail "#234$case234 verdict: $out"
+      grep -qF "DISPATCH=fail: agent unavailable (capacity/rate limit) — rc=1, no work attempted: Selected model is at capacity. Please try a different model. — $suffix234" "$TMP/out234" || fail "#234$case234 verdict: $out"
       ! grep -qF 'empty diff (agent changed nothing' "$TMP/out234" || fail '#234 capacity labeled empty'
       if [ "$case234" = a-wt ]; then
         wt234="$(printf '%s\n' "$out" | sed -n 's/.*dispatching to codex in \(.*\) (timeout .*/\1/p' | head -1)"
@@ -2212,6 +2217,7 @@ for branch234 in l m n; do
     cat > "$TMP/bin/$agent234" <<'STUB'
 #!/usr/bin/env bash
 if [ "$MODE234" = capacity ]; then
+  [ "${AGENT234:-}" != codex ] || fixture_codex_limit
   echo 'Selected model is at capacity' >&2
 else
   echo OUT-LINE; echo ERR-LINE >&2
@@ -2220,12 +2226,14 @@ exit 1
 STUB
     chmod +x "$TMP/bin/$agent234"
     : > "$TMP/err234"
-    TMPDIR="$TMP/cap234" MODE234="$mode234" PATH="$path234" bash "$CD" --in-place "$agent234" "$p234" "$TMP/prompt" true > "$TMP/out234" 2>> "$TMP/err234"; rc=$?
+    TMPDIR="$TMP/cap234" AGENT234="$agent234" MODE234="$mode234" PATH="$path234" bash "$CD" --in-place "$agent234" "$p234" "$TMP/prompt" true > "$TMP/out234" 2>> "$TMP/err234"; rc=$?
     if [ "$branch234" != m ]; then
       grep -q 'no timeout/gtimeout binary' "$TMP/err234" "$TMP/out234" || fail "#234$branch234 timeout present"
     fi
     if [ "$mode234" = capacity ]; then
-      [ "$rc" -eq 6 ] || fail "#234$branch234 capacity rc=$rc"
+      expected234=10; [ "$agent234" != codex ] || expected234=6
+      [ "$rc" -eq "$expected234" ] || fail "#234$branch234 capacity rc=$rc"
+      if [ "$agent234" = agy ]; then grep -q "possible limit, not confirmed: Selected model is at capacity" "$TMP/out234" || fail "agy possible limit missing"; fi
     else
       [ "$rc" -eq 10 ] || fail "#234$branch234 streams rc=$rc"
       grep -qx OUT-LINE "$TMP/err234" && ! grep -q ERR-LINE "$TMP/out234" && grep -qx ERR-LINE "$TMP/err234" && grep -qx 'WORKER| OUT-LINE' "$TMP/out234" && ! grep -v '^WORKER| ' "$TMP/out234" | grep -q OUT-LINE || fail "#234$branch234 streams crossed"
