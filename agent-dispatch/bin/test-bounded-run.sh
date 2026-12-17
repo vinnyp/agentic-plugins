@@ -57,6 +57,22 @@ for sig in INT TERM; do
   [ "$bounded_signal" = 1 ] && [ "$bounded_timed_out" = 0 ] || { echo "FAIL: signal $sig not handled correctly" >&2; exit 1; }
   trap - "$sig"
 done
+# Cancellation shortens timeout grace from the first TERM.
+for delay in 0 2; do
+  bounded_signal=0
+  bounded_signal_grace=1
+  trap 'bounded_signal=1' USR1
+  cancel_timeout() {
+    trap '' TERM
+    ( sleep $((3+delay)); kill -USR1 "$$" ) &
+    wait
+    sleep 15
+  }
+  start=$SECONDS
+  bounded_run 1 8 cancel_timeout
+  [ "$bounded_timed_out" = 1 ] && [ $((SECONDS-start)) -lt 7 ] || { echo "FAIL: cancellation did not shorten timeout grace" >&2; exit 1; }
+  trap - USR1
+done
 # A trap installed after startup can be reset for the command.
 bounded_signal=0
 trap '' INT

@@ -11,6 +11,7 @@ start at the [README](../README.md); before pointing any of these at code you di
 |---|---|---|
 | `bash` 3.2+ | everything | macOS's system bash is fine; Linux bash works too |
 | `git` | every dispatch command | the snapshot/revert net is git-based |
+| `/usr/bin/perl` with `MIME::Base64` and `Digest::SHA` | `coding-dispatch.sh` | Exits 2 with an environment error before creating a worktree if unavailable. |
 | `jq` | `coding-dispatch.sh`, `dispatch-worker --runtime workflow` | `coding-dispatch.sh` exits 2 without it |
 | `python3` | `run-long-gate.sh` (launch mode) | used to detach the gate into its own session |
 | `timeout`, `gtimeout`, or `perl` | bounding agent runs | The bundled Perl helper supplies a bound without coreutils. Runs are unbounded only if none is usable. |

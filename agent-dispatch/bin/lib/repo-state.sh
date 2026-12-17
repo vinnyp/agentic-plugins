@@ -896,7 +896,13 @@ repo_state_dispatch_files_safe() {
   local file
   for file in "$1/config" "$2/config.worktree"; do
     if [ -e "$file" ] || [ -L "$file" ]; then
-      [ -f "$file" ] && [ -r "$file" ] || return 1
+      if [ ! -f "$file" ]; then
+        printf '%s\n' 'shared settings: nonregular config' >&2
+        return 1
+      elif [ ! -r "$file" ]; then
+        printf '%s\n' 'shared settings: config unreadable' >&2
+        return 1
+      fi
     fi
   done
 }
@@ -909,24 +915,28 @@ use warnings;
 use MIME::Base64 qw(encode_base64);
 use Digest::SHA qw(sha256_hex);
 use Cwd qw(abs_path);
+open my $diagnostic, '>&', \*STDERR or exit 3;
+open STDERR, '>', '/dev/null' or exit 3;
+sub fail { print {$diagnostic} "shared settings: ", shift; exit 3 }
+
 my ($tree, $common, $gitdir, $root) = @ARGV;
-$root = abs_path($root) // die "tree unreadable\n";
+$root = abs_path($root) // fail "tree unreadable\n";
 sub enc { my $s = shift; $s =~ s/%/%25/g; $s =~ s/\t/%09/g; $s =~ s/\n/%0A/g; return $s }
 sub bytes {
     my ($p) = @_;
     return '(absent)' unless -e $p || -l $p;
-    die "nonregular config\n" unless -f $p;
-    open my $fh, '<', $p or die "config unreadable\n";
+    fail "nonregular config\n" unless -f $p;
+    open my $fh, '<', $p or fail "config unreadable\n";
     binmode $fh;
     local $/;
     return encode_base64(<$fh> // '', '');
 }
 print "bytes\tconfig\t", bytes("$common/config"), "\n";
 print "bytes\tconfig.worktree\t", bytes("$gitdir/config.worktree"), "\n";
-open my $git, '-|', 'git', '-C', $tree, 'config', '--list', '--show-scope', '--show-origin', '-z' or die "config failed\n";
+open my $git, '-|', 'git', '-C', $tree, 'config', '--list', '--show-scope', '--show-origin', '-z' or fail "config failed\n";
 local $/;
 my $config = <$git> // '';
-close $git or die "config failed\n";
+close $git or fail "config failed\n";
 print "raw\t", encode_base64($config, ''), "\n";
 sub record {
     my ($kind, $name, $p) = @_;
@@ -938,12 +948,12 @@ sub record {
         $value .= ':link:' . enc(readlink $p);
         $value .= -x $p ? ':exec' : ':noexec';
         if (-f $p) {
-            open my $fh, '<', $p or die "link unreadable\n";
+            open my $fh, '<', $p or fail "link unreadable\n";
             binmode $fh;
             $value .= ':' . sha256_hex(<$fh> // '');
         }
     } elsif (-f _) {
-        open my $fh, '<', $p or die "file unreadable\n";
+        open my $fh, '<', $p or fail "file unreadable\n";
         binmode $fh;
         $value .= ':' . sha256_hex(<$fh> // '');
     } else { $value = "type:$type" }
@@ -966,12 +976,14 @@ if (defined $custom) {
     }
     $custom = "$root/$custom" unless $custom =~ m{^/};
     my $physical = abs_path($custom);
-    push @folders, [$custom, 'core.hooksPath/'] if defined $physical && $physical ne $root && index($physical, "$root/") != 0 && $physical ne "$common/hooks";
+    my $shared = abs_path($common);
+    my $in_shared = defined $physical && defined $shared && ($physical eq $shared || index($physical, "$shared/") == 0);
+    push @folders, [$custom, 'core.hooksPath/'] if defined $physical && ($in_shared || ($physical ne $root && index($physical, "$root/") != 0)) && $physical ne "$common/hooks";
 }
 for my $folder (@folders) {
     my ($dir, $prefix) = @$folder;
     next unless -d $dir;
-    opendir my $dh, $dir or die "hooks unreadable\n";
+    opendir my $dh, $dir or fail "hooks unreadable\n";
     for my $name (sort readdir $dh) {
         next if $name eq '.' || $name eq '..';
         record('hooks', "$prefix$name", "$dir/$name");
@@ -982,7 +994,7 @@ for my $name (qw(info/exclude info/attributes info/grafts shallow objects/info/a
     record('metadata', $name, "$common/$name");
 }
 PERL
-  ) 2>/dev/null
+  )
 }
 
 _repo_state_dispatch_snapshot() (

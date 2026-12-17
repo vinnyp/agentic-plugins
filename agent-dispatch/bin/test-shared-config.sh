@@ -28,6 +28,8 @@ case "$CASE_NAME" in
   fifo) mkfifo "$(git rev-parse --git-common-dir)/hooks/new-fifo" ;;
   worktreeconfig|worktreeexisting) git config --worktree user.name hidden-identity ;;
   externalhook|tildehook) echo changed >> "$CASE_DIR/hooks/fixture" ;;
+  commonhook|commonhookplace) echo changed >> "$(git rev-parse --git-common-dir)/team-hooks/fixture" ;;
+  controlremote) git config "$(printf 'remote.added\001.url')" https://example.invalid/repo ;;
   signal) git config user.name hidden-identity; kill -TERM "$(cat "$CASE_DIR/dispatch.pid")"; sleep 2 ;;
   global) git config --global user.name hidden-identity ;;
   mode) chmod +x "$(git rev-parse --git-common-dir)/hooks/fixture" ;;
@@ -92,6 +94,9 @@ GIT
       chmod +x "$case_dir/bin/git"
       export PATH="$case_dir/bin:$PATH" ;;
     worktreeconfig|worktreeexisting) git -C "$repo" config extensions.worktreeConfig true ;;
+    commonhook|commonhookplace)
+      mkdir "$repo/.git/team-hooks"; echo hook > "$repo/.git/team-hooks/fixture"
+      git -C "$repo" config core.hooksPath "$repo/.git/team-hooks" ;;
     externalhook) git -C "$repo" config core.hooksPath "$case_dir/hooks" ;;
     tildehook)
       ln -s "$case_dir/hooks" "$HOME/hooks"
@@ -120,7 +125,11 @@ GIT
   export CODING_DISPATCH_GATE_TIMEOUT=30s
   case "$CASE_NAME" in
     global|editor|trackedhook|globalhook|fifoexisting|commit|push|pushgate|benignmetadata) expected=0 ;;
-    place) args=(--in-place); unset CODING_DISPATCH_WORKTREE ;;
+    commonhookplace|place) args=(--in-place); unset CODING_DISPATCH_WORKTREE ;;
+    missingperl)
+      cp -R "$BIN_DIR" "$case_dir/copied-bin"
+      perl -pi -e 's@/usr/bin/perl@/missing-dispatch-perl@g' "$case_dir/copied-bin/coding-dispatch.sh"
+      expected=2; expected_reason=environment ;;
     guard) expected=2; expected_reason=guard-failed ;;
     setupfifo)
       expected=2; expected_reason=guard-failed
@@ -137,12 +146,14 @@ GIT
       args+=(--setup 'git config core.hooksPath "$(git rev-parse --show-toplevel)/hooks"') ;;
     setup) expected=0; args+=(--setup 'git config user.name setup-identity') ;;
     remote) gate='git remote set-url added https://example.invalid/changed'; phase=gate ;;
+    controlremote) expected=0 ;;
+    gatesignal) expected=143; expected_reason=signal; gate='kill -TERM "$(cat "$CASE_DIR/dispatch.pid")"; sleep 2' ;;
     gate*)
       phase=gate
       gate='git config user.email "$FIXTURE_IDENTITY"'
       case "$CASE_NAME" in
         gatefail) gate="$gate; exit 1" ;;
-        gatetimeout) gate="$gate; sleep 60"; export CODING_DISPATCH_GATE_TIMEOUT=1s ;;
+        gatetimeout) gate="$gate; sleep 60"; export CODING_DISPATCH_GATE_TIMEOUT=5s ;;
         gateuntrusted) gate="$gate; cd .." ;;
         gaterestore) gate="$gate; rm \"\$(git rev-parse --absolute-git-dir)/coding-dispatch/head.saved\""; expected=12; expected_reason=restore-failed ;;
         gatemoved) gate="$gate; git commit --allow-empty -qm moved"; expected=12; expected_reason=head-moved ;;
@@ -151,18 +162,33 @@ GIT
   rc=0
   limit=85
   [ "$CASE_NAME" != setupfifo ] || limit=5
-  "$timer" -k 2 "$limit" bash -c 'echo $$ > "$CASE_DIR/dispatch.pid"; exec "$@"' fixture "$BIN_DIR/coding-dispatch.sh" "${args[@]}" codex "$dispatch_dir" "$case_dir/prompt" "$gate" > "$case_dir/out" 2> "$case_dir/err" || rc=$?
+  dispatch="$BIN_DIR/coding-dispatch.sh"
+  [ "$CASE_NAME" != missingperl ] || dispatch="$case_dir/copied-bin/coding-dispatch.sh"
+  "$timer" -k 2 "$limit" bash -c 'echo $$ > "$CASE_DIR/dispatch.pid"; exec "$@"' fixture "$dispatch" "${args[@]}" codex "$dispatch_dir" "$case_dir/prompt" "$gate" > "$case_dir/out" 2> "$case_dir/err" || rc=$?
   [ "$rc" = "$expected" ] || { cat "$case_dir/out" "$case_dir/err"; echo "FAIL: $CASE_NAME rc=$rc expected=$expected"; exit 1; }
   if [ "$expected" = 2 ]; then
     [ ! -f "$case_dir/worker-ran" ]
-    [ "$(tail -n 1 "$case_dir/out")" = 'DISPATCH_RESULT kind=error reason=guard-failed' ]
-    [ -z "$(find "$case_dir/.worktrees" -name file -type f)" ]
+    [ "$(tail -n 1 "$case_dir/out")" = "DISPATCH_RESULT kind=error reason=$expected_reason" ]
+    if [ "$CASE_NAME" = missingperl ]; then
+      grep -q "Perl.*required" "$case_dir/err"
+      [ ! -d "$case_dir/.worktrees" ]
+    else
+      grep -qE "^shared settings: (config failed|nonregular config)$" "$case_dir/err"
+      [ -z "$(find "$case_dir/.worktrees" -name file -type f)" ]
+    fi
   elif [ "$expected" = 143 ]; then
-    grep -q 'worker had started; shared settings were not compared' "$case_dir/err"
+    if [ "$CASE_NAME" = gatesignal ]; then
+      grep -q 'shared settings were not compared after the gate' "$case_dir/err"
+    else
+      grep -q 'worker had started; shared settings were not compared' "$case_dir/err"
+    fi
     [ "$(tail -n 1 "$case_dir/out")" = 'DISPATCH_RESULT kind=interrupted reason=signal' ]
   elif [ "$expected" = 0 ]; then
     [ ! -d "$repo/.git/coding-dispatch-fail-patches" ]
     case "$CASE_NAME" in
+      controlremote)
+        grep -qF '\x01' "$case_dir/err"
+        if LC_ALL=C grep -q "$(printf '\001')" "$case_dir/err"; then exit 1; fi ;;
       global) [ "$(grep -c 'warning.*user.name' "$case_dir/err")" = 1 ] ;;
       editor) if grep -q core.editor "$case_dir/err"; then echo 'FAIL: editor warned'; exit 1; fi ;;
       push|pushgate|benignmetadata) [ "$(grep -c '^note: shared config' "$case_dir/err")" = 1 ] ;;
@@ -186,8 +212,8 @@ GIT
     fi
     [ "$(perl -e 'printf "%o", (stat $ARGV[0])[2] & 0777' "$saved")" = 600 ]
     case "$CASE_NAME" in
-      place) [ "$(cat "$repo/file")" = base ]; grep -q 'patch:' "$case_dir/out" ;;
-      fail|noopfail) grep -q 'replaced unfinished/worker-exit' "$case_dir/out" ;;
+      commonhookplace|place) [ "$(cat "$repo/file")" = base ]; grep -q 'patch:' "$case_dir/out" ;;
+      fail|noopfail) grep -q 'the run would have ended unfinished/worker-exit' "$case_dir/out" ;;
       corrupt|configfifo) grep -q 'no patch could be saved' "$case_dir/out" ;;
       *)
         wt=$(find "$case_dir/.worktrees" -name file -type f | head -1)
@@ -195,6 +221,13 @@ GIT
         case "$CASE_NAME" in noop) ;; *) grep -q edit "$wt" ;; esac ;;
     esac
   fi
+  case "$CASE_NAME" in
+    identity) grep -qF 'shared git settings changed (found after the worker; the run would have ended ok/changes)' "$case_dir/out" ;;
+    gate|gatefail|gatetimeout|gateuntrusted)
+      result=ok
+      case "$CASE_NAME" in gatefail) result=build-failed ;; gatetimeout) result="gate-timeout" ;; gateuntrusted) result="untrusted-tree" ;; esac
+      grep -qF "shared git settings changed (found after the gate; the run would have ended $result)" "$case_dir/out" ;;
+  esac
   leak_files=("$case_dir/out" "$case_dir/err")
   [ ! -f "$repo/.git/coding-dispatch-results.log" ] || leak_files+=("$repo/.git/coding-dispatch-results.log")
   if grep -qE 'hidden-identity|hidden-credential' "${leak_files[@]}"; then
@@ -203,7 +236,7 @@ GIT
   echo "PASS: $CASE_NAME"
 )
 pids=''; failed=0
-cases="${*:-identity noop hook fifo global corrupt mode link hookspath grafts shallow configfifo fail noopfail place branch remote credential push pushgate editor trackedhook globalhook fifoexisting setup commit gate gatefail gatetimeout gateuntrusted gatemoved gaterestore guard worktreeconfig externalhook signal metadatafifo setupfifo subdirhook worktreeexisting benignmetadata tildehook}"
+cases="${*:-missingperl commonhook commonhookplace controlremote gatesignal identity noop hook fifo global corrupt mode link hookspath grafts shallow configfifo fail noopfail place branch remote credential push pushgate editor trackedhook globalhook fifoexisting setup commit gate gatefail gatetimeout gateuntrusted gatemoved gaterestore guard worktreeconfig externalhook signal metadatafifo setupfifo subdirhook worktreeexisting benignmetadata tildehook}"
 for name in $cases; do
   run_case "$name" & pids="$pids $!"
   count=$((${count:-0} + 1))

@@ -89,6 +89,8 @@ contain the agent it launches.
 
 ## Requirements
 
+`coding-dispatch.sh` also requires `/usr/bin/perl` with `MIME::Base64` and `Digest::SHA`.
+
 `bash` 3.2+, `git`, and `jq` are needed for the core dispatch commands; `timeout`, `gtimeout`, or the bundled
 `perl` helper bounds agent runs. Runs are unbounded only if none is usable; coreutils is
 not required for a bound. The agent CLIs (`codex`, `agy`, `claude`), `tmux`/`cmux` for the drive scripts,

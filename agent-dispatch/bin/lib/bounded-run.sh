@@ -17,7 +17,10 @@ bounded_stop() {
   local bounded_grace=$1 bounded_start=$SECONDS bounded_polls=0
   bounded_kill TERM || return 0
   while bounded_kill 0; do
-    if [ "$bounded_polls" -gt 0 ] || [ $((SECONDS-bounded_start)) -gt "$bounded_grace" ]; then
+    if [ "${bounded_signal:-0}" = 1 ] && [ "${bounded_signal_grace:-$bounded_grace}" -lt "$bounded_grace" ]; then
+      bounded_grace=${bounded_signal_grace:-$bounded_grace}
+    fi
+    if [ "$bounded_polls" -gt 0 ] || [ $((SECONDS-bounded_start)) -ge "$bounded_grace" ]; then
       # Return only when the group is gone: a dying process can still write.
       [ "$bounded_polls" -gt 0 ] || bounded_kill KILL || return 0
       bounded_polls=$((bounded_polls+1))
