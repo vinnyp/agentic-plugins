@@ -48,7 +48,7 @@ repo-state-check	line	text	```text	docs/commands.md	Documentation context/input 
 repo-state-check	line	text	`config: <unreadable after review>`; stop and investigate, do not re-run. Compare	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	`core.sparsecheckoutcone`. Existing remote URL changes stay critical.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	`gc.*`; `maintenance.*`; `extensions.worktreeconfig`; `core.sparsecheckout`; and	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
-repo-state-check	line	text	`objects/info/alternates`; changes to these files are critical.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
+repo-state-check	line	text	`objects/info/alternates`; exclude and attributes changes are notes, while alternates changes are critical.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	`remote.*.fetch`; `remote.*.gh-resolved`; a new remote's `url`/`fetch`/`gh-resolved`;	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	`repo-state-*` directories in `TMPDIR` (they hold no secrets). A successful snapshot	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	`sort`, `comm` or `awk` that exits abnormally or is killed) is never read as a verdict:	docs/commands.md	Documentation context/input example, not a literal emitted output contract.

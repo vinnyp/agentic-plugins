@@ -6,6 +6,8 @@
 }
 # shellcheck source=portable-stat.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/portable-stat.sh"
+# shellcheck source=perl-bin.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/perl-bin.sh"
 _REPO_STATE_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/repo-state.sh"
 # Cancel state belongs to one invocation: never inherit it, never export it.
 unset REPO_STATE_BOUND_PID REPO_STATE_BOUND_WATCHDOG REPO_STATE_BOUND_PRIVATE
@@ -323,7 +325,10 @@ _repo_state_display() {
   case "$key" in
     core.editor|core.pager|core.fsmonitor)
       if [[ "$value" =~ ^[[:space:]]*([^[:space:]]+)([[:space:]]+.*)?$ ]]; then
-        value=${BASH_REMATCH[1]}${BASH_REMATCH[2]:+…}
+        case "${BASH_REMATCH[1]}" in
+          *=*) value='<changed>' ;;
+          *) value=${BASH_REMATCH[1]}${BASH_REMATCH[2]:+…} ;;
+        esac
       fi ;;
     core.hookspath) case "$value" in true|false|/*) ;; *) value='<changed>' ;; esac ;;
     core.*) case "$value" in true|false) ;; *) value='<changed>' ;; esac ;;
@@ -490,6 +495,8 @@ _repo_state_compare_text() (
     [ -n "$key" ] || continue
     [ "$rc" -ge 1 ] || rc=1
     case "$key" in
+      submodule.*.url|submodule.*.active)
+        if [ "$dispatch" != 1 ] || [ "$old" != '(absent)' ]; then rc=2; fi ;;
       branch.*.pushremote) rc=2 ;;
       branch.*.remote)
         remote=$(_repo_state_decode "$new")
@@ -546,7 +553,7 @@ _repo_state_compare_text() (
     [ "$rc" -ge 1 ] || rc=1
     case "$kind" in
       metadata)
-        case "$key" in objects/info/alternates|info/grafts|shallow) rc=2 ;; esac
+        case "$key" in objects/info/alternates|info/grafts|shallow|refs/replace/*) rc=2 ;; esac
         if [ "$dispatch" = 1 ]; then
           case "$old" in type:*) rc=2 ;; esac
           case "$new" in type:*) rc=2 ;; esac
@@ -909,7 +916,9 @@ repo_state_dispatch_files_safe() {
 
 repo_state_dispatch_record() {
   # shellcheck disable=SC2034 # Returned to the caller in shell memory.
-  REPO_STATE_DISPATCH_OUT=$(/usr/bin/perl - "$1" "$2" "$3" "${4:-$1}" <<'PERL'
+  [ -n "${DISPATCH_PERL:-}" ] || DISPATCH_PERL=$(dispatch_perl_bin) || return 3
+  # shellcheck disable=SC2034 # Returned in shell memory.
+  REPO_STATE_DISPATCH_OUT=$("$DISPATCH_PERL" - "$1" "$2" "$3" "${4:-$1}" <<'PERL'
 use strict;
 use warnings;
 use MIME::Base64 qw(encode_base64);
@@ -958,6 +967,32 @@ sub record {
         $value .= ':' . sha256_hex(<$fh> // '');
     } else { $value = "type:$type" }
     print "$kind\t", enc($name), "\t", enc($value), "\n";
+}
+my %replace;
+if (-e "$common/packed-refs") {
+    local $/ = "\n";
+    open my $packed, '<', "$common/packed-refs" or fail "packed refs unreadable\n";
+    while (my $line = <$packed>) {
+        $replace{$2} = $1 if $line =~ /^([0-9a-f]+) (refs\/replace\/[^\s]+)\s*$/;
+    }
+}
+sub loose_replace {
+    my ($dir, $prefix) = @_;
+    opendir my $refs, $dir or fail "replace refs unreadable\n";
+    for my $name (sort readdir $refs) {
+        next if $name eq '.' || $name eq '..';
+        my $path = "$dir/$name";
+        if (-d $path && !-l $path) { loose_replace($path, "$prefix$name/"); next }
+        fail "nonregular replace ref\n" unless -f $path;
+        open my $ref, '<', $path or fail "replace ref unreadable\n";
+        my $value = <$ref> // '';
+        $value =~ s/\s+$//;
+        $replace{"refs/replace/$prefix$name"} = $value;
+    }
+}
+loose_replace("$common/refs/replace", '') if -d "$common/refs/replace";
+for my $name (sort keys %replace) {
+    print "metadata\t", enc($name), "\t", enc($replace{$name}), "\n";
 }
 my @folders = (["$common/hooks", '']);
 my @cfg = split /\0/, $config;
@@ -1025,7 +1060,7 @@ repo_state_dispatch_compare() {
   old=$(_repo_state_dispatch_configs "$oldraw") || return 3
   new=$(_repo_state_dispatch_configs "$newraw") || return 3
   pairs=$(_repo_state_pairs config "$old" "$new") || return 3
-  warnings=$(printf '%s\n' "$pairs" | awk -F '\t' '$1=="global" && ($3 ~ /^user\./ || $3=="core.hookspath" || $3=="core.sshcommand" || $3=="include.path" || $3 ~ /^includeif\..*\.path$/) {if(!seen[$3]++) print "warning: global config " $3 ": <changed>"}') || return 3
+  warnings=$(printf '%s\n' "$pairs" | awk -F '\t' '$1=="global" && ($3 ~ /^(user|credential|url)\./ || $3=="core.fsmonitor" || $3=="core.hookspath" || $3=="core.sshcommand" || $3=="include.path" || $3 ~ /^includeif\..*\.path$/) {if(!seen[$3]++) print "warning: global config " $3 ": <changed>"}') || return 3
   [ -z "$warnings" ] || printf '%s\n' "$warnings" >&2
   return "$rc"
 }

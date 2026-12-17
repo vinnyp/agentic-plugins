@@ -546,8 +546,8 @@ TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 SETUP_TIMEOUT="${CODING_DISPATCH_SETUP_TIMEOUT:-10m}"
 [[ "$SETUP_TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_SETUP_TIMEOUT: $SETUP_TIMEOUT"
 command -v jq >/dev/null 2>&1 || die environment "jq is required"
-/usr/bin/perl -MMIME::Base64 -MDigest::SHA -e 'exit 0' >/dev/null 2>&1 ||
-  die environment "Perl with MIME::Base64 and Digest::SHA is required (/usr/bin/perl)"
+DISPATCH_PERL=$(dispatch_perl_bin) ||
+  die environment "Perl with MIME::Base64 and Digest::SHA is required; install Perl (brew install perl)"
 [ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]; --in-place workers commit on the caller's current branch; repository hooks run on unchecked work, including a post-commit hook that pushes"
 case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|agy)";; esac
 [ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
@@ -955,7 +955,7 @@ fi
 rm -f _coding-result.json
 unset REPO_STATE_SALT
 # shellcheck disable=SC2034 # Used by the sourced config redactor.
-REPO_STATE_SALT=$(/usr/bin/perl -e 'open my $r, "<", "/dev/urandom" or die; read($r, my $s, 16) == 16 or die; print unpack("H*", $s)') || shared_config_guard_failed
+REPO_STATE_SALT=$("$DISPATCH_PERL" -e 'open my $r, "<", "/dev/urandom" or die; read($r, my $s, 16) == 16 or die; print unpack("H*", $s)') || shared_config_guard_failed
 _shared_bad=0 _shared_unreadable=0 _shared_saved=0 _shared_phase=worker
 if ! repo_state_dispatch_record "$PWD" "$_shared_common" "$_shared_gitdir" "${WT_DIR:-$PARENT_ROOT}"; then
   shared_config_guard_failed
@@ -1154,7 +1154,7 @@ report_fail() {
     if [ -n "$saved_patch" ]; then patch_note="patch: $saved_patch"; return 0; fi
     if [ "$capture_ok" -ne 1 ]; then patch_note="patch not saved: patch capture FAILED ($capture_step: ${capture_error:-failed})"; return 1; fi
     if [ "$patch_nonempty" -eq 0 ]; then patch_note="nothing to save"; [ "${_history_rewritten:-0}" = 0 ] || patch_note="starting commit dropped; rescue ref: $_rescue_ref"; return 0; fi
-    if mkdir -p "$write_dir" && tmp=$(mktemp "$write_dir/.patch.XXXXXX") &&
+    if (umask 077; mkdir -p "$write_dir") && tmp=$(mktemp "$write_dir/.patch.XXXXXX") &&
        cp "$_capture_tmp/patch" "$tmp" && cmp -s "$_capture_tmp/patch" "$tmp"; then
       candidate=$patch_path
       while [ -e "$candidate" ]; do
@@ -1225,7 +1225,7 @@ shared_config_save() {
   stem="$_evidence_slug-$(date +%Y%m%d%H%M%S)-$$"
   [ -z "$_failure_patch_path" ] || stem=${_failure_patch_path##*/}
   stem=${stem%.patch}
-  mkdir -p "$dir" || return 1
+  (umask 077; mkdir -p "$dir") || return 1
   while IFS=$'\t' read -r kind name value; do
     [ "$kind" = bytes ] && [ "$value" != '(absent)' ] || continue
     if (umask 077; printf '%s' "$value" | base64 -d > "$dir/$stem.patch.$name" && chmod 600 "$dir/$stem.patch.$name"); then
@@ -1253,6 +1253,16 @@ shared_config_check() {
     REPO_STATE_DISPATCH_DIFF='config: <unreadable after run>'
     _shared_unreadable=1
   fi
+  [ "$_sig_pending" = 0 ] || cleanup_signal
+  if [ "$rc" -gt 1 ]; then
+    # Only dispatch cleanup inherits these overrides; a rejected run has no gate.
+    export GIT_NO_REPLACE_OBJECTS=1
+    local config_count=${GIT_CONFIG_COUNT:-0}
+    export "GIT_CONFIG_KEY_$config_count=core.fsmonitor" "GIT_CONFIG_VALUE_$config_count=false"
+    config_count=$((config_count+1))
+    export "GIT_CONFIG_KEY_$config_count=core.hooksPath" "GIT_CONFIG_VALUE_$config_count=/dev/null"
+    export GIT_CONFIG_COUNT=$((config_count+1))
+  fi
   if [ "$rc" != 0 ]; then
     [ "$rc" = 1 ] || _shared_bad=1
     if [ "$rc" = 1 ]; then
@@ -1268,6 +1278,10 @@ shared_config_fail() {
   local message="shared git settings changed (found after the $phase; the run would have ended $replaced)"
   _reached_pending=rejected/shared-config
   if [ "$_shared_unreadable" = 1 ]; then
+    message="shared git settings could not be read after the $phase; result is unknown"
+    if [ "$phase" = gate ] && [ -n "${SNAPSHOT_RECOVERY:-}" ]; then
+      message="$message; recover with: $SNAPSHOT_RECOVERY"
+    fi
     _worker_observed=1 _head_after_worker=none
     _compat="DISPATCH=fail: $message; no patch could be saved; tree was left as it is"
     _compat_stream=out
@@ -1335,7 +1349,7 @@ run_final_gates() {
   trap '_sig_pending=1; bounded_signal=1' HUP INT TERM
   bounded_signal=$_sig_pending
   # shellcheck disable=SC2016 # Perl owns these signal variables.
-  CODING_DISPATCH_BASE_SHA="$BASE" bounded_run "$_gate_limit" 30 /usr/bin/perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
+  CODING_DISPATCH_BASE_SHA="$BASE" bounded_run "$_gate_limit" 30 "$DISPATCH_PERL" -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
     "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
   # Require one complete record, including its final newline; reject trailing bytes.
   local trusted=0 verdict_moved=0
@@ -1349,10 +1363,11 @@ run_final_gates() {
     trusted=1
     [ "${BASH_REMATCH[4]}" = "$_gated" ] || verdict_moved=1
   fi
-  local gate_replaced=ok
-  if [ "$bounded_timed_out" = 1 ]; then gate_replaced=gate-timeout
-  elif [ "$trusted" = 0 ]; then gate_replaced=untrusted-tree
-  elif [ "$gate_rc" -ne 0 ]; then gate_replaced=build-failed
+  local gate_replaced=ok/changes
+  [ "$mode" != noop ] || gate_replaced=ok/noop
+  if [ "$bounded_timed_out" = 1 ]; then gate_replaced=build-unverified/gate-timeout
+  elif [ "$trusted" = 0 ]; then gate_replaced=build-unverified/untrusted-tree
+  elif [ "$gate_rc" -ne 0 ]; then gate_replaced=build-failed/gate
   fi
   shared_config_check gate
   if [ "$_shared_unreadable" = 1 ]; then _restore_attempted=1; shared_config_fail "$gate_replaced" gate; fi

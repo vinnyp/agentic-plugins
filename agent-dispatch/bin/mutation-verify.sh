@@ -328,7 +328,9 @@ done
 
 if [ "$have_timeout" = 0 ]; then verify_timeout=${MUTATION_VERIFY_TIMEOUT-1800}; fi
 if ! [[ "$verify_timeout" =~ ^(0|[1-9][0-9]*)$ ]]; then
-  echo 'mutation-verify.sh: timeout must be 0 or a positive decimal integer' >&2
+  timeout_source=--timeout
+  [ "$have_timeout" = 1 ] || timeout_source=MUTATION_VERIFY_TIMEOUT
+  echo "mutation-verify.sh: $timeout_source must be 0 or a positive decimal integer" >&2
   exit 2
 fi
 
@@ -578,6 +580,7 @@ if [ "$copy_mode" -eq 1 ]; then
   trap cleanup EXIT
   trap 'handle_signal INT' INT
   trap 'handle_signal TERM' TERM
+  trap 'handle_signal HUP' HUP
   case "$copy_parent" in
     "$real_root"|"$real_root"/*) echo 'mutation-verify.sh: TMPDIR is inside --copy-root' >&2; exit 2 ;;
   esac
@@ -680,6 +683,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'handle_signal INT' INT
 trap 'handle_signal TERM' TERM
+trap 'handle_signal HUP' HUP
 
 fi
 

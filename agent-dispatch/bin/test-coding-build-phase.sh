@@ -1183,7 +1183,6 @@ for tree_case in unfinished locked rewrite add gate gate-committed inplace delet
 done
 
 
-echo "ALL PASS"
 
 # A settings-only rejection must retain even an otherwise empty phase worktree.
 # shellcheck source=lib/timeout-bin.sh
@@ -1214,3 +1213,5 @@ shared_output=$(PATH="$TMP/shared-bin:$PATH" CODING_BUILD_PHASE_DISPATCH="$SELF_
   [ "$(git -C "$shared_phase_repo" worktree list --porcelain | grep -c '^worktree ')" = 2 ] ||
   { printf '%s\n' "$shared_output"; echo 'FAIL: shared-config phase stop retains worktree'; exit 1; }
 echo 'test shared-config phase stop and retention PASS'
+
+echo "ALL PASS"

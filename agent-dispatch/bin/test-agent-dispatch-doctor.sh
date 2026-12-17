@@ -538,6 +538,41 @@ version_run() {
 version_expect() {
   printf '%s\n' "$version_out" | grep -q "$1" || fail "version check expected $1: $version_out"
 }
+# Settings cannot prevent an unevaluated comparison from remaining a note.
+echo '{' > "$CLAUDE_CONFIG_DIR/settings.json"
+version_run
+[ "$version_rc" = 0 ] || fail "no record with unreadable settings: $version_out"
+version_expect '^NOTE *7[.] .*not evaluated'
+printf '{"plugins":{}}\n' > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+version_run
+[ "$version_rc" = 0 ] || fail "no entry with unreadable settings: $version_out"
+version_expect '^NOTE *7[.] .*not evaluated'
+printf '{"enabledPlugins":{"agent-dispatch@fixture":true}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
+version_manifest "$VERSION_TREE" 2.1.0-rc1
+version_record 2.1.0
+version_run
+[ "$version_rc" = 1 ] || fail 'suffix mismatch must fail'
+version_expect 'versions differ; order not decided'
+version_expect 'doctor.*--install or claude plugin update'
+version_manifest "$VERSION_TREE" 1.9.0
+# Exercise the same resolver in doctor and dispatch without changing system Perl.
+cp "$VERSION_TREE/bin/lib/perl-bin.sh" "$TMP/perl-helper"
+for perl_case in missing path; do
+  cp "$TMP/perl-helper" "$VERSION_TREE/bin/lib/perl-bin.sh"
+  perl -pi -e 's@/usr/bin/perl@/missing-dispatch-perl@g' "$VERSION_TREE/bin/lib/perl-bin.sh"
+  if [ "$perl_case" = missing ]; then
+    perl -pi -e 's@command -v perl@command -v missing-dispatch-perl@g' "$VERSION_TREE/bin/lib/perl-bin.sh"
+  fi
+  version_record 1.9.0
+  version_run
+  if [ "$perl_case" = missing ]; then
+    [ "$version_rc" = 1 ] || fail 'missing Perl status'
+    version_expect '^FAIL.*Perl.*MIME::Base64.*Digest::SHA.*brew install perl'
+  else
+    version_expect '^PASS.*Perl.*MIME::Base64.*Digest::SHA'
+  fi
+done
+cp "$TMP/perl-helper" "$VERSION_TREE/bin/lib/perl-bin.sh"
 version_record 1.9.0
 version_run
 version_expect '^PASS *7[.] .*1.9.0'

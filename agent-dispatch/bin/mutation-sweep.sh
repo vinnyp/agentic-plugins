@@ -140,6 +140,7 @@ Exit 2: usage. Exit 130/143/129: INT/TERM/HUP.
 MUTATION_VERIFY_SWEEP_JOBS: concurrency, default min(cores, 8); -j overrides.
 MUTATION_VERIFY_SWEEP_TIMEOUT: seconds per mutant, default 600; --timeout overrides.
 Both values must be positive integers. RUN_TESTS_JOBS=1 is exported to mutants.
+A --timeout on a mutants line is ignored; the sweep supplies --timeout 0.
 HELP
 }
 root=; mutants=; out=; jobs=${MUTATION_VERIFY_SWEEP_JOBS-__default}

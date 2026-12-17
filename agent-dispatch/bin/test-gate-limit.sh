@@ -63,6 +63,7 @@ run_case() (
     stubborn|moved|moved-noop|moved-place|lock|index-lock) export CODING_DISPATCH_GATE_TIMEOUT=5s ;;
   esac
   case "$name" in
+    fractional) export CODING_DISPATCH_GATE_TIMEOUT=0.3s ;;
     noop) WORKER_MODE=noop ;;
     inplace-noop) args=(--in-place); WORKER_MODE=noop ;;
     inplace) args=(--in-place); WORKER_MODE=commit ;;
@@ -200,11 +201,11 @@ GATE
 grep -q 'CODING_DISPATCH_GATE_TIMEOUT:-30m' "$BIN_DIR/coding-dispatch.sh"
 grep -q 'CODING_DISPATCH_GATE_TIMEOUT.*30m' "$BIN_DIR/../docs/commands.md"
 pids=()
-for name in timeout noop inplace inplace-noop stubborn moved moved-noop moved-place exit124 exit137 hup int term first-signal first-hup first-int signal-stubborn invalid stdin sigdefault sigdefault-system phase-path phase-system phase-term default disabled leftover mutation lock index-lock; do
+for name in fractional timeout noop inplace inplace-noop stubborn moved moved-noop moved-place exit124 exit137 hup int term first-signal first-hup first-int signal-stubborn invalid stdin sigdefault sigdefault-system phase-path phase-system phase-term default disabled leftover mutation lock index-lock; do
   run_case "$name" > "$scratch/$name.log" 2>&1 &
   pids+=("$!")
 done
 failed=0
 for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-for name in timeout noop inplace inplace-noop stubborn moved moved-noop moved-place exit124 exit137 hup int term first-signal first-hup first-int signal-stubborn invalid stdin sigdefault sigdefault-system phase-path phase-system phase-term default disabled leftover mutation lock index-lock; do cat "$scratch/$name.log"; done
+for name in fractional timeout noop inplace inplace-noop stubborn moved moved-noop moved-place exit124 exit137 hup int term first-signal first-hup first-int signal-stubborn invalid stdin sigdefault sigdefault-system phase-path phase-system phase-term default disabled leftover mutation lock index-lock; do cat "$scratch/$name.log"; done
 [ "$failed" = 0 ]

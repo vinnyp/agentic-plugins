@@ -316,3 +316,7 @@ hooks and metadata separately; their contents are not backed up. Nothing is
 restored automatically. Saved config copies have mode 0600 and can contain
 credentials; delete them after repair. If config became unreadable, the tree
 stays intact and no patch can be saved until Git works again.
+
+The shared settings check reports changes; it is not a sandbox. If settings
+cannot be read after a run, its result is unknown. Repair settings before
+retrying and use any printed snapshot recovery command.

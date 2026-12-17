@@ -39,6 +39,8 @@ BIN_DIR="$(resolve_self)"
 [ -x "$BIN_DIR/lib/portable-timeout" ] || { echo "FAIL broken install: helper is not executable"; exit 1; }
 # shellcheck disable=SC1091
 . "$BIN_DIR/lib/timeout-bin.sh"
+# shellcheck source=lib/perl-bin.sh
+. "$BIN_DIR/lib/perl-bin.sh"
 # shellcheck disable=SC1091
 . "$BIN_DIR/lib/agy-models.sh"
 LIB_DIR="$(cd "$BIN_DIR/../lib" 2>/dev/null && pwd || echo "$BIN_DIR/../lib")"
@@ -277,6 +279,12 @@ else
   AGY_PRESENT=0
 fi
 
+if dispatch_perl_bin >/dev/null; then
+  report PASS "Perl with MIME::Base64 and Digest::SHA available"
+else
+  report FAIL "Perl with MIME::Base64 and Digest::SHA missing; install Perl (brew install perl)"
+fi
+
 # Check 5: if agy present, probe 'agy models' and verify default model names exist
 if [ "$AGY_PRESENT" -eq 1 ]; then
   # Use a GNU timer or the bundled Perl helper when usable.
@@ -389,15 +397,6 @@ check_versions() {
   done
   config=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
   record=$config/plugins/installed_plugins.json
-  if command -v jq >/dev/null 2>&1; then
-    project=$(git rev-parse --show-toplevel 2>/dev/null) || project=$cwd
-    for settings in "$project/.claude/settings.local.json" "$project/.claude/settings.json" "$config/settings.json"; do
-      [ -e "$settings" ] || continue
-      if ! jq -e 'type == "object"' "$settings" >/dev/null 2>&1; then
-        report FAIL "7. cannot parse settings $settings"; return
-      fi
-    done
-  fi
   if [ ! -e "$record" ]; then not_evaluated NOTE "no plugin record at $record"; return; fi
   if ! command -v jq >/dev/null 2>&1; then not_evaluated WARN "jq missing; cannot read $record"; return; fi
   if ! jq -e 'type == "object" and (.plugins | type == "object")' "$record" >/dev/null 2>&1; then
@@ -405,6 +404,7 @@ check_versions() {
   fi
   keys=$(jq -r '.plugins | keys[] | select(startswith("agent-dispatch@"))' "$record")
   if [ -z "$keys" ]; then not_evaluated NOTE "agent-dispatch not listed in $record"; return; fi
+  project=$(git rev-parse --show-toplevel 2>/dev/null) || project=$cwd
   while IFS= read -r key; do
     if ! jq -e --arg key "$key" '.plugins[$key] | type == "array" and all(.[]; type == "object")' "$record" >/dev/null; then
       report FAIL "7. invalid entries for $key in $record"; return
@@ -474,7 +474,11 @@ check_versions() {
         if [ "${behinds[$i]}" -gt 0 ]; then
           fix="git -C $(quote_command_path "${checkouts[$i]}") merge --ff-only '@{upstream}'"
         else fix="$(quote_command_path "$installed_path/bin/agent-dispatch-doctor") --install"; fi
-      else fix="claude plugin update $(quote_command_path "$selected_key")"; fi
+      elif version_older "$installed_version" "$path_version"; then
+        fix="claude plugin update $(quote_command_path "$selected_key")"
+      else
+        fix="versions differ; order not decided; use $(quote_command_path "$installed_path/bin/agent-dispatch-doctor") --install or claude plugin update $(quote_command_path "$selected_key")"
+      fi
       report FAIL "7. ${names[$i]}: PATH version $path_version at $tree; installed $installed_version at $installed_path ($installed_record); fix: $fix"
       continue
     fi

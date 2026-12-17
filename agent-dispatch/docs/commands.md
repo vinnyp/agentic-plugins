@@ -933,7 +933,8 @@ A timeout exits 2 with the stable marker `mutation-verify.sh: TIMED OUT`;
 the result is neither caught nor survived. A background process left by a
 finished command is not stopped. Limits use whole seconds: a limit of N stops
 the command between N and N+2 seconds. Evaluated commands have no positional
-parameters. INT, TERM and HUP are default only when default at script startup.
+parameters. A process that deliberately leaves its process group is not stopped.
+INT, TERM and HUP are default only when default at script startup.
 If INT was ignored at startup, launch an external command through
 `perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' command` to reset it.
 
@@ -1222,6 +1223,7 @@ variables such as `'$MUTATION_VERIFY_FILE'` so they expand in the phase copy.
 Treat the file as trusted shell input, not a sandboxed data format.
 
 The sweep disables the inner verifier limit with `--timeout 0` and uses its own limit.
+A `--timeout` on a mutants line is ignored.
 
 Concurrency defaults to min(cores, 8). `MUTATION_VERIFY_SWEEP_JOBS` supplies the
 default; `-j N` overrides it. Both require a positive decimal integer. Each worker
@@ -1555,6 +1557,7 @@ A non-release record version falls back to the installed manifest.
 | Matching versions with different bin files (excluding tests) | PASS plus a code-difference NOTE |
 
 The verify summary counts comparisons that could not run as `not evaluated`.
+Exit 0 does not mean check 7 ran; read the `not evaluated` count.
 NOTE changes neither failures nor warnings. Each distinct checkout behind its
 upstream also gets a WARN with its commit count, using existing refs without fetching.
 The install summary is unchanged.

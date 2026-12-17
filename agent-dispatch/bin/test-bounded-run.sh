@@ -79,6 +79,15 @@ trap '' INT
 # Bash 3.2 has no BASHPID, so an external child probes the inherited disposition.
 bounded_run 2 0 sh -c 'kill -INT $$; exit 9'
 [ "$?" = 130 ] || { echo "FAIL: installed INT trap not reset" >&2; exit 1; }
+# Simulate an unkillable group without leaving a live child behind.
+bounded_signal=1
+kill() { return 0; }
+sleep() { :; }
+wait() { echo 'FAIL: waited for an unkillable process'; return 99; }
+bounded_run 0 0 true 2> "$2/unkillable.err"
+[ "$?" = 137 ] || { echo 'FAIL: unkillable status'; exit 1; }
+grep -q 'still running' "$2/unkillable.err" || { echo 'FAIL: unkillable diagnostic'; exit 1; }
+unset -f kill sleep wait
 CASES
 pids=()
 index=0

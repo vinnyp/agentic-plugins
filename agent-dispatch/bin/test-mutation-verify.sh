@@ -1767,11 +1767,12 @@ echo "test baseline exit 141 emits SIGPIPE / grep -q hint -> PASS"
 for bad in 05 1x -1 ''; do
   bash "$MV" --timeout "$bad" > "$TMP/timeout-usage" 2>&1
   [ "$?" = 2 ] || fail "timeout flag accepted: $bad"
-  grep -q 'timeout must be' "$TMP/timeout-usage" || fail 'timeout validation absent'
+  grep -q -- '--timeout must be' "$TMP/timeout-usage" || fail 'timeout validation absent'
 done
 for bad in 05 1x; do
   MUTATION_VERIFY_TIMEOUT="$bad" bash "$MV" --file "$F1" --test-cmd true --mutate-sed s/hello/goodbye/ > "$TMP/timeout-env" 2>&1
   [ "$?" = 2 ] || fail "timeout environment accepted: $bad"
+  grep -q 'MUTATION_VERIFY_TIMEOUT must be' "$TMP/timeout-env" || fail 'timeout environment source absent'
   MUTATION_VERIFY_TIMEOUT="$bad" bash "$MV" --file "$F1" --test-cmd true --mutate-sed s/hello/goodbye/ --timeout bad --timeout 0 > "$TMP/timeout-env" 2>&1
   [ "$?" = 1 ] || fail 'last flag must hide invalid environment and earlier flag'
 done
@@ -1872,6 +1873,7 @@ signal_restore_case() (
   cp "$dir/subject" "$dir/before"
   other=INT; expected=143
   if [ "$first" = INT ]; then other=TERM; expected=130; fi
+  if [ "$first" = HUP ]; then expected=129; fi
   real_cp=$(command -v cp)
   cat > "$dir/bin/cp" <<'COPY'
 #!/usr/bin/env bash
@@ -1899,7 +1901,7 @@ COPY
   cmp -s before subject || fail 'writer survived signal restore'
 )
 pids=()
-for first in TERM INT; do
+for first in TERM INT HUP; do
   for double in no yes; do
     signal_restore_case "$first" 1800 no "$double" & pids+=("$!")
   done

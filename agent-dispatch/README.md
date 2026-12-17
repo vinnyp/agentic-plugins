@@ -364,3 +364,8 @@ to stderr; see [the conformance harness](test/conformance/README.md).
 
 The coding dispatch and build-phase tools share their result-kind exit codes through
 `bin/lib/result-kinds.sh`. Keep the whole `bin/lib/` directory beside the tools when copying an installation.
+
+Dispatch requires Perl with MIME::Base64 and Digest::SHA. It uses a usable
+`/usr/bin/perl`, then Perl on PATH. The settings check reports changes; it is
+not a sandbox. New submodule URL and active keys are notes; changing existing
+keys or replace refs rejects the run.
