@@ -91,9 +91,6 @@ while [ -L "$_src" ]; do
   case "$_src" in /*) ;; *) _src="$_dir/$_src" ;; esac
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
-[ -r "$SCRIPT_DIR/lib/bounded-run.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/bounded-run.sh" >&2; exit 3; }
-# shellcheck source=lib/bounded-run.sh
-. "$SCRIPT_DIR/lib/bounded-run.sh"
 [ -r "$SCRIPT_DIR/lib/timeout-bin.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/timeout-bin.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/agy-models.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agy-models.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/hash.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/hash.sh" >&2; exit 3; }
@@ -101,6 +98,9 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/result-kinds.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/result-kinds.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/guards.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/guards.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/agent-unavailable.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agent-unavailable.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/bounded-run.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/bounded-run.sh" >&2; exit 3; }
+# shellcheck source=lib/bounded-run.sh
+. "$SCRIPT_DIR/lib/bounded-run.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/timeout-bin.sh"
 # shellcheck disable=SC1091
@@ -1231,6 +1231,9 @@ run_final_gates() {
   rm -f "$verdict"
   local gate_locks=""
   bounded_signal=0
+  bounded_stopped=0
+  bounded_timed_out=0
+  # shellcheck disable=SC2034 # Read by bounded_run in the sourced helper.
   bounded_signal_grace=15
   trap '_sig_pending=1; bounded_signal=1' HUP INT TERM
   bounded_signal=$_sig_pending

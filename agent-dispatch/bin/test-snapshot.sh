@@ -706,6 +706,9 @@ STUB
     fi ;;
   kill|term|closed|concurrent|linked-kill)
     gate="touch '$scratch/ready'; sleep 3; touch '$scratch/gate-done'"
+    if [ "$c" = term ]; then
+      gate="touch '$scratch/ready'; sleep 120; touch '$scratch/gate-done'"
+    fi
     if [ "$c" = concurrent ]; then
       gate="touch '$scratch/ready'; n=0; until [ -e '$scratch/release' ]; do n=\$((n + 1)); [ \"\$n\" -lt 600 ] || exit 1; sleep .1; done; touch '$scratch/gate-done'"
     fi
@@ -726,7 +729,7 @@ STUB
       kill -TERM "$pid"
       rc=0; await_dispatch || rc=$?
       [ "$rc" = 143 ]; grep -q 'kind=interrupted' "$scratch/out"
-      [ -f "$scratch/gate-done" ]; assert_restored
+      [ ! -e "$scratch/gate-done" ]; assert_restored
     elif [ "$c" = concurrent ]; then
       CODING_DISPATCH_WORKTREE=second bash "${SNAPSHOT_TEST_IMPL:-$BIN_DIR/coding-dispatch.sh}" --worktree codex "$repo" "$scratch/prompt" true > "$scratch/second-out" 2> "$scratch/second-err"
       grep -q 'stranded snapshot in' "$scratch/second-err"
