@@ -540,7 +540,7 @@ version_expect() {
 }
 version_record 1.9.0
 version_run
-version_expect 'PASS.*7.*1.9.0'
+version_expect '^PASS *7[.] .*1.9.0'
 for scope in project local; do
   for project_path in empty missing; do
     version_record 1.9.0
@@ -550,29 +550,29 @@ for scope in project local; do
     cp "$TMP/empty-project-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
     version_run
     [ "$version_rc" = 0 ] || fail "$scope $project_path projectPath displaced user entry: $version_out"
-    version_expect 'PASS.*7.*1.9.0.*user'
+    version_expect '^PASS *7[.] .*1.9.0.*user'
   done
 done
 version_record 1.10.0
 version_run
 [ "$version_rc" = 1 ] || fail 'record-only mismatch must fail'
-version_expect 'FAIL.*7.*1.9.0.*1.10.0'
+version_expect '^FAIL *7[.] .*1.9.0.*1.10.0'
 version_expect "installed tree/bin/agent-dispatch-doctor.*--install"
 version_manifest "$VERSION_TREE" 1.11.0
 version_run
-version_expect "FAIL.*7.*claude plugin update 'agent-dispatch@fixture'"
+version_expect "^FAIL *7[.] .*claude plugin update 'agent-dispatch@fixture'"
 version_manifest "$VERSION_TREE" 1.10.0
 version_run
-version_expect 'PASS.*7.*1.10.0'
+version_expect '^PASS *7[.] .*1.10.0'
 printf '# fixture difference\n' >> "$VERSION_TREE/bin/review-pin.sh"
 version_run
 version_expect 'NOTE.*code differs'
 version_record abcdef
 version_run
-version_expect 'FAIL.*7.*1.10.0.*1.9.0'
+version_expect '^FAIL *7[.] .*1.10.0.*1.9.0'
 version_manifest "$VERSION_TREE" 1.9.0
 version_run
-version_expect 'PASS.*7.*1.9.0'
+version_expect '^PASS *7[.] .*1.9.0'
 for broken in record settings manifest path missing-version no-manifest; do
   version_record 1.9.0
   version_manifest "$VERSION_TREE" 1.9.0
@@ -587,7 +587,7 @@ for broken in record settings manifest path missing-version no-manifest; do
   esac
   version_run
   [ "$version_rc" = 1 ] || fail "$broken must fail: $version_out"
-  version_expect 'FAIL.*7'
+  version_expect '^FAIL *7[.] '
   [ "$broken" != path ] || mv "$TMP/saved-installed" "$INSTALLED_TREE"
 done
 version_manifest "$VERSION_TREE" 1.9.0
@@ -599,7 +599,7 @@ for broken_installed in invalid-json missing-version; do
   esac
   version_run
   [ "$version_rc" = 1 ] || fail "$broken_installed installed manifest accepted"
-  version_expect 'FAIL.*7.*installed manifest'
+  version_expect '^FAIL *7[.] .*installed manifest'
 done
 version_manifest "$INSTALLED_TREE" 1.9.0
 for absent in no-record unlisted disabled; do
@@ -610,10 +610,10 @@ for absent in no-record unlisted disabled; do
     disabled) echo '{"enabledPlugins":{"agent-dispatch@fixture":false}}' > "$CLAUDE_CONFIG_DIR/settings.json" ;;
   esac
   version_run
-  version_expect 'NOTE.*7.*not evaluated'
+  version_expect '^NOTE *7[.] .*not evaluated'
   version_expect '1 not evaluated'
   [ "$version_rc" != 1 ] || fail "$absent changed exit status: $version_out"
-  if printf '%s\n' "$version_out" | grep -q 'PASS.*7'; then fail "$absent falsely passed"; fi
+  if printf '%s\n' "$version_out" | grep -q '^PASS *7[.] '; then fail "$absent falsely passed"; fi
 done
 # Split trees report the offending commands only.
 printf '{"enabledPlugins":{"agent-dispatch@fixture":true}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
@@ -622,9 +622,9 @@ rm "$VERSION_LINKS/review-pin.sh"
 ln -s "$INSTALLED_TREE/bin/review-pin.sh" "$VERSION_LINKS/review-pin.sh"
 version_manifest "$VERSION_TREE" 1.8.0
 version_run
-version_expect 'FAIL.*7.*1.8.0.*1.9.0'
-if printf '%s\n' "$version_out" | grep 'FAIL.*7' | grep -q 'review-pin.sh'; then fail 'matching split command falsely failed'; fi
-version_expect 'PASS.*7.*review-pin.sh'
+version_expect '^FAIL *7[.] .*1.8.0.*1.9.0'
+if printf '%s\n' "$version_out" | grep '^FAIL *7[.] ' | grep -q 'review-pin.sh'; then fail 'matching split command falsely failed'; fi
+version_expect '^PASS *7[.] .*review-pin.sh'
 version_manifest "$VERSION_TREE" 1.9.0
 rm "$VERSION_LINKS/review-pin.sh"
 ln -s "$VERSION_TREE/bin/review-pin.sh" "$VERSION_LINKS/review-pin.sh"
@@ -644,13 +644,13 @@ jq --arg project "$PROJECT" --arg other "$TMP/other-project" \
   "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" > "$TMP/project-record"
 cp "$TMP/project-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 project_run
-version_expect 'PASS.*7.*1.9.0.*project'
+version_expect '^PASS *7[.] .*1.9.0.*project'
 printf '{"enabledPlugins":{"agent-dispatch@fixture":false}}\n' > "$PROJECT/.claude/settings.local.json"
 project_run
-version_expect 'NOTE.*7.*not evaluated'
+version_expect '^NOTE *7[.] .*not evaluated'
 echo '{' > "$PROJECT/.claude/settings.local.json"
 project_run
-version_expect 'FAIL.*7.*settings'
+version_expect '^FAIL *7[.] .*settings'
 
 printf '{"enabledPlugins":{"agent-dispatch@fixture":true,"agent-dispatch@other":true}}\n' > "$CLAUDE_CONFIG_DIR/settings.json"
 version_record 1.9.0
@@ -658,7 +658,7 @@ jq '.plugins["agent-dispatch@other"]=[(.plugins["agent-dispatch@fixture"][0] + {
   "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" > "$TMP/conflict-record"
 cp "$TMP/conflict-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 version_run
-version_expect 'WARN.*7.*not evaluated.*different versions'
+version_expect '^WARN *7[.] .*not evaluated.*different versions'
 version_expect '1 not evaluated'
 version_record 1.9.0
 NO_JQ="$TMP/no-jq"
@@ -669,7 +669,7 @@ for tool in bash dirname basename readlink sed git grep perl cmp find sort shell
 done
 version_rc=0
 version_out=$(PATH="$VERSION_LINKS:$NO_JQ:$FAKE_RUNTIME_BIN" "$VERSION_TREE/bin/agent-dispatch-doctor" 2>&1) || version_rc=$?
-version_expect 'WARN.*7.*not evaluated.*jq missing'
+version_expect '^WARN *7[.] .*not evaluated.*jq missing'
 
 # Existing refs suffice for both the behind warning and fast-forward repair.
 git -C "$VERSION_TREE" init -q
@@ -697,14 +697,14 @@ STUB
 chmod +x "$GIT_WRAPPER/git"
 version_record 1.10.0
 version_out=$(PATH="$VERSION_LINKS:$GIT_WRAPPER:$FAKE_RUNTIME_BIN:$PATH" "$VERSION_TREE/bin/agent-dispatch-doctor" 2>&1)
-version_expect 'WARN.*7.*2 commits behind'
+version_expect '^WARN *7[.] .*2 commits behind'
 version_expect "git -C '.*version tree' merge --ff-only '@{upstream}'"
 [ "$(printf '%s\n' "$version_out" | grep -c 'commits behind')" = 1 ] || fail 'duplicate checkout warning'
 if grep -E '(^| )(fetch|pull)( |$)|remote update' "$GIT_CALL_LOG"; then fail 'doctor contacted remote'; fi
 rm -f "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 version_out=$(PATH="$VERSION_LINKS:$GIT_WRAPPER:$FAKE_RUNTIME_BIN:$PATH" "$VERSION_TREE/bin/agent-dispatch-doctor" 2>&1)
-version_expect 'WARN.*7.*2 commits behind'
-version_expect 'NOTE.*7.*not evaluated'
+version_expect '^WARN *7[.] .*2 commits behind'
+version_expect '^NOTE *7[.] .*not evaluated'
 
 rm -f "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 
