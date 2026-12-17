@@ -597,6 +597,7 @@ The final stdout line is the phase result, except review-pin refusals, which pri
 on stderr. Stopped and unavailable results put the worktree path last, so it may contain spaces:
 
 ```text
+PHASE_RETRY task=<id> attempt=2 reason=no-marker patch=<path|none>
 PHASE=error: <message>
 PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>
 PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>
@@ -604,7 +605,7 @@ PHASE=ok worktree=<path> branch=<branch> tasks=[…] — land with: …
 PHASE=ok branch=<branch|none> worktree=none tasks=[…]
 ```
 
-HUP, INT, or TERM records an interruption and forwards TERM to a running dispatch; the phase stops with `kind=interrupted reason=signal`, status 143, only at the start of a task, immediately before dispatch launch, or after replaying all dispatch output. A signal after the replay check lets that task’s commit finish and stops at the next task; after the last task’s commit it leaves the result unchanged.
+HUP, INT, or TERM records an interruption and forwards TERM to a running dispatch; the phase stops with `kind=interrupted reason=signal`, status 143, only at the start of a task, immediately before dispatch launch, after replaying all dispatch output, or before and after a retry reset. A signal to the phase lets a running reset finish. A signal after the replay check lets that task’s commit finish and stops at the next task; after the last task’s commit it leaves the result unchanged.
 
 `PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.
 
@@ -619,8 +620,18 @@ Caller-named worktrees are always kept; stopped edits and commits are kept.
 Dispatch is resolved beside the phase script. `CODING_BUILD_PHASE_DISPATCH` is a test-only
 executable override; setting it prints a stderr note naming the override.
 
-Given a plan with `### Task 1: …`, `### Task 2: …` headings, run a whole phase — one dispatch per
-task, each committed in the worktree on success, stopping at the first failure:
+A silent unfinished stop gets one retry in worktree mode when the full worker message
+has no STOPPED:, BLOCKED: or NEEDED: report and dispatch shows no possible limit.
+The phase requires the original branch and start commit, no worktree lock or changed
+.gitignore, and either a clean empty diff or a saved patch in this repository.
+It resets tracked changes and cleans untracked files before trying again. Ignored files
+stay. Setup and base options apply only to the first attempt. A failed reset stops
+with the first result and names its patch. A second failure names the first patch too.
+The phase's two attempts count as one strike. A retried task shows the first attempt's
+DISPATCH_RESULT earlier in the output; only the last line is the verdict.
+
+Given a plan with `### Task 1: …`, `### Task 2: …` headings, run a whole phase — one task at a time,
+each committed in the worktree on success, stopping at the first failure:
 
 ```bash
 coding-build-phase.sh codex ~/plans/retry.md ~/code/myrepo 1 2 3 \

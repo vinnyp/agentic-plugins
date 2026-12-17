@@ -87,3 +87,4 @@ coding-dispatch.sh	exit	137	early exit 137 under a timer. The dispatcher looks u
 coding-dispatch.sh	exit	6	Codex reports `unavailable capacity` (exit 6) only when its header identifies a	docs/commands.md	edit-unavailable	rc=6
 coding-dispatch.sh	exit	6	(default `~/.codex`). A Codex that keeps logs elsewhere can never report exit 6.	docs/commands.md	edit-unavailable	rc=6
 coding-dispatch.sh	exit	13	A critical change is `rejected shared-config` (exit 13). Settings are never	docs/commands.md	edit-scope	rc=13
+coding-build-phase.sh	line	text	PHASE_RETRY task=<id> attempt=2 reason=no-marker patch=<path|none>	docs/commands.md	edit-phase-stopped	PHASE_RETRY task=1 attempt=2 reason=no-marker patch=none

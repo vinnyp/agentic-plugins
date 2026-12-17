@@ -84,6 +84,10 @@ for it, or `review-pin.sh release <workdir>`. A pin left behind by a SIGKILLed r
 after 4h, and any `status`/`pin` call removes a stale one.
 
 **`DISPATCH=fail: empty diff` / `DISPATCH_RESULT kind=unfinished reason=no-marker` (exit 10).**
+In worktree mode, a phase can retry a silent stop once after removing its changes.
+The first attempt's patch stays in the repository's common git directory under
+`coding-dispatch-fail-patches`; the retry line names it, or says `patch=none` for
+an empty diff. Ignored files from the first attempt stay, including setup outputs.
 Read the `WORKER|` lines first for the worker’s final message. The agent changed nothing and, if it exited zero, wrote no completion marker. An unfinished
 run can also report `reason=worker-exit` for a non-zero worker exit or `reason=invalid-marker`
 for an invalid completion marker, both with exit 10. Common causes: the brief was

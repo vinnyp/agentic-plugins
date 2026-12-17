@@ -379,10 +379,109 @@ stop_phase() {
     *) echo "✗ Task $tid FAILED. Stopping phase — Opus takes this task." ;;
   esac
   if [ "$kind" != refused ]; then
+    [ -z "${stop_note:-}" ] || printf '%s\n' "$stop_note"
     echo "PHASE=$prefix:$tid kind=$kind reason=$reason branch=$branch worktree=$path"
   fi
   code="$(kind_code "$kind")"
   exit "$code"
+}
+# Both attempts use the same dispatch contract and result validation.
+run_attempt() {
+  args=("$agent" "$repo" "$pf" "$BUILD_CMD")
+  if [ "$WORKTREE" -eq 1 ]; then
+    args+=(--worktree)
+    task_dir="$WT_DIR"
+    pre_head="$(git -C "$repo" rev-parse --verify "refs/heads/$CODING_DISPATCH_WORKTREE" 2>/dev/null || git -C "$repo" rev-parse HEAD)"
+  else
+    args+=(--in-place --commit-subject "$commit_subject")
+    task_dir="$repo"
+    pre_head="$(git -C "$repo" rev-parse HEAD)"
+  fi
+  if [ "$FIRST" -eq 1 ]; then
+    [ "$SETUP_SET" -eq 0 ] || args+=(--setup "$SETUP")
+    [ "$BASE_SET" -eq 0 ] || args+=(--base "$BASE_REF")
+    [ "$ALLOW_STALE_BASE" -eq 0 ] || args+=(--allow-stale-base)
+    FIRST=0
+  fi
+  [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
+  # Explicit stdin preserves the foreground invocation's input for overrides too.
+  CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" "$DISPATCH" "${args[@]}" <&0 > "$tmp/dispatch.out" &
+  dispatch_pid=$!
+  [ "$interrupted" -eq 0 ] || kill -TERM "$dispatch_pid" 2>/dev/null || :
+  # A trap interrupts wait before the child exits. Keep waiting through signals;
+  # dispatch owns its timeout, so no other pid or process group is signalled here.
+  while :; do
+    wait "$dispatch_pid"
+    _dispatch_rc=$?
+    kill -0 "$dispatch_pid" 2>/dev/null || break
+  done
+  dispatch_pid=""
+  cat "$tmp/dispatch.out"
+  [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
+  result="$(tail -n 1 "$tmp/dispatch.out")"
+  kind=error reason=no-result
+  if [[ "$result" =~ ^DISPATCH_RESULT\ kind=([a-z-]+)\ reason=([a-z-]+)$ ]]; then
+    candidate="${BASH_REMATCH[1]}"
+    candidate_reason="${BASH_REMATCH[2]}"
+    code="$(kind_code "$candidate")"
+    if [ -n "$code" ] && [ "$_dispatch_rc" -eq "$code" ]; then kind="$candidate"; reason="$candidate_reason"; fi
+  fi
+}
+
+worker_stopped() {
+  LC_ALL=C perl -ne '$found=1 if /^WORKER\| [\s\d.()+>#*_\-]*(?:STOPPED|BLOCKED|NEEDED)[*_]*:/i; END { exit !$found }' "$tmp/dispatch.out"
+}
+
+silent_stop() {
+  local message fail gd head branch status names common patch_dir expected_dir
+  retry_patch=none
+  [ "$kind" = unfinished ] && [ "$reason" = no-marker ] &&
+    [ "$WORKTREE" -eq 1 ] && [ "$interrupted" -eq 0 ] || return 1
+  worker_stopped && return 1
+  message=$(sed -n '/^WORKER_MESSAGE /p' "$tmp/dispatch.out") || return 1
+  case "$message" in
+    'WORKER_MESSAGE none') ;;
+    *) [[ "$message" =~ ^WORKER_MESSAGE\ bytes=([0-9]+)\ shown=([0-9]+)$ ]] || return 1
+       # Bound decimal strings before arithmetic, including leading zeroes.
+       LC_ALL=C perl -e 'exit !($ARGV[0] <= 8000 && $ARGV[1] <= $ARGV[0])' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" || return 1 ;;
+  esac
+  fail=$(sed -n '/^DISPATCH=fail:/p' "$tmp/dispatch.out" | tail -n 1) || return 1
+  case "$fail" in *'possible limit, not confirmed'*) return 1 ;; esac
+  retry_base=$(sed -n 's/^DISPATCH_EVIDENCE .* base=\([^ ]*\).*/\1/p' "$tmp/dispatch.out") || return 1
+  [[ "$retry_base" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [ -d "$WT_DIR" ] || return 1
+  gd=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" rev-parse --absolute-git-dir) || return 1
+  [ ! -e "$gd/locked" ] || return 1
+  branch=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" symbolic-ref --quiet HEAD) || return 1
+  [ "$branch" = "refs/heads/$CODING_DISPATCH_WORKTREE" ] || return 1
+  head=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" rev-parse HEAD) || return 1
+  [ "$head" = "$retry_base" ] || return 1
+  status=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) || return 1
+  # NUL paths keep unusual filenames from bypassing the ignore-file guard.
+  names=$( { snapshot_git -c core.fsmonitor=false -C "$WT_DIR" diff --no-renames --name-only -z HEAD -- :/ &&
+    snapshot_git -c core.fsmonitor=false -C "$WT_DIR" ls-files --others --exclude-standard -z -- :/; } |
+    perl -0ne 'chomp; if (m{(?:^|/)\.gitignore\z}) { print "ignore" }') || return 1
+  [ -z "$names" ] || return 1
+  case "$fail" in
+    'DISPATCH=fail: empty diff (agent changed nothing'*) [ -z "$status" ] || return 1 ;;
+    *'; patch: '*.patch)
+      retry_patch=${fail##*; patch: }
+      [ -f "$retry_patch" ] && [ ! -L "$retry_patch" ] && [ -s "$retry_patch" ] || return 1
+      common=$(snapshot_git -c core.fsmonitor=false -C "$repo" rev-parse --git-common-dir) || return 1
+      case "$common" in /*) ;; *) common="$repo/$common" ;; esac
+      expected_dir=$(cd "$common/coding-dispatch-fail-patches" && pwd -P) || return 1
+      patch_dir=$(cd "$(dirname "$retry_patch")" && pwd -P) || return 1
+      [ "$patch_dir" = "$expected_dir" ] || return 1 ;;
+    *) return 1 ;;
+  esac
+}
+
+reset_attempt() {
+  local status
+  snapshot_git -c core.fsmonitor=false -C "$WT_DIR" reset --hard "$retry_base" &&
+    snapshot_git -c core.fsmonitor=false -C "$WT_DIR" clean -fd &&
+    status=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) &&
+    [ -z "$status" ]
 }
 FIRST=1
 
@@ -492,44 +591,26 @@ RULES
   # Lower-case subject: config-conventional's subject-case rejects "Task N" (#242).
   commit_subject="feat($SCOPE): task $tid via $agent"
   echo "════════ dispatching Task $tid → $agent ════════"
-  args=("$agent" "$repo" "$pf" "$BUILD_CMD")
-  if [ "$WORKTREE" -eq 1 ]; then
-    args+=(--worktree)
-    task_dir="$WT_DIR"
-    pre_head="$(git -C "$repo" rev-parse --verify "refs/heads/$CODING_DISPATCH_WORKTREE" 2>/dev/null || git -C "$repo" rev-parse HEAD)"
-  else
-    args+=(--in-place --commit-subject "$commit_subject")
-    task_dir="$repo"
-    pre_head="$(git -C "$repo" rev-parse HEAD)"
-  fi
-  if [ "$FIRST" -eq 1 ]; then
-    [ "$SETUP_SET" -eq 0 ] || args+=(--setup "$SETUP")
-    [ "$BASE_SET" -eq 0 ] || args+=(--base "$BASE_REF")
-    [ "$ALLOW_STALE_BASE" -eq 0 ] || args+=(--allow-stale-base)
-    FIRST=0
-  fi
-  [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
-  # Explicit stdin preserves the foreground invocation's input for overrides too.
-  CODING_DISPATCH_TIMEOUT="${CODING_DISPATCH_TIMEOUT:-$_phase_default_timeout}" "$DISPATCH" "${args[@]}" <&0 > "$tmp/dispatch.out" &
-  dispatch_pid=$!
-  [ "$interrupted" -eq 0 ] || kill -TERM "$dispatch_pid" 2>/dev/null || :
-  # A trap interrupts wait before the child exits. Keep waiting through signals;
-  # dispatch owns its timeout, so no other pid or process group is signalled here.
-  while :; do
-    wait "$dispatch_pid"
-    _dispatch_rc=$?
-    kill -0 "$dispatch_pid" 2>/dev/null || break
-  done
-  dispatch_pid=""
-  cat "$tmp/dispatch.out"
-  [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
-  result="$(tail -n 1 "$tmp/dispatch.out")"
-  kind=error reason=no-result
-  if [[ "$result" =~ ^DISPATCH_RESULT\ kind=([a-z-]+)\ reason=([a-z-]+)$ ]]; then
-    candidate="${BASH_REMATCH[1]}"
-    candidate_reason="${BASH_REMATCH[2]}"
-    code="$(kind_code "$candidate")"
-    if [ -n "$code" ] && [ "$_dispatch_rc" -eq "$code" ]; then kind="$candidate"; reason="$candidate_reason"; fi
+  stop_note=""
+  run_attempt
+  if [ "$kind" = unfinished ] && [ "$reason" = no-marker ]; then
+    if worker_stopped; then
+      stop_note='Retry skipped: worker gave a reason; see WORKER| lines above.'
+    elif silent_stop; then
+      first_patch=$retry_patch
+      [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
+      if reset_attempt; then
+        [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
+        pre_head=$retry_base
+        printf '\nAn earlier attempt ended without the completion marker and without a reason. Its changes were removed. Do every required step. If you must stop, end with the STOPPED: report.\n' >> "$pf"
+        printf 'PHASE_RETRY task=%s attempt=2 reason=no-marker patch=%s\n' "$tid" "$first_patch"
+        run_attempt
+        stop_note="Second attempt failed; first attempt patch=$first_patch"
+      else
+        [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
+        stop_note="Retry stopped: tree was partly reset; first attempt patch=$first_patch"
+      fi
+    fi
   fi
   if [ "$kind" != ok ]; then stop_phase "$tid" "$kind" "$reason"; fi
   [ "$reason" = noop ] || CHANGED=1

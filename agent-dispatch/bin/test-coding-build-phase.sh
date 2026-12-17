@@ -961,6 +961,227 @@ out=$(CODING_BUILD_PHASE_DISPATCH="$TMP/typed/dispatch" "$SELF_DIR/coding-build-
 [ "$rc" -eq 2 ] && [ ! -e "$TYPED_ARGS" ] || { echo 'FAIL: unknown option'; exit 1; }
 echo 'test contradictory and unknown options PASS'
 
+# Retry fixtures use real dispatch in a path containing spaces.
+mkdir -p "$TMP/retry worker"
+cat > "$TMP/retry worker/codex" <<'STUB'
+#!/usr/bin/env bash
+wd=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -C ]; then wd="$2"; shift 2; else shift; fi
+done
+cat > "$RETRY_LOG/prompt"
+echo "$wd" > "$RETRY_LOG/path"
+n=0; [ ! -f "$RETRY_LOG/count" ] || n=$(cat "$RETRY_LOG/count")
+n=$((n + 1)); echo "$n" > "$RETRY_LOG/count"
+if [ "$RETRY_MODE" = middle ] && [ "$n" != 2 ]; then
+  echo success >> "$wd/tracked.txt"
+  printf '{"status":"complete"}' > "$wd/_coding-result.json"
+  exit 0
+fi
+if [ "$n" -eq 2 ] && [ "$RETRY_MODE" != middle ]; then
+  git -C "$wd" status --porcelain --untracked-files=all -- :/ > "$RETRY_LOG/second-status"
+  [ ! -f "$wd/ignored" ] || touch "$RETRY_LOG/ignored-kept"
+  if [ "$RETRY_MODE" != twice ]; then
+    if [ "$RETRY_MODE" != noop ]; then echo success >> "$wd/tracked.txt"; fi
+    printf '{"status":"complete"}' > "$wd/_coding-result.json"
+    exit 0
+  fi
+fi
+case "$RETRY_MODE" in
+  empty|noop|limit) [ "$RETRY_MODE" != limit ] || echo "rate limit exceeded"; exit 0 ;;
+esac
+echo first >> "$wd/tracked.txt"
+echo new > "$wd/new.txt"
+case "$RETRY_MODE" in
+  reason) printf '%s\n' "$RETRY_MESSAGE" ;;
+  prose) printf 'I stopped looking at the example.\n' ;;
+  long) printf 'STOPPED: reason\n'; perl -e 'print "x" x 9000, "\n"' ;;
+  locked) git -C "$wd" worktree lock "$wd" ;;
+  index) touch "$(git -C "$wd" rev-parse --absolute-git-dir)/index.lock" ;;
+  nested) mkdir "$wd/nested"; git -C "$wd/nested" init -q; echo nested > "$wd/nested/file"; git -C "$wd/nested" add .; git -C "$wd/nested" commit -qm nested ;;
+  ignore) printf 'hidden\n' >> "$wd/.gitignore"; echo hidden > "$wd/hidden" ;;
+  committed) git -C "$wd" add .; git -C "$wd" commit -qm worker ;;
+  patchfail) common=$(git -C "$wd" rev-parse --git-common-dir); echo blocked > "$common/coding-dispatch-fail-patches" ;;
+esac
+STUB
+cat > "$TMP/retry worker/dispatch" <<'STUB'
+#!/usr/bin/env bash
+n=0; [ ! -f "$RETRY_LOG/calls" ] || n=$(cat "$RETRY_LOG/calls")
+n=$((n + 1)); echo "$n" > "$RETRY_LOG/calls"
+printf '%s\n' "$@" > "$RETRY_LOG/argv.$n"
+exec "$REAL_DISPATCH" "$@"
+STUB
+chmod +x "$TMP/retry worker/codex" "$TMP/retry worker/dispatch"
+export REAL_DISPATCH="$SELF_DIR/coding-dispatch.sh"
+retry_check() {
+  if ! "$@"; then echo "$out"; echo "FAIL: retry-$retry_case: $*"; exit 1; fi
+}
+run_retry() {
+  retry_case=$1; export RETRY_MODE=$2
+  RETRY_LOG="$TMP/retry-$retry_case"; export RETRY_LOG; mkdir -p "$RETRY_LOG"
+  retry_repo="$RETRY_LOG/repo space"; new_phase_repo "$retry_repo"
+  if [ "$RETRY_MODE" = older ] || [ "$RETRY_MODE" = noop ]; then
+    git -C "$retry_repo" branch older-base
+    echo caller >> "$retry_repo/tracked.txt"
+    git -C "$retry_repo" add .; git -C "$retry_repo" commit -qm caller
+  fi
+  retry_base=$(git -C "$retry_repo" rev-parse HEAD)
+  shift 2
+  retry_slug="retry-$retry_case"
+  [ "${RETRY_IN_PLACE:-0}" = 0 ] || retry_slug=""
+  retry_tasks=(1)
+  [ "${RETRY_TASKS:-1}" != '1 2 3' ] || retry_tasks=(1 2 3)
+  out=$(PATH="${RETRY_SHIM:-$TMP/retry worker}:$TMP/retry worker:$PATH" CODING_BUILD_PHASE_DISPATCH="${RETRY_DISPATCH:-$TMP/retry worker/dispatch}" CODING_DISPATCH_WORKTREE="$retry_slug" \
+    "$SELF_DIR/coding-build-phase.sh" codex "${RETRY_PLAN:-$TMP/plan.md}" "$retry_repo" "${retry_tasks[@]}" --build-cmd true "$@" 2> "$RETRY_LOG/stderr"); rc=$?
+  retry_path=$(cat "$RETRY_LOG/path")
+}
+run_retry edits edits
+retry_check test "$rc" -eq 0
+retry_check test "$(cat "$RETRY_LOG/count")" = 2
+retry_check test ! -s "$RETRY_LOG/second-status"
+retry_patch=$(printf '%s\n' "$out" | sed -n 's/^PHASE_RETRY .* patch=//p')
+retry_check test -s "$retry_patch"
+retry_check grep -q '+first' "$retry_patch"
+retry_check grep -q '+new' "$retry_patch"
+retry_check test "$(git -C "$retry_path" rev-list --count "$retry_base..HEAD")" = 1
+retry_check grep -q 'earlier attempt' "$RETRY_LOG/prompt"
+retry_check grep -q 'STOPPED: report' "$RETRY_LOG/prompt"
+run_retry twice twice
+retry_check test "$rc" -eq 10
+retry_check test "$(cat "$RETRY_LOG/count")" = 2
+retry_check test "$(printf '%s\n' "$out" | grep -c '; patch: ')" = 2
+# shellcheck disable=SC2016
+retry_check bash -c '[[ "$1" = *"Second attempt"*"patch="* ]]' _ "$out"
+for message in 'STOPPED: reason' '**STOPPED:** reason' '**STOPPED**: reason' '- STOPPED: reason' '1. Stopped: reason' '## STOPPED: reason' 'BLOCKED: reason' 'NEEDED: reason'; do
+  export RETRY_MESSAGE="$message"
+  run_retry "reason-$(echo "$message" | cksum | cut -d ' ' -f 1)" reason
+  retry_check test "$rc" -eq 10
+  retry_check test "$(cat "$RETRY_LOG/count")" = 1
+  retry_check grep -q first "$retry_path/tracked.txt"
+  # shellcheck disable=SC2016
+  retry_check bash -c '[[ "$1" = *"WORKER| lines above"* ]]' _ "$out"
+done
+for mode in prose empty; do
+  run_retry "$mode" "$mode"
+  retry_check test "$rc" -eq 0
+  retry_check test "$(cat "$RETRY_LOG/count")" = 2
+done
+for mode in long locked ignore index nested committed; do
+  run_retry "$mode" "$mode"
+  retry_check test "$rc" -eq 10
+  retry_check test "$(cat "$RETRY_LOG/count")" = 1
+  # shellcheck disable=SC2016
+  retry_check bash -c '[[ "$1" != *PHASE_RETRY* ]]' _ "$out"
+  case "$mode" in
+    locked|ignore|index) retry_check test -f "$retry_path/new.txt" ;;
+    committed) retry_check test "$(git -C "$retry_path" rev-list --count "$retry_base..HEAD")" = 1 ;;
+  esac
+  if [ "$mode" = ignore ]; then
+    retry_check test -f "$retry_path/hidden"
+    retry_check grep -q hidden "$retry_path/.gitignore"
+  fi
+  if [ "$mode" = nested ] || [ "$mode" = index ]; then
+    # shellcheck disable=SC2016
+    retry_check bash -c '[[ "$1" = *"partly reset"*"patch="* ]]' _ "$out"
+  fi
+done
+for mode in older noop; do
+  run_retry "base-$mode" "$mode" --base older-base --setup "printf 'ignored\\n' >> \"\$(git rev-parse --git-path info/exclude)\"; touch ignored; echo setup >> '$TMP/retry-setup-$mode'"
+  retry_check test "$rc" -eq 0
+  retry_check test "$(cat "$RETRY_LOG/count")" = 2
+  retry_check test "$(wc -l < "$TMP/retry-setup-$mode" | tr -d ' ')" = 1
+  retry_check test -f "$RETRY_LOG/ignored-kept"
+  if grep -Eq '^--(setup|base|allow-stale-base)$' "$RETRY_LOG/argv.2"; then
+    echo "FAIL: retry-$retry_case: provisioning flags on second attempt"; exit 1
+  fi
+  retry_check test "$(git -C "$retry_path" merge-base HEAD older-base)" = "$(git -C "$retry_repo" rev-parse older-base)"
+  if [ "$mode" = noop ]; then
+    retry_check test "$(git -C "$retry_path" rev-parse HEAD)" = "$(git -C "$retry_repo" rev-parse older-base)"
+    retry_check grep -q 'Task 1 made no changes' <<< "$out"
+  fi
+done
+for mode in patchfail limit; do
+  run_retry "$mode" "$mode"
+  retry_check test "$rc" -eq 10
+  retry_check test "$(cat "$RETRY_LOG/count")" = 1
+  if [ "$mode" = patchfail ]; then retry_check grep -q first "$retry_path/tracked.txt"; fi
+  if [ "$mode" = limit ]; then retry_check grep -q 'possible limit, not confirmed' <<< "$out"; fi
+done
+for mode in edits committed; do
+  export CODING_DISPATCH_RM_ON_FAIL=1
+  run_retry "removed-$mode" "$mode"
+  unset CODING_DISPATCH_RM_ON_FAIL
+  retry_check test "$rc" -eq 10
+  retry_check test "$(cat "$RETRY_LOG/count")" = 1
+done
+export RETRY_IN_PLACE=1
+run_retry in-place edits --in-place
+unset RETRY_IN_PLACE
+retry_check test "$rc" -eq 10
+retry_check test "$(cat "$RETRY_LOG/count")" = 1
+printf '### Task 1: first\nfirst\n### Task 2: second\nsecond\n### Task 3: third\nthird\n' > "$TMP/retry-plan"
+export RETRY_PLAN="$TMP/retry-plan" RETRY_TASKS='1 2 3'
+run_retry middle middle
+unset RETRY_PLAN RETRY_TASKS
+retry_check test "$rc" -eq 0
+retry_check test "$(cat "$RETRY_LOG/count")" = 4
+retry_check test "$(git -C "$retry_path" rev-list --count "$retry_base..HEAD")" = 3
+# The real dispatcher always emits a message header; omit it only in this fixture.
+cat > "$TMP/retry worker/no-message" <<'STUB'
+#!/usr/bin/env bash
+"$REAL_DISPATCH" "$@" > "$RETRY_LOG/dispatch-output"
+rc=$?
+sed '/^WORKER_MESSAGE /d' "$RETRY_LOG/dispatch-output"
+exit "$rc"
+STUB
+chmod +x "$TMP/retry worker/no-message"
+export REAL_DISPATCH="$SELF_DIR/coding-dispatch.sh" RETRY_DISPATCH="$TMP/retry worker/no-message"
+run_retry no-message edits
+unset RETRY_DISPATCH
+retry_check test "$rc" -eq 10
+retry_check test "$(cat "$RETRY_LOG/count")" = 1
+# Only the missing-header case stubs output; signals still use real dispatch.
+cat > "$TMP/retry worker/signal-dispatch" <<'STUB'
+#!/usr/bin/env bash
+echo "$PPID" > "$RETRY_LOG/phase-pid"
+"$REAL_DISPATCH" "$@"
+rc=$?
+touch "$RETRY_LOG/dispatched"
+exit "$rc"
+STUB
+mkdir -p "$TMP/retry git"
+cat > "$TMP/retry git/git" <<'STUB'
+#!/usr/bin/env bash
+if [ -f "$RETRY_LOG/dispatched" ] && [ ! -f "$RETRY_LOG/signalled" ]; then
+  case " $* " in
+    *' status --porcelain '*)
+      if [ "$RETRY_SIGNAL" = before ]; then
+        touch "$RETRY_LOG/signalled"; kill -TERM "$(cat "$RETRY_LOG/phase-pid")"
+      fi ;;
+    *' clean -fd '*)
+      if [ "$RETRY_SIGNAL" = after ]; then
+        "$RETRY_REAL_GIT" "$@" || exit $?
+        touch "$RETRY_LOG/signalled"; kill -TERM "$(cat "$RETRY_LOG/phase-pid")"
+        exit 0
+      fi ;;
+  esac
+fi
+exec "$RETRY_REAL_GIT" "$@"
+STUB
+chmod +x "$TMP/retry worker/signal-dispatch" "$TMP/retry git/git"
+export RETRY_REAL_GIT="$real_git" RETRY_DISPATCH="$TMP/retry worker/signal-dispatch" RETRY_SHIM="$TMP/retry git"
+for RETRY_SIGNAL in before after; do
+  export RETRY_SIGNAL
+  run_retry "signal-$RETRY_SIGNAL" edits
+  retry_check test "$rc" -eq 143
+  retry_check test "$(cat "$RETRY_LOG/count")" = 1
+  retry_check grep -q 'kind=interrupted reason=signal' <<< "$out"
+  retry_check test -f "$RETRY_LOG/signalled"
+  if [[ "$out" = *PHASE_RETRY* ]]; then echo "FAIL: retry-$retry_case: retry after signal"; exit 1; fi
+done
+unset RETRY_REAL_GIT RETRY_DISPATCH RETRY_SHIM RETRY_SIGNAL
+echo 'test silent stop retry and conservative refusals PASS'
+
 # Real dispatch provisions once, refuses dirty reuse, and resumes the same worktree.
 mkdir -p "$TMP/resume-worker"
 cat > "$TMP/resume-worker/codex" <<'STUB'
@@ -975,7 +1196,7 @@ n=0; [ ! -f "$RESUME_LOG/count" ] || n=$(cat "$RESUME_LOG/count")
 n=$((n + 1)); echo "$n" > "$RESUME_LOG/count"
 case "$RESUME_MODE:$n" in
   provision:1) ;;
-  unfinished:2) echo unfinished >> "$wd/tracked.txt"; exit 0 ;;
+  unfinished:2) echo unfinished >> "$wd/tracked.txt"; echo "STOPPED: fixture keeps edits"; exit 0 ;;
   unavailable:*) fixture_codex_limit; echo 'Selected model is at capacity'; exit 0 ;;
   *) echo changed >> "$wd/tracked.txt" ;;
 esac

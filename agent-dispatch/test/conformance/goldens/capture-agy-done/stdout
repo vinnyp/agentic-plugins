@@ -22,7 +22,20 @@ WORKER_MESSAGE bytes=38 shown=37
 WORKER| Done. All requested work is complete.
 DISPATCH=fail: empty diff (agent changed nothing, rc=0) — worktree kept at <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
 DISPATCH_RESULT kind=unfinished reason=no-marker
+HEAD is now at 22d655d fixture
+PHASE_RETRY task=1 attempt=2 reason=no-marker patch=none
+DISPATCH_BASE base_ref=reused-worktree base_sha=22d655d
+▶ brief fingerprint: e3bef572dff4 (5232B); first line: You are implementing ONE task from an implementation plan. Do every required step of the
+agy model: fixture-model
+▶ dispatching to agy in <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> (timeout 5s, base 22d655def6c9)…
+Done. All requested work is complete.
+DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=agy rc=0 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+WORKER_MESSAGE bytes=38 shown=37
+WORKER| Done. All requested work is complete.
+DISPATCH=fail: empty diff (agent changed nothing, rc=0) — worktree kept at <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
+DISPATCH_RESULT kind=unfinished reason=no-marker
 Deleted branch phase-repo-<TS>-<PID> (was 22d655d).
 ✗ Task 1 FAILED. Stopping phase — Opus takes this task.
+Second attempt failed; first attempt patch=none
 PHASE=stopped-at:1 kind=unfinished reason=no-marker branch=none worktree=none
 observed_rc=10
