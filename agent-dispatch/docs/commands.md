@@ -597,7 +597,6 @@ The final stdout line is the phase result, except review-pin refusals, which pri
 on stderr. Stopped and unavailable results put the worktree path last, so it may contain spaces:
 
 ```text
-PHASE_RETRY task=<id> attempt=2 reason=no-marker patch=<path|none>
 PHASE=error: <message>
 PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>
 PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>
@@ -627,6 +626,12 @@ The phase requires the original branch and start commit, no worktree lock or cha
 It resets tracked changes and cleans untracked files before trying again. Ignored files
 stay. Setup and base options apply only to the first attempt. A failed reset stops
 with the first result and names its patch. A second failure names the first patch too.
+Before the second attempt it prints:
+
+```text
+PHASE_RETRY task=<id> attempt=2 reason=no-marker patch=<path|none>
+```
+
 The phase's two attempts count as one strike. A retried task shows the first attempt's
 DISPATCH_RESULT earlier in the output; only the last line is the verdict.
 

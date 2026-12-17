@@ -378,8 +378,8 @@ stop_phase() {
     refused) echo "PHASE=refused: review pin active on $repo" >&2 ;;
     *) echo "✗ Task $tid FAILED. Stopping phase — Opus takes this task." ;;
   esac
+  [ -z "${stop_note:-}" ] || printf '%s\n' "$stop_note"
   if [ "$kind" != refused ]; then
-    [ -z "${stop_note:-}" ] || printf '%s\n' "$stop_note"
     echo "PHASE=$prefix:$tid kind=$kind reason=$reason branch=$branch worktree=$path"
   fi
   code="$(kind_code "$kind")"
@@ -435,9 +435,9 @@ worker_stopped() {
 silent_stop() {
   local message fail gd head branch status names common patch_dir expected_dir
   retry_patch=none
+  # Worktree retries only.
   [ "$kind" = unfinished ] && [ "$reason" = no-marker ] &&
     [ "$WORKTREE" -eq 1 ] && [ "$interrupted" -eq 0 ] || return 1
-  worker_stopped && return 1
   message=$(sed -n '/^WORKER_MESSAGE /p' "$tmp/dispatch.out") || return 1
   case "$message" in
     'WORKER_MESSAGE none') ;;
@@ -478,7 +478,7 @@ silent_stop() {
 
 reset_attempt() {
   local status
-  snapshot_git -c core.fsmonitor=false -C "$WT_DIR" reset --hard "$retry_base" &&
+  snapshot_git -c core.fsmonitor=false -C "$WT_DIR" reset -q --hard "$retry_base" &&
     snapshot_git -c core.fsmonitor=false -C "$WT_DIR" clean -fd &&
     status=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) &&
     [ -z "$status" ]
@@ -599,22 +599,26 @@ RULES
     elif silent_stop; then
       first_patch=$retry_patch
       [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
+      stop_note="Retry interrupted: the tree may be partly reset; first attempt patch=$first_patch"
       if reset_attempt; then
         [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
-        pre_head=$retry_base
         printf '\nAn earlier attempt ended without the completion marker and without a reason. Its changes were removed. Do every required step. If you must stop, end with the STOPPED: report.\n' >> "$pf"
         printf 'PHASE_RETRY task=%s attempt=2 reason=no-marker patch=%s\n' "$tid" "$first_patch"
-        run_attempt
         stop_note="Second attempt failed; first attempt patch=$first_patch"
+        run_attempt
+        if [ "$kind" = ok ]; then
+          stop_note="Second attempt succeeded but its commit failed; first attempt patch=$first_patch"
+        fi
       else
         [ "$interrupted" -eq 0 ] || stop_phase "$tid" interrupted signal
-        stop_note="Retry stopped: tree was partly reset; first attempt patch=$first_patch"
+        stop_note="Retry stopped: the tree was partly reset; first attempt patch=$first_patch"
       fi
     fi
   fi
   if [ "$kind" != ok ]; then stop_phase "$tid" "$kind" "$reason"; fi
   [ "$reason" = noop ] || CHANGED=1
   commit_task_if_changed "$task_dir" "$commit_subject" "$tid" "$pre_head" || stop_phase "$tid" error commit-failed
+  stop_note=""
 done
 
 cleanup_worktree

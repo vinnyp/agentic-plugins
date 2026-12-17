@@ -164,6 +164,7 @@ coding-build-phase.sh	line	text	.gitignore, and either a clean empty diff or a s
 coding-build-phase.sh	line	text	A mismatch reports that recorded SHA; omit `--base` when resuming if no comparison is needed.	docs/commands.md
 coding-build-phase.sh	line	text	A missing, malformed or mismatched result stops as `kind=error reason=no-result`;	docs/commands.md
 coding-build-phase.sh	line	text	A silent unfinished stop gets one retry in worktree mode when the full worker message	docs/commands.md
+coding-build-phase.sh	line	text	Before the second attempt it prints:	docs/commands.md
 coding-build-phase.sh	line	text	Caller-named worktrees are always kept; stopped edits and commits are kept.	docs/commands.md
 coding-build-phase.sh	line	text	DISPATCH_RESULT earlier in the output; only the last line is the verdict.	docs/commands.md
 coding-build-phase.sh	line	text	Dispatch is resolved beside the phase script. `CODING_BUILD_PHASE_DISPATCH` is a test-only	docs/commands.md

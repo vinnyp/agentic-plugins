@@ -574,3 +574,4 @@ coding-build-phase.sh	line	text	each committed in the worktree on success, stopp
 coding-build-phase.sh	line	text	has no STOPPED:, BLOCKED: or NEEDED: report and dispatch shows no possible limit.	docs/commands.md	Retry policy prose; bin/test-coding-build-phase.sh exercises retry, refusal and signal behavior.
 coding-build-phase.sh	line	text	stay. Setup and base options apply only to the first attempt. A failed reset stops	docs/commands.md	Retry policy prose; bin/test-coding-build-phase.sh exercises retry, refusal and signal behavior.
 coding-build-phase.sh	line	text	with the first result and names its patch. A second failure names the first patch too.	docs/commands.md	Retry policy prose; bin/test-coding-build-phase.sh exercises retry, refusal and signal behavior.
+coding-build-phase.sh	line	text	Before the second attempt it prints:	docs/commands.md	Retry output introduction; bin/test-coding-build-phase.sh checks the retry announcement.
