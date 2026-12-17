@@ -1035,6 +1035,7 @@ dispatch-worker	line	text	- untracked files hidden by an `info/exclude` change (
 dispatch-worker	line	text	- writes to ignored paths;	docs/commands.md
 dispatch-worker	line	text	A clone timeout names `DISPATCH_CLONE_TIMEOUT_SECS` in the launch refusal message.	docs/commands.md
 dispatch-worker	line	text	A review pin is taken on the workdir for every `--review` regardless of runtime, and released on	docs/commands.md
+dispatch-worker	line	text	A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line	docs/commands.md
 dispatch-worker	line	text	A single briefed review looks like this:	docs/commands.md
 dispatch-worker	line	text	After launch, snapshot timeouts are unreadable state and critical (exit 10).	docs/commands.md
 dispatch-worker	line	text	Agy preflight emits `AGY_MODEL_CHECK=ok` or `AGY_MODEL_CHECK=skipped:<reason>`;	docs/commands.md
@@ -1090,6 +1091,7 @@ dispatch-worker	line	text	an empty or one-line review comes back as the binary's
 dispatch-worker	line	text	and `not-checked`. `original_rc` is the runtime	docs/commands.md
 dispatch-worker	line	text	are exempt.	docs/commands.md
 dispatch-worker	line	text	authoritative text.	docs/commands.md
+dispatch-worker	line	text	by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a short	docs/commands.md
 dispatch-worker	line	text	cannot complete is also critical (rc 10). Exclude and attributes changes warn; alternates and replace-ref changes are critical.	docs/commands.md
 dispatch-worker	line	text	clean means no drift; `<n>` in both `warn(<n>)` and `critical(<n>)` counts all change lines.	docs/commands.md
 dispatch-worker	line	text	codex and claude review paths write no such file. Capture stdout, not the path.	docs/commands.md
@@ -1122,6 +1124,7 @@ dispatch-worker	line	text	refs and branches are private, and the reviewer gets a
 dispatch-worker	line	text	reports `skipped`.	docs/commands.md
 dispatch-worker	line	text	result before state classification; a runtime's native 10 is remapped to 1.	docs/commands.md
 dispatch-worker	line	text	review fails closed with exit 8 rather than passing as a clean bill of health. That gating is	docs/commands.md
+dispatch-worker	line	text	review from the byte floor; one separator is enough, and other text may intervene.	docs/commands.md
 dispatch-worker	line	text	role model (exit 9 if missing); the doctor fails if either pinned default is missing.	docs/commands.md
 dispatch-worker	line	text	same 1-86400 validation). Clone timeout never falls back to a non-hermetic review.	docs/commands.md
 dispatch-worker	line	text	seconds; anything else uses the default with a warning). The default is 120 seconds	docs/commands.md

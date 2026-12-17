@@ -1,0 +1,19 @@
+# 1 accepts, 0 rejects; tab separates text; literal \n becomes a line break.
+1	R1.2 ALIGN
+1	- M4 ABSTAIN
+1	E1 OBJECT
+1	R1.2: ALIGN
+1	| R1.2 | ALIGN |
+1	| R1.2 | limit verdict | ALIGN |
+1	R1.2 (timeout) ALIGN
+1	| R1 | ALIGN |
+1	R11 OBJECT (F2)
+1	| AE1 | ALIGN |
+1	| R1 | limit verdict | ALIGN |
+1	R1 ALIGN
+0	R8.8 ALIGNs from my lens
+0	Both lenses ALIGN on R5.9 and R8.4
+0	Both lenses ALIGN on R5 and R8
+0	Aligned rows: no objection
+0	R1.2ALIGN
+0	I read rows R1 to R8\nALIGN is my overall view

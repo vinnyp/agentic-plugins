@@ -275,3 +275,6 @@ dispatch-worker	line	text	| `claude` | `claude -p [--model M] < brief` | brief o
 dispatch-worker	line	text	| `codex` (default) | `codex exec [-m M] [-C D] --sandbox <mode> -` , brief on stdin | `--sandbox read-only` (no network, no writes). `--workdir` is passed as `-C` when it names an existing directory. `--ceremony` → `--sandbox danger-full-access` + `--skip-git-repo-check`. |	docs/commands.md	worker-codex-review	argv:--sandbox read-only
 dispatch-worker	line	text	| `workflow` | emits a JSON hand-off marker on stdout | for a workflow the calling session launches itself |	docs/commands.md	worker-agy-review	stdout:Minor: tracked.txt:1
 dispatch-worker	line	text	| other | the runtime's own exit code; native 10 is remapped to 1 during review |	docs/commands.md	worker-native-ten	rc=1
+dispatch-worker	line	text	A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line	docs/commands.md	worker-agy-rows	stdout:| R1.1 | ALIGN |
+dispatch-worker	line	text	by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a short	docs/commands.md	worker-agy-rows	stdout:| R1.1 | ALIGN |
+dispatch-worker	line	text	review from the byte floor; one separator is enough, and other text may intervene.	docs/commands.md	worker-agy-rows	stdout:| R1.1 | ALIGN |

@@ -712,6 +712,10 @@ agy-only: `--runtime codex` (the default) and `--runtime claude` return the bina
 so judge those reviews yourself. For a whole round of lenses, see
 [the peer-review gate](peer-review-gate.md).
 
+A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line
+by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a short
+review from the byte floor; one separator is enough, and other text may intervene.
+
 | Exit | Meaning |
 |---|---|
 | `0` | the runtime returned success |

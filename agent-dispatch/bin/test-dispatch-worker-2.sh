@@ -89,7 +89,9 @@ case "${1:-}" in
     ;;
 esac
 case "$*" in *models*) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (High)\ncustom-id\tCustom Display\ngpt-oss\tGPT-OSS 120B (Medium)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0;; esac
-if [ "${ROWVERDICT_MODE:-table}" = table ]; then
+if [ "${ROWVERDICT_MODE:-table}" = example ]; then
+  printf '%b\n' "$ROWVERDICT_TEXT"
+elif [ "${ROWVERDICT_MODE:-table}" = table ]; then
   printf '%s\n' '## Per-row dispositions' '| Row | Disposition |' '|---|---|' '| R1.1 | ALIGN |' '| R1.2 | ALIGN |' '| E3 | ABSTAIN (out of lens) |' '| M1 | ALIGN |' '' 'Findings: none.'
 else
   printf '%s\n' '## Per-row dispositions' 'Aligned rows: no objection. Every row reads as ALIGN from this lens.' 'Findings: none.'
@@ -110,6 +112,23 @@ rc=$?
 [ "$rc" -eq 8 ] || fail "row-free short prose must still hit the byte backstop, got rc $rc"
 grep -q "output too short" "$TMP/t31e-prose-short.err" || fail "row-free short prose did not hit the byte-specific branch"
 echo "test 31e (requirements-mode per-row verdicts pass; row-free ALIGN prose still fails) PASS"
+
+# Shared examples exercise the worker's actual evidence and byte gates.
+row_cases="$SELF_DIR/../test/row-verdict-cases.tsv"
+[ -f "$row_cases" ] || fail "missing row-verdict examples"
+row_count=0
+while IFS="$(printf '\t')" read -r expected row_text; do
+  case "$expected" in ''|'#'*) continue ;; esac
+  case "$expected" in 0|1) ;; *) fail "invalid row-verdict example" ;; esac
+  row_count=$((row_count + 1))
+  ROWVERDICT_MODE=example ROWVERDICT_TEXT="$row_text" REVIEW_OUTFILE="$TMP/row-case.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31E" >"$TMP/row-case.out" 2>"$TMP/row-case.err"
+  rc=$?
+  want=8
+  [ "$expected" = 0 ] || want=0
+  [ "$rc" -eq "$want" ] || fail "row-verdict example $row_count: rc $rc, want $want ($row_text)"
+done < "$row_cases"
+[ "$row_count" -gt 0 ] || fail "empty row-verdict examples"
+echo "test 31f (shared row-verdict examples) PASS"
 
 # 32. The default isolated worktree is adjacent to the source repos under the
 # house .worktrees directory, not the platform temporary worktree template.
