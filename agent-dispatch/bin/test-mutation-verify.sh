@@ -1892,7 +1892,7 @@ COPY
   cd "$dir" || exit 1
   # shellcheck disable=SC2016
   PATH="$dir/bin:$PATH" SLOW_RESTORE="$slow" SECOND_SIGNAL="$other" REAL_CP="$real_cp" \
-    "$(dispatch_timeout_bin)" -k 2 25 perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' \
+    "$(dispatch_timeout_bin)" -k 2 25 perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
     bash "$verifier" --file subject --test-cmd true --mutate-cmd "$command" --timeout "$limit" > out 2>&1
   rc=$?
   [ "$rc" = "$expected" ] || { cat out; fail "first $first status $rc, wanted $expected"; }
@@ -1911,11 +1911,15 @@ for first in TERM INT HUP; do
 done
 for pid in "${pids[@]}"; do wait "$pid" || fail 'signal case'; done
 
-# Removing the ignore makes the slow-restore second signal replace the first.
+# Keep the first signal even if another arrives during an unprotected restore.
 mkdir -p "$TMP/unprotected/lib"
 sed "/trap '' INT TERM HUP/d" "$MV" > "$TMP/unprotected/mutation-verify.sh"
 cp "$SELF_DIR/lib/portable-stat.sh" "$SELF_DIR/lib/bounded-run.sh" "$TMP/unprotected/lib/"
-if signal_restore_case TERM 0 yes no "$TMP/unprotected/mutation-verify.sh" mutant > "$TMP/signal-mutant.out" 2>&1; then
+signal_restore_case TERM 0 yes no "$TMP/unprotected/mutation-verify.sh" protected || fail 'first signal overwritten during restore'
+# Defeat both protections to prove that the fixture detects signal replacement.
+# shellcheck disable=SC2016 # Mutate the verifier's assignment literally.
+sed 's/\[ -n "$first_signal" \] || first_signal=$1/first_signal=$1/' "$TMP/unprotected/mutation-verify.sh" > "$TMP/unprotected/mutant.sh"
+if signal_restore_case TERM 0 yes no "$TMP/unprotected/mutant.sh" mutant > "$TMP/signal-mutant.out" 2>&1; then
   fail 'slow restore fixture failed to detect missing signal protection'
 fi
 grep -q 'first TERM status 130' "$TMP/signal-mutant.out" || { cat "$TMP/signal-mutant.out"; fail 'signal mutation failed for the wrong reason'; }

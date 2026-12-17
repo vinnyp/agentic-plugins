@@ -362,7 +362,7 @@ not_evaluated() {
 check_versions() {
   local record config keys key entries scope project install version resolved depth best selected_key=""
   local selected_scope selected_project selected_install selected_version settings value enabled
-  local installed_version="" installed_path="" installed_record="" cwd checkout
+  local installed_version="" installed_path="" installed_record="" selected_record cwd checkout
   local trees=() names=() checkouts=() behinds=() found tree i idx name manifest path_version fix
   local behind seen relative differs
   export GIT_OPTIONAL_LOCKS=0
@@ -425,7 +425,8 @@ check_versions() {
           depth=${#resolved} ;;
         *) continue ;;
       esac
-      [ "$depth" -gt "$best" ] || continue
+      if [ "$depth" -lt "$best" ]; then continue; fi
+      if [ "$depth" -eq "$best" ] && { [ "$scope" != local ] || [ "$selected_scope" = local ]; }; then continue; fi
       best=$depth; selected_scope=$scope; selected_project=$project
       selected_install=$(printf '%s' "$value" | jq -r '.installPath // ""')
       selected_version=$(printf '%s' "$value" | jq -r '.version // ""')
@@ -447,12 +448,13 @@ check_versions() {
     [ "$enabled" = true ] || continue
     install=$selected_install; version=$selected_version
     if [ -z "$install" ] || [ ! -d "$install" ]; then report FAIL "7. installed path missing: $install ($key)"; return; fi
+    selected_record="$key, $selected_scope, ${selected_project:-$install}"
     manifest=$install/.claude-plugin/plugin.json
     if ! jq -e 'type == "object" and .name == "agent-dispatch" and (.version | type == "string" and length > 0)' "$manifest" >/dev/null 2>&1; then
-      report FAIL "7. invalid installed manifest $manifest"; return
+      report FAIL "7. invalid installed manifest $manifest ($selected_record)"; return
     fi
     if ! valid_version "$version"; then version=$(jq -r '.version' "$manifest"); fi
-    if ! valid_version "$version"; then report FAIL "7. missing or invalid installed version in $manifest"; return; fi
+    if ! valid_version "$version"; then report FAIL "7. missing or invalid installed version in $manifest ($selected_record)"; return; fi
     if [ -n "$installed_version" ] && [ "$version" != "$installed_version" ]; then
       not_evaluated WARN "enabled plugin keys have different versions ($installed_record $installed_version; $key $version)"; return
     fi
@@ -465,10 +467,10 @@ check_versions() {
   for ((i=0; i<${#trees[@]}; i++)); do
     tree=${trees[$i]}; manifest=$tree/.claude-plugin/plugin.json
     if ! jq -e 'type == "object" and .name == "agent-dispatch" and (.version | type == "string" and length > 0)' "$manifest" >/dev/null 2>&1; then
-      report FAIL "7. ${names[$i]}: missing or invalid agent-dispatch manifest $manifest"; continue
+      report FAIL "7. ${names[$i]}: missing or invalid agent-dispatch manifest $manifest ($installed_record)"; continue
     fi
     path_version=$(jq -r '.version' "$manifest")
-    if ! valid_version "$path_version"; then report FAIL "7. ${names[$i]}: invalid version in $manifest"; continue; fi
+    if ! valid_version "$path_version"; then report FAIL "7. ${names[$i]}: invalid version in $manifest ($installed_record)"; continue; fi
     if [ "$path_version" != "$installed_version" ]; then
       if version_older "$path_version" "$installed_version"; then
         if [ "${behinds[$i]}" -gt 0 ]; then
@@ -488,7 +490,7 @@ check_versions() {
       case "$relative" in test-*|lib/test-*) continue ;; esac
       if ! cmp -s "$tree/bin/$relative" "$installed_path/bin/$relative"; then differs=1; break; fi
     done < <( { (cd "$tree/bin" && find . \( -type f -o -type l \)); (cd "$installed_path/bin" && find . \( -type f -o -type l \)); } | sed 's|^./||' | sort -u)
-    [ "$differs" = 0 ] || report NOTE "7. code differs between $tree and $installed_path despite matching versions"
+    [ "$differs" = 0 ] || report NOTE "7. code differs between $tree and $installed_path despite matching versions ($installed_record)"
   done
 }
 check_versions

@@ -99,7 +99,7 @@ for shell in /bin/bash "$(command -v bash)"; do
   TMP="$TMP/$index"
   (
   # Background Bash inherits ignored INT; restore it before startup.
-  if ! "$(dispatch_timeout_bin)" -k 2 60 perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' "$shell" "$TMP/cases" "$BIN" "$TMP" > "$TMP/output" 2>&1; then
+  if ! "$(dispatch_timeout_bin)" -k 2 60 perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' "$shell" "$TMP/cases" "$BIN" "$TMP" > "$TMP/output" 2>&1; then
     echo "FAIL: main case execution ($shell)"; cat "$TMP/output"; exit 1
   fi
   [ ! -s "$TMP/output" ] || { echo "FAIL: main case execution ($shell)"; cat "$TMP/output"; exit 1; }
@@ -149,17 +149,17 @@ STRESS
     state=$(ps -o stat= -p "$(cat "$2/fallback-pid")" 2>/dev/null || :)
     case "$state" in ""|*Z*|*E*) :;; *) echo "FAIL: fallback child running: $state"; exit 1;; esac
   ' bounded-extra "$BIN" "$TMP" || { echo "FAIL: stderr, descriptor or fallback case ($shell)"; exit 1; }
-  "$(dispatch_timeout_bin)" -k 2 10 perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' "$shell" -c '
+  "$(dispatch_timeout_bin)" -k 2 10 perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' "$shell" -c '
     . "$1/lib/bounded-run.sh"
     bounded_signal=0
     trap "" INT TERM HUP
     bounded_run 2 0 perl -MPOSIX -e '\''for (SIGINT, SIGTERM, SIGHUP) { sigaction($_, undef, my $action = POSIX::SigAction->new) or die "sigaction"; die "not default" unless $action->handler eq "DEFAULT"; }'\'' || { echo "FAIL: startup default signal dispositions" >&2; exit 1; }
   ' bounded-default "$BIN" || { echo "FAIL: default dispositions case ($shell)"; exit 1; }
-  "$(dispatch_timeout_bin)" -k 2 15 perl -e '$SIG{INT}="IGNORE"; exec @ARGV' "$shell" -c '
+  "$(dispatch_timeout_bin)" -k 2 15 perl -e '$SIG{INT}="IGNORE"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' "$shell" -c '
     . "$1/lib/bounded-run.sh"
     bounded_signal=0
     bounded_run 2 0 perl -MPOSIX -e '\''sigaction(SIGINT, undef, my $action = POSIX::SigAction->new) or die "sigaction"; die "not ignored" unless $action->handler eq "IGNORE";'\'' || { echo "FAIL: inherited ignored INT disposition" >&2; exit 1; }
-    bounded_run 2 0 perl -e '\''$SIG{INT}="DEFAULT"; exec @ARGV'\'' perl -MPOSIX -e '\''sigaction(SIGINT, undef, my $action = POSIX::SigAction->new) or die "sigaction"; exit($action->handler eq "DEFAULT" ? 0 : 1)'\'' || { echo "FAIL: external INT reset" >&2; exit 1; }
+    bounded_run 2 0 perl -e '\''$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV'\'' perl -MPOSIX -e '\''sigaction(SIGINT, undef, my $action = POSIX::SigAction->new) or die "sigaction"; exit($action->handler eq "DEFAULT" ? 0 : 1)'\'' || { echo "FAIL: external INT reset" >&2; exit 1; }
     bounded_run 1 0 sleep 15
     [ "$bounded_timed_out" = 1 ] || { echo "FAIL: inherited ignored INT timeout" >&2; exit 1; }
     trap '\''bounded_signal=1'\'' TERM

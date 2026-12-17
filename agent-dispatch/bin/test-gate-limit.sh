@@ -111,6 +111,14 @@ GATE
 )
 
       signal=TERM; expected='interrupted reason=signal'; expected_rc=143 ;;
+    unreadable-lock|unreadable-signal)
+      expected='rejected reason=shared-config'; expected_rc=13
+      gate='dir=$(git rev-parse --absolute-git-dir); common=$(git rev-parse --git-common-dir); touch "$dir/index.lock" "$dir/HEAD.lock"; printf "[broken" > "$common/config"; sleep 60'
+      if [ "$name" = unreadable-signal ]; then
+        export CODING_DISPATCH_GATE_TIMEOUT=60s
+        expected='interrupted reason=signal'; expected_rc=143
+        gate=${gate%'; sleep 60'}'; kill -TERM "$GATE_DISPATCH_PID"; sleep 60'
+      fi ;;
     lock|index-lock)
       lock_name=HEAD.lock
       if [ "$name" = index-lock ]; then lock_name=index.lock; else expected='build-unverified reason=restore-failed'; fi
@@ -140,7 +148,7 @@ GATE
   fi
   rc=0
   if [ -n "$signal" ]; then
-    "$timer" -k 5s 80s perl -e '$SIG{INT}=$ENV{GATE_TEST_INT}; exec @ARGV' bash -c 'export GATE_DISPATCH_PID=$$; exec "$@"' _ "${command[@]}" <&9 > "$CASE_DIR/out" 2> "$CASE_DIR/err" &
+    "$timer" -k 5s 80s perl -e '$SIG{INT}=$ENV{GATE_TEST_INT}; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' bash -c 'export GATE_DISPATCH_PID=$$; exec "$@"' _ "${command[@]}" <&9 > "$CASE_DIR/out" 2> "$CASE_DIR/err" &
     supervisor=$!
     # The wrapper records dispatch itself, never a process group.
     for ((n=0; n<800; n++)); do
@@ -153,7 +161,7 @@ GATE
     kill -"$signal" "$dispatch_pid"
     wait "$supervisor" || rc=$?
   else
-    "$timer" -k 5s 80s perl -e '$SIG{INT}=$ENV{GATE_TEST_INT}; exec @ARGV' bash -c 'export GATE_DISPATCH_PID=$$; exec "$@"' _ "${command[@]}" <&9 > "$CASE_DIR/out" 2> "$CASE_DIR/err" || rc=$?
+    "$timer" -k 5s 80s perl -e '$SIG{INT}=$ENV{GATE_TEST_INT}; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' bash -c 'export GATE_DISPATCH_PID=$$; exec "$@"' _ "${command[@]}" <&9 > "$CASE_DIR/out" 2> "$CASE_DIR/err" || rc=$?
   fi
   [ "$rc" = "$expected_rc" ] || { cat "$CASE_DIR/out" "$CASE_DIR/err"; echo "FAIL: $name: exit $rc, expected $expected_rc" >&2; exit 1; }
   if [[ "$name" = phase-* ]]; then
@@ -169,7 +177,7 @@ GATE
     max=10; [ "$name" != mutation ] || max=25; [ "$name" != signal-stubborn ] || max=25
     [ $((SECONDS-start)) -lt "$max" ]
   fi
-  if [ "$expected_rc" = 143 ]; then if grep -q 'reached=' "$repo/.git/coding-dispatch-results.log"; then echo "FAIL: $name: interrupted result contains reached=" >&2; exit 1; fi; fi
+  if [ "$expected_rc" = 143 ] && [ "$name" != unreadable-signal ]; then if grep -q 'reached=' "$repo/.git/coding-dispatch-results.log"; then echo "FAIL: $name: interrupted result contains reached=" >&2; exit 1; fi; fi
   for pidfile in gate-pid child-pid; do
     if [ -s "$CASE_DIR/$pidfile" ]; then if kill -0 "$(cat "$CASE_DIR/$pidfile")" 2>/dev/null; then echo "FAIL: $name: $pidfile still running" >&2; exit 1; fi; fi
   done
@@ -180,6 +188,11 @@ GATE
   fi
   if [ "$name" = mutation ]; then cmp "$CASE_DIR/subject" "$CASE_DIR/expected-subject"; fi
   if [ "$name" = invalid ]; then [ ! -e "$CASE_DIR/worker" ]; fi
+  case "$name" in unreadable-lock|unreadable-signal)
+    for lock_name in index.lock HEAD.lock; do
+      grep -q "stopped gate left git lock:.*$lock_name" "$CASE_DIR/err"
+    done ;;
+  esac
   if [ "$name" = lock ] || [ "$name" = index-lock ]; then
     grep -q "stopped gate left git lock:.*$lock_name" "$CASE_DIR/err"
     wt=$(git -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p' | tail -1)
@@ -187,7 +200,7 @@ GATE
   fi
   if [ "$name" = noop ] || [ "$name" = inplace-noop ]; then [ "$(git -C "$repo" rev-parse HEAD)" = "$base" ]; fi
   if [ "${args[0]}" = --worktree ] && [[ "$name" != phase-* ]] && [ "$WORKER_MODE" = edit ] && \
-     { [ "$expected" = 'build-unverified reason=gate-timeout' ] || [ "$expected_rc" = 143 ]; }; then
+     { [ "$expected" = 'build-unverified reason=gate-timeout' ] || [ "$expected_rc" = 143 ]; } && [ "$name" != unreadable-signal ]; then
     wt=$(git -C "$repo" worktree list --porcelain | sed -n 's/^worktree //p' | tail -1)
     [ "$(git -C "$wt" symbolic-ref HEAD)" = refs/heads/fixture ]
     [ "$(git -C "$wt" rev-parse HEAD)" = "$base" ]
@@ -201,11 +214,11 @@ GATE
 grep -q 'CODING_DISPATCH_GATE_TIMEOUT:-30m' "$BIN_DIR/coding-dispatch.sh"
 grep -q 'CODING_DISPATCH_GATE_TIMEOUT.*30m' "$BIN_DIR/../docs/commands.md"
 pids=()
-for name in fractional timeout noop inplace inplace-noop stubborn moved moved-noop moved-place exit124 exit137 hup int term first-signal first-hup first-int signal-stubborn invalid stdin sigdefault sigdefault-system phase-path phase-system phase-term default disabled leftover mutation lock index-lock; do
+for name in fractional timeout noop inplace inplace-noop stubborn moved moved-noop moved-place exit124 exit137 hup int term first-signal first-hup first-int signal-stubborn invalid stdin sigdefault sigdefault-system phase-path phase-system phase-term default disabled leftover mutation lock index-lock unreadable-lock unreadable-signal; do
   run_case "$name" > "$scratch/$name.log" 2>&1 &
   pids+=("$!")
 done
 failed=0
 for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
-for name in fractional timeout noop inplace inplace-noop stubborn moved moved-noop moved-place exit124 exit137 hup int term first-signal first-hup first-int signal-stubborn invalid stdin sigdefault sigdefault-system phase-path phase-system phase-term default disabled leftover mutation lock index-lock; do cat "$scratch/$name.log"; done
+for name in fractional timeout noop inplace inplace-noop stubborn moved moved-noop moved-place exit124 exit137 hup int term first-signal first-hup first-int signal-stubborn invalid stdin sigdefault sigdefault-system phase-path phase-system phase-term default disabled leftover mutation lock index-lock unreadable-lock unreadable-signal; do cat "$scratch/$name.log"; done
 [ "$failed" = 0 ]

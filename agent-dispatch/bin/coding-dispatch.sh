@@ -1369,17 +1369,19 @@ run_final_gates() {
   elif [ "$trusted" = 0 ]; then gate_replaced=build-unverified/untrusted-tree
   elif [ "$gate_rc" -ne 0 ]; then gate_replaced=build-failed/gate
   fi
-  shared_config_check gate
-  if [ "$_shared_unreadable" = 1 ]; then _restore_attempted=1; shared_config_fail "$gate_replaced" gate; fi
   if [ "$bounded_stopped" = 1 ]; then
     local lock git_dir
-    git_dir=$(git rev-parse --absolute-git-dir)
+    git_dir=$_shared_gitdir
     for lock in index.lock HEAD.lock; do
       if [ -f "$git_dir/$lock" ]; then
         gate_locks="$gate_locks $git_dir/$lock"
         note "stopped gate left git lock: $git_dir/$lock"
       fi
     done
+  fi
+  shared_config_check gate
+  if [ "$_shared_unreadable" = 1 ]; then _restore_attempted=1; shared_config_fail "$gate_replaced" gate; fi
+  if [ "$bounded_stopped" = 1 ]; then
     rm -f "$verdict"
     if [ "$bounded_signal" = 1 ]; then
       _reached_pending=

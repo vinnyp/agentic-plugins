@@ -960,7 +960,7 @@ sub record {
             open my $fh, '<', $p or fail "link unreadable\n";
             binmode $fh;
             $value .= ':' . sha256_hex(<$fh> // '');
-        }
+        } elsif (-e $p) { $value = 'type:link-target' }
     } elsif (-f _) {
         open my $fh, '<', $p or fail "file unreadable\n";
         binmode $fh;
@@ -1013,7 +1013,7 @@ if (defined $custom) {
     my $physical = abs_path($custom);
     my $shared = abs_path($common);
     my $in_shared = defined $physical && defined $shared && ($physical eq $shared || index($physical, "$shared/") == 0);
-    push @folders, [$custom, 'core.hooksPath/'] if defined $physical && ($in_shared || ($physical ne $root && index($physical, "$root/") != 0)) && $physical ne "$common/hooks";
+    push @folders, [$custom, 'core.hooksPath/'] if defined $physical && ($in_shared || ($physical ne $root && index($physical, "$root/") != 0)) && $physical ne (abs_path("$common/hooks") // "$common/hooks");
 }
 for my $folder (@folders) {
     my ($dir, $prefix) = @$folder;
@@ -1061,7 +1061,7 @@ repo_state_dispatch_compare() {
   new=$(_repo_state_dispatch_configs "$newraw") || return 3
   pairs=$(_repo_state_pairs config "$old" "$new") || return 3
   warnings=$(printf '%s\n' "$pairs" | awk -F '\t' '$1=="global" && ($3 ~ /^(user|credential|url)\./ || $3=="core.fsmonitor" || $3=="core.hookspath" || $3=="core.sshcommand" || $3=="include.path" || $3 ~ /^includeif\..*\.path$/) {if(!seen[$3]++) print "warning: global config " $3 ": <changed>"}') || return 3
-  [ -z "$warnings" ] || printf '%s\n' "$warnings" >&2
+  [ -z "$warnings" ] || printf '%s\n' "$warnings" | _repo_state_escape_output >&2
   return "$rc"
 }
 

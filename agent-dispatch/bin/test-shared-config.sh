@@ -32,6 +32,7 @@ case "$CASE_NAME" in
   globalcredential) git config --global credential.helper fixture ;;
   globalurl) git config --global url.https://example.invalid/.insteadOf fixture ;;
   globalmonitor) git config --global core.fsmonitor false ;;
+  globalcontrol) git config --global "$(printf 'url.https://example.invalid/\001.insteadof')" fixture ;;
   editorequals) git config core.editor 'PRIVATE=value editor' ;;
   submoduleadd) git config submodule.fixture.url https://example.invalid/repo; git config submodule.fixture.active true ;;
   excludeonly) echo '*.fixture-ignore' >> "$(git rev-parse --git-common-dir)/info/exclude" ;;
@@ -42,7 +43,12 @@ case "$CASE_NAME" in
   existingdir) git config user.name hidden-identity ;;
   identity) git config user.name hidden-identity ;;
   noop) git config user.name hidden-identity ;;
-  hook) echo hook > "$(git rev-parse --git-common-dir)/hooks/new-hook" ;;
+  hook|hookalias) echo hook > "$(git rev-parse --git-common-dir)/hooks/new-hook" ;;
+  linkattributes|linkexclude)
+    common=$(git rev-parse --git-common-dir)
+    name=attributes; [ "$CASE_NAME" != linkexclude ] || name=exclude
+    mkfifo "$CASE_DIR/pipe"; rm -f "$common/info/$name"
+    ln -s "$CASE_DIR/pipe" "$common/info/$name" ;;
   metadatafifo) mkfifo "$(git rev-parse --git-common-dir)/info/attributes" ;;
   fifo) mkfifo "$(git rev-parse --git-common-dir)/hooks/new-fifo" ;;
   worktreeconfig|worktreeexisting) git config --worktree user.name hidden-identity ;;
@@ -136,6 +142,9 @@ GIT
       ln -s "$case_dir/hooks" "$HOME/hooks"
       # shellcheck disable=SC2088 # Git must expand the tilde, not the fixture shell.
       git -C "$repo" config core.hooksPath '~/hooks' ;;
+    hookalias)
+      ln -s "$repo/.git/hooks" "$case_dir/hooks-alias"
+      git -C "$repo" config core.hooksPath "$case_dir/hooks-alias" ;;
     mode) echo hook > "$repo/.git/hooks/fixture" ;;
     link) ln -s "$case_dir/first" "$repo/.git/hooks/fixture" ;;
     fifoexisting) mkfifo "$repo/.git/hooks/old-fifo" ;;
@@ -158,7 +167,7 @@ GIT
   gate=true; args=(--worktree); expected=13; expected_reason=shared-config; phase=worker
   export CODING_DISPATCH_GATE_TIMEOUT=30s
   case "$CASE_NAME" in
-    replacepack|submoduleadd|excludeonly|globalcredential|globalurl|globalmonitor|global|editor|trackedhook|globalhook|fifoexisting|commit|push|pushgate|benignmetadata) expected=0 ;;
+    replacepack|submoduleadd|excludeonly|globalcredential|globalurl|globalmonitor|globalcontrol|global|editor|trackedhook|globalhook|fifoexisting|commit|push|pushgate|benignmetadata) expected=0 ;;
     commonhookplace|place) args=(--in-place); unset CODING_DISPATCH_WORKTREE ;;
     missingperl|pathperl)
       cp -R "$BIN_DIR" "$case_dir/copied-bin"
@@ -186,6 +195,10 @@ GIT
     remote) gate='git remote set-url added https://example.invalid/changed'; phase=gate ;;
     controlremote) expected=0 ;;
     gatesignal) expected=143; expected_reason=signal; gate='kill -TERM "$(cat "$CASE_DIR/dispatch.pid")"; sleep 2' ;;
+    gatelinkattributes|gatelinkexclude)
+      phase=gate
+      name=attributes; [ "$CASE_NAME" != gatelinkexclude ] || name=exclude
+      gate="common=\"\$(git rev-parse --git-common-dir)\"; mkfifo \"\$CASE_DIR/pipe\"; rm -f \"\$common/info/$name\"; ln -s \"\$CASE_DIR/pipe\" \"\$common/info/$name\"" ;;
     gate*)
       phase=gate
       gate='git config user.email "$FIXTURE_IDENTITY"'
@@ -230,6 +243,9 @@ GIT
         if LC_ALL=C grep -q "$(printf '\001')" "$case_dir/err"; then exit 1; fi ;;
       globalcredential) grep -q 'warning: global config credential.helper' "$case_dir/err" ;;
       globalurl) grep -q 'warning: global config url.' "$case_dir/err" ;;
+      globalcontrol)
+        grep -qF '\x01' "$case_dir/err"
+        if LC_ALL=C grep -q "$(printf '\001')" "$case_dir/err"; then exit 1; fi ;;
       globalmonitor) grep -q 'warning: global config core.fsmonitor' "$case_dir/err" ;;
       global) [ "$(grep -c 'warning.*user.name' "$case_dir/err")" = 1 ] ;;
       editor) if grep -q core.editor "$case_dir/err"; then echo 'FAIL: editor warned'; exit 1; fi ;;
@@ -259,10 +275,13 @@ GIT
     case "$CASE_NAME" in
       commonhookplace|place) [ "$(cat "$repo/file")" = base ]; grep -q 'patch:' "$case_dir/out" ;;
       fail|noopfail) grep -q 'the run would have ended unfinished/worker-exit' "$case_dir/out" ;;
-      gatecorrupt)
+      gatecorrupt|gatelinkattributes|gatelinkexclude)
         grep -qF 'DISPATCH=fail: shared git settings could not be read after the gate; result is unknown; recover with: git -C' "$case_dir/out" ;;
-      corrupt|configfifo)
+      corrupt|configfifo|linkattributes|linkexclude)
         grep -qF 'shared git settings could not be read after the worker; result is unknown; no patch could be saved; tree was left as it is' "$case_dir/out" ;;
+      hookalias)
+        [ "$(grep -c '^hooks .*new-hook: added' "$case_dir/err")" = 1 ]
+        if grep -q '^hooks core.hooksPath/' "$case_dir/err"; then exit 1; fi ;;
       editorequals)
         grep -q 'core.editor.*(absent) -> <changed>' "$case_dir/err"
         if grep -q PRIVATE "$case_dir/err"; then exit 1; fi ;;
@@ -288,7 +307,7 @@ GIT
   echo "PASS: $CASE_NAME"
 )
 pids=''; failed=0
-cases="${*:-replacechange replacenested existingdir gatecorrupt submodulechange submoduleremove submoduleother globalcredential globalurl globalmonitor editorequals fsmonitor recordsignal recordsignalfail replaceadd replaceremove replacepack submoduleadd excludeonly pathperl missingperl commonhook commonhookplace controlremote gatesignal identity noop hook fifo global corrupt mode link hookspath grafts shallow configfifo fail noopfail place branch remote credential push pushgate editor trackedhook globalhook fifoexisting setup commit gate gatefail gatetimeout gateuntrusted gatemoved gaterestore guard worktreeconfig externalhook signal metadatafifo setupfifo subdirhook worktreeexisting benignmetadata tildehook}"
+cases="${*:-hookalias globalcontrol linkattributes linkexclude gatelinkattributes gatelinkexclude replacechange replacenested existingdir gatecorrupt submodulechange submoduleremove submoduleother globalcredential globalurl globalmonitor editorequals fsmonitor recordsignal recordsignalfail replaceadd replaceremove replacepack submoduleadd excludeonly pathperl missingperl commonhook commonhookplace controlremote gatesignal identity noop hook fifo global corrupt mode link hookspath grafts shallow configfifo fail noopfail place branch remote credential push pushgate editor trackedhook globalhook fifoexisting setup commit gate gatefail gatetimeout gateuntrusted gatemoved gaterestore guard worktreeconfig externalhook signal metadatafifo setupfifo subdirhook worktreeexisting benignmetadata tildehook}"
 for name in $cases; do
   run_case "$name" & pids="$pids $!"
   count=$((${count:-0} + 1))

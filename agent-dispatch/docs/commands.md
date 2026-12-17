@@ -251,7 +251,8 @@ and repository-configured hooks outside the worker tree. It also records shared
 `objects/info/alternates`. Records stay in memory. It compares after the worker
 and again after the gate against the post-worker state, including no-op runs.
 Local and worktree settings can reject the run. New remotes, branch tracking,
-`gc.*`, `maintenance.*`, exclude and attributes changes print one note.
+`gc.*`, `maintenance.*`, regular exclude and attributes changes print one note.
+Metadata links to existing nonregular files reject the run as unreadable settings.
 Global `user.*`, `core.hooksPath`, `core.sshCommand`, `include.path`, and
 `includeIf.*.path` changes print a warning with values hidden; other global and
 system changes are silent. Hooks named only by global config are ignored.
@@ -1543,7 +1544,8 @@ Summary: 0 fail, 0 warn, 1 not evaluated
 Check 7 compares each linked PATH source tree's manifest version with the enabled
 Claude Code installation in `plugins/installed_plugins.json` under
 `CLAUDE_CONFIG_DIR` (default `~/.claude`). Project/local records override user
-records for the deepest matching project. Settings precedence is project local,
+records for the deepest matching project; local wins over project at the same folder.
+Settings precedence is project local,
 project shared, then user; the first setting for a key decides whether it is enabled.
 A non-release record version falls back to the installed manifest.
 

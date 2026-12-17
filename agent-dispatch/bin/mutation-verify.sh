@@ -128,7 +128,6 @@ handle_signal() {
     # shellcheck disable=SC2034 # Read by the sourced bounded runner.
     bounded_signal=1
   else
-    first_signal=$1
     finish_signal
   fi
 }

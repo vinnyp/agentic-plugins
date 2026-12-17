@@ -601,7 +601,7 @@ version_run
 version_expect '^PASS *7[.] .*1.10.0'
 printf '# fixture difference\n' >> "$VERSION_TREE/bin/review-pin.sh"
 version_run
-version_expect 'NOTE.*code differs'
+version_expect 'NOTE.*code differs.*agent-dispatch@fixture, user,'
 version_record abcdef
 version_run
 version_expect '^FAIL *7[.] .*1.10.0.*1.9.0'
@@ -634,7 +634,7 @@ for broken_installed in invalid-json missing-version; do
   esac
   version_run
   [ "$version_rc" = 1 ] || fail "$broken_installed installed manifest accepted"
-  version_expect '^FAIL *7[.] .*installed manifest'
+  version_expect '^FAIL *7[.] .*installed manifest.*agent-dispatch@fixture, user,'
 done
 version_manifest "$INSTALLED_TREE" 1.9.0
 for absent in no-record unlisted disabled; do
@@ -680,6 +680,18 @@ jq --arg project "$PROJECT" --arg other "$TMP/other-project" \
 cp "$TMP/project-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 project_run
 version_expect '^PASS *7[.] .*1.9.0.*project'
+for order in project-first local-first; do
+  jq --arg project "$PROJECT" --arg order "$order" '
+    .plugins["agent-dispatch@fixture"] = [
+      (.plugins["agent-dispatch@fixture"][0] + {scope:"project",projectPath:$project,version:"1.9.0"}),
+      (.plugins["agent-dispatch@fixture"][0] + {scope:"local",projectPath:$project,version:"9.9.9"})
+    ] | if $order == "local-first" then .plugins["agent-dispatch@fixture"] |= reverse else . end' \
+    "$TMP/project-record" > "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+  project_run
+  [ "$version_rc" = 1 ] || fail "local precedence failed: $order: $version_out"
+  version_expect 'local'
+done
+cp "$TMP/project-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 printf '{"enabledPlugins":{"agent-dispatch@fixture":false}}\n' > "$PROJECT/.claude/settings.local.json"
 project_run
 version_expect '^NOTE *7[.] .*not evaluated'

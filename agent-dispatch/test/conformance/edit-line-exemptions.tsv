@@ -547,7 +547,7 @@ coding-dispatch.sh	line	text	A critical change is `rejected shared-config` (exit
 coding-dispatch.sh	line	text	After setup and before worker launch, dispatch records the shared config and	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	Global `user.*`, `core.hooksPath`, `core.sshCommand`, `include.path`, and	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	Local and worktree settings can reject the run. New remotes, branch tracking,	docs/commands.md	Documentation prose, not an emitted output line.
-coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, exclude and attributes changes print one note.	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, regular exclude and attributes changes print one note.	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	`includeIf.*.path` changes print a warning with values hidden; other global and	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	`info/exclude`, `info/attributes`, `info/grafts`, `shallow`, and	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	`objects/info/alternates`. Records stay in memory. It compares after the worker	docs/commands.md	Documentation prose, not an emitted output line.
@@ -564,3 +564,4 @@ coding-dispatch.sh	line	text	worktree config bytes, effective config with scopes
 coding-dispatch.sh	line	text	| `13` | marker, scope, required-file, mutation-marker, branch-switched, history-rewritten or shared-config rejection |	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched, shared-config |	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	| rejected | shared-config | **stop and fix**; repair settings before dispatching again, because the next run records them as its starting point |	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	Metadata links to existing nonregular files reject the run as unreadable settings.	docs/commands.md	Documentation prose, not an emitted output line.

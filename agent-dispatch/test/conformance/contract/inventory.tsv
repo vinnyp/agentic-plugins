@@ -66,6 +66,7 @@ agent-dispatch-doctor	line	text	PASS    5. coding default model present: <coding
 agent-dispatch-doctor	line	text	PASS    5. review default model present: <review pin>	docs/commands.md
 agent-dispatch-doctor	line	text	PASS    6. shellcheck clean (entrypoints, severity>=warning)	docs/commands.md
 agent-dispatch-doctor	line	text	PATH: agy output in a clone, its auth response	docs/commands.md
+agent-dispatch-doctor	line	text	Settings precedence is project local,	docs/commands.md
 agent-dispatch-doctor	line	text	Summary: 0 fail, 0 warn, 1 not evaluated	docs/commands.md
 agent-dispatch-doctor	line	text	The install summary is unchanged.	docs/commands.md
 agent-dispatch-doctor	line	text	The verify summary counts comparisons that could not run as `not evaluated`.	docs/commands.md
@@ -97,7 +98,7 @@ agent-dispatch-doctor	line	text	or non-zero return code reports `INFO agy-tmpdir
 agent-dispatch-doctor	line	text	overwrite a real file, and it refuses to re-point a same-named symlink unless that symlink already	docs/commands.md
 agent-dispatch-doctor	line	text	points into an agent-dispatch checkout — so it cannot silently hijack another tool's command.	docs/commands.md
 agent-dispatch-doctor	line	text	project shared, then user; the first setting for a key decides whether it is enabled.	docs/commands.md
-agent-dispatch-doctor	line	text	records for the deepest matching project. Settings precedence is project local,	docs/commands.md
+agent-dispatch-doctor	line	text	records for the deepest matching project; local wins over project at the same folder.	docs/commands.md
 agent-dispatch-doctor	line	text	run atomically updates `${XDG_STATE_HOME:-$HOME/.local/state}/agent-dispatch/last-live.json`;	docs/commands.md
 agent-dispatch-doctor	line	text	shell command execution. It reports `INFO agy-tmpdir: output present` or	docs/commands.md
 agent-dispatch-doctor	line	text	status and is not counted as a check. The linked worktree is removed on exit.	docs/commands.md
@@ -450,6 +451,7 @@ coding-dispatch.sh	line	text	Invalid values fail with usage exit 2 before launch
 coding-dispatch.sh	line	text	It saves the worker HEAD in `refs/coding-dispatch/rescue/<slug>/<run id>/branch` and prints a `switch` recovery command	docs/commands.md
 coding-dispatch.sh	line	text	Its `reset -q` keeps working files but returns the index to HEAD, losing worker	docs/commands.md
 coding-dispatch.sh	line	text	Local and worktree settings can reject the run. New remotes, branch tracking,	docs/commands.md
+coding-dispatch.sh	line	text	Metadata links to existing nonregular files reject the run as unreadable settings.	docs/commands.md
 coding-dispatch.sh	line	text	Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.	docs/commands.md
 coding-dispatch.sh	line	text	Named worktrees stay after empty failures and successful no-ops; unnamed empty	docs/commands.md
 coding-dispatch.sh	line	text	On failure instead:	docs/commands.md
@@ -517,7 +519,7 @@ coding-dispatch.sh	line	text	`coding-dispatch-results.log` in the workdir's abso
 coding-dispatch.sh	line	text	`coding-dispatch/` and survive signal cleanup.	docs/commands.md
 coding-dispatch.sh	line	text	`coding-dispatch/`; successful setup writes `setup-done`. The run base and	docs/commands.md
 coding-dispatch.sh	line	text	`gated=<sha>` before HEAD moves. After the gate, dispatch restores the saved HEAD	docs/commands.md
-coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, exclude and attributes changes print one note.	docs/commands.md
+coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, regular exclude and attributes changes print one note.	docs/commands.md
 coding-dispatch.sh	line	text	`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.	docs/commands.md
 coding-dispatch.sh	line	text	`includeIf.*.path` changes print a warning with values hidden; other global and	docs/commands.md
 coding-dispatch.sh	line	text	`info/exclude`, `info/attributes`, `info/grafts`, `shallow`, and	docs/commands.md

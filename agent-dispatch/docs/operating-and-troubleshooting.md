@@ -320,3 +320,6 @@ stays intact and no patch can be saved until Git works again.
 The shared settings check reports changes; it is not a sandbox. If settings
 cannot be read after a run, its result is unknown. Repair settings before
 retrying and use any printed snapshot recovery command.
+
+A stopped gate reports leftover `index.lock` and `HEAD.lock` paths even when
+settings are unreadable. Check that no git process owns a lock before removing it.
