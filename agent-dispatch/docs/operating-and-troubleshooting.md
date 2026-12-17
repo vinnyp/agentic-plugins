@@ -66,7 +66,6 @@ A doctor from before check 7 cannot report this mismatch; run the installed
 plugin's doctor to diagnose an older PATH copy. The comparison checks versions;
 a code-difference NOTE can accompany matching versions.
 
-
 **"agy not authenticated" (exit 7) when agy looks signed in.** Auth freshness is probed by a *live
 call*, not by reading a token expiry — a token file can look valid while the session is not. Run
 `agy` once interactively and sign in.

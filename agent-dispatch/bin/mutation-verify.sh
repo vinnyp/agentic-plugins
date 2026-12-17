@@ -111,7 +111,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 . "$SCRIPT_DIR/lib/bounded-run.sh"
 set -uo pipefail
 bounded_signal=0
-bounded_pid=
+bounded_timed_out=0
 limited_running=0
 first_signal=
 command_capture=0
@@ -125,6 +125,7 @@ finish_signal() {
 handle_signal() {
   [ -n "$first_signal" ] || first_signal=$1
   if [ "$limited_running" = 1 ]; then
+    # shellcheck disable=SC2034 # Read by the sourced bounded runner.
     bounded_signal=1
   else
     first_signal=$1

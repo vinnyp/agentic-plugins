@@ -112,7 +112,8 @@ agent-dispatch-doctor --install     # symlinks every entrypoint into ~/.local/bi
 
 `--install` is idempotent: it refuses to overwrite a real file or hijack another tool's command.
 Verify with `agent-dispatch-doctor`; check 7 compares PATH versions with the enabled
-Claude Code plugin installation and reports a repair command for mismatches (exit `0` all pass, `1` any FAIL, `2` any WARN). See
+Claude Code plugin installation and reports a repair command for mismatches
+(exit `0` all pass, `1` any FAIL, `2` any WARN). See
 [`agent-dispatch-doctor`](docs/commands.md#agent-dispatch-doctor) for the full report and exit-code
 contract.
 

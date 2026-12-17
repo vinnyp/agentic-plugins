@@ -118,6 +118,22 @@ trap 'exit 1' INT TERM
 
 FAKE_LOCAL_BIN="$TMP/.local/bin"
 
+# Check the real entrypoints before any PATH stubs can mask lint findings.
+if command -v shellcheck >/dev/null 2>&1; then
+  sc_targets=()
+  for name in "${ENTRYPOINTS[@]}"; do
+    [ ! -f "$BIN_DIR/$name" ] || sc_targets+=("$BIN_DIR/$name")
+  done
+  if sc_output=$(shellcheck --severity=warning "${sc_targets[@]}" 2>&1); then
+    pass "real entrypoints pass doctor check 6 shellcheck command"
+  else
+    printf '%s\n' "$sc_output"
+    fail "real entrypoints fail doctor check 6 shellcheck command"
+  fi
+else
+  echo "SKIP: real entrypoint lint (shellcheck not installed)"
+fi
+
 # ---------------------------------------------------------------------------
 # Test 1: --install creates correct symlinks
 # ---------------------------------------------------------------------------
@@ -525,6 +541,18 @@ version_expect() {
 version_record 1.9.0
 version_run
 version_expect 'PASS.*7.*1.9.0'
+for scope in project local; do
+  for project_path in empty missing; do
+    version_record 1.9.0
+    jq --arg scope "$scope" --arg shape "$project_path" \
+      '.plugins["agent-dispatch@fixture"] += [(.plugins["agent-dispatch@fixture"][0] + {scope:$scope,version:"9.9.9"} | if $shape == "empty" then .projectPath="" else del(.projectPath) end)]' \
+      "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" > "$TMP/empty-project-record"
+    cp "$TMP/empty-project-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
+    version_run
+    [ "$version_rc" = 0 ] || fail "$scope $project_path projectPath displaced user entry: $version_out"
+    version_expect 'PASS.*7.*1.9.0.*user'
+  done
+done
 version_record 1.10.0
 version_run
 [ "$version_rc" = 1 ] || fail 'record-only mismatch must fail'

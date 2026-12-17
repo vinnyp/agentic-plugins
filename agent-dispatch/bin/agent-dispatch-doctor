@@ -419,6 +419,7 @@ check_versions() {
       case "$scope" in
         user) ;;
         project|local)
+          [ -n "$project" ] || continue
           resolved=$(cd -P "$project" 2>/dev/null && pwd) || continue
           case "$cwd/" in "${resolved%/}/"*) ;; *) continue ;; esac
           depth=${#resolved} ;;
