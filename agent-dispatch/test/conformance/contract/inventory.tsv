@@ -212,6 +212,7 @@ coding-build-phase.sh	line	text	════════ dispatching Task 2 → 
 coding-build-phase.sh	line	text	✓ Task 1 committed (4c9ab12)	docs/commands.md
 coding-build-phase.sh	line	text	✓ Task 2 committed (8ee01f7)	docs/commands.md
 coding-dispatch.sh	env	AGY_MODEL	| `AGY_MODEL` | `coding-dispatch.sh` | agy model for edit dispatches (default: coding pin in `bin/lib/agy-models.sh`) |	docs/commands.md
+coding-dispatch.sh	env	CODEX_HOME	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	(or worker commits in place); diff against `CODING_DISPATCH_BASE_SHA` instead.	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	Every gate receives `CODING_DISPATCH_BASE_SHA`, the full base commit, in its	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	`CODING_DISPATCH_BASE_SHA` still use HEAD at run start. Reuse checks stranded	docs/commands.md
@@ -254,7 +255,7 @@ coding-dispatch.sh	exit	13	For exits 1, 10, 11, 12, 13 and post-worker 143, in-p
 coding-dispatch.sh	exit	13	literal exit 13	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |	docs/commands.md
 coding-dispatch.sh	exit	137	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md
-coding-dispatch.sh	exit	137	early exit 137 under a timer. Printed error text alone is not proof.	docs/commands.md
+coding-dispatch.sh	exit	137	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md
 coding-dispatch.sh	exit	143	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
 coding-dispatch.sh	exit	143	literal exit 143	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	143	| `143` | interrupted by HUP, INT or TERM; tree disposition below |	docs/commands.md
@@ -268,9 +269,10 @@ coding-dispatch.sh	exit	3	literal exit 3	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	3	| `3` | broken installation before libraries load; no result record |	docs/commands.md
 coding-dispatch.sh	exit	4	`# agent-dispatch-run-tests: partial runs exit 4`. A simple command (split on	docs/commands.md
 coding-dispatch.sh	exit	4	literal exit 4	bin/coding-dispatch.sh
+coding-dispatch.sh	exit	6	(default `~/.codex`). A Codex that keeps logs elsewhere can never report exit 6.	docs/commands.md
 coding-dispatch.sh	exit	6	Codex reports `unavailable capacity` (exit 6) only when its header identifies a	docs/commands.md
 coding-dispatch.sh	exit	6	literal exit 6	bin/coding-dispatch.sh
-coding-dispatch.sh	exit	6	| `6` | agent unavailable (capacity/rate limit) |	docs/commands.md
+coding-dispatch.sh	exit	6	| `6` | agent unavailable: capacity/rate limit confirmed by Codex’s session log |	docs/commands.md
 coding-dispatch.sh	exit	9	literal exit 9	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	9	| `9` | review pin active or its status could not be determined |	docs/commands.md
 coding-dispatch.sh	flag	--all-files	In both modes, after a worktree snapshot or an in-place worker commit, `git diff`, `git diff --cached`, `git status --porcelain` and `pre-commit run` without `--all-files` see no changes. A gate selecting changed files must diff against `$CODING_DISPATCH_BASE_SHA`. This advisory is the only warning and does not affect the verdict.	docs/commands.md
@@ -340,6 +342,7 @@ coding-dispatch.sh	line	text	### Reading a result	docs/commands.md
 coding-dispatch.sh	line	text	### The 3-strike rule	docs/commands.md
 coding-dispatch.sh	line	text	### What ok does not prove	docs/commands.md
 coding-dispatch.sh	line	text	(create-only), reports if creation fails, and prints a `reset --keep` recovery command.	docs/commands.md
+coding-dispatch.sh	line	text	(default `~/.codex`). A Codex that keeps logs elsewhere can never report exit 6.	docs/commands.md
 coding-dispatch.sh	line	text	(or worker commits in place); diff against `CODING_DISPATCH_BASE_SHA` instead.	docs/commands.md
 coding-dispatch.sh	line	text	(see [Worktree isolation](worktree-isolation.md)).	docs/commands.md
 coding-dispatch.sh	line	text	**Validation order:** worker exit code → completion marker → mutation-marker guard →	docs/commands.md
@@ -417,7 +420,9 @@ coding-dispatch.sh	line	text	Only after recovery, delete each ref with `git upda
 coding-dispatch.sh	line	text	Operationally, `hung timeout` means a timer and a finite limit are present and rc is 124, or rc is 137	docs/commands.md
 coding-dispatch.sh	line	text	Other markers are removed and unstaged before policy checks or gates. A gate cannot	docs/commands.md
 coding-dispatch.sh	line	text	Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor	docs/commands.md
+coding-dispatch.sh	line	text	Perl is needed for this block; without it the block is absent. At most the last 64 KB	docs/commands.md
 coding-dispatch.sh	line	text	Pre-worker failures append nothing. Log write failures produce a stderr note	docs/commands.md
+coding-dispatch.sh	line	text	Printed error text alone is not proof.	docs/commands.md
 coding-dispatch.sh	line	text	Re-entry and demotion append ` reached=<kind>/<reason>` in the log only. It records the outcome observed before the signal, not what happened to the tree, and is absent when the signal interrupted the gate.	docs/commands.md
 coding-dispatch.sh	line	text	Read the LAST line of stdout:	docs/commands.md
 coding-dispatch.sh	line	text	Ref and unlock operations use the snapshot worktree, so removal of the caller's	docs/commands.md
@@ -426,6 +431,7 @@ coding-dispatch.sh	line	text	Restore uses this run's in-memory snapshot SHA even
 coding-dispatch.sh	line	text	Reuse refuses while any rescue ref for the slug exists: recover the saved work using the printed	docs/commands.md
 coding-dispatch.sh	line	text	Reuse requires HEAD on `refs/heads/<slug>`.	docs/commands.md
 coding-dispatch.sh	line	text	Setup runs in the target before the worker; both output streams go to stderr.	docs/commands.md
+coding-dispatch.sh	line	text	Stdout can contain anything the worker wrote; treat it like the worker’s log.	docs/commands.md
 coding-dispatch.sh	line	text	The build phase's own commit in its worktree also runs repository hooks, as before.	docs/commands.md
 coding-dispatch.sh	line	text	The changes are **not committed**. Review the diff, then commit them yourself, or land the branch	docs/commands.md
 coding-dispatch.sh	line	text	The refusal exits 2 before agent launch and is never deduplicated. Other	docs/commands.md
@@ -439,6 +445,8 @@ coding-dispatch.sh	line	text	Unknown options beginning with `--` and more than	d
 coding-dispatch.sh	line	text	Unknown pairs passed internally to `finish` become	docs/commands.md
 coding-dispatch.sh	line	text	Use lockfile-exact setup commands such as `--setup "npm ci"` or	docs/commands.md
 coding-dispatch.sh	line	text	Use the full runner as the build gate.	docs/commands.md
+coding-dispatch.sh	line	text	WORKER_MESSAGE bytes=5 shown=4	docs/commands.md
+coding-dispatch.sh	line	text	WORKER| Done	docs/commands.md
 coding-dispatch.sh	line	text	Whitespace-preceded shell comments are ignored. Flags on other commands do not	docs/commands.md
 coding-dispatch.sh	line	text	With `--keep-on-fail`, the working tree stays intact.	docs/commands.md
 coding-dispatch.sh	line	text	Worker commit counts stop at the worker's final HEAD and omit zero counts.	docs/commands.md
@@ -491,12 +499,13 @@ coding-dispatch.sh	line	text	and submodule output. A second index checks `git ap
 coding-dispatch.sh	line	text	and survive worktree removal; the result prints the saved path.	docs/commands.md
 coding-dispatch.sh	line	text	are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes.	docs/commands.md
 coding-dispatch.sh	line	text	are listed (newest first, up to five hashes). Capture or write failures leave work intact.	docs/commands.md
+coding-dispatch.sh	line	text	are read. Trailing whitespace and blank lines are removed, then the last 8,000 bytes are kept,	docs/commands.md
 coding-dispatch.sh	line	text	at the end of the line. The final stdout verdict remains authoritative.	docs/commands.md
 coding-dispatch.sh	line	text	available with `--in-place` and still requires the worker to commit.	docs/commands.md
 coding-dispatch.sh	line	text	base against the recorded creation base (missing records are a usage error), then	docs/commands.md
 coding-dispatch.sh	line	text	before any revert or removal. This covers untracked files and per-task commits without mutating	docs/commands.md
 coding-dispatch.sh	line	text	block overrides conflicting caller instructions; your prompt need not repeat it.	docs/commands.md
-coding-dispatch.sh	line	text	breaks; control characters other than tab are removed. The last 8,000 bytes are kept,	docs/commands.md
+coding-dispatch.sh	line	text	breaks, as do U+0085, U+2028 and U+2029; other controls except tab are removed.	docs/commands.md
 coding-dispatch.sh	line	text	build gate if one runs, otherwise before the compatibility and result lines:	docs/commands.md
 coding-dispatch.sh	line	text	case "$rc:$verdict" in	docs/commands.md
 coding-dispatch.sh	line	text	cat > /tmp/task.md <<'EOF'	docs/commands.md
@@ -515,7 +524,7 @@ coding-dispatch.sh	line	text	committed, a regular JSON object with status comple
 coding-dispatch.sh	line	text	creating checkout is gone, it also recognizes linked entries detached at the	docs/commands.md
 coding-dispatch.sh	line	text	directories or unlocked worktrees off their snapshot. It never matches the main	docs/commands.md
 coding-dispatch.sh	line	text	directory whose physical path escapes it returns `error setup-failed`. The error	docs/commands.md
-coding-dispatch.sh	line	text	early exit 137 under a timer. Printed error text alone is not proof.	docs/commands.md
+coding-dispatch.sh	line	text	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md
 coding-dispatch.sh	line	text	environment. Gates selecting changed files should diff against that commit.	docs/commands.md
 coding-dispatch.sh	line	text	esac	docs/commands.md
 coding-dispatch.sh	line	text	evidence names the snapshot although the gate never ran. Failure after HEAD moves	docs/commands.md
@@ -635,7 +644,7 @@ coding-dispatch.sh	line	text	| `143` | interrupted by HUP, INT or TERM; tree dis
 coding-dispatch.sh	line	text	| `1` | build gate failed; tree disposition below |	docs/commands.md
 coding-dispatch.sh	line	text	| `2` | can follow worker edits: usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |	docs/commands.md
 coding-dispatch.sh	line	text	| `3` | broken installation before libraries load; no result record |	docs/commands.md
-coding-dispatch.sh	line	text	| `6` | agent unavailable (capacity/rate limit) |	docs/commands.md
+coding-dispatch.sh	line	text	| `6` | agent unavailable: capacity/rate limit confirmed by Codex’s session log |	docs/commands.md
 coding-dispatch.sh	line	text	| `9` | review pin active or its status could not be determined |	docs/commands.md
 coding-dispatch.sh	line	text	| `CODING_DISPATCH_WORKTREE` | usage error | names worktree | names worktree |	docs/commands.md
 coding-dispatch.sh	line	text	| `build-cmd` | the gate. If given it always runs. With none, falls back to `go build ./... && go vet ./...` only when `go.mod` is present. |	docs/commands.md
@@ -689,7 +698,7 @@ coding-dispatch.sh	line	text	| unavailable | capacity |	docs/commands.md
 coding-dispatch.sh	line	text	| unavailable | capacity | finish the task yourself; do not retry the agent |	docs/commands.md
 coding-dispatch.sh	line	text	| unfinished | invalid-marker | **strike** |	docs/commands.md
 coding-dispatch.sh	line	text	| unfinished | no-marker | **strike** |	docs/commands.md
-coding-dispatch.sh	line	text	| unfinished | worker-exit | **strike** |	docs/commands.md
+coding-dispatch.sh	line	text	| unfinished | worker-exit | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |	docs/commands.md
 coding-dispatch.sh	line	text	| unfinished | worker-exit, no-marker, invalid-marker |	docs/commands.md
 coding-dispatch.sh	line	text	|---|---|	docs/commands.md
 coding-dispatch.sh	line	text	|---|---|---|	docs/commands.md

@@ -151,7 +151,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `1` | build gate failed; tree disposition below |
 | `2` | can follow worker edits: usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |
 | `3` | broken installation before libraries load; no result record |
-| `6` | agent unavailable (capacity/rate limit) |
+| `6` | agent unavailable: capacity/rate limit confirmed by Codex’s session log |
 | `9` | review pin active or its status could not be determined |
 | `10` | worker unfinished: non-zero exit or missing/invalid marker |
 | `11` | worker timed out, with or without changes |
@@ -275,7 +275,7 @@ means stop and fix unless its reason is `uncommitted`.
 | unavailable | capacity | finish the task yourself; do not retry the agent |
 | refused | review-pin | **stop and fix**; do not re-dispatch |
 | refused | review-pin-unknown | **stop and fix**; do not re-dispatch |
-| unfinished | worker-exit | **strike** |
+| unfinished | worker-exit | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |
 | unfinished | no-marker | **strike** |
 | unfinished | invalid-marker | **strike** |
 | hung | timeout | **strike** |
@@ -299,12 +299,15 @@ Capture stdout separately from stderr: a merged stream lets worker output forge 
 result line. Worker and gate output streams live to stderr. After `DISPATCH_EVIDENCE`,
 stdout includes the worker's collected stdout as `WORKER_MESSAGE bytes=<total> shown=<kept>`,
 followed by lines prefixed with `WORKER| `. CRLF and bare carriage returns become line
-breaks; control characters other than tab are removed. The last 8,000 bytes are kept,
+breaks, as do U+0085, U+2028 and U+2029; other controls except tab are removed.
+Perl is needed for this block; without it the block is absent. At most the last 64 KB
+are read. Trailing whitespace and blank lines are removed, then the last 8,000 bytes are kept,
 starting on a whole line when possible and preserving UTF-8 characters. The sizes count
 raw worker bytes and displayed message bytes before prefixes. Empty or whitespace-only
 output prints `WORKER_MESSAGE none`. The block is absent if the worker never started
 or a signal interrupted it before output collection finished. A signal during the build
 gate still includes the collected message. The message is not stored in the results log.
+Stdout can contain anything the worker wrote; treat it like the worker’s log.
 Read the LAST line of stdout:
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. Match the kind to the exit table above.
 An unknown kind, a missing verdict, or an exit that does not match the kind is non-ok.
@@ -347,7 +350,9 @@ are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take prece
 Codex reports `unavailable capacity` (exit 6) only when its header identifies a
 unique session log whose last completion records a recognized capacity, usage or
 rate limit. This applies only to unfinished runs without changes, excluding an
-early exit 137 under a timer. Printed error text alone is not proof.
+early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`
+(default `~/.codex`). A Codex that keeps logs elsewhere can never report exit 6.
+Printed error text alone is not proof.
 Agy limits and unproven Codex limits stay `unfinished` (exit 10), with
 `; possible limit, not confirmed: <line>` after the normal reason. The last
 matching stdout line wins, otherwise the last matching stderr line; echoed
@@ -446,6 +451,8 @@ DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8
 ▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…
 ▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…
 DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=…
+WORKER_MESSAGE bytes=5 shown=4
+WORKER| Done
 DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go
 DISPATCH_RESULT kind=ok reason=changes
 ```

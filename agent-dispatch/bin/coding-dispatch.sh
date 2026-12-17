@@ -238,23 +238,7 @@ print_worker_message() {
   local line
   while IFS= read -r line; do
     _stdout_line "$line"
-  done < <(perl -e '
-    local $/; open my $fh, "<", $ARGV[0] or exit 1;
-    my $text = <$fh> // "";
-    my $bytes = length $text;
-    $text =~ s/\r\n?/\n/g;
-    $text =~ s/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]//g;
-    if ($text !~ /\S/) { print "WORKER_MESSAGE none\n"; exit; }
-    if (length($text) > 8000) {
-      $text = substr($text, -8000);
-      # Prefer a complete line, retaining a long final line when necessary.
-      $text =~ s/^[^\n]*\n// if $text =~ /\n./s;
-      $text =~ s/^[\x80-\xbf]+//;
-    }
-    print "WORKER_MESSAGE bytes=$bytes shown=", length($text), "\n";
-    $text =~ s/\n\z//;
-    print "WORKER| $_\n" for split /\n/, $text, -1;
-  ' "$_cap_dir/out.log")
+  done < <(worker_text_clean block "$_cap_dir/out.log")
 }
 finish() {
   trap '' HUP INT TERM

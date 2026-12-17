@@ -110,6 +110,13 @@ the same flags as `coding-dispatch.sh`, so there is no script to run. To make th
 The file's copy of the message and codex's own error are the same line on stderr. Only the session
 log tells them apart.
 
+The limit server replies were written by us. These recordings show how Codex
+records a limit, not what the real service sends. Recorded accepted kinds are
+`server_overloaded`, `usage_limit_exceeded`, and 429 after too many attempts.
+The other accepted names, `rate_limit_exceeded`,
+`policy_capacity_unavailable`, and `flex_unavailable`, come from Codex’s
+published source.
+
 Live checks separate stdout from stderr and require explicit reply markers.
 `DISPATCH_LIVE_TIMEOUT` overrides the default 20-second probe bound for tests.
 Each probe ignores global and system Git configuration. Silent replies fail.
@@ -264,8 +271,8 @@ without `setsid` in PATH. It never runs a full gate or a real agent.
 `capture-shared-config` freezes vinnyp/foundry#239: a synthetic worker in a
 linked worktree writes the shared Git configuration, yet dispatch succeeds.
 Its golden must change when cutover change 7 detects this write.
-`capture-limit-file` freezes vinnyp/foundry#263: printing a document containing a
-capacity phrase is mistaken for an unavailable service. The existing socket
+`capture-limit-file` pins the fixed behaviour: printing a document containing a
+capacity phrase stays unfinished without session-log proof. The existing socket
 capture explicitly preserves vinnyp/foundry#267.
 
 `live-smoke.sh --models-only` is an attended metadata-only check. It compares

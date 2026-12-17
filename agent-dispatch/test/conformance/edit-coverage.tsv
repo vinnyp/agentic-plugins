@@ -41,7 +41,7 @@ coding-dispatch.sh	exit	11	literal exit 11	bin/coding-dispatch.sh	edit-timeout	r
 coding-dispatch.sh	exit	13	literal exit 13	bin/coding-dispatch.sh	edit-scope	rc=13
 coding-dispatch.sh	exit	3	| `3` | broken installation before libraries load; no result record |	docs/commands.md	edit-broken-install	rc=3
 coding-dispatch.sh	exit	6	literal exit 6	bin/coding-dispatch.sh	edit-unavailable	rc=6
-coding-dispatch.sh	exit	6	| `6` | agent unavailable (capacity/rate limit) |	docs/commands.md	edit-unavailable	rc=6
+coding-dispatch.sh	exit	6	| `6` | agent unavailable: capacity/rate limit confirmed by Codex’s session log |	docs/commands.md	edit-unavailable	rc=6
 coding-dispatch.sh	exit	9	| `9` | review pin active or its status could not be determined |	docs/commands.md	edit-refused	rc=9
 coding-dispatch.sh	line	text	`DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.	docs/commands.md	edit-ok	DISPATCH_RESULT kind=ok reason=changes
 coding-dispatch.sh	exit	1	| `1` | build gate failed; tree disposition below |	docs/commands.md	edit-build-fail	rc=1
@@ -83,5 +83,6 @@ coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage, c
 coding-build-phase.sh	line	text	PHASE=error: <message>	docs/commands.md	edit-phase-usage	PHASE=error:
 coding-dispatch.sh	line	text	output prints `WORKER_MESSAGE none`. The block is absent if the worker never started	docs/commands.md	edit-ok	WORKER_MESSAGE none
 coding-dispatch.sh	exit	10	Agy limits and unproven Codex limits stay `unfinished` (exit 10), with	docs/commands.md	edit-empty	rc=10
-coding-dispatch.sh	exit	137	early exit 137 under a timer. Printed error text alone is not proof.	docs/commands.md	edit-empty	rc=10
+coding-dispatch.sh	exit	137	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md	edit-empty	rc=10
 coding-dispatch.sh	exit	6	Codex reports `unavailable capacity` (exit 6) only when its header identifies a	docs/commands.md	edit-unavailable	rc=6
+coding-dispatch.sh	exit	6	(default `~/.codex`). A Codex that keeps logs elsewhere can never report exit 6.	docs/commands.md	edit-unavailable	rc=6

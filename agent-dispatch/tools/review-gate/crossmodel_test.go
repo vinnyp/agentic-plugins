@@ -656,13 +656,15 @@ func TestRowVerdictExamples(t *testing.T) {
 				t.Errorf("match=%v want %s", got, fields[0])
 			}
 			stubDispatchWorker(t, body, 0)
-			rc, out := runCapt(t, "cross-model", "--runtime", "codex", "--brief", "brief.md")
-			want := 8
-			if fields[0] == "1" {
-				want = 0
-			}
-			if rc != want {
-				t.Fatalf("rc=%d want %d: %s", rc, want, out)
+			for _, runtime := range []string{"codex", "agy"} {
+				rc, out := runCapt(t, "cross-model", "--runtime", runtime, "--brief", "brief.md")
+				want := 8
+				if fields[0] == "1" {
+					want = 0
+				}
+				if rc != want {
+					t.Fatalf("rc=%d want %d: %s", rc, want, out)
+				}
 			}
 		})
 	}
