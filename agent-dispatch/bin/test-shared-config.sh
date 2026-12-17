@@ -243,7 +243,7 @@ GIT
       [ -z "$(find "$case_dir/.worktrees" -name file -type f)" ]
     fi
   elif [ "$expected" = 143 ]; then
-    if grep -qE '^(warning: global config|note: shared config changed)' "$case_dir/err"; then exit 1; fi
+    if grep -qE '^(warning: global config|note: shared config changed)' "$case_dir/err"; then echo "FAIL: $CASE_NAME reported settings after a signal"; exit 1; fi
     if [ "$phase" = gate ]; then
       grep -q 'shared settings were not compared after the gate' "$case_dir/err"
     else
@@ -255,13 +255,13 @@ GIT
     case "$CASE_NAME" in
       controlremote)
         grep -qF '\x01' "$case_dir/err"
-        if LC_ALL=C grep -q "$(printf '\001')" "$case_dir/err"; then exit 1; fi ;;
+        if LC_ALL=C grep -q "$(printf '\001')" "$case_dir/err"; then echo "FAIL: $CASE_NAME printed a control character"; exit 1; fi ;;
       globalbyte) LC_ALL=C grep -qF "$(printf 'warning: global config url.https://example.invalid/\377.insteadof')" "$case_dir/err" ;;
       globalcredential) grep -q 'warning: global config credential.helper' "$case_dir/err" ;;
       globalurl) grep -q 'warning: global config url.' "$case_dir/err" ;;
       globalcontrol)
         grep -qF '\x01' "$case_dir/err"
-        if LC_ALL=C grep -q "$(printf '\001')" "$case_dir/err"; then exit 1; fi ;;
+        if LC_ALL=C grep -q "$(printf '\001')" "$case_dir/err"; then echo "FAIL: $CASE_NAME printed a control character"; exit 1; fi ;;
       globalmonitor) grep -q 'warning: global config core.fsmonitor' "$case_dir/err" ;;
       global) [ "$(grep -c 'warning.*user.name' "$case_dir/err")" = 1 ] ;;
       editor) if grep -q core.editor "$case_dir/err"; then echo 'FAIL: editor warned'; exit 1; fi ;;
@@ -300,10 +300,10 @@ GIT
         grep -qF 'shared git settings could not be read after the worker; result is unknown; no patch could be saved; tree was left as it is' "$case_dir/out" ;;
       hookalias)
         [ "$(grep -c '^hooks .*new-hook: added' "$case_dir/err")" = 1 ]
-        if grep -q '^hooks core.hooksPath/' "$case_dir/err"; then exit 1; fi ;;
+        if grep -q '^hooks core.hooksPath/' "$case_dir/err"; then echo "FAIL: $CASE_NAME reported a hook in the hooks folder"; exit 1; fi ;;
       editorequals)
         grep -q 'core.editor.*(absent) -> <changed>' "$case_dir/err"
-        if grep -q PRIVATE "$case_dir/err"; then exit 1; fi ;;
+        if grep -q PRIVATE "$case_dir/err"; then echo "FAIL: $CASE_NAME printed a private value"; exit 1; fi ;;
       *)
         wt=$(find "$case_dir/.worktrees" -name file -type f | head -1)
         [ -n "$wt" ]
