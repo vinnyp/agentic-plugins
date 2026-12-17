@@ -1361,7 +1361,12 @@ fi
 if [ "$test_case" = closed-stdout ] || [ "$test_case" = ignored-pipe ]; then
   if [ "$test_case" = ignored-pipe ]; then trap '' PIPE; fi
   # The reader consumes nothing. A broken pipe must still permit rollback.
-  bash "$BIN_DIR/coding-dispatch.sh" --in-place codex "$repo" "$case_dir/prompt" "$gate" 2> "$case_dir/err" | ( exec 0<&-; exit 0 ) || :
+  set +e
+  bash "$BIN_DIR/coding-dispatch.sh" --in-place codex "$repo" "$case_dir/prompt" "$gate" 2> "$case_dir/err" | ( exec 0<&-; exit 0 )
+  pipe_status=("${PIPESTATUS[@]}")
+  set -e
+  [ "${pipe_status[0]}" -eq 12 ] || exit 1
+  grep -q ' DISPATCH_RESULT kind=build-unverified reason=uncommitted$' "$repo/.git/coding-dispatch-results.log" || exit 1
   if grep -q 'DISPATCH=' "$repo/.git/coding-dispatch-results.log"; then exit 1; fi
   [ "$(cat "$repo/tracked.txt")" = base ]
   [ ! -e "$repo/_coding-result.json" ]
@@ -1379,8 +1384,18 @@ wall_start=$(date +%s)
 bash "$BIN_DIR/coding-dispatch.sh" ${args[@]+${args[@]+"${args[@]}"}} codex "$repo" "$case_dir/prompt" "$gate" > "$case_dir/out" 2> "$case_dir/err" || rc=$?
 [ "$rc" -eq "$expected_rc" ] || { cat "$case_dir/out" "$case_dir/err"; exit 1; }
 [ "$(grep -c '^DISPATCH_RESULT ' "$case_dir/out")" -eq 1 ]
+case "$test_case" in
+  changes|empty|gate|scope|worker-exit|timeout|post-head|gate-signal|gate-fail-signal|post-gate-signal)
+    [ "$(grep -c '^WORKER_MESSAGE ' "$case_dir/out")" -eq 1 ] || exit 1 ;;
+esac
+if [ "$reached" -eq 0 ]; then
+  ! grep -q '^WORKER_MESSAGE ' "$case_dir/out" || exit 1
+fi
+if [ "$test_case" = changes ]; then
+  grep -qx 'WORKER_MESSAGE none' "$case_dir/out" || { echo 'missing worker message'; exit 1; }
+fi
 [ "$(tail -1 "$case_dir/out")" = "DISPATCH_RESULT kind=$expected" ]
-if grep -v '^DISPATCH' "$case_dir/out"; then echo 'unexpected stdout'; exit 1; fi
+if grep -Ev '^(DISPATCH|WORKER_MESSAGE |WORKER\| )' "$case_dir/out"; then echo 'unexpected stdout'; exit 1; fi
 log=$(git -C "$repo" rev-parse --show-toplevel)/.git/coding-dispatch-results.log
 if [ -f "$log" ]; then
   if grep -Ev '^v=1 run=[^ ]+ ts=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z DISPATCH_' "$log"; then exit 1; fi
@@ -1587,7 +1602,7 @@ case "$test_case" in
   post-head) grep -q 'marker=none ' "$case_dir/out"; grep -q 'head_after_worker=none ' "$case_dir/out" ;;
   limit) grep -q ' limit=120s ' "$case_dir/out" ;;
   changes)
-    [ "$(wc -l < "$case_dir/out" | tr -d ' ')" -eq 3 ]
+    [ "$(wc -l < "$case_dir/out" | tr -d ' ')" -eq 4 ]
     grep -q '^DISPATCH=ok: codex completed; files: tracked.txt; work committed by the worker at ' "$case_dir/out"
     worker_head=$(git -C "$repo" rev-parse HEAD)
     hash=$(printf true | ( . "$BIN_DIR/lib/hash.sh"; md5_hex ))

@@ -182,7 +182,7 @@ An undetermined review pin starts its compatibility line with `DISPATCH=refused:
 Every normal exit except exit 3 (broken installation) ends stdout with exactly one
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. A pending signal takes precedence.
 Compatibility success messages use stdout. Ordinary `DISPATCH=fail:` dispositions
-use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.
+use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output streams live to stderr; the final worker message is also quoted on stdout. Gate output goes to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.
 
 In worktree mode, uncommitted worker changes are temporarily committed for a gate.
 The snapshot uses a private index and fixed identity and dates, bypasses hooks and
@@ -296,7 +296,16 @@ means stop and fix unless its reason is `uncommitted`.
 ### Reading a result
 
 Capture stdout separately from stderr: a merged stream lets worker output forge a
-result line. Worker and gate output goes to stderr. Read the LAST line of stdout:
+result line. Worker and gate output streams live to stderr. After `DISPATCH_EVIDENCE`,
+stdout includes the worker's collected stdout as `WORKER_MESSAGE bytes=<total> shown=<kept>`,
+followed by lines prefixed with `WORKER| `. CRLF and bare carriage returns become line
+breaks; control characters other than tab are removed. The last 8,000 bytes are kept,
+starting on a whole line when possible and preserving UTF-8 characters. The sizes count
+raw worker bytes and displayed message bytes before prefixes. Empty or whitespace-only
+output prints `WORKER_MESSAGE none`. The block is absent if the worker never started
+or a signal interrupted it before output collection finished. A signal during the build
+gate still includes the collected message. The message is not stored in the results log.
+Read the LAST line of stdout:
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. Match the kind to the exit table above.
 An unknown kind, a missing verdict, or an exit that does not match the kind is non-ok.
 A new reason may appear in a minor release; read it as its kind. All reasons of

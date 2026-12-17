@@ -218,6 +218,7 @@ coding-dispatch.sh	env	CODING_DISPATCH_TIMEOUT	| `CODING_DISPATCH_TIMEOUT` | `co
 coding-dispatch.sh	env	CODING_DISPATCH_WORKTREE	| `--in-place` | Select the original checkout; conflicts with `--worktree` and non-empty `CODING_DISPATCH_WORKTREE`. |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_WORKTREE	| `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_WORKTREE	| `CODING_DISPATCH_WORKTREE` | usage error | names worktree | names worktree |	docs/commands.md
+coding-dispatch.sh	env	DISPATCH_EVIDENCE	result line. Worker and gate output streams live to stderr. After `DISPATCH_EVIDENCE`,	docs/commands.md
 coding-dispatch.sh	env	DISPATCH_GATE_ADVISORY_TTL_SECS	| `DISPATCH_GATE_ADVISORY_TTL_SECS` | `coding-dispatch.sh` | `3600` — how long skipped gate-target advisories are deduplicated; partial-runner refusals are never deduplicated |	docs/commands.md
 coding-dispatch.sh	env	DISPATCH_GATE_CMD	A launched worker also appends its evidence, a `DISPATCH_GATE_CMD` line containing	docs/commands.md
 coding-dispatch.sh	env	DISPATCH_RESULT	command. If no `DISPATCH_RESULT` appears, inspect the worktree and use that command.	docs/commands.md
@@ -406,6 +407,7 @@ coding-dispatch.sh	line	text	Other markers are removed and unstaged before polic
 coding-dispatch.sh	line	text	Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor	docs/commands.md
 coding-dispatch.sh	line	text	Pre-worker failures append nothing. Log write failures produce a stderr note	docs/commands.md
 coding-dispatch.sh	line	text	Re-entry and demotion append ` reached=<kind>/<reason>` in the log only. It records the outcome observed before the signal, not what happened to the tree, and is absent when the signal interrupted the gate.	docs/commands.md
+coding-dispatch.sh	line	text	Read the LAST line of stdout:	docs/commands.md
 coding-dispatch.sh	line	text	Ref and unlock operations use the snapshot worktree, so removal of the caller's	docs/commands.md
 coding-dispatch.sh	line	text	Refusal applies only to runner files containing the exact signature line	docs/commands.md
 coding-dispatch.sh	line	text	Restore uses this run's in-memory snapshot SHA even if its ref was deleted.	docs/commands.md
@@ -481,6 +483,7 @@ coding-dispatch.sh	line	text	available with `--in-place` and still requires the 
 coding-dispatch.sh	line	text	base against the recorded creation base (missing records are a usage error), then	docs/commands.md
 coding-dispatch.sh	line	text	before any revert or removal. This covers untracked files and per-task commits without mutating	docs/commands.md
 coding-dispatch.sh	line	text	block overrides conflicting caller instructions; your prompt need not repeat it.	docs/commands.md
+coding-dispatch.sh	line	text	breaks; control characters other than tab are removed. The last 8,000 bytes are kept,	docs/commands.md
 coding-dispatch.sh	line	text	build gate if one runs, otherwise before the compatibility and result lines:	docs/commands.md
 coding-dispatch.sh	line	text	case "$rc:$verdict" in	docs/commands.md
 coding-dispatch.sh	line	text	cat > /tmp/task.md <<'EOF'	docs/commands.md
@@ -503,8 +506,10 @@ coding-dispatch.sh	line	text	environment. Gates selecting changed files should d
 coding-dispatch.sh	line	text	esac	docs/commands.md
 coding-dispatch.sh	line	text	evidence names the snapshot although the gate never ran. Failure after HEAD moves	docs/commands.md
 coding-dispatch.sh	line	text	failures use stderr. It names	docs/commands.md
+coding-dispatch.sh	line	text	followed by lines prefixed with `WORKER| `. CRLF and bare carriage returns become line	docs/commands.md
 coding-dispatch.sh	line	text	form and exact index bytes. Worker commits remain on their branch. In-place stays	docs/commands.md
 coding-dispatch.sh	line	text	four positional arguments produce `error usage`. Options may appear among positionals.	docs/commands.md
+coding-dispatch.sh	line	text	gate still includes the collected message. The message is not stored in the results log.	docs/commands.md
 coding-dispatch.sh	line	text	gate use that target. A missing prefix directory returns `error worktree-failed`	docs/commands.md
 coding-dispatch.sh	line	text	hash covers the exact command text and falls back to a non-md5 checksum where md5	docs/commands.md
 coding-dispatch.sh	line	text	how to write `_coding-result.json`, and whether to commit. This final completion	docs/commands.md
@@ -525,13 +530,16 @@ coding-dispatch.sh	line	text	moves HEAD returns `head-moved` and also preserves 
 coding-dispatch.sh	line	text	names the cause and paths. Failed setup removes even a named worktree and its branch.	docs/commands.md
 coding-dispatch.sh	line	text	of the ref, or `git -C <wt> cherry-pick refs/heads/<slug>..<ref>` for divergent history.	docs/commands.md
 coding-dispatch.sh	line	text	or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as	docs/commands.md
+coding-dispatch.sh	line	text	or a signal interrupted it before output collection finished. A signal during the build	docs/commands.md
+coding-dispatch.sh	line	text	output prints `WORKER_MESSAGE none`. The block is absent if the worker never started	docs/commands.md
 coding-dispatch.sh	line	text	patches do not overwrite an earlier patch. In place, a successful empty capture says	docs/commands.md
 coding-dispatch.sh	line	text	pre-gate HEAD returns `build-unverified untrusted-tree`. A trusted verdict with	docs/commands.md
+coding-dispatch.sh	line	text	raw worker bytes and displayed message bytes before prefixes. Empty or whitespace-only	docs/commands.md
 coding-dispatch.sh	line	text	rc=0	docs/commands.md
 coding-dispatch.sh	line	text	reattach command: `git -C <toplevel> worktree add <WT_DIR> <slug>`.	docs/commands.md
 coding-dispatch.sh	line	text	recorded SHA, or locked with coding-dispatch/head.saved in their Git directory. Both fallback matches require coding-dispatch/slug to equal the record slug exactly. It lists stranded or still	docs/commands.md
 coding-dispatch.sh	line	text	rescue a missing marker. Changed paths in `files=` come from Git, never the marker.	docs/commands.md
-coding-dispatch.sh	line	text	result line. Worker and gate output goes to stderr. Read the LAST line of stdout:	docs/commands.md
+coding-dispatch.sh	line	text	result line. Worker and gate output streams live to stderr. After `DISPATCH_EVIDENCE`,	docs/commands.md
 coding-dispatch.sh	line	text	returning to the starting branch. A history rewrite overrides other worker classifications except `interrupted`.	docs/commands.md
 coding-dispatch.sh	line	text	rewrites the tree it checks is not compared with what was delivered. `ok noop`	docs/commands.md
 coding-dispatch.sh	line	text	run in the original checkout. In place, the worker commits on the caller's current branch. These commits run	docs/commands.md
@@ -547,6 +555,8 @@ coding-dispatch.sh	line	text	snapshot, returns `error snapshot-stranded` before 
 coding-dispatch.sh	line	text	snapshots first, then the slug branch, then whole-tree cleanliness, then an explicit	docs/commands.md
 coding-dispatch.sh	line	text	so recover from the printed patch. Removal is claimed only after Git confirms it.	docs/commands.md
 coding-dispatch.sh	line	text	staging. State backups live in the worktree's own Git directory under	docs/commands.md
+coding-dispatch.sh	line	text	starting on a whole line when possible and preserving UTF-8 characters. The sizes count	docs/commands.md
+coding-dispatch.sh	line	text	stdout includes the worker's collected stdout as `WORKER_MESSAGE bytes=<total> shown=<kept>`,	docs/commands.md
 coding-dispatch.sh	line	text	stream: ordinary failure dispositions use stdout; scope and required-file rejections, interruption, and final snapshot restore	docs/commands.md
 coding-dispatch.sh	line	text	symlinks and everything else are invalid; none means not observed. Timeout values matching `^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$` are converted to seconds	docs/commands.md
 coding-dispatch.sh	line	text	that cannot restore returns `restore-failed`, retaining the record, lock and	docs/commands.md
@@ -566,7 +576,7 @@ coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patche
 coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`, or left intact by	docs/commands.md
 coding-dispatch.sh	line	text	unfinished and hung are strikes; new rejected reasons require inspection.	docs/commands.md
 coding-dispatch.sh	line	text	unlocked worktree. Record deletion uses compare-and-swap.	docs/commands.md
-coding-dispatch.sh	line	text	use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output and gate output go to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.	docs/commands.md
+coding-dispatch.sh	line	text	use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output streams live to stderr; the final worker message is also quoted on stdout. Gate output goes to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.	docs/commands.md
 coding-dispatch.sh	line	text	verdict=$(tail -n 1 "$out")	docs/commands.md
 coding-dispatch.sh	line	text	very last step, after committing in place or leaving changes uncommitted in worktree mode.	docs/commands.md
 coding-dispatch.sh	line	text	when the worker exits. A marker tracked at the base is an error (`marker-tracked`);	docs/commands.md

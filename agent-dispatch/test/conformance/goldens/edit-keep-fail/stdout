@@ -1,3 +1,4 @@
 DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 snapshot=none gated=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 gate=given gate_hash=68934a3e9455fa72420237eb05902327
+WORKER_MESSAGE none
 DISPATCH=fail: build/vet failed (false) — --keep-on-fail: tree left intact (not reverted); patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch; worker commits kept: 1 (dd6e78b)
 DISPATCH_RESULT kind=build-failed reason=gate

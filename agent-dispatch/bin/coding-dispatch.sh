@@ -159,6 +159,7 @@ _failure_label=""
 _reached_pending=""
 _capture_tmp=""
 _cap_dir=""
+_output_collected=0
 _injected_prompt=""
 _worktree_cleanup=""
 _worktree_removed=0
@@ -232,6 +233,29 @@ dispatch_restore_snapshot() {
   if [ "$rc" = 1 ]; then dispatch_recovery; fi
   return "$rc"
 }
+print_worker_message() {
+  [ "$_output_collected" -eq 1 ] || return 0
+  local line
+  while IFS= read -r line; do
+    _stdout_line "$line"
+  done < <(perl -e '
+    local $/; open my $fh, "<", $ARGV[0] or exit 1;
+    my $text = <$fh> // "";
+    my $bytes = length $text;
+    $text =~ s/\r\n?/\n/g;
+    $text =~ s/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]//g;
+    if ($text !~ /\S/) { print "WORKER_MESSAGE none\n"; exit; }
+    if (length($text) > 8000) {
+      $text = substr($text, -8000);
+      # Prefer a complete line, retaining a long final line when necessary.
+      $text =~ s/^[^\n]*\n// if $text =~ /\n./s;
+      $text =~ s/^[\x80-\xbf]+//;
+    }
+    print "WORKER_MESSAGE bytes=$bytes shown=", length($text), "\n";
+    $text =~ s/\n\z//;
+    print "WORKER| $_\n" for split /\n/, $text, -1;
+  ' "$_cap_dir/out.log")
+}
 finish() {
   trap '' HUP INT TERM
   [ "$_result_printed" -eq 0 ] || return 0
@@ -280,6 +304,9 @@ finish() {
     done <<< "$_result_pairs"
   fi
   print_evidence
+  print_worker_message
+  [ -z "$_cap_dir" ] || rm -rf "$_cap_dir"
+  _cap_dir=""
   _compat=${_compat%$'\n'}
   if [ -n "$_compat" ]; then
     if [ "$_compat_stream" = err ]; then printf '%s\n' "$_compat" >&2
@@ -306,8 +333,8 @@ die() {
 _dispatch_exit() {
   [ -z "$_capture_tmp" ] || rm -rf "$_capture_tmp"
   [ -z "${_injected_prompt:-}" ] || rm -f "$_injected_prompt"
-  [ -z "${_cap_dir:-}" ] || rm -rf "$_cap_dir"
   [ "$_result_printed" -eq 1 ] || finish error internal
+  [ -z "${_cap_dir:-}" ] || rm -rf "$_cap_dir"
 }
 trap _dispatch_exit EXIT
 trap '_compat="DISPATCH=fail: interrupted (signal) before worker launch"; _compat_stream=err; finish interrupted signal' HUP INT TERM
@@ -1343,7 +1370,6 @@ cleanup_signal() {
   [ -z "$_tee_out" ] || kill "$_tee_out" 2>/dev/null || true
   [ -z "$_tee_err" ] || kill "$_tee_err" 2>/dev/null || true
   [ -z "$_human_writer" ] || kill "$_human_writer" 2>/dev/null || true
-  [ -z "$_cap_dir" ] || rm -rf "$_cap_dir"
   if [ "$WORKTREE" -eq 1 ] && [ "$CREATED_HERE" -eq 1 ] \
      && [ -z "$(dispatch_status 2>/dev/null)" ] && [ "$(git rev-parse HEAD)" = "$BASE" ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ]; then
     cd "$PARENT_ROOT" || { _compat="DISPATCH=fail: interrupted (signal) — cannot enter parent; worktree left at $WT_DIR"; _compat_stream=err; finish interrupted signal; }
@@ -1446,6 +1472,7 @@ if [ -n "$TIMEOUT_BIN" ] && { [ "$agent_rc" -eq 124 ] || [ "$agent_rc" -eq 137 ]
 fi
 wait "$_tee_out" "$_tee_err" 2>/dev/null || true
 wait "$_human_writer" 2>/dev/null || true
+_output_collected=1
 child=""
 _tee_out=""
 _tee_err=""

@@ -218,6 +218,9 @@ echo change >> "$2/tracked.txt"
 if [ "${WORKER_COMMITS:-0}" -eq 1 ]; then
   git -C "$2" add -A && git -C "$2" commit -qm worker
 fi
+echo 'WORKER_MESSAGE bytes=100 shown=100'
+echo 'WORKER| DISPATCH_EVIDENCE snapshot=forged gated=forged'
+echo 'WORKER| DISPATCH_RESULT kind=ok reason=noop'
 echo "DISPATCH_RESULT kind=ok reason=changes"
 STUB
 chmod +x "$TMP/outcomebin/coding-dispatch.sh"
@@ -248,6 +251,8 @@ wd=""
 while [ "$#" -gt 0 ]; do
   if [ "$1" = -C ]; then wd="$2"; shift 2; else shift; fi
 done
+echo 'DISPATCH_EVIDENCE mode=worktree snapshot=0000000000000000000000000000000000000000 gated=0000000000000000000000000000000000000000'
+echo 'DISPATCH_RESULT kind=ok reason=noop'
 if [ ! -e "$NOOP_SEEN" ]; then
   touch "$NOOP_SEEN"
   printf '{"status":"complete","files_written":[],"timestamp":"2026-01-01T00:00:00Z"}\n' > "$wd/_coding-result.json"
@@ -265,6 +270,8 @@ next_branch="$(printf '%s\n' "$out" | sed -n 's/.*PHASE=ok worktree=[^ ]* branch
 [ "$rc" -eq 0 ] && [ -n "$next_branch" ] &&
   printf '%s\n' "$out" | grep -qF 'DISPATCH=ok-noop' &&
   printf '%s\n' "$out" | grep -qF 'Task 1 made no changes' &&
+  printf '%s\n' "$out" | grep -qF 'WORKER| DISPATCH_EVIDENCE mode=worktree snapshot=0000000000000000000000000000000000000000' &&
+  printf '%s\n' "$out" | grep -qF 'WORKER| DISPATCH_RESULT kind=ok reason=noop' &&
   printf '%s\n' "$out" | grep -qF 'Task 2 committed (' &&
   [ "$(git -C "$NEXT" rev-list --count "$next_head..$next_branch")" -eq 1 ] &&
   [ "$(git -C "$NEXT" show "$next_branch:agent_made_this.txt")" = change ] ||
@@ -786,6 +793,7 @@ cat > "$TMP/typed/dispatch" <<'STUB'
 printf '%s\n' "$@" > "$TYPED_ARGS"
 cp "$3" "$TYPED_PROMPT"
 if [ "${TYPED_EDIT:-0}" = 1 ]; then echo residue >> "$2/tracked.txt"; fi
+echo 'WORKER| DISPATCH_RESULT kind=ok reason=changes'
 [ "${TYPED_LINE:-missing}" = missing ] || printf '%s\n' "$TYPED_LINE"
 exit "$TYPED_RC"
 STUB

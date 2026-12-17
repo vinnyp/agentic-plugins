@@ -81,3 +81,6 @@ coding-dispatch.sh	exit	3	Every normal exit except exit 3 (broken installation) 
 coding-dispatch.sh	exit	3	Exit 3, a broken installation, and SIGKILL produce no result line.	docs/commands.md	edit-broken-install	rc=3
 coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.	docs/commands.md	edit-phase-usage	rc=2
 coding-build-phase.sh	line	text	PHASE=error: <message>	docs/commands.md	edit-phase-usage	PHASE=error:
+coding-dispatch.sh	line	text	followed by lines prefixed with `WORKER| `. CRLF and bare carriage returns become line	docs/commands.md	edit-unavailable	WORKER|
+coding-dispatch.sh	line	text	output prints `WORKER_MESSAGE none`. The block is absent if the worker never started	docs/commands.md	edit-ok	WORKER_MESSAGE none
+coding-dispatch.sh	line	text	stdout includes the worker's collected stdout as `WORKER_MESSAGE bytes=<total> shown=<kept>`,	docs/commands.md	edit-unavailable	WORKER_MESSAGE bytes=

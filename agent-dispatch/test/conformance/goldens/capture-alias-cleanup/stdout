@@ -10,6 +10,7 @@ Recovery reset -q returns the index to HEAD and keeps working files; worker stag
 gate-env: python=<SCN_TMP>/bin/python3 Python fixture ruff=absent
 GATE_TREE_PRE pwd=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> top=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> head=4954e2ad340e88f94efbe2b4a1aa6f7798c8f100
 GATE_TREE_POST pwd=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> top=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> head=4954e2ad340e88f94efbe2b4a1aa6f7798c8f100 code=0
+WORKER_MESSAGE none
 DISPATCH=ok worktree_ns=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> worktree=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> branch=cd-<TS>-<PID> base_sha=22d655d head=22d655def6c92ac5944765a9910bf86566ea8d86 files=tracked.txt
 DISPATCH_RESULT kind=ok reason=changes
 observed_rc=0
