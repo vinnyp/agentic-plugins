@@ -4,4 +4,7 @@ Preparing worktree (new branch 'phase-repo-<TS>-<PID>')
 HEAD is now at 22d655d fixture
 ▶ brief fingerprint: c1bcf7c99b56 (5056B); first line: You are implementing ONE task from an implementation plan. Do every required step of the
 ▶ dispatching to codex in <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> (timeout 5s, base 22d655def6c9)…
+DISPATCH_BASE base_ref=reused-worktree base_sha=22d655d
+▶ brief fingerprint: e3bef572dff4 (5232B); first line: You are implementing ONE task from an implementation plan. Do every required step of the
+▶ dispatching to codex in <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> (timeout 5s, base 22d655def6c9)…
 Deleted branch phase-repo-<TS>-<PID> (was 22d655d).
