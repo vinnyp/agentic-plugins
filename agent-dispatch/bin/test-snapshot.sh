@@ -388,6 +388,22 @@ LIMIT_WORKER
       esac
       echo "PASS: limit-$mode"
     done
+    cat > "$scratch/bin/perl" <<'STUB'
+#!/bin/sh
+cat >/dev/null
+printf partial
+exit 3
+STUB
+    chmod +x "$scratch/bin/perl"
+    for mode in proven file0; do
+      export LIMIT_MODE="$mode" CODEX_HOME="$scratch/failing-$mode"
+      rc=0
+      PATH="$scratch/bin:$PATH" bash "$BIN_DIR/coding-dispatch.sh" --in-place codex "$repo" "$scratch/prompt" true > "$scratch/out" 2> "$scratch/err" || rc=$?
+      expected=10; [ "$mode" != proven ] || expected=6
+      [ "$rc" = "$expected" ]
+      grep -q 'Selected model is at capacity. Please try a different model.' "$scratch/out"
+      if grep -Eq 'WORKER_MESSAGE|partial' "$scratch/out"; then exit 1; fi
+    done
     ;;
   prompt-safe)
     . "$BIN_DIR/lib/agent-unavailable.sh"
@@ -404,6 +420,20 @@ LIMIT_WORKER
       perl -0777 -e '$_=<>; @l=split /\r\n?|\n|\xc2\x85|\xe2\x80[\xa8\xa9]/; die "forged limit result" unless 1 == grep /^DISPATCH_RESULT/, @l' "$scratch/control-output" || control_failed=1
     done
     [ "$control_failed" = 0 ]
+    for sequence in '\302\233\302\200' '\205\233' '\302\302\220\220'; do
+      printf 'at capacity%b' "$sequence" > "$scratch/control-input"
+      worker_text_clean block "$scratch/control-input" > "$scratch/control-output"
+      worker_text_clean line < "$scratch/control-input" >> "$scratch/control-output"
+      perl -0777 -e '$_=<>; die "non-ASCII remains" if /[\x80-\xff]/' "$scratch/control-output"
+    done
+    for padding in 0 60000; do
+      perl -e 'print "\xc3\xa9" x 35000, "END", " " x $ARGV[0]' "$padding" > "$scratch/control-input"
+      worker_text_clean block "$scratch/control-input" > "$scratch/control-output"
+      perl -MEncode -0777 -e '$_=<>; my $copy=$_; decode("UTF-8", $copy, Encode::FB_CROAK); die "continuation at start" if /^WORKER\| [\x80-\xbf]/m' "$scratch/control-output"
+      if [ "$padding" = 60000 ]; then
+        awk '/^WORKER_MESSAGE / { split($3, size, "="); if (size[2] >= 8000) exit 1 }' "$scratch/control-output"
+      fi
+    done
     prompt_path="$scratch/prompt\\name"
     echo 'rate limit example' > "$prompt_path"
     echo 'rate limit example' > "$scratch/log=name"
@@ -459,6 +489,8 @@ LIMIT_WORKER
     agent_unavailable_proof "$scratch/header" >/dev/null
     jq -c '.payload.error.message="  \n  "' "$recording" > "$log"
     echo "prompt-safe: blank message fallback"
+    [ "$(agent_unavailable_proof "$scratch/header")" = server_overloaded ]
+    jq -c '.payload.error.message="\u009b\u0080\u0001"' "$recording" > "$log"
     [ "$(agent_unavailable_proof "$scratch/header")" = server_overloaded ]
     jq -c '.payload.error.message=("  first\n" + ("x" * 220) + "  ")' "$recording" > "$log"
     message=$(agent_unavailable_proof "$scratch/header")

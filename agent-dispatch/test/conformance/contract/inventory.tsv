@@ -407,6 +407,7 @@ coding-dispatch.sh	line	text	Ignored files the gate could see are not part of th
 coding-dispatch.sh	line	text	In both modes, after a worktree snapshot or an in-place worker commit, `git diff`, `git diff --cached`, `git status --porcelain` and `pre-commit run` without `--all-files` see no changes. A gate selecting changed files must diff against `$CODING_DISPATCH_BASE_SHA`. This advisory is the only warning and does not affect the verdict.	docs/commands.md
 coding-dispatch.sh	line	text	In place, uncommitted changes revert to HEAD, while worker commits remain and	docs/commands.md
 coding-dispatch.sh	line	text	In worktree mode, uncommitted worker changes are temporarily committed for a gate.	docs/commands.md
+coding-dispatch.sh	line	text	Invalid UTF-8 bytes are removed first. Perl is needed for this block; if it is missing	docs/commands.md
 coding-dispatch.sh	line	text	Invalid values fail with usage exit 2 before launch. The gate	docs/commands.md
 coding-dispatch.sh	line	text	It saves the worker HEAD in `refs/coding-dispatch/rescue/<slug>/<run id>/branch` and prints a `switch` recovery command	docs/commands.md
 coding-dispatch.sh	line	text	Its `reset -q` keeps working files but returns the index to HEAD, losing worker	docs/commands.md
@@ -420,9 +421,9 @@ coding-dispatch.sh	line	text	Only after recovery, delete each ref with `git upda
 coding-dispatch.sh	line	text	Operationally, `hung timeout` means a timer and a finite limit are present and rc is 124, or rc is 137	docs/commands.md
 coding-dispatch.sh	line	text	Other markers are removed and unstaged before policy checks or gates. A gate cannot	docs/commands.md
 coding-dispatch.sh	line	text	Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor	docs/commands.md
-coding-dispatch.sh	line	text	Perl is needed for this block; without it the block is absent. At most the last 64 KB	docs/commands.md
 coding-dispatch.sh	line	text	Pre-worker failures append nothing. Log write failures produce a stderr note	docs/commands.md
 coding-dispatch.sh	line	text	Printed error text alone is not proof.	docs/commands.md
+coding-dispatch.sh	line	text	Quoted limit text gets the same cleaning and is capped at 200 bytes; without Perl	docs/commands.md
 coding-dispatch.sh	line	text	Re-entry and demotion append ` reached=<kind>/<reason>` in the log only. It records the outcome observed before the signal, not what happened to the tree, and is absent when the signal interrupted the gate.	docs/commands.md
 coding-dispatch.sh	line	text	Read the LAST line of stdout:	docs/commands.md
 coding-dispatch.sh	line	text	Ref and unlock operations use the snapshot worktree, so removal of the caller's	docs/commands.md
@@ -555,7 +556,9 @@ coding-dispatch.sh	line	text	names the cause and paths. Failed setup removes eve
 coding-dispatch.sh	line	text	of the ref, or `git -C <wt> cherry-pick refs/heads/<slug>..<ref>` for divergent history.	docs/commands.md
 coding-dispatch.sh	line	text	or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as	docs/commands.md
 coding-dispatch.sh	line	text	or a signal interrupted it before output collection finished. A signal during the build	docs/commands.md
-coding-dispatch.sh	line	text	output prints `WORKER_MESSAGE none`. The block is absent if the worker never started	docs/commands.md
+coding-dispatch.sh	line	text	or fails, the block is absent. At most the last 64 KB	docs/commands.md
+coding-dispatch.sh	line	text	or if Perl fails, it falls back to printable ASCII. None of this affects the verdict. The block is absent if the worker never started	docs/commands.md
+coding-dispatch.sh	line	text	output, including a blank last 64 KB, prints `WORKER_MESSAGE none`.	docs/commands.md
 coding-dispatch.sh	line	text	patches do not overwrite an earlier patch. In place, a successful empty capture says	docs/commands.md
 coding-dispatch.sh	line	text	pre-gate HEAD returns `build-unverified untrusted-tree`. A trusted verdict with	docs/commands.md
 coding-dispatch.sh	line	text	prompt lines are ignored. Check the agent's limits before dispatching again	docs/commands.md
@@ -1100,7 +1103,7 @@ dispatch-worker	line	text	an empty or one-line review comes back as the binary's
 dispatch-worker	line	text	and `not-checked`. `original_rc` is the runtime	docs/commands.md
 dispatch-worker	line	text	are exempt.	docs/commands.md
 dispatch-worker	line	text	authoritative text.	docs/commands.md
-dispatch-worker	line	text	by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a short	docs/commands.md
+dispatch-worker	line	text	by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a complete short	docs/commands.md
 dispatch-worker	line	text	cannot complete is also critical (rc 10). Exclude and attributes changes warn; alternates and replace-ref changes are critical.	docs/commands.md
 dispatch-worker	line	text	clean means no drift; `<n>` in both `warn(<n>)` and `critical(<n>)` counts all change lines.	docs/commands.md
 dispatch-worker	line	text	codex and claude review paths write no such file. Capture stdout, not the path.	docs/commands.md
@@ -1133,7 +1136,7 @@ dispatch-worker	line	text	refs and branches are private, and the reviewer gets a
 dispatch-worker	line	text	reports `skipped`.	docs/commands.md
 dispatch-worker	line	text	result before state classification; a runtime's native 10 is remapped to 1.	docs/commands.md
 dispatch-worker	line	text	review fails closed with exit 8 rather than passing as a clean bill of health. That gating is	docs/commands.md
-dispatch-worker	line	text	review from the byte floor; one separator is enough, and other text may intervene.	docs/commands.md
+dispatch-worker	line	text	review from the byte floor for either runtime; one separator is enough, and other text may intervene.	docs/commands.md
 dispatch-worker	line	text	role model (exit 9 if missing); the doctor fails if either pinned default is missing.	docs/commands.md
 dispatch-worker	line	text	same 1-86400 validation). Clone timeout never falls back to a non-hermetic review.	docs/commands.md
 dispatch-worker	line	text	seconds; anything else uses the default with a warning). The default is 120 seconds	docs/commands.md

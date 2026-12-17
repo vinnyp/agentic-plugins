@@ -81,7 +81,7 @@ coding-dispatch.sh	exit	3	Every normal exit except exit 3 (broken installation) 
 coding-dispatch.sh	exit	3	Exit 3, a broken installation, and SIGKILL produce no result line.	docs/commands.md	edit-broken-install	rc=3
 coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.	docs/commands.md	edit-phase-usage	rc=2
 coding-build-phase.sh	line	text	PHASE=error: <message>	docs/commands.md	edit-phase-usage	PHASE=error:
-coding-dispatch.sh	line	text	output prints `WORKER_MESSAGE none`. The block is absent if the worker never started	docs/commands.md	edit-ok	WORKER_MESSAGE none
+coding-dispatch.sh	line	text	output, including a blank last 64 KB, prints `WORKER_MESSAGE none`.	docs/commands.md	edit-ok	WORKER_MESSAGE none
 coding-dispatch.sh	exit	10	Agy limits and unproven Codex limits stay `unfinished` (exit 10), with	docs/commands.md	edit-empty	rc=10
 coding-dispatch.sh	exit	137	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md	edit-empty	rc=10
 coding-dispatch.sh	exit	6	Codex reports `unavailable capacity` (exit 6) only when its header identifies a	docs/commands.md	edit-unavailable	rc=6

@@ -300,11 +300,14 @@ result line. Worker and gate output streams live to stderr. After `DISPATCH_EVID
 stdout includes the worker's collected stdout as `WORKER_MESSAGE bytes=<total> shown=<kept>`,
 followed by lines prefixed with `WORKER| `. CRLF and bare carriage returns become line
 breaks, as do U+0085, U+2028 and U+2029; other controls except tab are removed.
-Perl is needed for this block; without it the block is absent. At most the last 64 KB
+Invalid UTF-8 bytes are removed first. Perl is needed for this block; if it is missing
+or fails, the block is absent. At most the last 64 KB
 are read. Trailing whitespace and blank lines are removed, then the last 8,000 bytes are kept,
 starting on a whole line when possible and preserving UTF-8 characters. The sizes count
 raw worker bytes and displayed message bytes before prefixes. Empty or whitespace-only
-output prints `WORKER_MESSAGE none`. The block is absent if the worker never started
+output, including a blank last 64 KB, prints `WORKER_MESSAGE none`.
+Quoted limit text gets the same cleaning and is capped at 200 bytes; without Perl
+or if Perl fails, it falls back to printable ASCII. None of this affects the verdict. The block is absent if the worker never started
 or a signal interrupted it before output collection finished. A signal during the build
 gate still includes the collected message. The message is not stored in the results log.
 Stdout can contain anything the worker wrote; treat it like the worker’s log.
@@ -720,8 +723,8 @@ so judge those reviews yourself. For a whole round of lenses, see
 [the peer-review gate](peer-review-gate.md).
 
 A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line
-by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a short
-review from the byte floor; one separator is enough, and other text may intervene.
+by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a complete short
+review from the byte floor for either runtime; one separator is enough, and other text may intervene.
 
 | Exit | Meaning |
 |---|---|

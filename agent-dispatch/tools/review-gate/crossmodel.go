@@ -78,7 +78,7 @@ var reviewEvidence = regexp.MustCompile(`(?m)(^|\|)[[:blank:]]*((#{1,6}|[0-9]+[.
 
 // Keep aligned with bin/dispatch-worker's _rowverdict and test/row-verdict-cases.tsv.
 // Exclude line breaks between the ID and verdict when matching the whole review.
-var reviewRowVerdict = regexp.MustCompile(`(?m)(^|[^[:alnum:]_])(R|AE|E|M)[0-9]+(\.[0-9]+)?[^[:alnum:]_\n]([^\n]*[^[:alnum:]_\n])?(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)`)
+var reviewRowVerdict = regexp.MustCompile(`(?m)(^|[^[:alnum:]_])(R|AE|E|M)[0-9]+(\.[0-9]+)?([^[:alnum:]_\r\n]+|[^[:alnum:]_\r\n][^\r\n]*[^[:alnum:]_\r\n])(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)`)
 
 func declaredBriefRepoRoot(brief string) (string, bool) {
 	b, err := os.ReadFile(brief)

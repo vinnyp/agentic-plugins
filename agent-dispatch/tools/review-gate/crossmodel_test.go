@@ -672,3 +672,18 @@ func TestRowVerdictExamples(t *testing.T) {
 		t.Fatal("empty row-verdict examples")
 	}
 }
+
+func TestReviewRowCarriageReturns(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{"R1\rOBJECT", false},
+		{"R1 text\r OBJECT", false},
+		{"| R1 | OBJECT |\r\n", true},
+	} {
+		if got := reviewRowVerdict.MatchString(tc.body); got != tc.want {
+			t.Errorf("%q: got %v want %v", tc.body, got, tc.want)
+		}
+	}
+}
