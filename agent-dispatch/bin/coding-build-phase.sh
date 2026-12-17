@@ -375,11 +375,13 @@ stop_phase() {
     unavailable)
       echo "✗ Task $tid BLOCKED: agent unavailable (capacity/rate limit) — per AGENTS.md, finish this task locally, then resume the phase at the next task."
       prefix=blocked-unavailable ;;
-    refused) echo "PHASE=refused: review pin active on $repo" >&2 ;;
+    refused)
+      [ -z "${stop_note:-}" ] || printf '%s\n' "$stop_note" >&2
+      echo "PHASE=refused: review pin active on $repo" >&2 ;;
     *) echo "✗ Task $tid FAILED. Stopping phase — Opus takes this task." ;;
   esac
-  [ -z "${stop_note:-}" ] || printf '%s\n' "$stop_note"
   if [ "$kind" != refused ]; then
+    [ -z "${stop_note:-}" ] || printf '%s\n' "$stop_note"
     echo "PHASE=$prefix:$tid kind=$kind reason=$reason branch=$branch worktree=$path"
   fi
   code="$(kind_code "$kind")"
@@ -448,7 +450,7 @@ silent_stop() {
   fail=$(sed -n '/^DISPATCH=fail:/p' "$tmp/dispatch.out" | tail -n 1) || return 1
   case "$fail" in *'possible limit, not confirmed'*) return 1 ;; esac
   retry_base=$(sed -n 's/^DISPATCH_EVIDENCE .* base=\([^ ]*\).*/\1/p' "$tmp/dispatch.out") || return 1
-  [[ "$retry_base" =~ ^[0-9a-f]{40}$ ]] || return 1
+  [[ "$retry_base" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || return 1
   [ -d "$WT_DIR" ] || return 1
   gd=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" rev-parse --absolute-git-dir) || return 1
   [ ! -e "$gd/locked" ] || return 1
@@ -460,7 +462,7 @@ silent_stop() {
   # NUL paths keep unusual filenames from bypassing the ignore-file guard.
   names=$( { snapshot_git -c core.fsmonitor=false -C "$WT_DIR" diff --no-renames --name-only -z HEAD -- :/ &&
     snapshot_git -c core.fsmonitor=false -C "$WT_DIR" ls-files --others --exclude-standard -z -- :/; } |
-    perl -0ne 'chomp; if (m{(?:^|/)\.gitignore\z}) { print "ignore" }') || return 1
+    perl -0ne 'chomp; if (m{(?:^|/)\.gitignore\z}i) { print "ignore" }') || return 1
   [ -z "$names" ] || return 1
   case "$fail" in
     'DISPATCH=fail: empty diff (agent changed nothing'*) [ -z "$status" ] || return 1 ;;
@@ -478,8 +480,8 @@ silent_stop() {
 
 reset_attempt() {
   local status
-  snapshot_git -c core.fsmonitor=false -C "$WT_DIR" reset -q --hard "$retry_base" &&
-    snapshot_git -c core.fsmonitor=false -C "$WT_DIR" clean -fd &&
+  snapshot_git -c core.fsmonitor=false -c submodule.recurse=false -C "$WT_DIR" reset -q --hard "$retry_base" &&
+    snapshot_git -c core.fsmonitor=false -c submodule.recurse=false -C "$WT_DIR" clean -qfd &&
     status=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) &&
     [ -z "$status" ]
 }
@@ -593,7 +595,7 @@ RULES
   echo "════════ dispatching Task $tid → $agent ════════"
   stop_note=""
   run_attempt
-  if [ "$kind" = unfinished ] && [ "$reason" = no-marker ]; then
+  if [ "$WORKTREE" -eq 1 ] && [ "$kind" = unfinished ] && [ "$reason" = no-marker ]; then
     if worker_stopped; then
       stop_note='Retry skipped: worker gave a reason; see WORKER| lines above.'
     elif silent_stop; then

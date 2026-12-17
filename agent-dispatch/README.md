@@ -352,7 +352,7 @@ Edit dispatch now defaults to an isolated worktree. Use `--in-place` for the
 original checkout, and `--setup "<cmd>"` to provision ignored dependencies in a
 new worktree. See [command reference](docs/commands.md) for reuse and setup rules.
 
-The build phase uses one isolated worktree by default. Use `--in-place` for the original
+The build phase uses one isolated worktree by default. In worktree mode, a task that stops without a marker and without a reason is tried once more after its changes are saved as a patch; see [docs/commands.md](docs/commands.md). Use `--in-place` for the original
 checkout, or resume a kept worktree with `CODING_DISPATCH_WORKTREE`. Phase stops preserve
 dispatch's typed result and exit code. HUP, INT, and TERM forward TERM to the running
 dispatch, wait for it, and stop the phase as interrupted with exit 143. See [the phase command](docs/commands.md#coding-build-phasesh)

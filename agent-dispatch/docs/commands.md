@@ -622,9 +622,10 @@ executable override; setting it prints a stderr note naming the override.
 A silent unfinished stop gets one retry in worktree mode when the full worker message
 has no STOPPED:, BLOCKED: or NEEDED: report and dispatch shows no possible limit.
 The phase requires the original branch and start commit, no worktree lock or changed
-.gitignore, and either a clean empty diff or a saved patch in this repository.
-It resets tracked changes and cleans untracked files before trying again. Ignored files
-stay. Setup and base options apply only to the first attempt. A failed reset stops
+.gitignore (in any letter case), and either a clean empty diff or a nonempty saved
+patch in this repository.
+It quietly resets tracked changes and cleans untracked files without recursing into
+submodules before trying again. Ignored files stay. Setup and base options apply only to the first attempt. A failed reset stops
 with the first result and names its patch. A second failure names the first patch too.
 Before the second attempt it prints:
 
@@ -633,7 +634,8 @@ PHASE_RETRY task=<id> attempt=2 reason=no-marker patch=<path|none>
 ```
 
 The phase's two attempts count as one strike. A retried task shows the first attempt's
-DISPATCH_RESULT earlier in the output; only the last line is the verdict.
+DISPATCH_RESULT earlier in the output; only the last stdout line is the verdict,
+except review-pin refusals, whose patch note and phase result go to stderr.
 
 Given a plan with `### Task 1: …`, `### Task 2: …` headings, run a whole phase — one task at a time,
 each committed in the worktree on success, stopping at the first failure:
