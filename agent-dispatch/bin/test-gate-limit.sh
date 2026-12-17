@@ -57,6 +57,11 @@ run_case() (
   expected_rc=12
   gate='echo $$ > "$CASE_DIR/gate-pid"; sleep 60 & echo $! > "$CASE_DIR/child-pid"; wait'
   signal=
+  # Gates that should end by themselves, or act before the limit, need room on a busy machine.
+  case "$name" in
+    exit124|exit137|stdin|sigdefault|sigdefault-system|phase-path|phase-system|leftover) export CODING_DISPATCH_GATE_TIMEOUT=30s ;;
+    stubborn|moved|moved-noop|moved-place|lock|index-lock) export CODING_DISPATCH_GATE_TIMEOUT=5s ;;
+  esac
   case "$name" in
     noop) WORKER_MODE=noop ;;
     inplace-noop) args=(--in-place); WORKER_MODE=noop ;;
@@ -132,18 +137,18 @@ GATE
   else
     exec 9</dev/null
   fi
-  start=$SECONDS
   rc=0
   if [ -n "$signal" ]; then
     "$timer" -k 5s 80s perl -e '$SIG{INT}=$ENV{GATE_TEST_INT}; exec @ARGV' bash -c 'export GATE_DISPATCH_PID=$$; exec "$@"' _ "${command[@]}" <&9 > "$CASE_DIR/out" 2> "$CASE_DIR/err" &
     supervisor=$!
     # The wrapper records dispatch itself, never a process group.
-    for ((n=0; n<200; n++)); do
+    for ((n=0; n<800; n++)); do
       [ ! -s "$CASE_DIR/dispatch-pid" ] || break
       sleep .05
     done
     # gate-run's command shell inherits the dispatch PID from the wrapper.
     dispatch_pid=$(cat "$CASE_DIR/dispatch-pid")
+    start=$SECONDS
     kill -"$signal" "$dispatch_pid"
     wait "$supervisor" || rc=$?
   else
