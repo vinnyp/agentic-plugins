@@ -318,6 +318,10 @@ repo_state_mark_unreadable() (
   chmod 600 "$1"
 )
 
+_repo_state_redact_key() {
+  sed -E 's#(//)[^/]*@#\1#g; s#[?].*#?<redacted>#'
+}
+
 _repo_state_display() {
   local key=$1 value
   value=$(_repo_state_decode "$2")
@@ -335,7 +339,7 @@ _repo_state_display() {
     commit.gpgsign|tag.gpgsign) ;;
     *) value='<changed>' ;;
   esac
-  value=$(printf '%s' "$value" | sed -E 's#(//)[^/]*@#\1#g; s#[?].*#?<redacted>#')
+  value=$(printf '%s' "$value" | _repo_state_redact_key)
   _repo_state_escape_value "$value"
 }
 
@@ -524,7 +528,7 @@ _repo_state_compare_text() (
       *) rc=2 ;;
     esac
     printf 'config %s (%s:%s): %s -> %s\n' \
-      "$(printf '%s' "$key" | sed -E 's#(//)[^/]*@#\1#g; s#[?].*#?<redacted>#')" "$scope" "$origin" \
+      "$(printf '%s' "$key" | _repo_state_redact_key)" "$scope" "$origin" \
       "$(_repo_state_display "$key" "$old")" "$(_repo_state_display "$key" "$new")"
   done; exit "$rc"; }; then
     feed_status=("${PIPESTATUS[@]}")
@@ -960,7 +964,7 @@ sub record {
             open my $fh, '<', $p or fail "link unreadable\n";
             binmode $fh;
             $value .= ':' . sha256_hex(<$fh> // '');
-        } elsif (-e $p) { $value = 'type:link-target' }
+        } elsif (-e $p) { $value = 'type:' . ((stat $p)[2] & 0170000) . ':' . $value }
     } elsif (-f _) {
         open my $fh, '<', $p or fail "file unreadable\n";
         binmode $fh;
@@ -969,7 +973,8 @@ sub record {
     print "$kind\t", enc($name), "\t", enc($value), "\n";
 }
 my %replace;
-if (-e "$common/packed-refs") {
+if (-e "$common/packed-refs" || -l "$common/packed-refs") {
+    fail "nonregular packed refs\n" unless -f "$common/packed-refs";
     local $/ = "\n";
     open my $packed, '<', "$common/packed-refs" or fail "packed refs unreadable\n";
     while (my $line = <$packed>) {
@@ -1060,8 +1065,11 @@ repo_state_dispatch_compare() {
   old=$(_repo_state_dispatch_configs "$oldraw") || return 3
   new=$(_repo_state_dispatch_configs "$newraw") || return 3
   pairs=$(_repo_state_pairs config "$old" "$new") || return 3
-  warnings=$(printf '%s\n' "$pairs" | awk -F '\t' '$1=="global" && ($3 ~ /^(user|credential|url)\./ || $3=="core.fsmonitor" || $3=="core.hookspath" || $3=="core.sshcommand" || $3=="include.path" || $3 ~ /^includeif\..*\.path$/) {if(!seen[$3]++) print "warning: global config " $3 ": <changed>"}') || return 3
-  [ -z "$warnings" ] || printf '%s\n' "$warnings" | _repo_state_escape_output >&2
+  warnings=$(printf '%s\n' "$pairs" | awk -F '\t' '$1=="global" && ($3 ~ /^(user|credential|url)\./ || $3=="core.fsmonitor" || $3=="core.hookspath" || $3=="core.sshcommand" || $3=="include.path" || $3 ~ /^includeif\..*\.path$/) {if(!seen[$3]++) print $3}') || return 3
+  while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    printf 'warning: global config %s: <changed>\n' "$(printf '%s' "$key" | _repo_state_redact_key)" | _repo_state_escape_output >&2
+  done <<< "$warnings"
   return "$rc"
 }
 

@@ -30,16 +30,22 @@ case "$CASE_NAME" in
   submoduleremove) git config --unset submodule.fixture.active ;;
   submoduleother) git config submodule.fixture.update none ;;
   globalcredential) git config --global credential.helper fixture ;;
+  globalquery) git config --global "url.https://example.invalid/?token=SECRET.insteadOf" fixture ;;
+  packedfifo) mkfifo "$(git rev-parse --git-common-dir)/packed-refs" ;;
+  folderhook) rm "$(git rev-parse --git-common-dir)/hooks/fixture"; ln -s "$CASE_DIR/hooks" "$(git rev-parse --git-common-dir)/hooks/fixture" ;;
+  unchangedfolder) echo hook > "$(git rev-parse --git-common-dir)/hooks/new-hook" ;;
+  folderattributes) common=$(git rev-parse --git-common-dir); rm "$common/info/attributes"; mkfifo "$CASE_DIR/pipe"; ln -s "$CASE_DIR/pipe" "$common/info/attributes" ;;
   globalurl) git config --global url.https://example.invalid/.insteadOf fixture ;;
   globalmonitor) git config --global core.fsmonitor false ;;
   globalcontrol) git config --global "$(printf 'url.https://example.invalid/\001.insteadof')" fixture ;;
   editorequals) git config core.editor 'PRIVATE=value editor' ;;
   submoduleadd) git config submodule.fixture.url https://example.invalid/repo; git config submodule.fixture.active true ;;
   excludeonly) echo '*.fixture-ignore' >> "$(git rev-parse --git-common-dir)/info/exclude" ;;
-  fsmonitor)
-    printf '#!/bin/sh\necho ran > "$CASE_DIR/fsmonitor-ran"\n' > "$CASE_DIR/monitor"
+  fsmonitor|signalmonitor)
+    printf '#!/bin/sh\necho ran > "$CASE_DIR/fsmonitor-ran"\nprintf \"fixture-token\\0\\0\"\n' > "$CASE_DIR/monitor"
     chmod +x "$CASE_DIR/monitor"
-    git config core.fsmonitor "$CASE_DIR/monitor" ;;
+    git config core.fsmonitor "$CASE_DIR/monitor"
+    if [ "$CASE_NAME" = signalmonitor ]; then kill -TERM "$(cat "$CASE_DIR/dispatch.pid")"; sleep 2; fi ;;
   existingdir) git config user.name hidden-identity ;;
   identity) git config user.name hidden-identity ;;
   noop) git config user.name hidden-identity ;;
@@ -76,7 +82,7 @@ case "$CASE_NAME" in
   globalhook) echo edit >> "$CASE_DIR/hooks/fixture" ;;
   corrupt) printf '[broken' > "$(git rev-parse --git-common-dir)/config" ;;
 esac
-case "$CASE_NAME" in noop|noopfail|excludeonly) ;; *) echo edit >> file ;; esac
+case "$CASE_NAME" in noop|noopfail|noopgatefail|excludeonly) ;; *) echo edit >> file ;; esac
 case "$CASE_NAME" in
   commit) git add file; git commit -qm edit ;;
   branch) git checkout -qb other ;;
@@ -115,7 +121,7 @@ run_case() (
       git -C "$repo" config submodule.fixture.url https://example.invalid/repo
       git -C "$repo" config submodule.fixture.active true ;;
     replacechange|replaceremove|replacepack) git -C "$repo" replace HEAD HEAD~1 ;;
-    guard|recordsignal|recordsignalfail)
+    guard|recordsignal|recordsignalfail|gaterecordsignal)
       mkdir "$case_dir/bin"
       export REAL_GIT
       REAL_GIT=$(command -v git)
@@ -124,7 +130,7 @@ run_case() (
 case " $* " in
   *' config --list --show-scope '*)
     if [ "$CASE_NAME" = guard ]; then exit 1; fi
-    if [ -f "$CASE_DIR/worker-ran" ]; then
+    if { [ "$CASE_NAME" != gaterecordsignal ] && [ -f "$CASE_DIR/worker-ran" ]; } || [ -f "$CASE_DIR/gate-ran" ]; then
       kill -TERM "$(cat "$CASE_DIR/dispatch.pid")"
       [ "$CASE_NAME" != recordsignalfail ] || exit 1
     fi ;;
@@ -145,6 +151,10 @@ GIT
     hookalias)
       ln -s "$repo/.git/hooks" "$case_dir/hooks-alias"
       git -C "$repo" config core.hooksPath "$case_dir/hooks-alias" ;;
+    folderattributes) ln -s "$case_dir/hooks" "$repo/.git/info/attributes" ;;
+    folderhook|unchangedfolder)
+      ln -s "$case_dir" "$repo/.git/hooks/fixture"
+      [ "$CASE_NAME" != unchangedfolder ] || ln -s "$case_dir/hooks" "$repo/.git/info/attributes" ;;
     mode) echo hook > "$repo/.git/hooks/fixture" ;;
     link) ln -s "$case_dir/first" "$repo/.git/hooks/fixture" ;;
     fifoexisting) mkfifo "$repo/.git/hooks/old-fifo" ;;
@@ -167,7 +177,7 @@ GIT
   gate=true; args=(--worktree); expected=13; expected_reason=shared-config; phase=worker
   export CODING_DISPATCH_GATE_TIMEOUT=30s
   case "$CASE_NAME" in
-    replacepack|submoduleadd|excludeonly|globalcredential|globalurl|globalmonitor|globalcontrol|global|editor|trackedhook|globalhook|fifoexisting|commit|push|pushgate|benignmetadata) expected=0 ;;
+    replacepack|submoduleadd|excludeonly|globalcredential|globalquery|globalurl|globalmonitor|globalcontrol|global|editor|trackedhook|globalhook|fifoexisting|commit|push|pushgate|benignmetadata) expected=0 ;;
     commonhookplace|place) args=(--in-place); unset CODING_DISPATCH_WORKTREE ;;
     missingperl|pathperl)
       cp -R "$BIN_DIR" "$case_dir/copied-bin"
@@ -181,7 +191,7 @@ GIT
     setupfifo)
       expected=2; expected_reason=guard-failed
       args+=(--setup 'common=$(git rev-parse --git-common-dir); rm "$common/config"; mkfifo "$common/config"') ;;
-    recordsignal|recordsignalfail|signal) expected=143; expected_reason=signal ;;
+    recordsignal|recordsignalfail|signal|signalmonitor) expected=143; expected_reason=signal ;;
     branch) expected_reason=branch-switched ;;
     worktreeexisting)
       args+=(--setup 'git config --worktree user.name fixture-identity; cp "$(git rev-parse --absolute-git-dir)/config.worktree" "$CASE_DIR/before.worktree"') ;;
@@ -194,7 +204,10 @@ GIT
     setup) expected=0; args+=(--setup 'git config user.name setup-identity') ;;
     remote) gate='git remote set-url added https://example.invalid/changed'; phase=gate ;;
     controlremote) expected=0 ;;
-    gatesignal) expected=143; expected_reason=signal; gate='kill -TERM "$(cat "$CASE_DIR/dispatch.pid")"; sleep 2' ;;
+    gaterecordsignal) phase=gate; expected=143; expected_reason=signal; gate='touch "$CASE_DIR/gate-ran"' ;;
+    noopgatefail) phase=gate; gate='git config user.name "$FIXTURE_IDENTITY"; exit 1' ;;
+    gatepackedfifo) phase=gate; gate='mkfifo "$(git rev-parse --git-common-dir)/packed-refs"' ;;
+    gatesignal) phase=gate; expected=143; expected_reason=signal; gate='kill -TERM "$(cat "$CASE_DIR/dispatch.pid")"; sleep 2' ;;
     gatelinkattributes|gatelinkexclude)
       phase=gate
       name=attributes; [ "$CASE_NAME" != gatelinkexclude ] || name=exclude
@@ -216,7 +229,7 @@ GIT
   [ "$CASE_NAME" != setupfifo ] || limit=5
   dispatch="$BIN_DIR/coding-dispatch.sh"
   case "$CASE_NAME" in missingperl|pathperl) dispatch="$case_dir/copied-bin/coding-dispatch.sh" ;; esac
-  "$timer" -k 2 "$limit" bash -c 'echo $$ > "$CASE_DIR/dispatch.pid"; exec "$@"' fixture "$dispatch" "${args[@]}" codex "$dispatch_dir" "$case_dir/prompt" "$gate" > "$case_dir/out" 2> "$case_dir/err" || rc=$?
+  "$timer" -k 2 "$limit" bash -c 'echo $$ > "$CASE_DIR/dispatch.pid"; exec "$@"' fixture "$dispatch" "${args[@]}" codex "$dispatch_dir" "$case_dir/prompt" "$gate" </dev/null > "$case_dir/out" 2> "$case_dir/err" || rc=$?
   [ "$rc" = "$expected" ] || { cat "$case_dir/out" "$case_dir/err"; echo "FAIL: $CASE_NAME rc=$rc expected=$expected"; exit 1; }
   if [ "$expected" = 2 ]; then
     [ ! -f "$case_dir/worker-ran" ]
@@ -229,7 +242,7 @@ GIT
       [ -z "$(find "$case_dir/.worktrees" -name file -type f)" ]
     fi
   elif [ "$expected" = 143 ]; then
-    if [ "$CASE_NAME" = gatesignal ]; then
+    if [ "$phase" = gate ]; then
       grep -q 'shared settings were not compared after the gate' "$case_dir/err"
     else
       grep -q 'worker had started; shared settings were not compared' "$case_dir/err"
@@ -273,11 +286,14 @@ GIT
     [ "$CASE_NAME" != existingdir ] || expected_mode=750
     [ "$(perl -e 'printf "%o", (stat $ARGV[0])[2] & 0777' "$repo/.git/coding-dispatch-fail-patches")" = "$expected_mode" ]
     case "$CASE_NAME" in
+      unchangedfolder)
+        grep -q "shared git settings changed" "$case_dir/out"
+        find "$repo/.git/coding-dispatch-fail-patches" -name "*.patch" | grep -q . ;;
       commonhookplace|place) [ "$(cat "$repo/file")" = base ]; grep -q 'patch:' "$case_dir/out" ;;
       fail|noopfail) grep -q 'the run would have ended unfinished/worker-exit' "$case_dir/out" ;;
-      gatecorrupt|gatelinkattributes|gatelinkexclude)
+      gatepackedfifo|gatecorrupt|gatelinkattributes|gatelinkexclude)
         grep -qF 'DISPATCH=fail: shared git settings could not be read after the gate; result is unknown; recover with: git -C' "$case_dir/out" ;;
-      corrupt|configfifo|linkattributes|linkexclude)
+      packedfifo|folderattributes|corrupt|configfifo|linkattributes|linkexclude)
         grep -qF 'shared git settings could not be read after the worker; result is unknown; no patch could be saved; tree was left as it is' "$case_dir/out" ;;
       hookalias)
         [ "$(grep -c '^hooks .*new-hook: added' "$case_dir/err")" = 1 ]
@@ -288,11 +304,12 @@ GIT
       *)
         wt=$(find "$case_dir/.worktrees" -name file -type f | head -1)
         [ -n "$wt" ]
-        case "$CASE_NAME" in noop) ;; *) grep -q edit "$wt" ;; esac ;;
+        case "$CASE_NAME" in noop|noopgatefail) ;; *) grep -q edit "$wt" ;; esac ;;
     esac
   fi
   case "$CASE_NAME" in
     identity) grep -qF 'shared git settings changed (found after the worker; the run would have ended ok/changes)' "$case_dir/out" ;;
+    noopgatefail) grep -qF "the run would have ended build-failed/noop-gate" "$case_dir/out" ;;
     gate|gatefail|gatetimeout|gateuntrusted)
       result=ok/changes
       case "$CASE_NAME" in gatefail) result=build-failed/gate ;; gatetimeout) result="build-unverified/gate-timeout" ;; gateuntrusted) result="build-unverified/untrusted-tree" ;; esac
@@ -301,13 +318,13 @@ GIT
   [ ! -e "$case_dir/fsmonitor-ran" ] || { echo "FAIL: planted fsmonitor ran"; exit 1; }
   leak_files=("$case_dir/out" "$case_dir/err")
   [ ! -f "$repo/.git/coding-dispatch-results.log" ] || leak_files+=("$repo/.git/coding-dispatch-results.log")
-  if grep -qE 'hidden-identity|hidden-credential' "${leak_files[@]}"; then
+  if grep -qE 'hidden-identity|hidden-credential|SECRET' "${leak_files[@]}"; then
     echo "FAIL: $CASE_NAME leaked credential or identity"; exit 1
   fi
   echo "PASS: $CASE_NAME"
 )
 pids=''; failed=0
-cases="${*:-hookalias globalcontrol linkattributes linkexclude gatelinkattributes gatelinkexclude replacechange replacenested existingdir gatecorrupt submodulechange submoduleremove submoduleother globalcredential globalurl globalmonitor editorequals fsmonitor recordsignal recordsignalfail replaceadd replaceremove replacepack submoduleadd excludeonly pathperl missingperl commonhook commonhookplace controlremote gatesignal identity noop hook fifo global corrupt mode link hookspath grafts shallow configfifo fail noopfail place branch remote credential push pushgate editor trackedhook globalhook fifoexisting setup commit gate gatefail gatetimeout gateuntrusted gatemoved gaterestore guard worktreeconfig externalhook signal metadatafifo setupfifo subdirhook worktreeexisting benignmetadata tildehook}"
+cases="${*:-noopgatefail signalmonitor gaterecordsignal packedfifo gatepackedfifo globalquery folderattributes folderhook unchangedfolder hookalias globalcontrol linkattributes linkexclude gatelinkattributes gatelinkexclude replacechange replacenested existingdir gatecorrupt submodulechange submoduleremove submoduleother globalcredential globalurl globalmonitor editorequals fsmonitor recordsignal recordsignalfail replaceadd replaceremove replacepack submoduleadd excludeonly pathperl missingperl commonhook commonhookplace controlremote gatesignal identity noop hook fifo global corrupt mode link hookspath grafts shallow configfifo fail noopfail place branch remote credential push pushgate editor trackedhook globalhook fifoexisting setup commit gate gatefail gatetimeout gateuntrusted gatemoved gaterestore guard worktreeconfig externalhook signal metadatafifo setupfifo subdirhook worktreeexisting benignmetadata tildehook}"
 for name in $cases; do
   run_case "$name" & pids="$pids $!"
   count=$((${count:-0} + 1))

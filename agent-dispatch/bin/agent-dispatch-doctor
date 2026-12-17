@@ -26,6 +26,7 @@ resolve_self() {
 }
 BIN_DIR="$(resolve_self)"
 [ -r "$BIN_DIR/lib/agy-models.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/agy-models.sh"; exit 1; }
+[ -r "$BIN_DIR/lib/perl-bin.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/perl-bin.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/repo-state.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/repo-state.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/review-clone.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/review-clone.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/portable-stat.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/portable-stat.sh"; exit 1; }
@@ -109,6 +110,7 @@ Usage:
   agent-dispatch-doctor -h|--help  show this help
 
 Verify mode checks:
+  Perl with MIME::Base64 and Digest::SHA is required.
   1. Each entrypoint is on PATH and executable
   2. lib/ is NOT on PATH (guard for future lib extraction)
   3. codex is on PATH (WARN if missing — codex-runtime dispatch unavailable)
@@ -404,7 +406,6 @@ check_versions() {
   fi
   keys=$(jq -r '.plugins | keys[] | select(startswith("agent-dispatch@"))' "$record")
   if [ -z "$keys" ]; then not_evaluated NOTE "agent-dispatch not listed in $record"; return; fi
-  project=$(git rev-parse --show-toplevel 2>/dev/null) || project=$cwd
   while IFS= read -r key; do
     if ! jq -e --arg key "$key" '.plugins[$key] | type == "array" and all(.[]; type == "object")' "$record" >/dev/null; then
       report FAIL "7. invalid entries for $key in $record"; return
@@ -447,8 +448,8 @@ check_versions() {
     done
     [ "$enabled" = true ] || continue
     install=$selected_install; version=$selected_version
-    if [ -z "$install" ] || [ ! -d "$install" ]; then report FAIL "7. installed path missing: $install ($key)"; return; fi
     selected_record="$key, $selected_scope, ${selected_project:-$install}"
+    if [ -z "$install" ] || [ ! -d "$install" ]; then report FAIL "7. installed path missing: $install ($selected_record)"; return; fi
     manifest=$install/.claude-plugin/plugin.json
     if ! jq -e 'type == "object" and .name == "agent-dispatch" and (.version | type == "string" and length > 0)' "$manifest" >/dev/null 2>&1; then
       report FAIL "7. invalid installed manifest $manifest ($selected_record)"; return

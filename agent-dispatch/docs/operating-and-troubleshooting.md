@@ -323,3 +323,5 @@ retrying and use any printed snapshot recovery command.
 
 A stopped gate reports leftover `index.lock` and `HEAD.lock` paths even when
 settings are unreadable. Check that no git process owns a lock before removing it.
+
+A gate process that survives KILL is reported on stderr as still running, can still write to the worktree, and must be checked before the changes are used.

@@ -36,6 +36,7 @@ while [ -L "$_src" ]; do
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/agy-models.sh" ] || { echo "dispatch-worker: broken install: cannot read $SCRIPT_DIR/lib/agy-models.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/perl-bin.sh" ] || { echo "dispatch-worker: broken install: cannot read $SCRIPT_DIR/lib/perl-bin.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/timeout-bin.sh" ] || { echo "dispatch-worker: broken install: cannot read $SCRIPT_DIR/lib/timeout-bin.sh" >&2; exit 3; }
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/timeout-bin.sh"

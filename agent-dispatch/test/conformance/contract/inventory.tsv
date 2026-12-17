@@ -38,6 +38,7 @@ agent-dispatch-doctor	line	text	  4. agy is on PATH (WARN if missing — agy-run
 agent-dispatch-doctor	line	text	  5. If agy present: probe 'agy models' works	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  6. Lint entrypoints with shellcheck	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  7. Compare PATH versions with the enabled Claude Code installation (not code)	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	  Perl with MIME::Base64 and Digest::SHA is required.	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor            run health checks (verify mode)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor --install  symlink entrypoints into ~/.local/bin	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor --live     run attended, bounded runtime smoke checks	help/agent-dispatch-doctor.txt
@@ -72,8 +73,8 @@ agent-dispatch-doctor	line	text	The install summary is unchanged.	docs/commands.
 agent-dispatch-doctor	line	text	The verify summary counts comparisons that could not run as `not evaluated`.	docs/commands.md
 agent-dispatch-doctor	line	text	This mode makes real agent calls and is attended. Each call has a 20-second	docs/commands.md
 agent-dispatch-doctor	line	text	Usage:	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	Verify checks Perl with `MIME::Base64` and `Digest::SHA` and prints a per-check report:	docs/commands.md
 agent-dispatch-doctor	line	text	Verify mode checks:	help/agent-dispatch-doctor.txt
-agent-dispatch-doctor	line	text	Verify prints a per-check report:	docs/commands.md
 agent-dispatch-doctor	line	text	Verify summary: N fail, N warn, N not evaluated (NOTE does not change exit).	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	`$HOME/.cache/agent-dispatch-live`, physically outside TMPDIR; only the deliberate	docs/commands.md
 agent-dispatch-doctor	line	text	`--install` symlinks every entrypoint into `~/.local/bin`. It is idempotent. It refuses to	docs/commands.md
@@ -439,7 +440,7 @@ coding-dispatch.sh	line	text	For `/branch`, if the ref is already an ancestor of
 coding-dispatch.sh	line	text	For `/history`, run `git -C <wt> reset --keep <ref>`.	docs/commands.md
 coding-dispatch.sh	line	text	For `unavailable`, finish the task yourself; do not retry the agent. Exit 12 alone	docs/commands.md
 coding-dispatch.sh	line	text	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
-coding-dispatch.sh	line	text	Global `user.*`, `core.hooksPath`, `core.sshCommand`, `include.path`, and	docs/commands.md
+coding-dispatch.sh	line	text	Global `user.*`, `credential.*`, `url.*`, `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `include.path`, and	docs/commands.md
 coding-dispatch.sh	line	text	HUP, INT or TERM during the gate stops its group with TERM, then KILL after a	docs/commands.md
 coding-dispatch.sh	line	text	If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty	docs/commands.md
 coding-dispatch.sh	line	text	Ignored files the gate could see are not part of the delivered change. A gate that	docs/commands.md
@@ -519,7 +520,7 @@ coding-dispatch.sh	line	text	`coding-dispatch-results.log` in the workdir's abso
 coding-dispatch.sh	line	text	`coding-dispatch/` and survive signal cleanup.	docs/commands.md
 coding-dispatch.sh	line	text	`coding-dispatch/`; successful setup writes `setup-done`. The run base and	docs/commands.md
 coding-dispatch.sh	line	text	`gated=<sha>` before HEAD moves. After the gate, dispatch restores the saved HEAD	docs/commands.md
-coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, regular exclude and attributes changes print one note.	docs/commands.md
+coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, added submodule URL and active settings, regular exclude and attributes changes print one note.	docs/commands.md
 coding-dispatch.sh	line	text	`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.	docs/commands.md
 coding-dispatch.sh	line	text	`includeIf.*.path` changes print a warning with values hidden; other global and	docs/commands.md
 coding-dispatch.sh	line	text	`info/exclude`, `info/attributes`, `info/grafts`, `shallow`, and	docs/commands.md
@@ -527,7 +528,7 @@ coding-dispatch.sh	line	text	`kind=error reason=internal`.	docs/commands.md
 coding-dispatch.sh	line	text	`no build gate ran` for a valid no-op. No-op required files must be tracked blobs	docs/commands.md
 coding-dispatch.sh	line	text	`noop-gate` means the gate failed on a run with no changes.	docs/commands.md
 coding-dispatch.sh	line	text	`nothing to revert`; salvage, keep-on-fail and RM_ON_FAIL say `nothing to save`.	docs/commands.md
-coding-dispatch.sh	line	text	`objects/info/alternates`. Records stay in memory. It compares after the worker	docs/commands.md
+coding-dispatch.sh	line	text	`objects/info/alternates` and `refs/replace/*`. Records stay in memory. It compares after the worker	docs/commands.md
 coding-dispatch.sh	line	text	`patch capture FAILED (<step>: <first stderr line or failed>)` means the snapshot could not be read reliably; the tree stays intact.	docs/commands.md
 coding-dispatch.sh	line	text	`patch write FAILED (<path>)` means saving failed; the tree stays intact and no `patch: `	docs/commands.md
 coding-dispatch.sh	line	text	`patch: <path>` whenever a patch was written. Do not parse the intervening prose.	docs/commands.md

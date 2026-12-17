@@ -545,12 +545,12 @@ coding-dispatch.sh	line	text	grace period of 15 seconds. Dispatch restores the s
 coding-dispatch.sh	line	text	| build-unverified | gate-timeout | **stop and fix**; do not re-dispatch; raise the limit or fix the gate |	docs/commands.md	Gate limit policy and setting; exercised by bin/test-gate-limit.sh, not emitted command output.
 coding-dispatch.sh	line	text	A critical change is `rejected shared-config` (exit 13). Settings are never	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	After setup and before worker launch, dispatch records the shared config and	docs/commands.md	Documentation prose, not an emitted output line.
-coding-dispatch.sh	line	text	Global `user.*`, `core.hooksPath`, `core.sshCommand`, `include.path`, and	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	Global `user.*`, `credential.*`, `url.*`, `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `include.path`, and	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	Local and worktree settings can reject the run. New remotes, branch tracking,	docs/commands.md	Documentation prose, not an emitted output line.
-coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, regular exclude and attributes changes print one note.	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, added submodule URL and active settings, regular exclude and attributes changes print one note.	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	`includeIf.*.path` changes print a warning with values hidden; other global and	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	`info/exclude`, `info/attributes`, `info/grafts`, `shallow`, and	docs/commands.md	Documentation prose, not an emitted output line.
-coding-dispatch.sh	line	text	`objects/info/alternates`. Records stay in memory. It compares after the worker	docs/commands.md	Documentation prose, not an emitted output line.
+coding-dispatch.sh	line	text	`objects/info/alternates` and `refs/replace/*`. Records stay in memory. It compares after the worker	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	and again after the gate against the post-worker state, including no-op runs.	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	and repository-configured hooks outside the worker tree. It also records shared	docs/commands.md	Documentation prose, not an emitted output line.
 coding-dispatch.sh	line	text	copies are saved beside failure patches with mode 0600. They can contain	docs/commands.md	Documentation prose, not an emitted output line.

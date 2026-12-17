@@ -248,12 +248,12 @@ After setup and before worker launch, dispatch records the shared config and
 worktree config bytes, effective config with scopes and origins, shared hooks,
 and repository-configured hooks outside the worker tree. It also records shared
 `info/exclude`, `info/attributes`, `info/grafts`, `shallow`, and
-`objects/info/alternates`. Records stay in memory. It compares after the worker
+`objects/info/alternates` and `refs/replace/*`. Records stay in memory. It compares after the worker
 and again after the gate against the post-worker state, including no-op runs.
 Local and worktree settings can reject the run. New remotes, branch tracking,
-`gc.*`, `maintenance.*`, regular exclude and attributes changes print one note.
+`gc.*`, `maintenance.*`, added submodule URL and active settings, regular exclude and attributes changes print one note.
 Metadata links to existing nonregular files reject the run as unreadable settings.
-Global `user.*`, `core.hooksPath`, `core.sshCommand`, `include.path`, and
+Global `user.*`, `credential.*`, `url.*`, `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `include.path`, and
 `includeIf.*.path` changes print a warning with values hidden; other global and
 system changes are silent. Hooks named only by global config are ignored.
 
@@ -1523,7 +1523,7 @@ in disposable fixtures and is removed after the run.
 
 `--print-entrypoints` lists the installed command names.
 
-Verify prints a per-check report:
+Verify checks Perl with `MIME::Base64` and `Digest::SHA` and prints a per-check report:
 
 ```
 agent-dispatch-doctor: verify

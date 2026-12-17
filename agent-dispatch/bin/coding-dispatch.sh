@@ -95,6 +95,7 @@ while [ -L "$_src" ]; do
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/timeout-bin.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/timeout-bin.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/perl-bin.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/perl-bin.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/agy-models.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/agy-models.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/hash.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/hash.sh" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/snapshot.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/snapshot.sh" >&2; exit 3; }
@@ -1233,6 +1234,17 @@ shared_config_save() {
     else note 'could not save recorded config'; fi
   done <<< "$_shared_initial"
 }
+shared_config_cleanup_overrides() {
+  [ "${_shared_overrides:-0}" = 0 ] || return 0
+  _shared_overrides=1
+  # Only dispatch cleanup inherits these overrides; a rejected run has no gate.
+  export GIT_NO_REPLACE_OBJECTS=1
+  local config_count=${GIT_CONFIG_COUNT:-0}
+  export "GIT_CONFIG_KEY_$config_count=core.fsmonitor" "GIT_CONFIG_VALUE_$config_count=false"
+  config_count=$((config_count+1))
+  export "GIT_CONFIG_KEY_$config_count=core.hooksPath" "GIT_CONFIG_VALUE_$config_count=/dev/null"
+  export GIT_CONFIG_COUNT=$((config_count+1))
+}
 shared_config_check() {
   local phase=$1 rc=0 kind key value
   _shared_phase=$phase
@@ -1240,12 +1252,12 @@ shared_config_check() {
   _shared_bad=0
   if repo_state_dispatch_record "$PWD" "$_shared_common" "$_shared_gitdir" "${WT_DIR:-$PARENT_ROOT}"; then
     repo_state_dispatch_compare "$_shared_before" "$REPO_STATE_DISPATCH_OUT" "$PWD" || rc=$?
-    _shared_before=$REPO_STATE_DISPATCH_OUT
     [ "$rc" -le 2 ] || _shared_unreadable=1
     if [ "$rc" = 2 ]; then
       while IFS=$'\t' read -r kind key value; do
         [ "$kind" = metadata ] || continue
-        case "$value" in type:*) _shared_unreadable=1 ;; esac
+        case "$value" in type:*)
+          if ! printf '%s\n' "$_shared_before" | grep -Fxq "$kind"$'\t'"$key"$'\t'"$value"; then _shared_unreadable=1; fi ;; esac
       done <<< "$REPO_STATE_DISPATCH_OUT"
     fi
   else
@@ -1253,15 +1265,10 @@ shared_config_check() {
     REPO_STATE_DISPATCH_DIFF='config: <unreadable after run>'
     _shared_unreadable=1
   fi
+  _shared_before=$REPO_STATE_DISPATCH_OUT
   [ "$_sig_pending" = 0 ] || cleanup_signal
   if [ "$rc" -gt 1 ]; then
-    # Only dispatch cleanup inherits these overrides; a rejected run has no gate.
-    export GIT_NO_REPLACE_OBJECTS=1
-    local config_count=${GIT_CONFIG_COUNT:-0}
-    export "GIT_CONFIG_KEY_$config_count=core.fsmonitor" "GIT_CONFIG_VALUE_$config_count=false"
-    config_count=$((config_count+1))
-    export "GIT_CONFIG_KEY_$config_count=core.hooksPath" "GIT_CONFIG_VALUE_$config_count=/dev/null"
-    export GIT_CONFIG_COUNT=$((config_count+1))
+    shared_config_cleanup_overrides
   fi
   if [ "$rc" != 0 ]; then
     [ "$rc" = 1 ] || _shared_bad=1
@@ -1367,7 +1374,9 @@ run_final_gates() {
   [ "$mode" != noop ] || gate_replaced=ok/noop
   if [ "$bounded_timed_out" = 1 ]; then gate_replaced=build-unverified/gate-timeout
   elif [ "$trusted" = 0 ]; then gate_replaced=build-unverified/untrusted-tree
-  elif [ "$gate_rc" -ne 0 ]; then gate_replaced=build-failed/gate
+  elif [ "$gate_rc" -ne 0 ]; then
+    gate_replaced=build-failed/gate
+    [ "$mode" != noop ] || gate_replaced=build-failed/noop-gate
   fi
   if [ "$bounded_stopped" = 1 ]; then
     local lock git_dir
@@ -1477,6 +1486,7 @@ _human_writer=""
 # shellcheck disable=SC2329 # invoked by the signal trap
 cleanup_signal() {
   local signal_restore=0
+  if [ "$_worker_reached" = 1 ] || [ -n "$child" ]; then shared_config_cleanup_overrides; fi
   dispatch_restore_snapshot || signal_restore=$?
   if [ "$signal_restore" = 2 ]; then
     _reached_pending=build-unverified/head-moved
