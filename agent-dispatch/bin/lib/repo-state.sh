@@ -450,6 +450,7 @@ repo_state_compare() {
 
 _repo_state_compare_text() (
   set -o pipefail
+  local dispatch=${3:-0}
   local before=$1 after=$2 first='' scope origin key old new rc=0 remote line found
   local feed_status=()
   local diff records exclude='' exclude_ready=0 commits dirty
@@ -546,6 +547,10 @@ _repo_state_compare_text() (
     case "$kind" in
       metadata)
         case "$key" in objects/info/alternates|info/grafts|shallow) rc=2 ;; esac
+        if [ "$dispatch" = 1 ]; then
+          case "$old" in type:*) rc=2 ;; esac
+          case "$new" in type:*) rc=2 ;; esac
+        fi
         printf 'metadata %s: <changed>\n' "$key" ;;
       hooks)
         rc=2
@@ -885,3 +890,135 @@ repo_state_run_bounded() {
   REPO_STATE_BOUND_PRIVATE='' REPO_STATE_BOUND_PID='' REPO_STATE_BOUND_WATCHDOG=''
   return "$result"
 }
+
+# Keep raw credentials in memory; one Perl process inspects every protected file.
+repo_state_dispatch_files_safe() {
+  local file
+  for file in "$1/config" "$2/config.worktree"; do
+    if [ -e "$file" ] || [ -L "$file" ]; then
+      [ -f "$file" ] && [ -r "$file" ] || return 1
+    fi
+  done
+}
+
+repo_state_dispatch_record() {
+  # shellcheck disable=SC2034 # Returned to the caller in shell memory.
+  REPO_STATE_DISPATCH_OUT=$(/usr/bin/perl - "$1" "$2" "$3" "${4:-$1}" <<'PERL'
+use strict;
+use warnings;
+use MIME::Base64 qw(encode_base64);
+use Digest::SHA qw(sha256_hex);
+use Cwd qw(abs_path);
+my ($tree, $common, $gitdir, $root) = @ARGV;
+$root = abs_path($root) // die "tree unreadable\n";
+sub enc { my $s = shift; $s =~ s/%/%25/g; $s =~ s/\t/%09/g; $s =~ s/\n/%0A/g; return $s }
+sub bytes {
+    my ($p) = @_;
+    return '(absent)' unless -e $p || -l $p;
+    die "nonregular config\n" unless -f $p;
+    open my $fh, '<', $p or die "config unreadable\n";
+    binmode $fh;
+    local $/;
+    return encode_base64(<$fh> // '', '');
+}
+print "bytes\tconfig\t", bytes("$common/config"), "\n";
+print "bytes\tconfig.worktree\t", bytes("$gitdir/config.worktree"), "\n";
+open my $git, '-|', 'git', '-C', $tree, 'config', '--list', '--show-scope', '--show-origin', '-z' or die "config failed\n";
+local $/;
+my $config = <$git> // '';
+close $git or die "config failed\n";
+print "raw\t", encode_base64($config, ''), "\n";
+sub record {
+    my ($kind, $name, $p) = @_;
+    my @st = lstat $p;
+    return unless @st;
+    my $type = $st[2] & 0170000;
+    my $value = sprintf('%o', $st[2] & 07777);
+    if (-l _) {
+        $value .= ':link:' . enc(readlink $p);
+        $value .= -x $p ? ':exec' : ':noexec';
+        if (-f $p) {
+            open my $fh, '<', $p or die "link unreadable\n";
+            binmode $fh;
+            $value .= ':' . sha256_hex(<$fh> // '');
+        }
+    } elsif (-f _) {
+        open my $fh, '<', $p or die "file unreadable\n";
+        binmode $fh;
+        $value .= ':' . sha256_hex(<$fh> // '');
+    } else { $value = "type:$type" }
+    print "$kind\t", enc($name), "\t", enc($value), "\n";
+}
+my @folders = (["$common/hooks", '']);
+my @cfg = split /\0/, $config;
+my $custom;
+while (@cfg) {
+    my ($scope, $origin, $kv) = splice @cfg, 0, 3;
+    next unless defined $kv && $scope =~ /^(local|worktree)$/;
+    my ($key, $value) = split /\n/, $kv, 2;
+    $custom = $value if lc($key) eq 'core.hookspath';
+}
+if (defined $custom) {
+    if ($custom =~ m{^~([^/]*)(/.*)?$}) {
+        my ($user, $rest) = ($1, $2 // '');
+        my $home = length($user) ? (getpwnam($user))[7] : $ENV{HOME};
+        $custom = "$home$rest" if defined $home;
+    }
+    $custom = "$root/$custom" unless $custom =~ m{^/};
+    my $physical = abs_path($custom);
+    push @folders, [$custom, 'core.hooksPath/'] if defined $physical && $physical ne $root && index($physical, "$root/") != 0 && $physical ne "$common/hooks";
+}
+for my $folder (@folders) {
+    my ($dir, $prefix) = @$folder;
+    next unless -d $dir;
+    opendir my $dh, $dir or die "hooks unreadable\n";
+    for my $name (sort readdir $dh) {
+        next if $name eq '.' || $name eq '..';
+        record('hooks', "$prefix$name", "$dir/$name");
+    }
+    closedir $dh;
+}
+for my $name (qw(info/exclude info/attributes info/grafts shallow objects/info/alternates)) {
+    record('metadata', $name, "$common/$name");
+}
+PERL
+  ) 2>/dev/null
+}
+
+_repo_state_dispatch_snapshot() (
+  set -o pipefail
+  local record=$1 kind key value raw=''
+  printf 'repo\t%s\n' "$(_repo_state_encode "$2")"
+  while IFS=$'\t' read -r kind key value; do
+    case "$kind" in
+      raw) raw=$key ;;
+      hooks|metadata) printf '%s\t%s\t%s\n' "$kind" "$key" "$value" ;;
+    esac
+  done < <(printf '%s\n' "$record")
+  printf '%s' "$raw" | base64 -d | _repo_state_configs |
+    awk -F '\t' '$2=="local" || $2=="worktree"'
+)
+
+repo_state_dispatch_compare() {
+  local before=$1 after=$2 tree=$3 old new rc=0 oldraw newraw warnings pairs
+  REPO_STATE_DISPATCH_DIFF=''
+  [ "$before" != "$after" ] || return 0
+  old=$(_repo_state_dispatch_snapshot "$before" "$tree") || return 3
+  new=$(_repo_state_dispatch_snapshot "$after" "$tree") || return 3
+  # shellcheck disable=SC2034 # Returned to the caller in shell memory.
+  REPO_STATE_DISPATCH_DIFF=$(_repo_state_compare_text "$old" "$new" 1) || rc=$?
+  # Global changes never reject a worker, but identity and execution keys deserve notice.
+  oldraw=$(printf '%s\n' "$before" | awk -F '\t' '$1=="raw" {print $2}') || return 3
+  newraw=$(printf '%s\n' "$after" | awk -F '\t' '$1=="raw" {print $2}') || return 3
+  old=$(_repo_state_dispatch_configs "$oldraw") || return 3
+  new=$(_repo_state_dispatch_configs "$newraw") || return 3
+  pairs=$(_repo_state_pairs config "$old" "$new") || return 3
+  warnings=$(printf '%s\n' "$pairs" | awk -F '\t' '$1=="global" && ($3 ~ /^user\./ || $3=="core.hookspath" || $3=="core.sshcommand" || $3=="include.path" || $3 ~ /^includeif\..*\.path$/) {if(!seen[$3]++) print "warning: global config " $3 ": <changed>"}') || return 3
+  [ -z "$warnings" ] || printf '%s\n' "$warnings" >&2
+  return "$rc"
+}
+
+_repo_state_dispatch_configs() (
+  set -o pipefail
+  printf '%s' "$1" | base64 -d | _repo_state_configs
+)

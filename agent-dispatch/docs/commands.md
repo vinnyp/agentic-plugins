@@ -156,7 +156,7 @@ rescue a missing marker. Changed paths in `files=` come from Git, never the mark
 | `10` | worker unfinished: non-zero exit or missing/invalid marker |
 | `11` | worker timed out, with or without changes |
 | `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout; tree disposition below |
-| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |
+| `13` | marker, scope, required-file, mutation-marker, branch-switched, history-rewritten or shared-config rejection |
 | `143` | interrupted by HUP, INT or TERM; tree disposition below |
 
 For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch
@@ -240,8 +240,28 @@ Allowed result pairs (phase-only reasons are reserved for the phase command):
 | unfinished | worker-exit, no-marker, invalid-marker |
 | hung | timeout |
 | build-unverified | uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved, gate-timeout |
-| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched |
+| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched, shared-config |
 | interrupted | signal |
+
+After setup and before worker launch, dispatch records the shared config and
+worktree config bytes, effective config with scopes and origins, shared hooks,
+and repository-configured hooks outside the worker tree. It also records shared
+`info/exclude`, `info/attributes`, `info/grafts`, `shallow`, and
+`objects/info/alternates`. Records stay in memory. It compares after the worker
+and again after the gate against the post-worker state, including no-op runs.
+Local and worktree settings can reject the run. New remotes, branch tracking,
+`gc.*`, `maintenance.*`, exclude and attributes changes print one note.
+Global `user.*`, `core.hooksPath`, `core.sshCommand`, `include.path`, and
+`includeIf.*.path` changes print a warning with values hidden; other global and
+system changes are silent. Hooks named only by global config are ignored.
+
+A critical change is `rejected shared-config` (exit 13). Settings are never
+restored automatically. The worktree stays, including with removal requested;
+in-place uncommitted edits are reverted after saving a patch. Recorded config
+copies are saved beside failure patches with mode 0600. They can contain
+credentials: delete them after repair. An unreadable post-run config keeps the
+tree intact and reports that no patch could be saved. Interrupted workers skip
+the comparison and report that settings were not compared.
 
 ### The 3-strike rule
 
@@ -290,6 +310,7 @@ means stop and fix unless its reason is `uncommitted`.
 | rejected | mutation-marker | **strike** |
 | rejected | scope | **strike** |
 | rejected | missing-file | **strike** |
+| rejected | shared-config | **stop and fix**; repair settings before dispatching again, because the next run records them as its starting point |
 | rejected | history-rewritten | **stop and fix**; recover before re-dispatch |
 | rejected | branch-switched | **stop and fix**; recover before re-dispatch |
 | interrupted | signal | **stop and fix**; do not re-dispatch |
@@ -1850,7 +1871,7 @@ A non-absolute or empty `<abs-repo-dir>` exits 64 with
 If the pre-mark itself fails (for example an unusable `<file>`), snapshot exits 3 first.
 Invalid CLI arguments exit 64.
 Snapshots also hash `info/exclude`, `info/attributes`, and
-`objects/info/alternates`; changes to these files are critical.
+`objects/info/alternates`; exclude and attributes changes are notes, while alternates changes are critical.
 
 In `dispatch-worker` review runs, snapshots and changes stay in shell memory.
 The dispatcher never reopens snapshot or changes paths to decide the verdict.

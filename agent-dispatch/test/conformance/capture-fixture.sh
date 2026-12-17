@@ -71,9 +71,9 @@ printf 'worker edit\n' >> "$wd/tracked.txt"
 printf '{"status":"complete"}' > "$wd/_coding-result.json"
 STUB
     observe "$IMPL_BIN/coding-dispatch.sh" --worktree codex "$SCN_REPO" "$SCN_TMP/brief" true
-    [ "$observed_rc" = 0 ]
+    [ "$observed_rc" = 13 ]
     grep -q 'sharedWorkerWrite = true' "$SCN_REPO/.git/config"
-    echo 'known-defect vinnyp/foundry#239: shared config write accepted'
+    echo 'shared config write rejected; settings left for repair'
     ;;
   capture-limit-file)
     printf 'Selected model is at capacity\n' > "$SCN_TMP/document"

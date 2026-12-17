@@ -1,0 +1,217 @@
+#!/usr/bin/env bash
+set -eu
+suite_start=$SECONDS
+BIN_DIR=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=lib/test-env-reset.sh
+. "$BIN_DIR/lib/test-env-reset.sh"
+reset_dispatch_env
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/shared-config.XXXXXX")
+[ -n "$scratch" ] || exit 1
+trap 'rm -rf "$scratch"' EXIT
+# shellcheck source=lib/timeout-bin.sh
+. "$BIN_DIR/lib/timeout-bin.sh"
+timer=$(dispatch_timeout_bin)
+mkdir "$scratch/bin"
+cat > "$scratch/bin/codex" <<'WORKER'
+#!/usr/bin/env bash
+set -eu
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -C ]; then cd "$2"; shift 2; else shift; fi
+done
+cat >/dev/null
+touch "$CASE_DIR/worker-ran"
+case "$CASE_NAME" in
+  identity) git config user.name hidden-identity ;;
+  noop) git config user.name hidden-identity ;;
+  hook) echo hook > "$(git rev-parse --git-common-dir)/hooks/new-hook" ;;
+  metadatafifo) mkfifo "$(git rev-parse --git-common-dir)/info/attributes" ;;
+  fifo) mkfifo "$(git rev-parse --git-common-dir)/hooks/new-fifo" ;;
+  worktreeconfig|worktreeexisting) git config --worktree user.name hidden-identity ;;
+  externalhook|tildehook) echo changed >> "$CASE_DIR/hooks/fixture" ;;
+  signal) git config user.name hidden-identity; kill -TERM "$(cat "$CASE_DIR/dispatch.pid")"; sleep 2 ;;
+  global) git config --global user.name hidden-identity ;;
+  mode) chmod +x "$(git rev-parse --git-common-dir)/hooks/fixture" ;;
+  link) ln -sf "$CASE_DIR/second" "$(git rev-parse --git-common-dir)/hooks/fixture" ;;
+  hookspath) git config core.hooksPath "$CASE_DIR/hooks" ;;
+  grafts) echo changed > "$(git rev-parse --git-common-dir)/info/grafts" ;;
+  shallow) git fetch --depth 1 "$CASE_DIR/remote" ;;
+  configfifo) common=$(git rev-parse --git-common-dir); rm "$common/config"; mkfifo "$common/config" ;;
+  fail|noopfail|place|branch) git config user.name hidden-identity ;;
+  remote) git remote add added "$CASE_DIR/remote" ;;
+  credential) git remote set-url existing https://user:hidden-credential@example.invalid/repo ;;
+  push|pushgate) git push -u origin HEAD:refs/heads/worker ;;
+  editor) git config --global core.editor hidden-identity ;;
+  trackedhook|subdirhook) echo edit >> "$(git rev-parse --show-toplevel)/hooks/tracked" ;;
+  benignmetadata)
+    common=$(git rev-parse --git-common-dir)
+    echo '*.fixture-ignore' >> "$common/info/exclude"
+    echo '*.fixture-text text' > "$common/info/attributes" ;;
+  globalhook) echo edit >> "$CASE_DIR/hooks/fixture" ;;
+  corrupt) printf '[broken' > "$(git rev-parse --git-common-dir)/config" ;;
+esac
+case "$CASE_NAME" in noop|noopfail) ;; *) echo edit >> file ;; esac
+case "$CASE_NAME" in
+  commit) git add file; git commit -qm edit ;;
+  branch) git checkout -qb other ;;
+  fail|noopfail) exit 1 ;;
+esac
+printf '{"status":"complete"}' > _coding-result.json
+WORKER
+chmod +x "$scratch/bin/codex"
+export PATH="$scratch/bin:$PATH"
+run_case() (
+  set -euE
+  CASE_NAME=$1; export CASE_NAME
+  export FIXTURE_IDENTITY=hidden-identity
+  trap 'echo "FAIL: $CASE_NAME line $LINENO: $BASH_COMMAND" >&2' ERR
+  case_dir=$scratch/$CASE_NAME
+  CASE_DIR=$case_dir; export CASE_DIR
+  mkdir -p "$case_dir/repo" "$case_dir/home"
+  export HOME=$case_dir/home GIT_CONFIG_GLOBAL=$case_dir/home/config GIT_CONFIG_NOSYSTEM=1
+  repo=$case_dir/repo
+  git -C "$repo" init -q
+  git -C "$repo" config user.name Fixture
+  git -C "$repo" config user.email fixture@example.invalid
+  echo base > "$repo/file"
+  echo _coding-result.json > "$repo/.gitignore"
+  git -C "$repo" add .
+  git -C "$repo" commit -qm base
+  mkdir "$case_dir/hooks"
+  echo hook > "$case_dir/hooks/fixture"
+  echo first > "$case_dir/first"; echo second > "$case_dir/second"
+  case "$CASE_NAME" in
+    guard)
+      mkdir "$case_dir/bin"
+      export REAL_GIT
+      REAL_GIT=$(command -v git)
+      cat > "$case_dir/bin/git" <<'GIT'
+#!/usr/bin/env bash
+case " $* " in *' config --list --show-scope '*) exit 1 ;; esac
+exec "$REAL_GIT" "$@"
+GIT
+      chmod +x "$case_dir/bin/git"
+      export PATH="$case_dir/bin:$PATH" ;;
+    worktreeconfig|worktreeexisting) git -C "$repo" config extensions.worktreeConfig true ;;
+    externalhook) git -C "$repo" config core.hooksPath "$case_dir/hooks" ;;
+    tildehook)
+      ln -s "$case_dir/hooks" "$HOME/hooks"
+      # shellcheck disable=SC2088 # Git must expand the tilde, not the fixture shell.
+      git -C "$repo" config core.hooksPath '~/hooks' ;;
+    mode) echo hook > "$repo/.git/hooks/fixture" ;;
+    link) ln -s "$case_dir/first" "$repo/.git/hooks/fixture" ;;
+    fifoexisting) mkfifo "$repo/.git/hooks/old-fifo" ;;
+    globalhook) git -C "$repo" config --global core.hooksPath "$case_dir/hooks" ;;
+    credential) git -C "$repo" remote add existing https://example.invalid/repo ;;
+    trackedhook|subdirhook)
+      mkdir "$repo/hooks"; echo hook > "$repo/hooks/tracked"
+      git -C "$repo" add hooks; git -C "$repo" commit -qm hooks
+      git -C "$repo" config core.hooksPath hooks ;;
+    shallow|push|pushgate|remote)
+      git -C "$case_dir" init -q --bare remote
+      git -C "$repo" push -q "$case_dir/remote" HEAD:refs/heads/main
+      git -C "$case_dir/remote" symbolic-ref HEAD refs/heads/main
+      git -C "$repo" remote add origin "$case_dir/remote" ;;
+  esac
+  cp "$repo/.git/config" "$case_dir/before"
+  echo edit > "$case_dir/prompt"
+  export CODING_DISPATCH_WORKTREE=fixture CODING_DISPATCH_RM_ON_FAIL=1
+  dispatch_dir=$repo
+  gate=true; args=(--worktree); expected=13; expected_reason=shared-config; phase=worker
+  export CODING_DISPATCH_GATE_TIMEOUT=30s
+  case "$CASE_NAME" in
+    global|editor|trackedhook|globalhook|fifoexisting|commit|push|pushgate|benignmetadata) expected=0 ;;
+    place) args=(--in-place); unset CODING_DISPATCH_WORKTREE ;;
+    guard) expected=2; expected_reason=guard-failed ;;
+    setupfifo)
+      expected=2; expected_reason=guard-failed
+      args+=(--setup 'common=$(git rev-parse --git-common-dir); rm "$common/config"; mkfifo "$common/config"') ;;
+    signal) expected=143; expected_reason=signal ;;
+    branch) expected_reason=branch-switched ;;
+    worktreeexisting)
+      args+=(--setup 'git config --worktree user.name fixture-identity; cp "$(git rev-parse --absolute-git-dir)/config.worktree" "$CASE_DIR/before.worktree"') ;;
+    subdirhook)
+      expected=0
+      mkdir "$repo/sub"; echo keep > "$repo/sub/keep"
+      git -C "$repo" add sub; git -C "$repo" commit -qm subdir
+      dispatch_dir=$repo/sub
+      args+=(--setup 'git config core.hooksPath "$(git rev-parse --show-toplevel)/hooks"') ;;
+    setup) expected=0; args+=(--setup 'git config user.name setup-identity') ;;
+    remote) gate='git remote set-url added https://example.invalid/changed'; phase=gate ;;
+    gate*)
+      phase=gate
+      gate='git config user.email "$FIXTURE_IDENTITY"'
+      case "$CASE_NAME" in
+        gatefail) gate="$gate; exit 1" ;;
+        gatetimeout) gate="$gate; sleep 60"; export CODING_DISPATCH_GATE_TIMEOUT=1s ;;
+        gateuntrusted) gate="$gate; cd .." ;;
+        gaterestore) gate="$gate; rm \"\$(git rev-parse --absolute-git-dir)/coding-dispatch/head.saved\""; expected=12; expected_reason=restore-failed ;;
+        gatemoved) gate="$gate; git commit --allow-empty -qm moved"; expected=12; expected_reason=head-moved ;;
+      esac ;;
+  esac
+  rc=0
+  limit=85
+  [ "$CASE_NAME" != setupfifo ] || limit=5
+  "$timer" -k 2 "$limit" bash -c 'echo $$ > "$CASE_DIR/dispatch.pid"; exec "$@"' fixture "$BIN_DIR/coding-dispatch.sh" "${args[@]}" codex "$dispatch_dir" "$case_dir/prompt" "$gate" > "$case_dir/out" 2> "$case_dir/err" || rc=$?
+  [ "$rc" = "$expected" ] || { cat "$case_dir/out" "$case_dir/err"; echo "FAIL: $CASE_NAME rc=$rc expected=$expected"; exit 1; }
+  if [ "$expected" = 2 ]; then
+    [ ! -f "$case_dir/worker-ran" ]
+    [ "$(tail -n 1 "$case_dir/out")" = 'DISPATCH_RESULT kind=error reason=guard-failed' ]
+    [ -z "$(find "$case_dir/.worktrees" -name file -type f)" ]
+  elif [ "$expected" = 143 ]; then
+    grep -q 'worker had started; shared settings were not compared' "$case_dir/err"
+    [ "$(tail -n 1 "$case_dir/out")" = 'DISPATCH_RESULT kind=interrupted reason=signal' ]
+  elif [ "$expected" = 0 ]; then
+    [ ! -d "$repo/.git/coding-dispatch-fail-patches" ]
+    case "$CASE_NAME" in
+      global) [ "$(grep -c 'warning.*user.name' "$case_dir/err")" = 1 ] ;;
+      editor) if grep -q core.editor "$case_dir/err"; then echo 'FAIL: editor warned'; exit 1; fi ;;
+      push|pushgate|benignmetadata) [ "$(grep -c '^note: shared config' "$case_dir/err")" = 1 ] ;;
+    esac
+  else
+    kind=rejected
+    [ "$expected" != 12 ] || kind=build-unverified
+    [ "$(tail -n 1 "$case_dir/out")" = "DISPATCH_RESULT kind=$kind reason=$expected_reason" ]
+    grep -q "after the $phase" "$case_dir/err"
+    saved=$(find "$repo/.git/coding-dispatch-fail-patches" -name '*.patch.config')
+    if [ "$CASE_NAME" = identity ]; then
+      [ "$(git -C "$repo" config user.name)" = hidden-identity ]
+      grep -q user.name "$case_dir/err"
+      grep -q '^DISPATCH=fail:' "$case_dir/out"
+    fi
+    [ -n "$saved" ] && cmp "$case_dir/before" "$saved"
+    if [ "$CASE_NAME" = worktreeexisting ]; then
+      saved_worktree=$(find "$repo/.git/coding-dispatch-fail-patches" -name '*.patch.config.worktree')
+      [ -n "$saved_worktree" ]; cmp "$case_dir/before.worktree" "$saved_worktree"
+      [ "$(perl -e 'printf "%o", (stat $ARGV[0])[2] & 0777' "$saved_worktree")" = 600 ]
+    fi
+    [ "$(perl -e 'printf "%o", (stat $ARGV[0])[2] & 0777' "$saved")" = 600 ]
+    case "$CASE_NAME" in
+      place) [ "$(cat "$repo/file")" = base ]; grep -q 'patch:' "$case_dir/out" ;;
+      fail|noopfail) grep -q 'replaced unfinished/worker-exit' "$case_dir/out" ;;
+      corrupt|configfifo) grep -q 'no patch could be saved' "$case_dir/out" ;;
+      *)
+        wt=$(find "$case_dir/.worktrees" -name file -type f | head -1)
+        [ -n "$wt" ]
+        case "$CASE_NAME" in noop) ;; *) grep -q edit "$wt" ;; esac ;;
+    esac
+  fi
+  leak_files=("$case_dir/out" "$case_dir/err")
+  [ ! -f "$repo/.git/coding-dispatch-results.log" ] || leak_files+=("$repo/.git/coding-dispatch-results.log")
+  if grep -qE 'hidden-identity|hidden-credential' "${leak_files[@]}"; then
+    echo "FAIL: $CASE_NAME leaked credential or identity"; exit 1
+  fi
+  echo "PASS: $CASE_NAME"
+)
+pids=''; failed=0
+cases="${*:-identity noop hook fifo global corrupt mode link hookspath grafts shallow configfifo fail noopfail place branch remote credential push pushgate editor trackedhook globalhook fifoexisting setup commit gate gatefail gatetimeout gateuntrusted gatemoved gaterestore guard worktreeconfig externalhook signal metadatafifo setupfifo subdirhook worktreeexisting benignmetadata tildehook}"
+for name in $cases; do
+  run_case "$name" & pids="$pids $!"
+  count=$((${count:-0} + 1))
+  if [ "$count" = 6 ]; then
+    for pid in $pids; do wait "$pid" || failed=1; done
+    pids=''; count=0
+  fi
+done
+for pid in $pids; do wait "$pid" || failed=1; done
+echo "shared-config suite: $((SECONDS - suite_start)) seconds"
+exit "$failed"

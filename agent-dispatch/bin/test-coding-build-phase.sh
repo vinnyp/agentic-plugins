@@ -906,7 +906,7 @@ phase_typed() {
   out=$(CODING_BUILD_PHASE_DISPATCH="$TMP/typed/dispatch" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$TYPED_REPO" 1 --in-place --build-cmd true "$@" 2> "$TMP/typed/stderr"); rc=$?
   last=$(printf '%s\n' "$out" | tail -n 1)
 }
-for row in 'ok noop 0' 'build-failed gate 1' 'error usage 2' 'unavailable capacity 6' 'refused review-pin 9' 'unfinished no-marker 10' 'hung timeout 11' 'build-unverified no-gate 12' 'rejected scope 13' 'interrupted signal 143'; do
+for row in 'ok noop 0' 'build-failed gate 1' 'error usage 2' 'unavailable capacity 6' 'refused review-pin 9' 'unfinished no-marker 10' 'hung timeout 11' 'build-unverified no-gate 12' 'rejected scope 13' 'rejected shared-config 13' 'interrupted signal 143'; do
   read -r k r expected <<< "$row"
   export TYPED_RC="$expected" TYPED_LINE="DISPATCH_RESULT kind=$k reason=$r"
   phase_typed
@@ -1184,3 +1184,33 @@ done
 
 
 echo "ALL PASS"
+
+# A settings-only rejection must retain even an otherwise empty phase worktree.
+# shellcheck source=lib/timeout-bin.sh
+. "$SELF_DIR/lib/timeout-bin.sh"
+shared_phase_timer=$(dispatch_timeout_bin)
+mkdir "$TMP/shared-bin"
+cat > "$TMP/shared-bin/codex" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -C ]; then cd "$2"; shift 2; else shift; fi
+done
+cat >/dev/null
+echo worker >> "$SHARED_PHASE_COUNT"
+git config user.name shared-phase-identity
+printf '{"status":"complete"}' > _coding-result.json
+STUB
+chmod +x "$TMP/shared-bin/codex"
+shared_phase_repo="$TMP/shared-phase"
+new_phase_repo "$shared_phase_repo"
+printf '### Task 1: Settings\nComplete task.\n### Task 2: Later\nComplete task.\n' > "$TMP/shared-plan.md"
+export SHARED_PHASE_COUNT="$TMP/shared-count"
+shared_output=$(PATH="$TMP/shared-bin:$PATH" CODING_BUILD_PHASE_DISPATCH="$SELF_DIR/coding-dispatch.sh" \
+  "$shared_phase_timer" -k 2 85 "$SELF_DIR/coding-build-phase.sh" codex "$TMP/shared-plan.md" "$shared_phase_repo" 1 2 --worktree --build-cmd true 2>&1); shared_rc=$?
+[ "$shared_rc" = 13 ] &&
+  printf '%s\n' "$shared_output" | grep -q 'PHASE=stopped-at:1 kind=rejected reason=shared-config' &&
+  [ "$(wc -l < "$SHARED_PHASE_COUNT" | tr -d ' ')" = 1 ] &&
+  [ "$(git -C "$shared_phase_repo" worktree list --porcelain | grep -c '^worktree ')" = 2 ] ||
+  { printf '%s\n' "$shared_output"; echo 'FAIL: shared-config phase stop retains worktree'; exit 1; }
+echo 'test shared-config phase stop and retention PASS'

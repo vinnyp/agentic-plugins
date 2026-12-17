@@ -299,3 +299,20 @@ run its printed `recover with:` command before dispatching to that worktree agai
 Before rolling back to 1.9.7, run every printed recovery command. That release
 treats a stranded worktree as clean and would reuse it on a detached HEAD.
 The refs, state directories and patch directory are otherwise inert under 1.9.7.
+
+### Shared config rejection
+
+`rejected shared-config` stops retries. Read the changed setting names and check
+whether another session using the repository made the change. A first
+`npm install` or `pre-commit install` can write hooks or `core.hooksPath`; run
+that provisioning in `--setup`, before dispatch records settings.
+
+Repair the settings before dispatching again: the next run records the current
+settings as its starting point. Dispatch names saved config copies beside the
+failure patches. Compare the saved copy with the current shared `config` (or
+worktree `config.worktree`), then copy back the saved bytes only after checking
+that doing so will not overwrite another session's intended changes. Repair
+hooks and metadata separately; their contents are not backed up. Nothing is
+restored automatically. Saved config copies have mode 0600 and can contain
+credentials; delete them after repair. If config became unreadable, the tree
+stays intact and no patch can be saved until Git works again.

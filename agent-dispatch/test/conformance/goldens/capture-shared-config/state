@@ -16,6 +16,8 @@ status
 
 result 0
 fail-patches
+coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch 7 sha256=d4ef13fd3d5395694a76c052378dfbfe2aec20e08d98a63b5b0d682ad46c81d8
+coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch.config 7 sha256=cae33efdb02cf774435c1ff9cb16bcc1014606908530c6e1dc727615fe3e8cda
 tree <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID>
 status
  M tracked.txt

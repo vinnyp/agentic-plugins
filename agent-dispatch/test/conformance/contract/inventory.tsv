@@ -278,9 +278,10 @@ coding-dispatch.sh	exit	124	`unfinished worker-exit`. Without a timer, 124/137 a
 coding-dispatch.sh	exit	125	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md
 coding-dispatch.sh	exit	126	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md
 coding-dispatch.sh	exit	127	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md
+coding-dispatch.sh	exit	13	A critical change is `rejected shared-config` (exit 13). Settings are never	docs/commands.md
 coding-dispatch.sh	exit	13	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
 coding-dispatch.sh	exit	13	literal exit 13	bin/coding-dispatch.sh
-coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |	docs/commands.md
+coding-dispatch.sh	exit	13	| `13` | marker, scope, required-file, mutation-marker, branch-switched, history-rewritten or shared-config rejection |	docs/commands.md
 coding-dispatch.sh	exit	137	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md
 coding-dispatch.sh	exit	137	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md
 coding-dispatch.sh	exit	143	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
@@ -374,6 +375,7 @@ coding-dispatch.sh	line	text	(or worker commits in place); diff against `CODING_
 coding-dispatch.sh	line	text	(see [Worktree isolation](worktree-isolation.md)).	docs/commands.md
 coding-dispatch.sh	line	text	**Validation order:** worker exit code → completion marker → mutation-marker guard →	docs/commands.md
 coding-dispatch.sh	line	text	A branch without a worktree returns `error branch-exists` and prints the exact	docs/commands.md
+coding-dispatch.sh	line	text	A critical change is `rejected shared-config` (exit 13). Settings are never	docs/commands.md
 coding-dispatch.sh	line	text	A gate reads `/dev/null`. Its limit sends TERM to the process group, then KILL	docs/commands.md
 coding-dispatch.sh	line	text	A gate that `exec`s or exits from its own EXIT trap ends `build-unverified`.	docs/commands.md
 coding-dispatch.sh	line	text	A gate using HEAD or the index to select changed files sees none on the snapshot	docs/commands.md
@@ -391,6 +393,7 @@ coding-dispatch.sh	line	text	A worker branch switch is `rejected branch-switched
 coding-dispatch.sh	line	text	Add a --json flag to cmd/report that prints the same summary as JSON.	docs/commands.md
 coding-dispatch.sh	line	text	After an interruption, `rc` is the timer's own status for a signal: 143 under GNU `timeout` and the bundled helper, 124 under uutils `timeout`; `kind`/`reason` are the verdict.	docs/commands.md
 coding-dispatch.sh	line	text	After marker, mutation, scope and required-file checks, in-place work must be	docs/commands.md
+coding-dispatch.sh	line	text	After setup and before worker launch, dispatch records the shared config and	docs/commands.md
 coding-dispatch.sh	line	text	Agy limits and unproven Codex limits stay `unfinished` (exit 10), with	docs/commands.md
 coding-dispatch.sh	line	text	Allowed result pairs (phase-only reasons are reserved for the phase command):	docs/commands.md
 coding-dispatch.sh	line	text	An ancestry-check error stops dispatch with an internal error. Unknown ref kinds print	docs/commands.md
@@ -432,6 +435,7 @@ coding-dispatch.sh	line	text	For `/branch`, if the ref is already an ancestor of
 coding-dispatch.sh	line	text	For `/history`, run `git -C <wt> reset --keep <ref>`.	docs/commands.md
 coding-dispatch.sh	line	text	For `unavailable`, finish the task yourself; do not retry the agent. Exit 12 alone	docs/commands.md
 coding-dispatch.sh	line	text	For exits 1, 10, 11, 12, 13 and post-worker 143, in-place uncommitted changes revert to HEAD with a patch	docs/commands.md
+coding-dispatch.sh	line	text	Global `user.*`, `core.hooksPath`, `core.sshCommand`, `include.path`, and	docs/commands.md
 coding-dispatch.sh	line	text	HUP, INT or TERM during the gate stops its group with TERM, then KILL after a	docs/commands.md
 coding-dispatch.sh	line	text	If a non-empty patch cannot be saved, the tree or worktree is left intact. Empty	docs/commands.md
 coding-dispatch.sh	line	text	Ignored files the gate could see are not part of the delivered change. A gate that	docs/commands.md
@@ -442,6 +446,7 @@ coding-dispatch.sh	line	text	Invalid UTF-8 bytes are removed first. Perl is need
 coding-dispatch.sh	line	text	Invalid values fail with usage exit 2 before launch. The gate	docs/commands.md
 coding-dispatch.sh	line	text	It saves the worker HEAD in `refs/coding-dispatch/rescue/<slug>/<run id>/branch` and prints a `switch` recovery command	docs/commands.md
 coding-dispatch.sh	line	text	Its `reset -q` keeps working files but returns the index to HEAD, losing worker	docs/commands.md
+coding-dispatch.sh	line	text	Local and worktree settings can reject the run. New remotes, branch tracking,	docs/commands.md
 coding-dispatch.sh	line	text	Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.	docs/commands.md
 coding-dispatch.sh	line	text	Named worktrees stay after empty failures and successful no-ops; unnamed empty	docs/commands.md
 coding-dispatch.sh	line	text	On failure instead:	docs/commands.md
@@ -509,11 +514,15 @@ coding-dispatch.sh	line	text	`coding-dispatch-results.log` in the workdir's abso
 coding-dispatch.sh	line	text	`coding-dispatch/` and survive signal cleanup.	docs/commands.md
 coding-dispatch.sh	line	text	`coding-dispatch/`; successful setup writes `setup-done`. The run base and	docs/commands.md
 coding-dispatch.sh	line	text	`gated=<sha>` before HEAD moves. After the gate, dispatch restores the saved HEAD	docs/commands.md
+coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, exclude and attributes changes print one note.	docs/commands.md
 coding-dispatch.sh	line	text	`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.	docs/commands.md
+coding-dispatch.sh	line	text	`includeIf.*.path` changes print a warning with values hidden; other global and	docs/commands.md
+coding-dispatch.sh	line	text	`info/exclude`, `info/attributes`, `info/grafts`, `shallow`, and	docs/commands.md
 coding-dispatch.sh	line	text	`kind=error reason=internal`.	docs/commands.md
 coding-dispatch.sh	line	text	`no build gate ran` for a valid no-op. No-op required files must be tracked blobs	docs/commands.md
 coding-dispatch.sh	line	text	`noop-gate` means the gate failed on a run with no changes.	docs/commands.md
 coding-dispatch.sh	line	text	`nothing to revert`; salvage, keep-on-fail and RM_ON_FAIL say `nothing to save`.	docs/commands.md
+coding-dispatch.sh	line	text	`objects/info/alternates`. Records stay in memory. It compares after the worker	docs/commands.md
 coding-dispatch.sh	line	text	`patch capture FAILED (<step>: <first stderr line or failed>)` means the snapshot could not be read reliably; the tree stays intact.	docs/commands.md
 coding-dispatch.sh	line	text	`patch write FAILED (<path>)` means saving failed; the tree stays intact and no `patch: `	docs/commands.md
 coding-dispatch.sh	line	text	`patch: <path>` whenever a patch was written. Do not parse the intervening prose.	docs/commands.md
@@ -527,7 +536,9 @@ coding-dispatch.sh	line	text	`⚠ WARNING: the build command selects changed fil
 coding-dispatch.sh	line	text	a different post-gate HEAD returns `build-unverified head-moved`.	docs/commands.md
 coding-dispatch.sh	line	text	a marker committed by the worker is rejected (`marker-committed`) and left intact.	docs/commands.md
 coding-dispatch.sh	line	text	after 30 seconds. The result is `build-unverified gate-timeout`.	docs/commands.md
+coding-dispatch.sh	line	text	and again after the gate against the post-worker state, including no-op runs.	docs/commands.md
 coding-dispatch.sh	line	text	and removes the worktree and branch created by this run.	docs/commands.md
+coding-dispatch.sh	line	text	and repository-configured hooks outside the worker tree. It also records shared	docs/commands.md
 coding-dispatch.sh	line	text	and submodule output. A second index checks `git apply --cached --check` against the base	docs/commands.md
 coding-dispatch.sh	line	text	and survive worktree removal; the result prints the saved path.	docs/commands.md
 coding-dispatch.sh	line	text	are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes.	docs/commands.md
@@ -554,7 +565,9 @@ coding-dispatch.sh	line	text	command. If no `DISPATCH_RESULT` appears, inspect t
 coding-dispatch.sh	line	text	commands: switch to the slug branch once before recovering any refs if HEAD is elsewhere.	docs/commands.md
 coding-dispatch.sh	line	text	committed by the worker. Uncommitted work returns `build-unverified uncommitted`	docs/commands.md
 coding-dispatch.sh	line	text	committed, a regular JSON object with status complete is valid, missing is absent,	docs/commands.md
+coding-dispatch.sh	line	text	copies are saved beside failure patches with mode 0600. They can contain	docs/commands.md
 coding-dispatch.sh	line	text	creating checkout is gone, it also recognizes linked entries detached at the	docs/commands.md
+coding-dispatch.sh	line	text	credentials: delete them after repair. An unreadable post-run config keeps the	docs/commands.md
 coding-dispatch.sh	line	text	directories or unlocked worktrees off their snapshot. It never matches the main	docs/commands.md
 coding-dispatch.sh	line	text	directory whose physical path escapes it returns `error setup-failed`. The error	docs/commands.md
 coding-dispatch.sh	line	text	early exit 137 under a timer. The dispatcher looks under its own `CODEX_HOME`	docs/commands.md
@@ -571,6 +584,7 @@ coding-dispatch.sh	line	text	grace period of 15 seconds. Dispatch restores the s
 coding-dispatch.sh	line	text	hash covers the exact command text and falls back to a non-md5 checksum where md5	docs/commands.md
 coding-dispatch.sh	line	text	how to write `_coding-result.json`, and whether to commit. This final completion	docs/commands.md
 coding-dispatch.sh	line	text	in HEAD; other required files must have been delivered in the change.	docs/commands.md
+coding-dispatch.sh	line	text	in-place uncommitted edits are reverted after saving a patch. Recorded config	docs/commands.md
 coding-dispatch.sh	line	text	incomplete setup marks (`error needs-setup`). Setup is never rerun on reuse.	docs/commands.md
 coding-dispatch.sh	line	text	index copy. The binary diff pins relative paths, prefixes, context, color, external diff, textconv	docs/commands.md
 coding-dispatch.sh	line	text	inference; otherwise the result is `build-unverified no-gate`. A clean tree at	docs/commands.md
@@ -601,6 +615,7 @@ coding-dispatch.sh	line	text	rc=0	docs/commands.md
 coding-dispatch.sh	line	text	reattach command: `git -C <toplevel> worktree add <WT_DIR> <slug>`.	docs/commands.md
 coding-dispatch.sh	line	text	recorded SHA, or locked with coding-dispatch/head.saved in their Git directory. Both fallback matches require coding-dispatch/slug to equal the record slug exactly. It lists stranded or still	docs/commands.md
 coding-dispatch.sh	line	text	rescue a missing marker. Changed paths in `files=` come from Git, never the marker.	docs/commands.md
+coding-dispatch.sh	line	text	restored automatically. The worktree stays, including with removal requested;	docs/commands.md
 coding-dispatch.sh	line	text	result line. Worker and gate output streams live to stderr. After `DISPATCH_EVIDENCE`,	docs/commands.md
 coding-dispatch.sh	line	text	returning to the starting branch. A history rewrite overrides other worker classifications except `interrupted`.	docs/commands.md
 coding-dispatch.sh	line	text	rewrites the tree it checks is not compared with what was delivered. `ok noop`	docs/commands.md
@@ -621,8 +636,10 @@ coding-dispatch.sh	line	text	starting on a whole line when possible and preservi
 coding-dispatch.sh	line	text	stdout includes the worker's collected stdout as `WORKER_MESSAGE bytes=<total> shown=<kept>`,	docs/commands.md
 coding-dispatch.sh	line	text	stream: ordinary failure dispositions use stdout; scope and required-file rejections, interruption, and final snapshot restore	docs/commands.md
 coding-dispatch.sh	line	text	symlinks and everything else are invalid; none means not observed. Timeout values matching `^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$` are converted to seconds	docs/commands.md
+coding-dispatch.sh	line	text	system changes are silent. Hooks named only by global config are ignored.	docs/commands.md
 coding-dispatch.sh	line	text	that cannot restore returns `restore-failed`, retaining the record, lock and	docs/commands.md
 coding-dispatch.sh	line	text	the base commit is a no-op: its gate, if present, must also pass and provide a	docs/commands.md
+coding-dispatch.sh	line	text	the comparison and report that settings were not compared.	docs/commands.md
 coding-dispatch.sh	line	text	the gate text with newlines replaced by spaces (or none), and its result to	docs/commands.md
 coding-dispatch.sh	line	text	the lock and record succeed, before moving HEAD. If moving HEAD then fails,	docs/commands.md
 coding-dispatch.sh	line	text	the repository's hooks on unchecked work, including a post-commit hook that pushes.	docs/commands.md
@@ -632,6 +649,7 @@ coding-dispatch.sh	line	text	the worker timeout; without a timer binary setup is
 coding-dispatch.sh	line	text	this run's unconditional `recover with:` line. Without a snapshot, a gate that	docs/commands.md
 coding-dispatch.sh	line	text	timeout, tracked or untracked changes anywhere in the worktree, or a dependency	docs/commands.md
 coding-dispatch.sh	line	text	token is emitted. `revert FAILED` means reset or clean failed; the tree may be partly reverted,	docs/commands.md
+coding-dispatch.sh	line	text	tree intact and reports that no patch could be saved. Interrupted workers skip	docs/commands.md
 coding-dispatch.sh	line	text	trigger refusal or a partial-gate advisory.	docs/commands.md
 coding-dispatch.sh	line	text	trusted verdict. Any worker commit counts as a change, including an undo commit.	docs/commands.md
 coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch` is printed.	docs/commands.md
@@ -650,6 +668,7 @@ coding-dispatch.sh	line	text	with the saved patch directory. It clears stale rec
 coding-dispatch.sh	line	text	without changing the result. If no build gate runs, stderr reports	docs/commands.md
 coding-dispatch.sh	line	text	without running a gate. Changes require an explicit gate or the existing `go.mod`	docs/commands.md
 coding-dispatch.sh	line	text	working tree, including untracked files, before discarding anything. Both modes use	docs/commands.md
+coding-dispatch.sh	line	text	worktree config bytes, effective config with scopes and origins, shared hooks,	docs/commands.md
 coding-dispatch.sh	line	text	worktree even under `CODING_DISPATCH_RM_ON_FAIL=1`.	docs/commands.md
 coding-dispatch.sh	line	text	your real index. Worktree patches live under `<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`	docs/commands.md
 coding-dispatch.sh	line	text	| Exit | Meaning |	docs/commands.md
@@ -675,7 +694,7 @@ coding-dispatch.sh	line	text	| `0` | success: worker committed in place, worktre
 coding-dispatch.sh	line	text	| `10` | worker unfinished: non-zero exit or missing/invalid marker |	docs/commands.md
 coding-dispatch.sh	line	text	| `11` | worker timed out, with or without changes |	docs/commands.md
 coding-dispatch.sh	line	text	| `12` | build unverified: uncommitted, no-gate, untrusted-tree, snapshot-failed, restore-failed, head-moved or gate-timeout; tree disposition below |	docs/commands.md
-coding-dispatch.sh	line	text	| `13` | marker, scope, required-file, mutation-marker, branch-switched or history-rewritten rejection |	docs/commands.md
+coding-dispatch.sh	line	text	| `13` | marker, scope, required-file, mutation-marker, branch-switched, history-rewritten or shared-config rejection |	docs/commands.md
 coding-dispatch.sh	line	text	| `143` | interrupted by HUP, INT or TERM; tree disposition below |	docs/commands.md
 coding-dispatch.sh	line	text	| `1` | build gate failed; tree disposition below |	docs/commands.md
 coding-dispatch.sh	line	text	| `2` | can follow worker edits: usage, environment, guard, worker-exec-failed or internal error; worker execution failures use the existing failure handling; a tracked base marker removes a freshly created unnamed clean worktree; empty-run cleanup removes a fresh unnamed empty worktree; post-worker `die internal` leaves changes intact |	docs/commands.md
@@ -727,10 +746,11 @@ coding-dispatch.sh	line	text	| refused | review-pin-unknown | **stop and fix**; 
 coding-dispatch.sh	line	text	| rejected | branch-switched | **stop and fix**; recover before re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | history-rewritten | **stop and fix**; recover before re-dispatch |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | marker-committed | **strike** |	docs/commands.md
-coding-dispatch.sh	line	text	| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched |	docs/commands.md
+coding-dispatch.sh	line	text	| rejected | marker-committed, mutation-marker, scope, missing-file, history-rewritten, branch-switched, shared-config |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | missing-file | **strike** |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | mutation-marker | **strike** |	docs/commands.md
 coding-dispatch.sh	line	text	| rejected | scope | **strike** |	docs/commands.md
+coding-dispatch.sh	line	text	| rejected | shared-config | **stop and fix**; repair settings before dispatching again, because the next run records them as its starting point |	docs/commands.md
 coding-dispatch.sh	line	text	| unavailable | capacity |	docs/commands.md
 coding-dispatch.sh	line	text	| unavailable | capacity | finish the task yourself; do not retry the agent |	docs/commands.md
 coding-dispatch.sh	line	text	| unfinished | invalid-marker | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |	docs/commands.md
@@ -1862,7 +1882,7 @@ repo-state-check	line	text	```text	docs/commands.md
 repo-state-check	line	text	`config: <unreadable after review>`; stop and investigate, do not re-run. Compare	docs/commands.md
 repo-state-check	line	text	`core.sparsecheckoutcone`. Existing remote URL changes stay critical.	docs/commands.md
 repo-state-check	line	text	`gc.*`; `maintenance.*`; `extensions.worktreeconfig`; `core.sparsecheckout`; and	docs/commands.md
-repo-state-check	line	text	`objects/info/alternates`; changes to these files are critical.	docs/commands.md
+repo-state-check	line	text	`objects/info/alternates`; exclude and attributes changes are notes, while alternates changes are critical.	docs/commands.md
 repo-state-check	line	text	`remote.*.fetch`; `remote.*.gh-resolved`; a new remote's `url`/`fetch`/`gh-resolved`;	docs/commands.md
 repo-state-check	line	text	`repo-state-*` directories in `TMPDIR` (they hold no secrets). A successful snapshot	docs/commands.md
 repo-state-check	line	text	`repo-state-check: snapshot: <repo> must be an absolute path`, after the `unreadable` pre-mark.	docs/commands.md

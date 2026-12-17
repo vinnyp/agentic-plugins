@@ -268,9 +268,9 @@ no-edit failure routing, scope refusal, the deprecated `worktree` output alias,
 injected prompt cleanup, output symlink protection, and detached finite execution
 without `setsid` in PATH. It never runs a full gate or a real agent.
 
-`capture-shared-config` freezes vinnyp/foundry#239: a synthetic worker in a
-linked worktree writes the shared Git configuration, yet dispatch succeeds.
-Its golden must change when cutover change 7 detects this write.
+`capture-shared-config` pins the fixed behaviour: a synthetic worker in a
+linked worktree writes shared Git configuration and dispatch rejects the run.
+The changed settings remain for repair.
 `capture-limit-file` pins the fixed behaviour: printing a document containing a
 capacity phrase stays unfinished without session-log proof. The existing socket
 capture explicitly preserves vinnyp/foundry#267.
