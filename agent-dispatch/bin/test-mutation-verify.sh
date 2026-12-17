@@ -1890,8 +1890,10 @@ COPY
   command="$command for ((n=0; n<100; n++)); do printf 'mutant\\n' > subject; sleep 0.1; done"
   if [ "$limit" = 0 ]; then command=${command/n<100/n<20}; fi
   cd "$dir" || exit 1
+  # Reset signals on both sides: background jobs ignore INT and timers may change it.
   # shellcheck disable=SC2016
   PATH="$dir/bin:$PATH" SLOW_RESTORE="$slow" SECOND_SIGNAL="$other" REAL_CP="$real_cp" \
+    perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
     "$(dispatch_timeout_bin)" -k 2 25 perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
     bash "$verifier" --file subject --test-cmd true --mutate-cmd "$command" --timeout "$limit" > out 2>&1
   rc=$?

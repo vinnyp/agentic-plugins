@@ -56,6 +56,9 @@ PY
     echo 'injected prompt removed'
     ;;
   capture-shared-config)
+    # Drop platform defaults so the saved settings match across systems.
+    git -C "$SCN_REPO" config --local --unset-all core.ignorecase || [ "$?" = 5 ]
+    git -C "$SCN_REPO" config --local --unset-all core.precomposeunicode || [ "$?" = 5 ]
     cat > "$SCN_TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 set -eu

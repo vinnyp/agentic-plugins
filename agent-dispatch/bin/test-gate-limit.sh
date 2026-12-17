@@ -60,7 +60,7 @@ run_case() (
   # Gates that should end by themselves, or act before the limit, need room on a busy machine.
   case "$name" in
     exit124|exit137|stdin|sigdefault|sigdefault-system|phase-path|phase-system|leftover) export CODING_DISPATCH_GATE_TIMEOUT=30s ;;
-    stubborn|moved|moved-noop|moved-place|lock|index-lock) export CODING_DISPATCH_GATE_TIMEOUT=5s ;;
+    stubborn|moved|moved-noop|moved-place|lock|index-lock|unreadable-lock) export CODING_DISPATCH_GATE_TIMEOUT=5s ;;
   esac
   case "$name" in
     fractional) export CODING_DISPATCH_GATE_TIMEOUT=0.3s ;;
@@ -130,6 +130,8 @@ GATE
   case "$name" in
     sigdefault-system) command[0]=/bin/bash ;;
     phase-* )
+      export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
+      export GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
       printf '### Task 1: edit\nEdit file.\n' > "$CASE_DIR/plan"
       export CODING_BUILD_PHASE_DISPATCH="$BIN_DIR/coding-dispatch.sh"
       command=(bash "$BIN_DIR/coding-build-phase.sh" codex "$CASE_DIR/plan" "$repo" 1 --worktree --build-cmd "$gate")
@@ -148,7 +150,9 @@ GATE
   fi
   rc=0
   if [ -n "$signal" ]; then
-    "$timer" -k 5s 80s perl -e '$SIG{INT}=$ENV{GATE_TEST_INT}; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' bash -c 'export GATE_DISPATCH_PID=$$; exec "$@"' _ "${command[@]}" <&9 > "$CASE_DIR/out" 2> "$CASE_DIR/err" &
+    # Reset signals on both sides: background jobs ignore INT and timers may change it.
+    perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
+      "$timer" -k 5s 80s perl -e '$SIG{INT}=$ENV{GATE_TEST_INT}; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' bash -c 'export GATE_DISPATCH_PID=$$; exec "$@"' _ "${command[@]}" <&9 > "$CASE_DIR/out" 2> "$CASE_DIR/err" &
     supervisor=$!
     # The wrapper records dispatch itself, never a process group.
     for ((n=0; n<800; n++)); do
@@ -161,7 +165,9 @@ GATE
     kill -"$signal" "$dispatch_pid"
     wait "$supervisor" || rc=$?
   else
-    "$timer" -k 5s 80s perl -e '$SIG{INT}=$ENV{GATE_TEST_INT}; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' bash -c 'export GATE_DISPATCH_PID=$$; exec "$@"' _ "${command[@]}" <&9 > "$CASE_DIR/out" 2> "$CASE_DIR/err" || rc=$?
+    # Reset signals on both sides: background jobs ignore INT and timers may change it.
+    perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
+      "$timer" -k 5s 80s perl -e '$SIG{INT}=$ENV{GATE_TEST_INT}; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' bash -c 'export GATE_DISPATCH_PID=$$; exec "$@"' _ "${command[@]}" <&9 > "$CASE_DIR/out" 2> "$CASE_DIR/err" || rc=$?
   fi
   [ "$rc" = "$expected_rc" ] || { cat "$CASE_DIR/out" "$CASE_DIR/err"; echo "FAIL: $name: exit $rc, expected $expected_rc" >&2; exit 1; }
   if [[ "$name" = phase-* ]]; then
