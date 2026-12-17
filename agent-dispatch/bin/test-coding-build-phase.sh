@@ -514,6 +514,92 @@ BODY-ONE
 ### Task 2: second
 BODY-TWO
 PLAN
+# Keep an independent saved contract so wording changes require an explicit test update.
+cat > "$TMP/expected-rules-template" <<'RULES'
+You are implementing ONE task from an implementation plan. Do every required step of the
+task below. Read this whole prompt and check the task's prerequisites before you edit.
+Write the test(s) first, then the implementation.
+
+1. FILES YOU MAY CHANGE. You may read any file. You may change only the files below. They
+   are what the ground rules above call your task's "declared files".
+   a. A file the task names for a change, in its file list or in a required step. A folder
+      or pattern in the file list covers the files in it. "Possibly modify" means: change
+      it if the work needs it. A file that is marked read-only or "do not modify", or
+      mentioned only to read, run or copy from, is not included.
+   b. A file or folder for which the plan's shared introduction requires or permits a
+      change. Make only that change, and only if it is addressed to this task or to every
+      task, or a required step or check of this task needs it. A list of files the plan
+      will touch is not permission.
+   c. A new test file, where the repository keeps tests for that kind of code. If the
+      existing test file is not one you may change, put your tests in a new file.
+   d. A new support file this task needs, in the same folder as a file covered by a.
+   If the plan forbids changing a file, or gives that change to another task, b, c and d
+   do not apply to it. If one instruction requires a change without giving it to another
+   task, and another instruction in the plan forbids this task to make it, that is a
+   conflict: stop under rule 5. A file list that leaves out a file covered by a step or by b
+   is incomplete, not a prohibition. Git-ignored output from commands you run is not a change.
+
+2. DO IT OR REPORT IT. Never leave out a required edit silently. If the shared introduction
+   requires an edit but names no task, and your task neither needs it nor forbids it, leave
+   it and list it under NOTES as LEFT UNDONE. Skip steps marked (optional) or "NOT wired by default".
+   Add no dependency that the required steps do not need.
+
+3. IF THE PLAN'S CODE DOES NOT WORK. Use the plan's code as given. If it fails, make the
+   smallest change, in files you may change, that gives the result the plan asks for, and
+   list it under NOTES. Keep the names, interfaces and values the plan states. If the plan
+   requires the failing method itself, stop. Never weaken, skip or delete a check, and
+   never change what an existing check accepts, unless the task tells you to.
+
+4. BUILD GATE. Before you finish, run this command in the foreground and fix the failures
+   your work caused: <build command>
+   It is this task's own gate, not the "long gate" in the ground rules, so you do run it.
+   If your environment forbids it or cuts it off, say so under NOTES. That alone is not a
+   reason to stop, because the driver runs the gate again after you. If it runs and still
+   fails, the task has not succeeded.
+
+5. WHEN TO STOP. Stop only if one of these is true after you apply rules 1-4:
+   - Two instructions cannot both be followed: stop and report the conflict.
+   - A required step or check needs a change that rule 1 does not allow, or needs something
+     that does not exist yet and that a different task is meant to create.
+   - The plan or a project rules file says to stop in a certain case, and that case is true.
+   - A tool, version, environment variable, credential or service the task needs is missing.
+     Do not install, switch or invent one unless a required step tells you to.
+   - You cannot tell which part of the task is yours. A detail the task leaves open is not a
+     reason to stop: make a sensible choice and list it under NOTES.
+   - You cannot get a required check, or the build gate, to pass within these rules.
+   Missing or stale build output is not a missing prerequisite if the project already has a
+   command that produces it. Run that command and continue, unless it installs packages or
+   changes tracked files that rule 1 does not allow, or the plan says to stop for that
+   output by name.
+   Before you stop, look through the rest of the task for other blockers. Leave your
+   finished edits in place.
+
+6. FINAL MESSAGE. The task has succeeded only if every required step is done and every
+   required check passes, apart from a gate your environment would not run.
+   If it succeeded, end with:
+     NOTES: each file added under 1c or 1d; each change from the plan's code; each detail you
+     chose; each edit LEFT UNDONE; or "none".
+   If you stopped, do not write the completion marker, and end with:
+     DONE: what is finished, and which checks pass.
+     STOPPED: every blocker, quoting the instruction or error that caused each one.
+     NEEDED: for each blocker, the exact file permission, plan change, value or tool that
+     would let this task finish. For a file, give the line to add to the plan:
+     Possibly modify: <path> (<why>)
+RULES
+check_prompt_rules() {
+  local prompt="$1" command="$2"
+  { sed '/^   your work caused:/,$d' "$TMP/expected-rules-template"
+    printf '   your work caused: %s\n' "$command"
+    sed '1,/^   your work caused:/d' "$TMP/expected-rules-template"
+  } > "$TMP/expected-rules"
+  sed '/^PLAN CONTEXT/,$d; /^TASK SPEC/,$d' "$prompt" > "$TMP/actual-rules"
+  printf '\n' >> "$TMP/expected-rules"
+  diff -u "$TMP/expected-rules" "$TMP/actual-rules" || { echo 'FAIL: prompt rules differ'; exit 1; }
+  for removed in 'Touch ONLY' 'EXACTLY as written' 'follow it exactly'; do
+    ! grep -qF "$removed" "$prompt" || { echo "FAIL: obsolete instruction $removed"; exit 1; }
+  done
+  [ "$(grep -c '^TASK SPEC' "$prompt")" -eq 1 ] || exit 1
+}
 repo237="$TMP/phase237"; new_phase_repo "$repo237"
 export CTX_DIR="$TMP/ctx237"; mkdir -p "$CTX_DIR"
 out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-ctx.md" "$repo237" 1 2 --build-cmd true 2>&1)"; rc=$?
@@ -521,7 +607,9 @@ out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/c
 [ -f "$CTX_DIR/1" ] && [ -f "$CTX_DIR/2" ] || { ls "$CTX_DIR"; echo "FAIL: #237 expected two captured prompts"; exit 1; }
 for n237 in 1 2; do
   f237="$CTX_DIR/$n237"
-  for want237 in "PLAN CONTEXT" "GOAL-237" "docs/specs/widget-design.md" "RULE-237" "/abs/path/specs/x.md" "Prose mentioning superpowers: and coding-build-phase.sh stays." "Ordinary blockquote stays." "Keep this worker guidance." "stop and report the conflict" "instructions addressed to the orchestrator"; do
+  check_prompt_rules "$f237" true
+  [ "$(grep -c '^PLAN CONTEXT' "$f237")" -eq 1 ] || exit 1
+  for want237 in "PLAN CONTEXT" "GOAL-237" "docs/specs/widget-design.md" "RULE-237" "/abs/path/specs/x.md" "Prose mentioning superpowers: and coding-build-phase.sh stays." "Ordinary blockquote stays." "Keep this worker guidance." "Two instructions cannot both be followed: stop and report the conflict." "instructions addressed to the orchestrator"; do
     grep -qF "$want237" "$f237" || { cat "$f237"; echo "FAIL: #237 task $n237 prompt missing '$want237'"; exit 1; }
   done
   for token237 in /abs/path/specs/x.md projects/agent-tooling/specs/2026-06-15-x-spec.md /abs/specs/a.md /abs/specs/b.md /abs/specs/c.md '[[2026-06-12-x-design]]' docs/b.md docs/c.md docs/d.md docs/e.md; do
@@ -540,6 +628,19 @@ rm -f "$CTX_DIR"/*
 out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan.md" "$repo237" 1 --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && [ -f "$CTX_DIR/1" ] || { echo "$out"; echo "FAIL: #237 no-preamble phase should dispatch"; exit 1; }
 ! grep -qF "PLAN CONTEXT" "$CTX_DIR/1" || { cat "$CTX_DIR/1"; echo "FAIL: #237 a plan with no preamble must not get a PLAN CONTEXT block"; exit 1; }
+check_prompt_rules "$CTX_DIR/1" true
+# Shell metacharacters must reach the worker without evaluation.
+literal_build="$(cat <<'BUILD'
+printf 'single' "double" $HOME `touch "$CTX_DIR/backtick-ran"` \end
+BUILD
+)"
+for literal_plan in "$TMP/plan.md" "$TMP/plan-ctx.md"; do
+  rm -f "$CTX_DIR"/*
+  out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" "$SELF_DIR/coding-build-phase.sh" codex "$literal_plan" "$repo237" 1 --build-cmd "$literal_build" 2>&1)"; rc=$?
+  [ "$rc" -eq 0 ] || { echo "$out"; exit 1; }
+  check_prompt_rules "$CTX_DIR/1" "$literal_build"
+  [ ! -e "$CTX_DIR/backtick-ran" ] || { echo 'FAIL: build command evaluated'; exit 1; }
+done
 rm -f "$CTX_DIR"/*
 out="$(CODING_BUILD_PHASE_DISPATCH="$TMP/ctxbin/coding-dispatch.sh" PATH="$TMP/ctxbin:$PATH" CODING_BUILD_PLAN_CONTEXT_MAX=40 "$SELF_DIR/coding-build-phase.sh" codex "$TMP/plan-ctx.md" "$repo237" 1 --build-cmd true 2>&1)"; rc=$?
 [ "$rc" -eq 0 ] && [ -f "$CTX_DIR/1" ] || { echo "$out"; echo "FAIL: #237 capped phase should dispatch"; exit 1; }

@@ -164,14 +164,16 @@ coding-build-phase.sh	line	text	`worktree=none`. Worktree success prints the pat
 coding-build-phase.sh	line	text	a phase commit failure stops as `kind=error reason=commit-failed`.	docs/commands.md
 coding-build-phase.sh	line	text	after the last task stays out of the prompt. Inside a fence, a heredoc also hides what follows up	docs/commands.md
 coding-build-phase.sh	line	text	again; a hook that changes it stops the phase, naming the commit and paths without undoing the commit.	docs/commands.md
+coding-build-phase.sh	line	text	and changes assigned to other tasks remain excluded. Workers stop for conflicting instructions,	docs/commands.md
 coding-build-phase.sh	line	text	and exits with the printed kind's code; see the [dispatch exit table](#coding-dispatchsh).	docs/commands.md
+coding-build-phase.sh	line	text	and files the shared introduction permits for their work. They may add tests in the repository's	docs/commands.md
 coding-build-phase.sh	line	text	are kept. Leading YAML frontmatter is dropped, and whitespace-only preambles produce no	docs/commands.md
 coding-build-phase.sh	line	text	banner has only orchestrator boilerplate removed; spec references and other worker guidance	docs/commands.md
 coding-build-phase.sh	line	text	base, the stopping kind is neither `rejected` nor `build-unverified`, has a successful empty status including untracked files, and has no commits beyond that	docs/commands.md
 coding-build-phase.sh	line	text	base. Branch deletion follows successful worktree removal and another commit-count check.	docs/commands.md
 coding-build-phase.sh	line	text	before any task runs. `--setup <cmd>`, `--base <ref>` and `--allow-stale-base` are passed only	docs/commands.md
 coding-build-phase.sh	line	text	carries the plan's preamble (everything above the first `### Task ` heading: goal, spec path,	docs/commands.md
-coding-build-phase.sh	line	text	clarifies that orchestrator instructions are not for the worker and requires it to stop and	docs/commands.md
+coding-build-phase.sh	line	text	clarifies that orchestrator instructions are not for the worker. Workers may change files	docs/commands.md
 coding-build-phase.sh	line	text	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"	docs/commands.md
 coding-build-phase.sh	line	text	coding-build-phase.sh codex ~/plans/retry.md ~/code/myrepo 1 2 3 \	docs/commands.md
 coding-build-phase.sh	line	text	context block. The block is capped at `CODING_BUILD_PLAN_CONTEXT_MAX` characters, with a	docs/commands.md
@@ -182,17 +184,22 @@ coding-build-phase.sh	line	text	instead if you prefer. Commit scope defaults to 
 coding-build-phase.sh	line	text	is task content and does not end the block, so a task can quote a whole document while a section	docs/commands.md
 coding-build-phase.sh	line	text	may then have reached the worker. A shift such as `1 <<bits` reads as a heredoc and warns the same	docs/commands.md
 coding-build-phase.sh	line	text	misleading "plan not found: codex"; the script refuses a leading flag with an explicit message.	docs/commands.md
+coding-build-phase.sh	line	text	named for changes in their task, including required steps and file-list folders or patterns,	docs/commands.md
 coding-build-phase.sh	line	text	non-ignored paths: ignore its outputs or remove them in the gate. Differing staged paths cause	docs/commands.md
 coding-build-phase.sh	line	text	on stderr, and a block that ends inside an open fence or heredoc warns, because later sections	docs/commands.md
 coding-build-phase.sh	line	text	on stderr. Stopped and unavailable results put the worktree path last, so it may contain spaces:	docs/commands.md
+coding-build-phase.sh	line	text	prerequisite needed; a file permission request gives a `Possibly modify: <path> (<why>)` line	docs/commands.md
 coding-build-phase.sh	line	text	reach the worker without being restated per task. The superpowers `> **For agentic workers:**`	docs/commands.md
 coding-build-phase.sh	line	text	remaining changes only after a validated `kind=ok` result. A no-op advances without a commit.	docs/commands.md
-coding-build-phase.sh	line	text	report conflicts between plan context and task spec instead of guessing or claiming success. Stops at the first failure	docs/commands.md
+coding-build-phase.sh	line	text	required changes outside that scope, missing prerequisites, explicit stop conditions, unclear	docs/commands.md
 coding-build-phase.sh	line	text	snapshot tree on the run’s branch, even when the gate leaves status empty. A gate must not write	docs/commands.md
+coding-build-phase.sh	line	text	task ownership, or checks they cannot pass. A stop reports every blocker and the permission or	docs/commands.md
 coding-build-phase.sh	line	text	task, each committed in the worktree on success, stopping at the first failure:	docs/commands.md
+coding-build-phase.sh	line	text	test folders and needed support files beside task files. Read-only files, plan prohibitions,	docs/commands.md
 coding-build-phase.sh	line	text	tests-only gate merges lint debt the repo enforces at ship. There is no auto-detection.	docs/commands.md
 coding-build-phase.sh	line	text	that `--base` resolves in the parent to its recorded creation base, and skips `--setup` on reuse with a note.	docs/commands.md
 coding-build-phase.sh	line	text	the delegation contract, dispatches it, and commits on success. A `## ` line inside a code fence	docs/commands.md
+coding-build-phase.sh	line	text	to add to the plan. Stops at the first failure	docs/commands.md
 coding-build-phase.sh	line	text	to its end word, so a quoted document's own fences do not end the task; only `### Task ` still	docs/commands.md
 coding-build-phase.sh	line	text	to the first dispatch of each invocation, including resumed worktrees. Resume by setting	docs/commands.md
 coding-build-phase.sh	line	text	truncation note naming the absolute plan path and one stdout warning per phase. The prompt	docs/commands.md

@@ -517,8 +517,15 @@ banner has only orchestrator boilerplate removed; spec references and other work
 are kept. Leading YAML frontmatter is dropped, and whitespace-only preambles produce no
 context block. The block is capped at `CODING_BUILD_PLAN_CONTEXT_MAX` characters, with a
 truncation note naming the absolute plan path and one stdout warning per phase. The prompt
-clarifies that orchestrator instructions are not for the worker and requires it to stop and
-report conflicts between plan context and task spec instead of guessing or claiming success. Stops at the first failure
+clarifies that orchestrator instructions are not for the worker. Workers may change files
+named for changes in their task, including required steps and file-list folders or patterns,
+and files the shared introduction permits for their work. They may add tests in the repository's
+test folders and needed support files beside task files. Read-only files, plan prohibitions,
+and changes assigned to other tasks remain excluded. Workers stop for conflicting instructions,
+required changes outside that scope, missing prerequisites, explicit stop conditions, unclear
+task ownership, or checks they cannot pass. A stop reports every blocker and the permission or
+prerequisite needed; a file permission request gives a `Possibly modify: <path> (<why>)` line
+to add to the plan. Stops at the first failure
 (the dispatch has already reverted or salvaged). `--build-cmd` is required — set `CODING_BUILD_CMD`
 instead if you prefer. Commit scope defaults to the repo directory's basename
 (`CODING_COMMIT_SCOPE` overrides). The default runs the entire invocation in one isolated

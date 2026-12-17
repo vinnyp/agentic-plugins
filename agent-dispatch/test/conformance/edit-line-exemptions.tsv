@@ -11,7 +11,6 @@ coding-build-phase.sh	line	text	after the last task stays out of the prompt. Ins
 coding-build-phase.sh	line	text	are kept. Leading YAML frontmatter is dropped, and whitespace-only preambles produce no	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	banner has only orchestrator boilerplate removed; spec references and other worker guidance	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	carries the plan's preamble (everything above the first `### Task ` heading: goal, spec path,	docs/commands.md	Documentation prose, not an emitted output line.
-coding-build-phase.sh	line	text	clarifies that orchestrator instructions are not for the worker and requires it to stop and	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	coding-build-phase.sh codex ~/plans/retry.md ~/code/myrepo 1 2 3 \	docs/commands.md	Input/example syntax or code fence, not command output.
 coding-build-phase.sh	line	text	context block. The block is capped at `CODING_BUILD_PLAN_CONTEXT_MAX` characters, with a	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	does. Plan-wide rules belong above the first task. A block that stops at a `## ` heading names it	docs/commands.md	Documentation prose, not an emitted output line.
@@ -22,7 +21,6 @@ coding-build-phase.sh	line	text	may then have reached the worker. A shift such a
 coding-build-phase.sh	line	text	"misleading ""plan not found: codex""; the script refuses a leading flag with an explicit message."	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	on stderr, and a block that ends inside an open fence or heredoc warns, because later sections	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	reach the worker without being restated per task. The superpowers `> **For agentic workers:**`	docs/commands.md	Documentation prose, not an emitted output line.
-coding-build-phase.sh	line	text	report conflicts between plan context and task spec instead of guessing or claiming success. Stops at the first failure	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	task, each committed in the worktree on success, stopping at the first failure:	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	tests-only gate merges lint debt the repo enforces at ship. There is no auto-detection.	docs/commands.md	Documentation prose, not an emitted output line.
 coding-build-phase.sh	line	text	the delegation contract, dispatches it, and commits on success. A `## ` line inside a code fence	docs/commands.md	Documentation prose, not an emitted output line.
@@ -519,3 +517,12 @@ coding-dispatch.sh	line	text	unique session log whose last completion records a 
 coding-dispatch.sh	line	text	when this text appears.	docs/commands.md	Contract prose; test-snapshot.sh checks session proof and possible-limit classification.
 coding-dispatch.sh	line	text	followed by lines prefixed with `WORKER| `. CRLF and bare carriage returns become line	docs/commands.md	Worker stdout is covered by test-snapshot.sh and test-coding-dispatch.sh; unavailable recordings now have empty stdout.
 coding-dispatch.sh	line	text	stdout includes the worker's collected stdout as `WORKER_MESSAGE bytes=<total> shown=<kept>`,	docs/commands.md	Worker stdout is covered by test-snapshot.sh and test-coding-dispatch.sh; unavailable recordings now have empty stdout.
+coding-build-phase.sh	line	text	and changes assigned to other tasks remain excluded. Workers stop for conflicting instructions,	docs/commands.md	Documentation prose; test-coding-build-phase.sh checks the saved worker contract.
+coding-build-phase.sh	line	text	and files the shared introduction permits for their work. They may add tests in the repository's	docs/commands.md	Documentation prose; test-coding-build-phase.sh checks the saved worker contract.
+coding-build-phase.sh	line	text	clarifies that orchestrator instructions are not for the worker. Workers may change files	docs/commands.md	Documentation prose; test-coding-build-phase.sh checks the saved worker contract.
+coding-build-phase.sh	line	text	named for changes in their task, including required steps and file-list folders or patterns,	docs/commands.md	Documentation prose; test-coding-build-phase.sh checks the saved worker contract.
+coding-build-phase.sh	line	text	prerequisite needed; a file permission request gives a `Possibly modify: <path> (<why>)` line	docs/commands.md	Documentation prose; test-coding-build-phase.sh checks the saved worker contract.
+coding-build-phase.sh	line	text	required changes outside that scope, missing prerequisites, explicit stop conditions, unclear	docs/commands.md	Documentation prose; test-coding-build-phase.sh checks the saved worker contract.
+coding-build-phase.sh	line	text	task ownership, or checks they cannot pass. A stop reports every blocker and the permission or	docs/commands.md	Documentation prose; test-coding-build-phase.sh checks the saved worker contract.
+coding-build-phase.sh	line	text	test folders and needed support files beside task files. Read-only files, plan prohibitions,	docs/commands.md	Documentation prose; test-coding-build-phase.sh checks the saved worker contract.
+coding-build-phase.sh	line	text	to add to the plan. Stops at the first failure	docs/commands.md	Documentation prose; test-coding-build-phase.sh checks the saved worker contract.
