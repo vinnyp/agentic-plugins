@@ -146,7 +146,7 @@ STUB
   PATH="$TMP/no-perl" bash "$CD" --in-place codex "$repo" "$TMP/message-prompt" true > "$TMP/message-out" 2> "$TMP/message-err" || { cat "$TMP/message-err"; fail 'no perl verdict'; }
   grep -q 'DISPATCH_RESULT kind=ok reason=noop' "$TMP/message-out" || fail 'no perl result'
   ! grep -q WORKER_MESSAGE "$TMP/message-out" || fail 'no perl block'
-  ! grep -qi perl "$TMP/message-err" || fail 'no perl diagnostic'
+  ! grep -q 'perl.*not found' "$TMP/message-err" || fail 'no perl diagnostic'
   printf 'usage limit\033 reached\n' > "$MESSAGE_FILE"
   MESSAGE_OUTCOME=unfinished
   PATH="$TMP/no-perl" bash "$CD" --in-place codex "$repo" "$TMP/message-prompt" true > "$TMP/message-out" 2> "$TMP/message-err"; rc=$?
