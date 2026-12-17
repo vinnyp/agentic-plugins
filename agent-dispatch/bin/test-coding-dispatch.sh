@@ -147,6 +147,13 @@ STUB
   grep -q 'DISPATCH_RESULT kind=ok reason=noop' "$TMP/message-out" || fail 'no perl result'
   ! grep -q WORKER_MESSAGE "$TMP/message-out" || fail 'no perl block'
   ! grep -qi perl "$TMP/message-err" || fail 'no perl diagnostic'
+  printf 'usage limit\033 reached\n' > "$MESSAGE_FILE"
+  MESSAGE_OUTCOME=unfinished
+  PATH="$TMP/no-perl" bash "$CD" --in-place codex "$repo" "$TMP/message-prompt" true > "$TMP/message-out" 2> "$TMP/message-err"; rc=$?
+  [ "$rc" -eq 10 ] || fail 'no perl limit verdict'
+  grep -q 'possible limit, not confirmed: usage limit reached' "$TMP/message-out" || fail 'no perl limit text'
+  ! LC_ALL=C grep -q "$(printf '\033')" "$TMP/message-out" || fail 'no perl ESC remains'
+  ! grep -q WORKER_MESSAGE "$TMP/message-out" || fail 'no perl limit block'
   echo 'test worker message quoting, outcomes and limits PASS'
 )
 worker_message_cases || exit $?

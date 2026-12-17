@@ -276,8 +276,8 @@ means stop and fix unless its reason is `uncommitted`.
 | refused | review-pin | **stop and fix**; do not re-dispatch |
 | refused | review-pin-unknown | **stop and fix**; do not re-dispatch |
 | unfinished | worker-exit | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |
-| unfinished | no-marker | **strike** |
-| unfinished | invalid-marker | **strike** |
+| unfinished | no-marker | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |
+| unfinished | invalid-marker | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |
 | hung | timeout | **strike** |
 | build-unverified | uncommitted | **strike** |
 | build-unverified | no-gate | **stop and fix**; do not re-dispatch |

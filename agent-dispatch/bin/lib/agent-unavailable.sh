@@ -5,7 +5,7 @@ AGENT_UNAVAILABLE_RE='at capacity|overloaded|resource.?exhausted|too many reques
 # Raw bytes keep locale and PERL_UNICODE from changing terminal sanitization.
 worker_text_clean() {
   if ! command -v perl >/dev/null 2>&1; then
-    [ "$1" != line ] || cat >/dev/null
+    [ "$1" != line ] || LC_ALL=C tr -cd '\11\40-\176' | head -c 200
     return 0
   fi
   perl -e '
@@ -19,8 +19,10 @@ worker_text_clean() {
       seek $fh, $start, 0 or exit 1;
       read($fh, $text, 65536);
     } else { local $/; $text = <STDIN> // ""; }
+    $text =~ s/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]//g;
+    # Deletion can expose another C1 pair or a Unicode line break.
+    1 while $text =~ s/\xc2[\x80-\x84\x86-\x9f]//g;
     $text =~ s/\r\n?|\xc2\x85|\xe2\x80[\xa8\xa9]/\n/g;
-    $text =~ s/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\xc2[\x80-\x9f]//g;
     if ($mode eq "line") {
       $text =~ s/\n/ /g;
       $text =~ s/^[ \t]+|[ \t]+$//g;

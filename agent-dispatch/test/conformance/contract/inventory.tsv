@@ -696,8 +696,8 @@ coding-dispatch.sh	line	text	| rejected | mutation-marker | **strike** |	docs/co
 coding-dispatch.sh	line	text	| rejected | scope | **strike** |	docs/commands.md
 coding-dispatch.sh	line	text	| unavailable | capacity |	docs/commands.md
 coding-dispatch.sh	line	text	| unavailable | capacity | finish the task yourself; do not retry the agent |	docs/commands.md
-coding-dispatch.sh	line	text	| unfinished | invalid-marker | **strike** |	docs/commands.md
-coding-dispatch.sh	line	text	| unfinished | no-marker | **strike** |	docs/commands.md
+coding-dispatch.sh	line	text	| unfinished | invalid-marker | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |	docs/commands.md
+coding-dispatch.sh	line	text	| unfinished | no-marker | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |	docs/commands.md
 coding-dispatch.sh	line	text	| unfinished | worker-exit | **strike**; check the agent’s limits first if the line says `possible limit, not confirmed` |	docs/commands.md
 coding-dispatch.sh	line	text	| unfinished | worker-exit, no-marker, invalid-marker |	docs/commands.md
 coding-dispatch.sh	line	text	|---|---|	docs/commands.md
