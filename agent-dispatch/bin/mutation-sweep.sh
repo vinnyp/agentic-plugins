@@ -59,11 +59,11 @@ if [ "${1:-}" = --_worker ]; then
   started=$SECONDS; interrupted=0; reaped=0; term_at=; timed_out=0; leaked=0; rc=0; leader_polls=0
   set -m
   if command -v timeout >/dev/null 2>&1; then
-    RUN_TESTS_JOBS=1 timeout -k 20 "$limit" bash -c "$launcher" sweep-verifier "$parent/$n.copy-pid" "$SCRIPT_DIR/mutation-verify.sh" --copy-root "$parent/S" "$@" </dev/null > "$out/$n.out" 2>&1 &
+    RUN_TESTS_JOBS=1 timeout -k 20 "$limit" bash -c "$launcher" sweep-verifier "$parent/$n.copy-pid" "$SCRIPT_DIR/mutation-verify.sh" --copy-root "$parent/S" "$@" --timeout 0 </dev/null > "$out/$n.out" 2>&1 &
   elif command -v gtimeout >/dev/null 2>&1; then
-    RUN_TESTS_JOBS=1 gtimeout -k 20 "$limit" bash -c "$launcher" sweep-verifier "$parent/$n.copy-pid" "$SCRIPT_DIR/mutation-verify.sh" --copy-root "$parent/S" "$@" </dev/null > "$out/$n.out" 2>&1 &
+    RUN_TESTS_JOBS=1 gtimeout -k 20 "$limit" bash -c "$launcher" sweep-verifier "$parent/$n.copy-pid" "$SCRIPT_DIR/mutation-verify.sh" --copy-root "$parent/S" "$@" --timeout 0 </dev/null > "$out/$n.out" 2>&1 &
   else
-    RUN_TESTS_JOBS=1 bash -c "$launcher" sweep-verifier "$parent/$n.copy-pid" "$SCRIPT_DIR/mutation-verify.sh" --copy-root "$parent/S" "$@" </dev/null > "$out/$n.out" 2>&1 &
+    RUN_TESTS_JOBS=1 bash -c "$launcher" sweep-verifier "$parent/$n.copy-pid" "$SCRIPT_DIR/mutation-verify.sh" --copy-root "$parent/S" "$@" --timeout 0 </dev/null > "$out/$n.out" 2>&1 &
   fi
   pgid=$!
   set +m

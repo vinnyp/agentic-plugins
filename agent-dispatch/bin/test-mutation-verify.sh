@@ -16,7 +16,7 @@
 # shellcheck source=lib/portable-stat.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/portable-stat.sh"
 set -uo pipefail
-unset MUTATION_VERIFY_COPY_ROOT MUTATION_VERIFY_FILE MUTATION_VERIFY_SWEEP_JOBS
+unset MUTATION_VERIFY_TIMEOUT MUTATION_VERIFY_COPY_ROOT MUTATION_VERIFY_FILE MUTATION_VERIFY_SWEEP_JOBS
 SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SELF_DIR/lib/timeout-bin.sh"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/test-mv-core.XXXXXX")
@@ -29,6 +29,15 @@ fail() { echo "FAIL: $1"; exit 1; }
 verdict_line() {
   sed -n '/^mutation-verify.sh: /{/^mutation-verify.sh: hint: /!p;}' "$1" | tail -1
 }
+
+# Each command has a separate deadline and restores its subject.
+printf 'original\n' > "$TMP/bounded-subject"
+"$(dispatch_timeout_bin)" -k 2 15 bash "$MV" --file "$TMP/bounded-subject" \
+  --test-cmd 'sleep 30' --mutate-sed s/original/mutant/ --timeout 1 > "$TMP/bounded-out" 2>&1
+rc=$?
+[ "$rc" = 2 ] || fail "deadline status: $rc"
+grep -q 'TIMED OUT.*baseline' "$TMP/bounded-out" || fail 'baseline deadline marker'
+[ "$(cat "$TMP/bounded-subject")" = original ] || fail 'deadline restore'
 
 # Installed entrypoints must produce precisely the direct invocation's result.
 mkdir "$TMP/installed" "$TMP/symlink-root" "$TMP/reaper-tmp" "$TMP/broken"
@@ -1733,5 +1742,160 @@ grep -q "grep -q" "$TMP/out94" || { cat "$TMP/out94"; fail "sigpipe baseline: ex
 echo "test baseline exit 141 emits SIGPIPE / grep -q hint -> PASS"
 
 # Cross-dialect regression: unchanged verifier and sweep trees agree.
+
+# Timeout parsing must not consult a shadowed environment value.
+for bad in 05 1x -1 ''; do
+  bash "$MV" --timeout "$bad" > "$TMP/timeout-usage" 2>&1
+  [ "$?" = 2 ] || fail "timeout flag accepted: $bad"
+  grep -q 'timeout must be' "$TMP/timeout-usage" || fail 'timeout validation absent'
+done
+for bad in 05 1x; do
+  MUTATION_VERIFY_TIMEOUT="$bad" bash "$MV" --file "$F1" --test-cmd true --mutate-sed s/hello/goodbye/ > "$TMP/timeout-env" 2>&1
+  [ "$?" = 2 ] || fail "timeout environment accepted: $bad"
+  MUTATION_VERIFY_TIMEOUT="$bad" bash "$MV" --file "$F1" --test-cmd true --mutate-sed s/hello/goodbye/ --timeout bad --timeout 0 > "$TMP/timeout-env" 2>&1
+  [ "$?" = 1 ] || fail 'last flag must hide invalid environment and earlier flag'
+done
+for code in 124 137; do
+  bash "$MV" --file "$F1" --test-cmd "exit $code" --mutate-sed s/hello/goodbye/ --timeout 1 > "$TMP/exit-code" 2>&1
+  [ "$?" = 2 ] || fail "baseline exit $code"
+  grep -q "baseline exited $code" "$TMP/exit-code" || fail 'ordinary exit changed'
+  grep -q 'TIMED OUT' "$TMP/exit-code" && fail 'ordinary exit called timeout'
+done
+
+# Each potentially blocking case has an outer deadline and an isolated subject.
+deadline_case() (
+  role=$1 mode=$2
+  dir="$TMP/deadline-$role-$mode"
+  mkdir "$dir"
+  printf 'original\n' > "$dir/subject"
+  cp "$dir/subject" "$dir/before"
+  cat > "$dir/check" <<'CHECK'
+if [ "$1" = knockout ] && [ "${2:-}" = --deselect ]; then sleep 30; exit; fi
+if grep -q original subject; then exit 0; fi
+if [ "$1" = mutated ] && grep -q mutant subject; then sleep 30; fi
+if grep -q control subject; then
+  if [ "$1" = control ]; then sleep 30; fi
+  echo CONTROL
+else echo HAZARD
+fi
+exit 1
+CHECK
+  cd "$dir" || exit 1
+  set -- --file subject --test-cmd "bash check $role" --mutate-sed s/original/mutant/ --timeout 1
+  case "$role" in
+    baseline) set -- "$@" --test-cmd 'sleep 30' ;;
+    syntax) set -- "$@" --syntax-cmd 'sleep 30' ;;
+    mutate) set -- --file subject --test-cmd 'bash check mutate' --mutate-cmd 'sleep 30' --timeout 1 ;;
+    knockout) set -- "$@" --expect-fail-output HAZARD --knockout-cmd 'bash check knockout --deselect t.py::hazard' --knockout-expect-output '1 deselected' ;;
+    control) set -- "$@" --expect-fail-output HAZARD --control-sed s/original/control/ --control-expect-fail-output CONTROL ;;
+  esac
+  if [ "$mode" = copy ]; then
+    set -- "$@" --copy-root .
+    if [ "$role" != control ]; then
+      set -- "$@" --expect-fail-output HAZARD --control-sed s/original/control/ --control-expect-fail-output CONTROL
+    fi
+  fi
+  "$(dispatch_timeout_bin)" -k 2 15 bash "$MV" "$@" > out 2>&1
+  [ "$?" = 2 ] || { cat out; fail "$role timeout status"; }
+  case "$role" in knockout) marker=knock-out;; *) marker=$role;; esac
+  grep -q "TIMED OUT.*$marker.*1s" out || { cat out; fail "$role marker"; }
+  grep -q CAUGHT out && fail "$role reported CAUGHT"
+  cmp -s before subject || fail "$role restore"
+)
+pids=()
+for role in baseline mutated knockout control syntax mutate; do
+  for mode in place copy; do
+    deadline_case "$role" "$mode" & pids+=("$!")
+  done
+done
+for pid in "${pids[@]}"; do wait "$pid" || fail 'deadline case'; done
+
+# A live but silent input pipe must never be passed to any phase.
+for mode in place copy; do
+  dir="$TMP/stdin-$mode"; mkdir "$dir"; printf 'original\n' > "$dir/subject"
+  mkfifo "$dir/input"
+  exec 8<>"$dir/input"
+  (
+    cd "$dir" || exit 1
+    set -- --file subject --test-cmd cat --mutate-sed s/original/mutant/ --timeout 0
+    if [ "$mode" = copy ]; then
+      set -- "$@" --copy-root . --expect-fail-output HAZARD --control-sed s/original/control/ --control-expect-fail-output CONTROL
+    fi
+    "$(dispatch_timeout_bin)" -k 2 15 bash "$MV" "$@" <&8 > "$TMP/stdin-$mode.out" 2>&1
+    rc=$?
+    [ "$rc" = 1 ] || [ "$rc" = 2 ] || fail "$mode cat blocked: $rc"
+  ) || fail "$mode stdin"
+  exec 8>&-
+done
+
+# Copy variables and relative paths must resolve identically with either path.
+dir="$TMP/limit-environment"; mkdir "$dir"
+printf 'original\ncontrol\n' > "$dir/subject"
+cat > "$dir/check" <<'CHECK'
+grep -q control "$MUTATION_VERIFY_FILE" || { echo CONTROL; exit 1; }
+grep -q original subject || { echo HAZARD; exit 1; }
+CHECK
+for limit in 0 1800; do
+  (cd "$dir" && bash "$MV" --copy-root . --file subject --test-cmd 'bash check' \
+    --mutate-sed s/original/mutant/ --expect-fail-output HAZARD --control-sed s/control/broken/ \
+    --control-expect-fail-output CONTROL --timeout "$limit") > "$TMP/environment-$limit" 2>&1
+  [ "$?" = 0 ] || fail "environment path with timeout $limit"
+done
+[ "$(verdict_line "$TMP/environment-0")" = "$(verdict_line "$TMP/environment-1800")" ] || fail 'deadline changed command environment'
+
+# A second signal during restore must not replace the first signal's status.
+signal_restore_case() (
+  first=$1 limit=$2 slow=$3 double=$4 verifier=${5:-$MV}
+  dir="$TMP/signal-$first-$limit-$slow-$double-${6:-real}"
+  mkdir -p "$dir/bin"
+  printf 'original\n' > "$dir/subject"
+  cp "$dir/subject" "$dir/before"
+  other=INT; expected=143
+  if [ "$first" = INT ]; then other=TERM; expected=130; fi
+  real_cp=$(command -v cp)
+  cat > "$dir/bin/cp" <<'COPY'
+#!/usr/bin/env bash
+if [ "$1" = -p ] && [ "${2##*/}" = snapshot ] && [ "$SLOW_RESTORE" = yes ]; then
+  target=$PPID
+  ( sleep 0.5; kill -s "$SECOND_SIGNAL" "$target" ) &
+  sleep 2
+fi
+exec "$REAL_CP" "$@"
+COPY
+  chmod +x "$dir/bin/cp"
+  command="trap '' TERM INT; kill -s $first \$\$; "
+  if [ "$double" = yes ]; then command="$command (sleep 0.5; kill -s $other \$\$) & "; fi
+  command="$command for ((n=0; n<100; n++)); do printf 'mutant\\n' > subject; sleep 0.1; done"
+  if [ "$limit" = 0 ]; then command=${command/n<100/n<20}; fi
+  cd "$dir" || exit 1
+  # shellcheck disable=SC2016
+  PATH="$dir/bin:$PATH" SLOW_RESTORE="$slow" SECOND_SIGNAL="$other" REAL_CP="$real_cp" \
+    "$(dispatch_timeout_bin)" -k 2 25 perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' \
+    bash "$verifier" --file subject --test-cmd true --mutate-cmd "$command" --timeout "$limit" > out 2>&1
+  rc=$?
+  [ "$rc" = "$expected" ] || { cat out; fail "first $first status $rc, wanted $expected"; }
+  cmp -s before subject || fail 'signal restore differs'
+  sleep 1
+  cmp -s before subject || fail 'writer survived signal restore'
+)
+pids=()
+for first in TERM INT; do
+  for double in no yes; do
+    signal_restore_case "$first" 1800 no "$double" & pids+=("$!")
+  done
+  for limit in 0 1800; do
+    signal_restore_case "$first" "$limit" yes no & pids+=("$!")
+  done
+done
+for pid in "${pids[@]}"; do wait "$pid" || fail 'signal case'; done
+
+# Removing the ignore makes the slow-restore second signal replace the first.
+mkdir -p "$TMP/unprotected/lib"
+sed "/trap '' INT TERM HUP/d" "$MV" > "$TMP/unprotected/mutation-verify.sh"
+cp "$SELF_DIR/lib/portable-stat.sh" "$SELF_DIR/lib/bounded-run.sh" "$TMP/unprotected/lib/"
+if signal_restore_case TERM 0 yes no "$TMP/unprotected/mutation-verify.sh" mutant > "$TMP/signal-mutant.out" 2>&1; then
+  fail 'slow restore fixture failed to detect missing signal protection'
+fi
+grep -q 'first TERM status 130' "$TMP/signal-mutant.out" || { cat "$TMP/signal-mutant.out"; fail 'signal mutation failed for the wrong reason'; }
 
 echo "ALL PASS"

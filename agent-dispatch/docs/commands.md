@@ -898,8 +898,14 @@ check only sha and warn. Successful range checks report the commit count.
 
 ## `mutation-verify.sh`
 
+`--timeout <seconds>` overrides `MUTATION_VERIFY_TIMEOUT` (default 1800).
+Use `0` to disable it. Each command reads `/dev/null` and has its own limit.
+A timeout exits 2 with the stable marker `mutation-verify.sh: TIMED OUT`;
+the result is neither caught nor survived. A background process left by a
+finished command is not stopped.
+
 ```
-mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>
+mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>
                    (--mutate-sed <expr> | --mutate-cmd <cmd>)
                    [--expect-anchor <str>]... [--expect-marker <str>]...
                    [--syntax-cmd <cmd>] [--cover-check <line-or-symbol>]
@@ -1181,6 +1187,8 @@ Argument parsing runs in an empty scratch directory. This check is a guard,
 not a sandbox. Single-quote command strings and
 variables such as `'$MUTATION_VERIFY_FILE'` so they expand in the phase copy.
 Treat the file as trusted shell input, not a sandboxed data format.
+
+The sweep disables the inner verifier limit with `--timeout 0` and uses its own limit.
 
 Concurrency defaults to min(cores, 8). `MUTATION_VERIFY_SWEEP_JOBS` supplies the
 default; `-j N` overrides it. Both require a positive decimal integer. Each worker
@@ -1705,6 +1713,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 |---|---|---|
 | `MUTATION_VERIFY_COPY_ROOT` | commands in `mutation-verify.sh` copy mode | output-only current phase root; caller values are not inputs |
 | `MUTATION_VERIFY_FILE` | commands in `mutation-verify.sh` copy mode | output-only absolute copied subject path; caller values are not inputs |
+| `MUTATION_VERIFY_TIMEOUT` | `mutation-verify.sh` | 1800 seconds per command; 0 disables; overridden by `--timeout` |
 | `MUTATION_VERIFY_SWEEP_TIMEOUT` | `mutation-sweep.sh` | 600 seconds; positive decimal integer; overridden by `--timeout` |
 | `MUTATION_VERIFY_SWEEP_JOBS` | `mutation-sweep.sh` | min(cores, 8); positive decimal integer; overridden by `-j` |
 | `RUN_TESTS_JOBS` | `run-tests.sh` | min(cores, 12), detected via `nproc`, then `getconf _NPROCESSORS_ONLN`, then `sysctl -n hw.ncpu`, then 2; positive decimal integer; overridden by `-j` |

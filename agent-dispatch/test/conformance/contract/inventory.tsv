@@ -1323,6 +1323,7 @@ mutation-sweep.sh	flag	--help	(rc 4), after a 50-poll (about five-second) leader
 mutation-sweep.sh	flag	--mutants	mutation-sweep.sh --copy-root <dir> --mutants <file> [-j N] [--timeout S] [--out <dir>]	docs/commands.md
 mutation-sweep.sh	flag	--out	`Sweep dir: <path>` identifies retained results, either `--out` or a temporary	docs/commands.md
 mutation-sweep.sh	flag	--out	mutation-sweep.sh --copy-root <dir> --mutants <file> [-j N] [--timeout S] [--out <dir>]	docs/commands.md
+mutation-sweep.sh	flag	--timeout	The sweep disables the inner verifier limit with `--timeout 0` and uses its own limit.	docs/commands.md
 mutation-sweep.sh	flag	--timeout	`--timeout S` overrides `MUTATION_VERIFY_SWEEP_TIMEOUT` (default `600`); both	docs/commands.md
 mutation-sweep.sh	flag	--timeout	mutation-sweep.sh --copy-root <dir> --mutants <file> [-j N] [--timeout S] [--out <dir>]	docs/commands.md
 mutation-sweep.sh	line	text	## mutation-sweep.sh	docs/commands.md
@@ -1342,6 +1343,7 @@ mutation-sweep.sh	line	text	Per-mutant lines and the final summary appear in inp
 mutation-sweep.sh	line	text	Run from inside the root (including a subdirectory). The sweep snapshots the tree	docs/commands.md
 mutation-sweep.sh	line	text	SWEEP: <c> caught, <u1> unconfirmed-survived, <u3> unconfirmed-unrelated, <e> errors, <m> missing of <N> tree=<h>	docs/commands.md
 mutation-sweep.sh	line	text	The mutants file contains one shell-quoted argument list for `mutation-verify.sh`	docs/commands.md
+mutation-sweep.sh	line	text	The sweep disables the inner verifier limit with `--timeout 0` and uses its own limit.	docs/commands.md
 mutation-sweep.sh	line	text	Treat the file as trusted shell input, not a sandboxed data format.	docs/commands.md
 mutation-sweep.sh	line	text	Use a relative `--file`; absolute values of `--file` and references to the real	docs/commands.md
 mutation-sweep.sh	line	text	`--timeout S` overrides `MUTATION_VERIFY_SWEEP_TIMEOUT` (default `600`); both	docs/commands.md
@@ -1394,6 +1396,8 @@ mutation-verify.sh	env	MUTATION_VERIFY_COPY_ROOT	`MUTATION_VERIFY_COPY_ROOT` and
 mutation-verify.sh	env	MUTATION_VERIFY_COPY_ROOT	| `MUTATION_VERIFY_COPY_ROOT` | commands in `mutation-verify.sh` copy mode | output-only current phase root; caller values are not inputs |	docs/commands.md
 mutation-verify.sh	env	MUTATION_VERIFY_FILE	`MUTATION_VERIFY_COPY_ROOT` and `MUTATION_VERIFY_FILE` are output-only variables	docs/commands.md
 mutation-verify.sh	env	MUTATION_VERIFY_FILE	| `MUTATION_VERIFY_FILE` | commands in `mutation-verify.sh` copy mode | output-only absolute copied subject path; caller values are not inputs |	docs/commands.md
+mutation-verify.sh	env	MUTATION_VERIFY_TIMEOUT	`--timeout <seconds>` overrides `MUTATION_VERIFY_TIMEOUT` (default 1800).	docs/commands.md
+mutation-verify.sh	env	MUTATION_VERIFY_TIMEOUT	| `MUTATION_VERIFY_TIMEOUT` | `mutation-verify.sh` | 1800 seconds per command; 0 disables; overridden by `--timeout` |	docs/commands.md
 mutation-verify.sh	env	TMPDIR	`TMPDIR` inside the root is refused to prevent recursive copying. Copy failures	docs/commands.md
 mutation-verify.sh	env	TMPDIR	non-APFS `TMPDIR`, allow disk space for the pristine tree plus the live phase	docs/commands.md
 mutation-verify.sh	exit	0	Exit codes: `0` the test caught the mutation, `1` false green, `2` harness error (bad args,	docs/commands.md
@@ -1408,6 +1412,7 @@ mutation-verify.sh	exit	1	stays exit `1`). If its output still contains any expe
 mutation-verify.sh	exit	141	literal exit 141	bin/mutation-verify.sh
 mutation-verify.sh	exit	2	A green canary exits `2` with:	docs/commands.md
 mutation-verify.sh	exit	2	A red control without its own expected text exits `2` with	docs/commands.md
+mutation-verify.sh	exit	2	A timeout exits 2 with the stable marker `mutation-verify.sh: TIMED OUT`;	docs/commands.md
 mutation-verify.sh	exit	2	Exit codes: `0` the test caught the mutation, `1` false green, `2` harness error (bad args,	docs/commands.md
 mutation-verify.sh	exit	2	Refusals, all exit `2`: an empty command; one that does not start with `--test-cmd` (the same	docs/commands.md
 mutation-verify.sh	exit	2	`--copy-root` is refused with exit `2`. The real subject is	docs/commands.md
@@ -1442,7 +1447,7 @@ mutation-verify.sh	flag	--control-sed	**Control mutant (recommended, not require
 mutation-verify.sh	flag	--copy-root	In copy mode (`--copy-root`) a control is required, which runs first as a canary; a copy-mode or parallel exit 1 or 3 is INCONCLUSIVE until a serial in-place run confirms it. In place, a control remains recommended, not required.	docs/commands.md
 mutation-verify.sh	flag	--copy-root	`--copy-root <dir>` canonicalises the root and subject's parent directory with	docs/commands.md
 mutation-verify.sh	flag	--copy-root	`--copy-root` is refused with exit `2`. The real subject is	docs/commands.md
-mutation-verify.sh	flag	--copy-root	mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>	docs/commands.md
+mutation-verify.sh	flag	--copy-root	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	flag	--copy-root	never run two in-place mutants concurrently in one tree — use `--copy-root` /	docs/commands.md
 mutation-verify.sh	flag	--copy-root	physical paths, accepting `--copy-root .` and roots reached through symlinked	docs/commands.md
 mutation-verify.sh	flag	--cover-check	                   [--syntax-cmd <cmd>] [--cover-check <line-or-symbol>]	docs/commands.md
@@ -1473,7 +1478,7 @@ mutation-verify.sh	flag	--expect-marker	`--expect-anchor` / `--expect-marker` ve
 mutation-verify.sh	flag	--expect-marker	you intend to mutate is present *before* mutating, `--expect-marker` asserts your mutation	docs/commands.md
 mutation-verify.sh	flag	--file	`--expect-anchor` / `--expect-marker` verify the main mutation. It must edit only `--file`	docs/commands.md
 mutation-verify.sh	flag	--file	in-place output has no `tree=`. Copy-mode messages retain the caller's `--file`	docs/commands.md
-mutation-verify.sh	flag	--file	mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>	docs/commands.md
+mutation-verify.sh	flag	--file	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	flag	--help	Conventional help option; usage text describes the operation rather than listing itself.	undocumented.tsv
 mutation-verify.sh	flag	--ignore	filter that runs only the hazard test. An extra runner flag (`--lib`, `--ignore`), an	docs/commands.md
 mutation-verify.sh	flag	--knockout-cmd	                   [--knockout-cmd <cmd> (--knockout-expect-output <str>... | --knockout-delta-line <prefix>)]	docs/commands.md
@@ -1510,9 +1515,11 @@ mutation-verify.sh	flag	--test-cmd	The tool enforces these shapes: the part of `
 mutation-verify.sh	flag	--test-cmd	`--test-cmd` makes every different-behavior control inert; use the whole suite or file the hazard	docs/commands.md
 mutation-verify.sh	flag	--test-cmd	`--test-cmd` runs **twice**: once as a baseline against the unmutated file (if that fails, the	docs/commands.md
 mutation-verify.sh	flag	--test-cmd	cargo `--test-cmd` with its own `--` section; no	docs/commands.md
-mutation-verify.sh	flag	--test-cmd	mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>	docs/commands.md
+mutation-verify.sh	flag	--test-cmd	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	flag	--test-cmd	shape, `--test-cmd` must not contain its own `--` section (such as `-- --nocapture`): the appended	docs/commands.md
 mutation-verify.sh	flag	--test-cmd	| Runner | `--test-cmd` | append to make `--knockout-cmd` | scope proof |	docs/commands.md
+mutation-verify.sh	flag	--timeout	`--timeout <seconds>` overrides `MUTATION_VERIFY_TIMEOUT` (default 1800).	docs/commands.md
+mutation-verify.sh	flag	--timeout	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	line	text	                    --control-expect-fail-output <str>...	docs/commands.md
 mutation-verify.sh	line	text	                    [--control-anchor <str>]... [--control-marker <str>]...]	docs/commands.md
 mutation-verify.sh	line	text	                   (--mutate-sed <expr> | --mutate-cmd <cmd>)	docs/commands.md
@@ -1575,6 +1582,7 @@ mutation-verify.sh	line	text	A command that names the root literally aborts (inc
 mutation-verify.sh	line	text	A green canary exits `2` with:	docs/commands.md
 mutation-verify.sh	line	text	A red control without its own expected text exits `2` with	docs/commands.md
 mutation-verify.sh	line	text	A restore refreshes the file's mtime, forcing one rebuild of dependents. After a mutation,	docs/commands.md
+mutation-verify.sh	line	text	A timeout exits 2 with the stable marker `mutation-verify.sh: TIMED OUT`;	docs/commands.md
 mutation-verify.sh	line	text	APFS clonefile may reduce physical use but is not assumed.	docs/commands.md
 mutation-verify.sh	line	text	Baseline and control copies are deleted as soon as their phases finish. On a	docs/commands.md
 mutation-verify.sh	line	text	CAUGHT. Every CAUGHT row in a review log quotes `matched:` and the knock-out and control clauses.	docs/commands.md
@@ -1599,6 +1607,7 @@ mutation-verify.sh	line	text	The scope is narrow: the canary proves only that th
 mutation-verify.sh	line	text	The tool enforces these shapes: the part of `--knockout-cmd` after `--test-cmd` must be exactly	docs/commands.md
 mutation-verify.sh	line	text	The verdict-line marker is `mutation-verify.sh: `: select the LAST line starting	docs/commands.md
 mutation-verify.sh	line	text	UNPROVEN, never CAUGHT, until one exists.	docs/commands.md
+mutation-verify.sh	line	text	Use `0` to disable it. Each command reads `/dev/null` and has its own limit.	docs/commands.md
 mutation-verify.sh	line	text	What it shows: with that command's one test removed and everything else the same, this mutant no	docs/commands.md
 mutation-verify.sh	line	text	What one passing control shows, and what it does not: it shows that this one other failure does	docs/commands.md
 mutation-verify.sh	line	text	Write subject paths relative to the cwd or as `'$MUTATION_VERIFY_FILE'`.	docs/commands.md
@@ -1614,6 +1623,7 @@ mutation-verify.sh	line	text	`--syntax-cmd` checks; `--control-anchor` / `--cont
 mutation-verify.sh	line	text	`--syntax-cmd` clears `[UNVERIFIED APPLICATION]`, because a broken main mutant shows up as a RED	docs/commands.md
 mutation-verify.sh	line	text	`--test-cmd` makes every different-behavior control inert; use the whole suite or file the hazard	docs/commands.md
 mutation-verify.sh	line	text	`--test-cmd` runs **twice**: once as a baseline against the unmutated file (if that fails, the	docs/commands.md
+mutation-verify.sh	line	text	`--timeout <seconds>` overrides `MUTATION_VERIFY_TIMEOUT` (default 1800).	docs/commands.md
 mutation-verify.sh	line	text	`/private/var` spellings); other escapes (aliases, env, PATH) are caught by the canary.	docs/commands.md
 mutation-verify.sh	line	text	`2`, naming the text). Only when the text disappears does CAUGHT stand; the verdict names the	docs/commands.md
 mutation-verify.sh	line	text	`; INCONCLUSIVE in copy mode — confirm with a serial in-place run tree=<h>`.	docs/commands.md
@@ -1654,6 +1664,7 @@ mutation-verify.sh	line	text	evidence that the text is not specific, not a bad p
 mutation-verify.sh	line	text	failed for the reason its message names; or anything beyond one run. A sibling that prints the text	docs/commands.md
 mutation-verify.sh	line	text	failing baseline, no-op mutation, failed verification, failed restore, an	docs/commands.md
 mutation-verify.sh	line	text	filter that runs only the hazard test. An extra runner flag (`--lib`, `--ignore`), an	docs/commands.md
+mutation-verify.sh	line	text	finished command is not stopped.	docs/commands.md
 mutation-verify.sh	line	text	flagged `[UNVERIFIED CONTROL]` unless `--syntax-cmd` checked the control-mutated file (a marker proves	docs/commands.md
 mutation-verify.sh	line	text	for that reason); never combine fail-fast with a randomized order (`pytest -p randomly -x`,	docs/commands.md
 mutation-verify.sh	line	text	granularity; 2-second FAT/exFAT timestamps are not covered.	docs/commands.md
@@ -1678,7 +1689,7 @@ mutation-verify.sh	line	text	may go undetected.	docs/commands.md
 mutation-verify.sh	line	text	message, and it exits `3` instead of reporting a catch. Treat exit `3` as a surviving mutant (a	docs/commands.md
 mutation-verify.sh	line	text	must match exactly one test, and the default forms do not (pytest `--deselect` matches a node-id	docs/commands.md
 mutation-verify.sh	line	text	mutation check it relies on and recommends a control; when the runner cannot deselect the single	docs/commands.md
-mutation-verify.sh	line	text	mutation-verify.sh [--copy-root <dir>] --file <path> --test-cmd <cmd>	docs/commands.md
+mutation-verify.sh	line	text	mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>	docs/commands.md
 mutation-verify.sh	line	text	mutation-verify.sh: CONTROL STAYED GREEN IN THE COPY — the test did not read the copy, or the control is inert; run the control in place to tell which tree=<h>	docs/commands.md
 mutation-verify.sh	line	text	never run two in-place mutants concurrently in one tree — use `--copy-root` /	docs/commands.md
 mutation-verify.sh	line	text	never written or restored by the tool.	docs/commands.md
@@ -1727,6 +1738,7 @@ mutation-verify.sh	line	text	that run's output shows the hazard test itself fail
 mutation-verify.sh	line	text	the edit landed, not that the file is valid). The main mutant keeps its older rule: a marker or a	docs/commands.md
 mutation-verify.sh	line	text	the in-flight fix while reporting a clean "mutation-proof" result.	docs/commands.md
 mutation-verify.sh	line	text	the mutant).	docs/commands.md
+mutation-verify.sh	line	text	the result is neither caught nor survived. A background process left by a	docs/commands.md
 mutation-verify.sh	line	text	then the control as a canary, then the main mutant (shared with the mutant knock-out).	docs/commands.md
 mutation-verify.sh	line	text	together on stdout once the run finishes. Without the flag, a caught verdict says its cause was	docs/commands.md
 mutation-verify.sh	line	text	unanchored or unquoted go pattern, a cargo `--skip` without `--exact`, or anything chained after the	docs/commands.md

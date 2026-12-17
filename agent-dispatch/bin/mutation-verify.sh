@@ -15,6 +15,8 @@
 #   mutation-verify.sh --file <path> --test-cmd <shell-command> \
 #     (--mutate-sed <sed-expr> | --mutate-cmd <shell-command>)
 #
+# --timeout <seconds> overrides MUTATION_VERIFY_TIMEOUT (default 1800); 0 disables it.
+# A command timeout exits 2, with neither a caught nor a survived verdict.
 # --copy-root <dir> runs each phase in an isolated copy.
 #
 # Exactly one of --mutate-sed / --mutate-cmd is required.
@@ -104,11 +106,34 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/portable-stat.sh" ] || { echo "mutation-verify.sh: broken install: $SCRIPT_DIR/lib/portable-stat.sh not readable" >&2; exit 2; }
 # shellcheck source=lib/portable-stat.sh
 . "$SCRIPT_DIR/lib/portable-stat.sh"
+# shellcheck source=lib/bounded-run.sh
+. "$SCRIPT_DIR/lib/bounded-run.sh"
 set -uo pipefail
+bounded_signal=0
+bounded_pid=
+limited_running=0
+first_signal=
+command_capture=0
+command_role=baseline
+finish_signal() {
+  trap '' INT TERM HUP
+  cleanup
+  trap - "$first_signal"
+  kill -s "$first_signal" "$$"
+}
+handle_signal() {
+  [ -n "$first_signal" ] || first_signal=$1
+  if [ "$limited_running" = 1 ]; then
+    bounded_signal=1
+  else
+    first_signal=$1
+    finish_signal
+  fi
+}
 
 usage() {
   cat >&2 <<'EOF'
-usage: mutation-verify.sh --file <path> --test-cmd <shell-command> [--copy-root <dir>] \
+usage: mutation-verify.sh --file <path> --test-cmd <shell-command> [--copy-root <dir>] [--timeout <seconds>] \
          [--expect-anchor <str>] [--expect-marker <str>] \
          [--syntax-cmd <shell-command>] [--cover-check <line-or-symbol>] \
          [--expect-fail-output <str>] \
@@ -120,6 +145,9 @@ usage: mutation-verify.sh --file <path> --test-cmd <shell-command> [--copy-root 
 
 --copy-root <dir> runs each phase in an isolated copy; requires --control-*;
 --cover-check unsupported. Caller cwd must be inside the root.
+
+--timeout overrides MUTATION_VERIFY_TIMEOUT (default 1800); 0 disables it.
+Commands read /dev/null. A timeout exits 2, neither caught nor survived.
 
 Exactly one of --mutate-sed or --mutate-cmd is required.
 
@@ -159,6 +187,8 @@ Missing anchors, missing markers, and failing syntax commands exit 2.
 EOF
 }
 
+verify_timeout=
+have_timeout=0
 copy_mode=0
 real_root=""
 VCS_DIR_NAME=".git"
@@ -199,6 +229,7 @@ require_value() {
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --timeout) require_value "--timeout" "$#"; verify_timeout="$2"; have_timeout=1; shift 2 ;;
     --copy-root) require_value "--copy-root" "$#"; [ "$copy_mode" -eq 0 ] || { echo "mutation-verify.sh: --copy-root given twice" >&2; exit 2; }; real_root="$2"; copy_mode=1; shift 2 ;;
     --file) require_value "--file" "$#"; file="$2"; shift 2 ;;
     --test-cmd) require_value "--test-cmd" "$#"; test_cmd="$2"; shift 2 ;;
@@ -292,6 +323,12 @@ while [ $# -gt 0 ]; do
     *) echo "mutation-verify.sh: unknown argument: $1" >&2; usage; exit 2 ;;
   esac
 done
+
+if [ "$have_timeout" = 0 ]; then verify_timeout=${MUTATION_VERIFY_TIMEOUT-1800}; fi
+if ! [[ "$verify_timeout" =~ ^(0|[1-9][0-9]*)$ ]]; then
+  echo 'mutation-verify.sh: timeout must be 0 or a positive decimal integer' >&2
+  exit 2
+fi
 
 # Retained for copy-mode routing and caller-facing diagnostics in the next task.
 # shellcheck disable=SC2034
@@ -524,6 +561,7 @@ if [ "$copy_mode" -eq 1 ]; then
   snap_dir=""
   cleanup() {
     [ "$cleanup_done" -eq 1 ] && return 0
+    trap '' INT TERM HUP
     cleanup_done=1
     if [ "$(cksum < "$real_file")" != "$real_checksum" ] || [ "$(file_mtime)" != "$real_mtime" ]; then
       echo 'mutation-verify.sh: hint: the real file changed during the run (edited externally?); the verdict applies to the snapshot' >&2
@@ -536,8 +574,8 @@ if [ "$copy_mode" -eq 1 ]; then
     return 0
   }
   trap cleanup EXIT
-  trap 'cleanup; trap - INT; kill -s INT $$' INT
-  trap 'cleanup; trap - TERM; kill -s TERM $$' TERM
+  trap 'handle_signal INT' INT
+  trap 'handle_signal TERM' TERM
   case "$copy_parent" in
     "$real_root"|"$real_root"/*) echo 'mutation-verify.sh: TMPDIR is inside --copy-root' >&2; exit 2 ;;
   esac
@@ -561,9 +599,6 @@ if [ "$copy_mode" -eq 1 ]; then
   make_copy() { copy_entry "$pristine" "$1"; }
   copy_cwd() {
     if [ -n "$cwd_rel" ]; then printf '%s/%s\n' "$1" "$cwd_rel"; else printf '%s\n' "$1"; fi
-  }
-  run_in_copy() {
-    ( cd "$(copy_cwd "$1")" && MUTATION_VERIFY_COPY_ROOT="$1" MUTATION_VERIFY_FILE="$1/$file_rel" eval "$2" )
   }
   file="$file_given"
 fi
@@ -625,6 +660,7 @@ verify_restore() {
 cleanup_done=0
 cleanup() {
   [ "$cleanup_done" -eq 1 ] && return 0
+  trap '' INT TERM HUP
   cleanup_done=1
   restore_file
   if verify_restore; then
@@ -640,8 +676,8 @@ cleanup() {
 # left `test_rc` non-zero, which the script then reported as a false
 # mutation-CAUGHT success (exit 0).
 trap cleanup EXIT
-trap 'cleanup; trap - INT; kill -s INT $$' INT
-trap 'cleanup; trap - TERM; kill -s TERM $$' TERM
+trap 'handle_signal INT' INT
+trap 'handle_signal TERM' TERM
 
 fi
 
@@ -651,14 +687,35 @@ if [ "$copy_mode" -eq 1 ]; then
   snap_file="$pristine/$file_rel"
 fi
 cur_file="$file"
-run_command() {
-  local command_text="$1"
-  shift
+main_sed_mutation() { sed "$mutate_sed" "$snap_file" > "$cur_file"; }
+control_sed_mutation() { sed "$control_sed" "$snap_file" > "$cur_file"; }
+command_body() {
   if [ "$copy_mode" -eq 1 ]; then
-    run_in_copy "$active_copy" "$command_text"
+    cd "$(copy_cwd "$active_copy")" || return
+    MUTATION_VERIFY_COPY_ROOT="$active_copy" MUTATION_VERIFY_FILE="$active_copy/$file_rel" eval "$1"
   else
-    ( eval "$command_text" )
+    eval "$1"
   fi
+}
+command_output() {
+  if [ "$command_capture" = 1 ]; then command_body "$1" >&9 2>&1
+  else command_body "$1"; fi
+}
+run_command() {
+  local command_rc=0
+  if [ "$verify_timeout" = 0 ]; then
+    ( command_output "$1" ) </dev/null || command_rc=$?
+  else
+    limited_running=1
+    bounded_run "$verify_timeout" 5 command_output "$1" || command_rc=$?
+    limited_running=0
+    [ -z "$first_signal" ] || finish_signal
+    if [ "$bounded_timed_out" = 1 ]; then
+      report "mutation-verify.sh: TIMED OUT — $command_role exceeded ${verify_timeout}s; result is neither caught nor survived" >&2
+      exit 2
+    fi
+  fi
+  return "$command_rc"
 }
 select_copy() {
   active_copy="$copy_parent/$1"
@@ -688,7 +745,9 @@ capture_command() {
     report "mutation-verify.sh: capture failure: cannot open output file" >&2
     exit 2
   fi
-  run_command "$capture_cmd" >&9 2>&1 || capture_rc=$?
+  command_capture=1
+  run_command "$capture_cmd" || capture_rc=$?
+  command_capture=0
   exec 9>&-
   # ENOSPC can happen after opening. Verify capture storage independently.
   if ! printf '.' > "$snap_dir/capture-probe"; then
@@ -886,7 +945,7 @@ done
 if [ "$have_knockout" -eq 1 ]; then
   knockout_base_rc=0
   knockout_base_out="$snap_dir/knockout-baseline.out"
-  capture_command "$knockout_cmd" "$knockout_base_out" || knockout_base_rc=$?
+  command_role="knock-out"; capture_command "$knockout_cmd" "$knockout_base_out" || knockout_base_rc=$?
   cat "$knockout_base_out"
   if [ "$knockout_base_rc" -ne 0 ]; then
     report "mutation-verify.sh: KNOCK-OUT BROKEN — --knockout-cmd does not pass before mutation (exited $knockout_base_rc); a broken knock-out would confirm by printing nothing" >&2
@@ -939,9 +998,10 @@ run_control() {
   [ "$copy_mode" -eq 0 ] || select_copy control
   control_mut_rc=0
   if [ "$have_control_sed" -eq 1 ]; then
-    sed "$control_sed" "$snap_file" > "$cur_file" || control_mut_rc=$?
+    command_role="control mutate"
+    run_command control_sed_mutation || control_mut_rc=$?
   else
-    run_command "$control_cmd" || control_mut_rc=$?
+    command_role="control mutate"; run_command "$control_cmd" || control_mut_rc=$?
   fi
   mut_sec=$(date +%s)
   if [ "$control_mut_rc" -ne 0 ]; then
@@ -960,7 +1020,7 @@ run_control() {
   done
   if [ "$have_syntax" -eq 1 ]; then
     control_syntax_rc=0
-    run_command "$syntax_cmd" || control_syntax_rc=$?
+    command_role="control syntax"; run_command "$syntax_cmd" || control_syntax_rc=$?
     if [ "$control_syntax_rc" -ne 0 ]; then
       report "mutation-verify.sh: CONTROL FILE INVALID — --syntax-cmd exited $control_syntax_rc after the control mutation; refusing to emit a verdict" >&2
       exit 2
@@ -968,7 +1028,7 @@ run_control() {
   fi
   control_rc=0
   control_out="$snap_dir/control-run.out"
-  capture_command "$baseline_cmd" "$control_out" || control_rc=$?
+  command_role="control"; capture_command "$baseline_cmd" "$control_out" || control_rc=$?
   cat "$control_out"
   if [ "$copy_mode" -eq 0 ]; then
     restore_file
@@ -1014,7 +1074,8 @@ if [ "$have_sed" -eq 1 ]; then
   # Read FROM the snapshot, write TO the file — sidesteps GNU-vs-BSD `sed -i`
   # portability entirely.
   mutation_rc=0
-  sed "$mutate_sed" "$snap_file" > "$cur_file" || mutation_rc=$?
+  command_role=mutate
+  run_command main_sed_mutation || mutation_rc=$?
   mut_sec=$(date +%s)
   if [ "$mutation_rc" -ne 0 ]; then
     report "mutation-verify.sh: sed mutation command failed" >&2
@@ -1023,7 +1084,7 @@ if [ "$have_sed" -eq 1 ]; then
 else
   # Subshell: a --mutate-cmd that `cd`s must not change this script's cwd.
   mutation_rc=0
-  run_command "$mutate_cmd" || mutation_rc=$?
+  command_role="mutate"; run_command "$mutate_cmd" || mutation_rc=$?
   mut_sec=$(date +%s)
   if [ "$mutation_rc" -ne 0 ]; then
     report "mutation-verify.sh: --mutate-cmd exited non-zero" >&2
@@ -1052,7 +1113,7 @@ done
 
 if [ "$have_syntax" -eq 1 ]; then
   syntax_rc=0
-  run_command "$syntax_cmd" || syntax_rc=$?
+  command_role="syntax"; run_command "$syntax_cmd" || syntax_rc=$?
   if [ "$syntax_rc" -ne 0 ]; then
     report "mutation-verify.sh: MUTATED FILE INVALID — --syntax-cmd exited $syntax_rc after mutation" >&2
     report "mutation-verify.sh: hint: a test failure here would be the wrong RED; refusing to emit a verdict" >&2
@@ -1075,10 +1136,10 @@ if [ "$have_cover_check" -eq 1 ]; then
 fi
 mutated_out="$snap_dir/mutated-run.out"
 if [ "$have_expect_fail" -eq 1 ]; then
-  capture_command "$mutated_cmd" "$mutated_out" || test_rc=$?
+  command_role="mutated run"; capture_command "$mutated_cmd" "$mutated_out" || test_rc=$?
   cat "$mutated_out"
 else
-  run_command "$mutated_cmd" || test_rc=$?
+  command_role="mutated run"; run_command "$mutated_cmd" || test_rc=$?
 fi
 
 # Knock-out: on the SAME mutated file, run the test command with only the
@@ -1093,7 +1154,7 @@ if [ "$have_knockout" -eq 1 ] && [ "$test_rc" -ne 0 ]; then
   if [ "$_all_present" -eq 1 ]; then
     knockout_out="$snap_dir/knockout-run.out"
     knockout_rc=0
-    capture_command "$knockout_cmd" "$knockout_out" || knockout_rc=$?
+    command_role="knock-out"; capture_command "$knockout_cmd" "$knockout_out" || knockout_rc=$?
     cat "$knockout_out"
     knockout_ran=1
   fi
