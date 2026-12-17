@@ -1594,6 +1594,7 @@ mutation-verify.sh	line	text	Every terminal verdict or refusal after the pristin
 mutation-verify.sh	line	text	Exit codes: `0` the test caught the mutation, `1` false green, `2` harness error (bad args,	docs/commands.md
 mutation-verify.sh	line	text	For any other runner (node included) there is no verified exact form: record the mutant as	docs/commands.md
 mutation-verify.sh	line	text	How the tool checks the scope proof, on the unmutated file and again on the mutant:	docs/commands.md
+mutation-verify.sh	line	text	If INT was ignored at startup, launch an external command through	docs/commands.md
 mutation-verify.sh	line	text	In copy mode (`--copy-root`) a control is required, which runs first as a canary; a copy-mode or parallel exit 1 or 3 is INCONCLUSIVE until a serial in-place run confirms it. In place, a control remains recommended, not required.	docs/commands.md
 mutation-verify.sh	line	text	One pristine snapshot excludes the root's `.git` entry. Three independent phase	docs/commands.md
 mutation-verify.sh	line	text	Otherwise the verdict says the control "went RED for its own reason without the expected text",	docs/commands.md
@@ -1636,6 +1637,7 @@ mutation-verify.sh	line	text	```text	docs/commands.md
 mutation-verify.sh	line	text	`git checkout -- <file>` on an uncommitted diff, which restores the last commit and throws away	docs/commands.md
 mutation-verify.sh	line	text	`go test -shuffle=on -failfast`). The review gate requires the knock-out; a CAUGHT whose deselect	docs/commands.md
 mutation-verify.sh	line	text	`mutation-sweep.sh` for parallel mutants. It **never** invokes git — the pass this exists to protect against is	docs/commands.md
+mutation-verify.sh	line	text	`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' command` to reset it.	docs/commands.md
 mutation-verify.sh	line	text	abort with exit `2` and clean up partial copies. `--cover-check` is refused in	docs/commands.md
 mutation-verify.sh	line	text	actually landed, `--syntax-cmd` rejects a mutation that merely broke the parse, and	docs/commands.md
 mutation-verify.sh	line	text	always with `--control-expect-fail-output`, the line the control's own test prints when it fails)	docs/commands.md
@@ -1664,7 +1666,7 @@ mutation-verify.sh	line	text	evidence that the text is not specific, not a bad p
 mutation-verify.sh	line	text	failed for the reason its message names; or anything beyond one run. A sibling that prints the text	docs/commands.md
 mutation-verify.sh	line	text	failing baseline, no-op mutation, failed verification, failed restore, an	docs/commands.md
 mutation-verify.sh	line	text	filter that runs only the hazard test. An extra runner flag (`--lib`, `--ignore`), an	docs/commands.md
-mutation-verify.sh	line	text	finished command is not stopped.	docs/commands.md
+mutation-verify.sh	line	text	finished command is not stopped. Limits use whole seconds: a limit of N stops	docs/commands.md
 mutation-verify.sh	line	text	flagged `[UNVERIFIED CONTROL]` unless `--syntax-cmd` checked the control-mutated file (a marker proves	docs/commands.md
 mutation-verify.sh	line	text	for that reason); never combine fail-fast with a randomized order (`pytest -p randomly -x`,	docs/commands.md
 mutation-verify.sh	line	text	granularity; 2-second FAT/exFAT timestamps are not covered.	docs/commands.md
@@ -1702,6 +1704,7 @@ mutation-verify.sh	line	text	only the hazard test deselected, plus a required sc
 mutation-verify.sh	line	text	only when the main run would be CAUGHT: a RED main run without the expected text stays exit `3`	docs/commands.md
 mutation-verify.sh	line	text	only, in these exact forms:	docs/commands.md
 mutation-verify.sh	line	text	out that one sibling only (its text in the main run is refused); other siblings stay unexcluded.	docs/commands.md
+mutation-verify.sh	line	text	parameters. INT, TERM and HUP are default only when default at script startup.	docs/commands.md
 mutation-verify.sh	line	text	passes by construction, so expected texts must not embed mutant-specific values. A refusal is	docs/commands.md
 mutation-verify.sh	line	text	paths. The subject must be under the root; a symlink subject is refused. A	docs/commands.md
 mutation-verify.sh	line	text	physical paths, accepting `--copy-root .` and roots reached through symlinked	docs/commands.md
@@ -1735,6 +1738,7 @@ mutation-verify.sh	line	text	text, prints nothing, or prints exactly what the fu
 mutation-verify.sh	line	text	that assertion), so only the rendering of the text was wrong. Then cite that location and both	docs/commands.md
 mutation-verify.sh	line	text	that command deselects. Without a knock-out it says "knock-out NOT run".	docs/commands.md
 mutation-verify.sh	line	text	that run's output shows the hazard test itself failing at its own call site (not a shared	docs/commands.md
+mutation-verify.sh	line	text	the command between N and N+2 seconds. Evaluated commands have no positional	docs/commands.md
 mutation-verify.sh	line	text	the edit landed, not that the file is valid). The main mutant keeps its older rule: a marker or a	docs/commands.md
 mutation-verify.sh	line	text	the in-flight fix while reporting a clean "mutation-proof" result.	docs/commands.md
 mutation-verify.sh	line	text	the mutant).	docs/commands.md

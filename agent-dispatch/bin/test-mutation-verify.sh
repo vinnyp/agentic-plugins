@@ -77,6 +77,26 @@ bash "$TMP/broken/mutation-verify.sh" --help > "$TMP/broken.out" 2> "$TMP/broken
 [ "$?" = 2 ] || fail 'broken installation exit'
 grep -F 'broken install:' "$TMP/broken.err" >/dev/null || fail 'broken installation diagnostic'
 
+# A missing bounded helper has the same installation diagnostic.
+mkdir "$TMP/broken/lib"
+cp "$SELF_DIR/lib/portable-stat.sh" "$TMP/broken/lib/"
+bash "$TMP/broken/mutation-verify.sh" --help > "$TMP/broken.out" 2> "$TMP/broken.err"
+[ "$?" = 2 ] || fail 'missing bounded helper exit'
+grep -F "broken install: $TMP/broken/lib/bounded-run.sh not readable" "$TMP/broken.err" >/dev/null || fail 'missing bounded helper diagnostic'
+
+# Evaluated commands start without positional parameters in either mode.
+mkdir "$TMP/positional"
+printf 'original\ncontrol\n' > "$TMP/positional/subject"
+for mode in inplace copy; do
+  args=()
+  [ "$mode" != copy ] || args=(--copy-root "$TMP/positional")
+  (cd "$TMP/positional" && MUTATION_VERIFY_FILE="$TMP/positional/subject" bash "$MV" ${args[@]+"${args[@]}"} --file "$TMP/positional/subject" \
+    --test-cmd '[ "$#" = 0 ] && [ "${1-unset}" = unset ] && { grep -q control "$MUTATION_VERIFY_FILE" || { echo CONTROL; exit 1; }; } && { grep -q original "$MUTATION_VERIFY_FILE" || { echo HAZARD; exit 1; }; }' \
+    --mutate-sed s/original/mutant/ --control-sed s/control/broken/ \
+    --expect-fail-output HAZARD --control-expect-fail-output CONTROL > "$TMP/positional.out" 2>&1)
+  [ "$?" = 0 ] || { cat "$TMP/positional.out"; fail "$mode command positional parameters"; }
+done
+
 # Dispatch must refuse before sourcing any part of an incomplete installation.
 for missing in result-kinds.sh guards.sh; do
   install="$TMP/dispatch-$missing"

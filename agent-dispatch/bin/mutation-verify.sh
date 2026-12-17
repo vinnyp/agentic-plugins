@@ -106,6 +106,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/portable-stat.sh" ] || { echo "mutation-verify.sh: broken install: $SCRIPT_DIR/lib/portable-stat.sh not readable" >&2; exit 2; }
 # shellcheck source=lib/portable-stat.sh
 . "$SCRIPT_DIR/lib/portable-stat.sh"
+[ -r "$SCRIPT_DIR/lib/bounded-run.sh" ] || { echo "mutation-verify.sh: broken install: $SCRIPT_DIR/lib/bounded-run.sh not readable" >&2; exit 2; }
 # shellcheck source=lib/bounded-run.sh
 . "$SCRIPT_DIR/lib/bounded-run.sh"
 set -uo pipefail
@@ -690,11 +691,13 @@ cur_file="$file"
 main_sed_mutation() { sed "$mutate_sed" "$snap_file" > "$cur_file"; }
 control_sed_mutation() { sed "$control_sed" "$snap_file" > "$cur_file"; }
 command_body() {
+  local command_text=$1
+  shift
   if [ "$copy_mode" -eq 1 ]; then
     cd "$(copy_cwd "$active_copy")" || return
-    MUTATION_VERIFY_COPY_ROOT="$active_copy" MUTATION_VERIFY_FILE="$active_copy/$file_rel" eval "$1"
+    MUTATION_VERIFY_COPY_ROOT="$active_copy" MUTATION_VERIFY_FILE="$active_copy/$file_rel" eval "$command_text"
   else
-    eval "$1"
+    eval "$command_text"
   fi
 }
 command_output() {

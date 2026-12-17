@@ -56,7 +56,7 @@ for sig in INT TERM; do
   [ "$bounded_signal" = 1 ] && [ "$bounded_timed_out" = 0 ] || exit 1
   trap - "$sig"
 done
-# Job-control launch must reset even an inherited ignored INT.
+# A trap installed after startup can be reset for the command.
 bounded_signal=0
 trap '' INT
 # Bash 3.2 has no BASHPID, so an external child probes the inherited disposition.
@@ -68,12 +68,23 @@ for shell in /bin/bash "$(command -v bash)"; do
     cat "$TMP/output"; exit 1
   fi
   [ ! -s "$TMP/output" ] || { cat "$TMP/output"; exit 1; }
-  "$(dispatch_timeout_bin)" -k 2 10 perl -e '$SIG{INT}="IGNORE"; exec @ARGV' "$shell" -c '
+  "$(dispatch_timeout_bin)" -k 2 10 perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' "$shell" -c '
     . "$1/lib/bounded-run.sh"
     bounded_signal=0
-    bounded_run 2 0 sh -c "kill -INT \$\$; exit 9"
-    inherited_rc=$?
-    [ "$inherited_rc" = 130 ] || { echo "FAIL: inherited ignored INT returned $inherited_rc, expected 130" >&2; exit 1; }
+    trap "" INT TERM HUP
+    bounded_run 2 0 perl -MPOSIX -e '\''for (SIGINT, SIGTERM, SIGHUP) { sigaction($_, undef, my $action = POSIX::SigAction->new) or die "sigaction"; die "not default" unless $action->handler eq "DEFAULT"; }'\'' || exit 1
+  ' bounded-default "$BIN"
+  "$(dispatch_timeout_bin)" -k 2 15 perl -e '$SIG{INT}="IGNORE"; exec @ARGV' "$shell" -c '
+    . "$1/lib/bounded-run.sh"
+    bounded_signal=0
+    bounded_run 2 0 perl -MPOSIX -e '\''sigaction(SIGINT, undef, my $action = POSIX::SigAction->new) or die "sigaction"; die "not ignored" unless $action->handler eq "IGNORE";'\'' || exit 1
+    bounded_run 2 0 perl -e '\''$SIG{INT}="DEFAULT"; exec @ARGV'\'' perl -MPOSIX -e '\''sigaction(SIGINT, undef, my $action = POSIX::SigAction->new) or die "sigaction"; exit($action->handler eq "DEFAULT" ? 0 : 1)'\'' || exit 1
+    bounded_run 1 0 sleep 15
+    [ "$bounded_timed_out" = 1 ] || exit 1
+    trap '\''bounded_signal=1'\'' TERM
+    signal_parent() { kill -TERM "$$"; sleep 15; }
+    bounded_run 0 0 signal_parent
+    [ "$bounded_signal" = 1 ] && [ "$bounded_timed_out" = 0 ] || exit 1
   ' bounded-inherited "$BIN"
 done
 echo 'bounded-run PASS'

@@ -902,7 +902,11 @@ check only sha and warn. Successful range checks report the commit count.
 Use `0` to disable it. Each command reads `/dev/null` and has its own limit.
 A timeout exits 2 with the stable marker `mutation-verify.sh: TIMED OUT`;
 the result is neither caught nor survived. A background process left by a
-finished command is not stopped.
+finished command is not stopped. Limits use whole seconds: a limit of N stops
+the command between N and N+2 seconds. Evaluated commands have no positional
+parameters. INT, TERM and HUP are default only when default at script startup.
+If INT was ignored at startup, launch an external command through
+`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' command` to reset it.
 
 ```
 mutation-verify.sh [--copy-root <dir>] [--timeout <seconds>] --file <path> --test-cmd <cmd>

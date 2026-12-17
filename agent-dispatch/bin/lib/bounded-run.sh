@@ -1,13 +1,26 @@
 # shellcheck shell=bash disable=SC2034
-# bounded_run LIMIT GRACE COMMAND [ARG...]: seconds, 0 disables LIMIT.
-# Sets bounded_pid and bounded_timed_out; caller sets bounded_signal=1 to stop.
+# bounded_run LIMIT GRACE COMMAND [ARG...]: LIMIT and GRACE use whole seconds;
+# 0 disables LIMIT. A limit of N stops the command between N and N+2 seconds.
+# Sets bounded_pid while running and bounded_timed_out (0 or 1).
+# Caller initializes bounded_signal=0 and sets it to 1 to request a stop.
+# The command reads /dev/null. On a stop or limit, send its group TERM,
+# then KILL if it survives GRACE. Send nothing after the command finishes itself.
+# INT, TERM and HUP are default only if default when the caller started.
+# Bash cannot reset inherited ignored signals. For an external command use:
+# perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' COMMAND [ARG...]
+# Fall back to the process itself: if its group was never made, it must still stop.
+bounded_kill() {
+  kill "-$1" -- "-$bounded_pid" 2>/dev/null || kill "-$1" "$bounded_pid" 2>/dev/null
+}
 bounded_stop() {
-  local bounded_grace=$1 bounded_start=$SECONDS
-  kill -TERM -- "-$bounded_pid" 2>/dev/null || return 0
-  while kill -0 -- "-$bounded_pid" 2>/dev/null; do
-    if [ $((SECONDS-bounded_start)) -gt "$bounded_grace" ]; then
-      kill -KILL -- "-$bounded_pid" 2>/dev/null || :
-      return 0
+  local bounded_grace=$1 bounded_start=$SECONDS bounded_polls=0
+  bounded_kill TERM || return 0
+  while bounded_kill 0; do
+    if [ "$bounded_polls" -gt 0 ] || [ $((SECONDS-bounded_start)) -gt "$bounded_grace" ]; then
+      # Return only when the group is gone: a dying process can still write.
+      [ "$bounded_polls" -gt 0 ] || bounded_kill KILL || return 0
+      bounded_polls=$((bounded_polls+1))
+      [ "$bounded_polls" -lt 50 ] || return 0
     fi
     sleep 0.1
   done
@@ -19,13 +32,16 @@ bounded_run() {
   bounded_timed_out=0
   case $- in *m*) bounded_monitor=1;; esac
   set -m
-  ( set +m; trap - INT TERM; "$@" ) </dev/null &
+  # The forked shell can report a harmless setpgid race before the command starts.
+  { ( set +m; trap - INT TERM HUP; "$@" ) </dev/null 2>&29 29>&- & } 29>&2 2>/dev/null
   bounded_pid=$!
   [ "$bounded_monitor" = 1 ] || set +m
+  # Bash reports a reaped job on stderr at any later command, so hide the whole wait.
+  {
   while kill -0 "$bounded_pid" 2>/dev/null; do
     if [ "${bounded_signal:-0}" = 1 ]; then bounded_stop "$bounded_grace"; break; fi
     if [ "$bounded_limit" -gt 0 ] && [ $((SECONDS-bounded_start)) -gt "$bounded_limit" ]; then
-      if kill -0 -- "-$bounded_pid" 2>/dev/null; then
+      if bounded_kill 0; then
         bounded_timed_out=1
         bounded_stop "$bounded_grace"
       fi
@@ -35,7 +51,8 @@ bounded_run() {
     [ "$bounded_n" -lt 25 ] || bounded_nap=0.2
     sleep "$bounded_nap"
   done
-  { wait "$bounded_pid"; } 2>/dev/null || bounded_rc=$?
+  wait "$bounded_pid" || bounded_rc=$?
+  } 2>/dev/null
   bounded_pid=
   return "$bounded_rc"
 }
