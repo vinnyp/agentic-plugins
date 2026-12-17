@@ -1,0 +1,28 @@
+WARNING: proceeding, even though we could not create PATH aliases: Refusing to create helper binaries under temporary dir "/private/var/tmp/limit.ba7z877r" (codex_home: AbsolutePathBuf("/private/var/tmp/limit.ba7z877r/codex-home"))
+OpenAI Codex v0.167.0
+--------
+workdir: /private/var/tmp/limit.ba7z877r/repo
+model: gpt-6.1-sol
+provider: fixture
+approval: never
+sandbox: danger-full-access
+reasoning effort: none
+reasoning summaries: none
+session id: 01a28247-58f4-7ed0-94b4-17301145cd0e
+--------
+user
+Read notes.md and reply with exactly: notes read. Do not change files.
+
+exec
+/opt/homebrew/bin/bash -lc 'cat notes.md' in /private/var/tmp/limit.ba7z877r/repo
+ succeeded in 0ms:
+Invented notes about a model service.
+
+ERROR: Selected model is at capacity. Please try a different model.
+
+A client saw that line twice last week.
+
+ERROR: You’ve hit your usage limit. Try again later.
+ERROR: You’ve hit your usage limit. Try again later.
+tokens used
+2

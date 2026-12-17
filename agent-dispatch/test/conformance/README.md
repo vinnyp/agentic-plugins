@@ -91,6 +91,25 @@ recording refused by design: its diagnostic includes the private home path.
 Set `DISPATCH_CONFORMANCE_ROOT` to a neutral path outside both the home directory
 and TMPDIR before recording. Work directories are private (mode 700).
 
+`recordings/codex/limit-overloaded`, `limit-usage` and `limit-rate` show codex 0.167.0 ending a
+run on a limit. Besides `stdout`, `stderr` and `rc`, each holds `session-event.jsonl`: the one
+`task_complete` line from codex's session log, exactly as codex wrote it. They were made once, with
+the same flags as `coding-dispatch.sh`, so there is no script to run. To make them again:
+
+1. Start a local HTTP server that answers `POST /v1/responses`. Its first reply is an event stream
+   whose tool call runs `cat notes.md`. Every later reply is only an error:
+   503 with `{"error":{"code":"server_is_overloaded"}}`,
+   429 with `{"error":{"type":"usage_limit_reached"}}`, or
+   429 with `{"error":{"code":"rate_limit_exceeded"}}`.
+2. Give codex an empty `HOME` and a temporary `CODEX_HOME`. Its `config.toml` names a custom
+   provider whose `base_url` is the local server. No login is needed.
+3. Run codex in a throwaway repository whose `notes.md` contains the overloaded message as text.
+   Allow three minutes, because codex retries before it gives up.
+4. Pass the files through `scrub.sh` before committing them.
+
+The file's copy of the message and codex's own error are the same line on stderr. Only the session
+log tells them apart.
+
 Live checks separate stdout from stderr and require explicit reply markers.
 `DISPATCH_LIVE_TIMEOUT` overrides the default 20-second probe bound for tests.
 Each probe ignores global and system Git configuration. Silent replies fail.
