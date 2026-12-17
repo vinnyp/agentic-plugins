@@ -99,7 +99,7 @@ for shell in /bin/bash "$(command -v bash)"; do
   TMP="$TMP/$index"
   (
   # Background Bash inherits ignored INT; restore it before startup.
-  if ! "$(dispatch_timeout_bin)" -k 2 60 perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' "$shell" "$TMP/cases" "$BIN" "$TMP" > "$TMP/output" 2>&1; then
+  if ! "$(dispatch_timeout_bin)" -k 2 60 perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' "$shell" "$TMP/cases" "$BIN" "$TMP" <<< 'must not reach the command' > "$TMP/output" 2>&1; then
     echo "FAIL: main case execution ($shell)"; cat "$TMP/output"; exit 1
   fi
   [ ! -s "$TMP/output" ] || { echo "FAIL: main case execution ($shell)"; cat "$TMP/output"; exit 1; }

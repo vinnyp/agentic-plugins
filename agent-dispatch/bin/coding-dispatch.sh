@@ -1257,7 +1257,7 @@ shared_config_check() {
       while IFS=$'\t' read -r kind key value; do
         [ "$kind" = metadata ] || continue
         case "$value" in type:*)
-          if ! printf '%s\n' "$_shared_before" | grep -Fxq "$kind"$'\t'"$key"$'\t'"$value"; then _shared_unreadable=1; fi ;; esac
+          if ! grep -Fxq "$kind"$'\t'"$key"$'\t'"$value" <<< "$_shared_before"; then _shared_unreadable=1; fi ;; esac
       done <<< "$REPO_STATE_DISPATCH_OUT"
     fi
   else
