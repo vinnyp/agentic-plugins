@@ -50,6 +50,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 . "$SCRIPT_DIR/lib/repo-state.sh"
 [ -r "$SCRIPT_DIR/lib/worker-env.sh" ] || { echo "dispatch-worker: broken install: cannot read $SCRIPT_DIR/lib/worker-env.sh" >&2; exit 3; }
 # shellcheck disable=SC1091
+[ -r "$SCRIPT_DIR/lib/scrub-env.pl" ] || { echo "worker-env: broken install: scrub-env.pl is unreadable" >&2; exit 3; }
 . "$SCRIPT_DIR/lib/worker-env.sh"
 RUNTIME="${RUNTIME:-codex}"
 SHAPE="mechanical"
@@ -268,7 +269,7 @@ while [ $# -gt 0 ]; do
     --agent)    [ $# -ge 2 ] || { echo "dispatch-worker: --agent requires a value" >&2; exit 2; }
                 AGENT="$2"; shift 2 ;;
     --pass-env) [ $# -ge 2 ] || { usage; exit 2; }
-                worker_env_add_pass agent "$2" || { usage; exit 2; }; shift 2 ;;
+                worker_env_add_pass agent "$2" || exit 2; shift 2 ;;
     --require-dep) REQUIRE_DEPS+=("${2:-}"); shift 2 ;;
     --module-dir)  MODULE_DIR="${2:-.}"; shift 2 ;;
     --workdir)  WORKDIR="${2:-}"; shift 2 ;;
@@ -285,7 +286,7 @@ env_rc=0
 CODING_DISPATCH_PASS_ENV_GATE='' worker_env_init || env_rc=$?
 case "$env_rc" in
   0) ;;
-  2) usage; exit 2 ;;
+  2) exit 2 ;;
   *) exit 3 ;;
 esac
 worker_env_codex_args
@@ -832,7 +833,7 @@ dispatch_agy() {
   if [ -n "$AGENT" ]; then
     local agent_roster agent_rc=0 roster_timeout=""
     roster_timeout=$(dispatch_timeout_bin) || roster_timeout=""
-    worker_env_prefix agent --runtime agy
+    worker_env_prefix agent --runtime agy || return 3
     set +e
     if [ -n "$roster_timeout" ]; then
       agent_roster="$(${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$roster_timeout" 5s agy agent </dev/null 2>&1)"

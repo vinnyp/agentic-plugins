@@ -13,17 +13,27 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # Test fixtures must exercise the scrubbed default. Keep the escape hatch
-# confined to its library and dispatcher contract suites.
+# confined to its library and dispatcher contract suites. The reset helper only
+# clears caller controls; it never enables inheritance.
+if [ "${1:-}" != --_run-one ]; then
 _inherit_control=CODING_DISPATCH_INHERIT_ENV
 while IFS= read -r _env_test; do
   case "$_env_test" in
     "$SCRIPT_DIR/test-scrub-env.sh"|"$SCRIPT_DIR/test-dispatch-env.sh") continue ;;
+    "$SCRIPT_DIR/lib/test-env-reset.sh")
+      # Only the bare reset-list entry is permitted here, never an assignment/use.
+      if grep -v "^[[:space:]]*${_inherit_control}[[:space:]]*$" "$_env_test" | grep -q "$_inherit_control"; then
+        printf 'run-tests.sh: forbidden inherit control in %s\n' "$_env_test" >&2
+        exit 1
+      fi
+      continue ;;
   esac
   if grep -q "$_inherit_control" "$_env_test"; then
     printf 'run-tests.sh: forbidden inherit control in %s\n' "$_env_test" >&2
     exit 1
   fi
-done < <(find "$SCRIPT_DIR" "$ROOT/test" -type f -name '*.sh' ! -path '*/lib/*' ! -name run-tests.sh)
+done < <(find "$SCRIPT_DIR" "$ROOT/test" -type f -name '*.sh' \( -name 'test-*.sh' -o -path "$ROOT/test/*" \))
+fi
 
 # Each top-level invocation probes its own PATH; only internal wrappers may
 # inherit the parent decision (including when a runner starts another runner).

@@ -11,6 +11,12 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/scrub-env.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 helper="$BIN_DIR/lib/scrub-env.pl"
 perl_bin=$(command -v perl)
+for policy in base codex agy claude; do
+  options=()
+  [ "$policy" = base ] || options=(--runtime "$policy")
+  "$perl_bin" "$helper" --list ${options[@]+"${options[@]}"} > "$scratch/policy"
+  cmp "$BIN_DIR/../test/fixtures/scrub-env/$policy.txt" "$scratch/policy"
+done
 fail() { echo "FAIL: $*"; exit 1; }
 pass() { echo "PASS: $*"; }
 names() { "$perl_bin" "$helper" "$@" -- "$perl_bin" -e 'print "$_\n" for sort keys %ENV'; }
@@ -71,7 +77,9 @@ status 2 "$perl_bin" "$helper" --
 "$perl_bin" "$helper" --list > "$scratch/list"
 LC_ALL=C sort -c "$scratch/list"
 grep -qx SSH_AUTH_SOCK "$scratch/list" || fail 'list missing allowed name'
-if grep -Eq '(_TOKEN|_KEY)$' "$scratch/list"; then fail 'login name in base list'; fi
+# Deliberately kept signing socket, Go private-module scope, and author identity
+# contain credential keywords; runtime login names are pinned separately.
+if grep -Ev '^(SSH_AUTH_SOCK|GOPRIVATE|GIT_AUTHOR_NAME|GIT_AUTHOR_EMAIL)$' "$scratch/list" | grep -Eiq 'KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH|_PAT($|_)|DSN|DATABASE_URL'; then fail 'login name in base list'; fi
 pass 'malformed entries, values, exit codes and list'
 # shellcheck source=lib/worker-env.sh
 . "$BIN_DIR/lib/worker-env.sh"

@@ -2,7 +2,7 @@
 # Runtime launches use worker-env's agent allowlist and runtime login names.
 # CODING_DISPATCH_PASS_ENV adds names; CODING_DISPATCH_PASS_ENV_GATE stays gate-only.
 # See docs/commands.md for the explicit full-environment escape hatch.
-# Invalid environment configuration returns 2; unusable scrub tooling fails closed.
+# Invalid environment configuration returns 1; unusable scrub tooling fails closed.
 # coding-preflight.sh — deterministic readiness check for a coding-dispatch agent.
 #
 # Usage: coding-preflight.sh <codex|agy>
@@ -30,12 +30,14 @@ note() { printf '%s\n' "$*" >&2; }
 fail() { printf 'PREFLIGHT=error: %s\n' "$1"; note "✗ ${agent:-?} preflight: $1"; exit 1; }
 
 # shellcheck source=lib/worker-env.sh
+[ -r "$SCRIPT_DIR/lib/worker-env.sh" ] || fail "broken install: worker-env.sh is unreadable"
+[ -r "$SCRIPT_DIR/lib/scrub-env.pl" ] || fail "broken install: scrub-env.pl is unreadable"
 . "$SCRIPT_DIR/lib/worker-env.sh"
 env_rc=0
-worker_env_init || env_rc=$?
+CODING_DISPATCH_PASS_ENV_GATE='' worker_env_init || env_rc=$?
 case "$env_rc" in
   0) ;;
-  2) exit 2 ;;
+  2) fail 'invalid environment configuration' ;;
   *) fail 'environment initialization failed' ;;
 esac
 
@@ -48,7 +50,7 @@ case "$agent" in
     if [ -n "${CODEX_SANDBOX:-}" ] || [ -n "${CODEX_SESSION_ID:-}" ]; then
       fail "already inside a codex sandbox — do not nest; finish locally"
     fi
-    worker_env_prefix agent --runtime codex
+    worker_env_prefix agent --runtime codex || fail 'environment prefix failed'
     ver="$(${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$bin" --version 2>/dev/null | head -1)"
     auth="$(${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$bin" login status 2>&1 | head -1)"
     case "$auth" in *"Logged in"*) : ;; *) fail "codex not logged in ($auth) — run: codex login" ;; esac

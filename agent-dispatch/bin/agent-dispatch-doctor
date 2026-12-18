@@ -128,6 +128,7 @@ Verify mode checks:
 
   8. Detect names reintroduced by bash/zsh login and interactive profiles
      Credential-like words in names are severity labels only, never value inspection.
+     Runs real user profiles (10 s bound, stdin closed); profile side effects happen.
      New credential-like names or full environment inheritance: WARN; other names: NOTE.
      Unavailable or timed-out shells: NOTE, not evaluated.
 
@@ -302,9 +303,9 @@ if [ "$AGY_PRESENT" -eq 1 ]; then
   TIMEOUT_BIN=$(dispatch_timeout_bin) || TIMEOUT_BIN=""
 
   if [ -n "$TIMEOUT_BIN" ]; then
-    agy_models_out="$("$TIMEOUT_BIN" 20 agy models 2>&1)" && agy_models_ok=1 || agy_models_ok=0
+    agy_models_out="$(worker_env_init && worker_env_prefix agent --runtime agy && "${WORKER_ENV_PREFIX[@]}" "$TIMEOUT_BIN" 20 agy models 2>&1)" && agy_models_ok=1 || agy_models_ok=0
   else
-    agy_models_out="$(agy models 2>&1)" && agy_models_ok=1 || agy_models_ok=0
+    agy_models_out="$(worker_env_init && scrub_run agent --runtime agy -- agy models 2>&1)" && agy_models_ok=1 || agy_models_ok=0
   fi
   if [ "$agy_models_ok" -eq 1 ]; then
     report PASS "5. agy models: OK"
@@ -518,7 +519,7 @@ check_shell_profiles() (
   [ -n "$tmp" ] || return 1
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 1' HUP INT TERM
-  worker_env_init 2>"$tmp/init" || init_rc=$?
+  CODING_DISPATCH_INHERIT_ENV=0 worker_env_init 2>"$tmp/init" || init_rc=$?
   if [ "$init_rc" = 3 ]; then report FAIL "8. $(cat "$tmp/init")"; return; fi
   if [ "$init_rc" != 0 ]; then
     case "${CODING_DISPATCH_INHERIT_ENV:-}" in
@@ -548,8 +549,8 @@ check_shell_profiles() (
       if [ "$mode" = login ]; then flag=-lc; else flag=-ic; fi
       rm -f "$tmp/names"
       rc=0
-      "$timer" -k 1 10 ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$shell" "$flag" \
-        'perl -e '\''print "$_\n" for sort keys %ENV'\'' > "$1"' doctor-profile "$tmp/names" \
+      "$DISPATCH_PERL" -MPOSIX=setsid -e 'setsid() >= 0 or die "setsid failed"; exec @ARGV; die "exec failed"' "$timer" -k 1 10 ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$shell" "$flag" \
+        '"$2" -e '\''print "$_\n" for sort keys %ENV'\'' > "$1"' doctor-profile "$tmp/names" "$DISPATCH_PERL" \
         </dev/null >/dev/null 2>&1 || rc=$?
       if [ "$rc" != 0 ] || [ ! -s "$tmp/names" ]; then
         case "$rc" in
@@ -567,9 +568,10 @@ check_shell_profiles() (
           print "$_\n";}
       ' "$given" "$tmp/names")
       sensitive=''; ordinary=''
+      "$DISPATCH_PERL" "$BIN_DIR/lib/scrub-env.pl" --list > "$tmp/base"
       while IFS= read -r name; do
         [ -n "$name" ] || continue
-        if printf '%s\n' "$name" | grep -Eiq 'KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH|_PAT($|_)|DSN'; then
+        if ! grep -Fxq "$name" "$tmp/base" && printf '%s\n' "$name" | grep -Eiq 'KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH|_PAT($|_)|DSN'; then
           sensitive="${sensitive}${sensitive:+, }$name"
         else ordinary="${ordinary}${ordinary:+, }$name"; fi
       done <<< "$added"

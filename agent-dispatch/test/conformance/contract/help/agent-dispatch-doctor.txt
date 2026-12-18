@@ -21,6 +21,7 @@ Verify mode checks:
 
   8. Detect names reintroduced by bash/zsh login and interactive profiles
      Credential-like words in names are severity labels only, never value inspection.
+     Runs real user profiles (10 s bound, stdin closed); profile side effects happen.
      New credential-like names or full environment inheritance: WARN; other names: NOTE.
      Unavailable or timed-out shells: NOTE, not evaluated.
 

@@ -2,7 +2,7 @@
 # Public outputs are consumed by the sourcing launcher.
 # shellcheck disable=SC2034
 # Source once per launcher, add passes/keeps, then initialize before side effects.
-_WORKER_ENV_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_WORKER_ENV_DIR="$(CDPATH='' cd -P -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=perl-bin.sh
 . "$_WORKER_ENV_DIR/perl-bin.sh"
 _worker_env_agent_pass=()
@@ -16,9 +16,10 @@ _worker_env_valid() {
   [[ "$2" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]
 }
 _worker_env_add() {
-  local kind=$1 scope=$2 name=$3
+  local kind=$1 scope=$2 name=$3 source=${4:-}
+  [ -n "$source" ] || { if [ "$scope" = gate ]; then source=--pass-env-gate; else source=--pass-env; fi; }
   if ! _worker_env_valid "$scope" "$name"; then
-    echo 'worker-env: usage: add <agent|gate> NAME (valid environment name required)' >&2
+    printf 'worker-env: %s: invalid environment name %s; expected [A-Za-z_][A-Za-z0-9_]*\n' "$source" "$name" >&2
     return 2
   fi
   case "$name" in
@@ -31,11 +32,11 @@ _worker_env_add() {
     keep:gate) _worker_env_gate_keep+=("$name") ;;
   esac
 }
-worker_env_add_pass() { _worker_env_add pass "${1:-}" "${2:-}"; }
-worker_env_add_keep() { _worker_env_add keep "${1:-}" "${2:-}"; }
+worker_env_add_pass() { _worker_env_add pass "${1:-}" "${2:-}" "${3:-}"; }
+worker_env_add_keep() { _worker_env_add keep "${1:-}" "${2:-}" "${3:-}"; }
 worker_env_init() {
   [ "$_worker_env_initialized" = 0 ] || return 0
-  local scope name names source_names missing='' agent_names='' gate_names=''
+  local name_source scope name names source_names missing='' agent_names='' gate_names=''
   local parsed=()
   case "${CODING_DISPATCH_INHERIT_ENV:-}" in
     ''|0) WORKER_ENV_MODE=allowlist ;;
@@ -43,10 +44,10 @@ worker_env_init() {
     *) echo 'worker-env: usage: CODING_DISPATCH_INHERIT_ENV must be 0 or 1' >&2; return 2 ;;
   esac
   if [ -z "${DISPATCH_PERL:-}" ]; then
-    DISPATCH_PERL=$(dispatch_perl_bin) || { echo 'worker-env: the environment scrub needs Perl with MIME::Base64 and Digest::SHA; install Perl (brew install perl)' >&2; return 3; }
+    DISPATCH_PERL=$(dispatch_perl_bin) || { echo 'worker-env: the environment scrub needs a usable Perl with the core modules MIME::Base64 and Digest::SHA; install Perl (brew install perl)' >&2; return 3; }
   fi
   if ! "$DISPATCH_PERL" -MMIME::Base64 -MDigest::SHA -e 'exit 0' >/dev/null 2>&1; then
-    echo 'worker-env: the environment scrub needs Perl with MIME::Base64 and Digest::SHA; install Perl (brew install perl)' >&2
+    echo 'worker-env: the environment scrub needs a usable Perl with the core modules MIME::Base64 and Digest::SHA; install Perl (brew install perl)' >&2
     return 3
   fi
   for scope in agent gate; do
@@ -57,7 +58,10 @@ worker_env_init() {
     source_names=${source_names//$'\v'/ }
     source_names=${source_names//$'\f'/ }
     IFS=$' \t\n' read -ra parsed <<< "$source_names"
-    for name in ${parsed[@]+"${parsed[@]}"}; do worker_env_add_pass "$scope" "$name" || return 2; done
+    for name in ${parsed[@]+"${parsed[@]}"}; do
+      if [ "$scope" = agent ]; then name_source=CODING_DISPATCH_PASS_ENV; else name_source=CODING_DISPATCH_PASS_ENV_GATE; fi
+      worker_env_add_pass "$scope" "$name" "$name_source" || return 2
+    done
   done
   WORKER_ENV_PASS_FIELD=none
   for scope in agent gate; do

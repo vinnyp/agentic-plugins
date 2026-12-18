@@ -11,7 +11,7 @@ start at the [README](../README.md); before pointing any of these at code you di
 |---|---|---|
 | `bash` 3.2+ | everything | macOS's system bash is fine; Linux bash works too |
 | `git` | every dispatch command | the snapshot/revert net is git-based |
-| `/usr/bin/perl` with `MIME::Base64` and `Digest::SHA` | `coding-dispatch.sh` | Exits 2 with an environment error before creating a worktree if unavailable. |
+| usable Perl with core `MIME::Base64` and `Digest::SHA` | every launcher, the probes and doctor, even under inherit | Shared resolver prefers `/usr/bin/perl`, then PATH. |
 | `jq` | `coding-dispatch.sh`, `dispatch-worker --runtime workflow` | `coding-dispatch.sh` exits 2 without it |
 | `python3` | `run-long-gate.sh` (launch mode) | used to detach the gate into its own session |
 | `timeout`, `gtimeout`, or `perl` | bounding agent runs | The bundled Perl helper supplies a bound without coreutils. Runs are unbounded only if none is usable. |
@@ -28,6 +28,8 @@ resolved through a portable helper, and every `mktemp` use is template-based rat
 on GNU-only flags. `run-long-gate.sh` needs `python3` on both.
 
 ## `coding-preflight.sh`
+
+Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 1. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.
 
 ```
 coding-preflight.sh <codex|agy>
@@ -538,64 +540,63 @@ Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.
 
 ### Environment
 
-The credential-output clause reaches coding workers through `coding-dispatch.sh`
-and reviewers through the review-gate skill. A hand-written `dispatch-worker`
-brief carries it only if its author includes the preamble block.
+Agents, gates, setup, build-phase Git operations and probes start with an
+allowlisted environment. `bin/lib/scrub-env.pl --list` prints the base names;
+`--list --runtime codex`, `--runtime agy` or `--runtime claude` also lists the
+selected runtime's login names. These include `OPENAI_API_KEY` and `CODEX_API_KEY`
+for Codex, `GEMINI_API_KEY` and `GOOGLE_API_KEY` for agy, and
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` for Claude.
+The [environment boundary](safety-and-data-flow.md#environment-boundary) lists
+the remaining runtime configuration names. Codex receives its login API keys with a shell
+policy excluding them from tool shells. Review mode retains its private
+`GIT_CONFIG_GLOBAL`, overriding the caller's value.
 
-Operator tools outside this boundary: `drive-cold-session.sh`,
-`drive-cmux-session.sh`, direct `gate-run.sh` calls, `mutation-verify.sh`,
-`mutation-sweep.sh`, `run-stock-gate.sh`, and `run-long-gate.sh`.
+Use repeatable `--pass-env NAME` (or whitespace-separated
+`CODING_DISPATCH_PASS_ENV`) for the agent and all gate scope operations.
+Use `--pass-env-gate NAME` (or `CODING_DISPATCH_PASS_ENV_GATE`) for gate scope:
+the gate, `--setup`, `git worktree add` and build-phase Git operations.
+A gate-scope name is readable by any code the agent writes or changes, because
+the gate runs that code. This scope keeps a name out of the agent's own shell,
+not out of reach. Pass only low-privilege, test-scoped credentials to gates.
+Gateless workers, preflight and probes ignore gate-only names.
+Accepted `CODING_DISPATCH_CHILD_ENV` keys reach agent and gate; the control
+variable itself is removed.
 
-Doctor check 8 probes bash and zsh login and interactive profiles under the scrub.
-New credential-like names produce WARN; other new names produce NOTE. The name
-keywords are severity labels only. Shell failures and timeouts are not evaluated.
-See [environment boundary](safety-and-data-flow.md#environment-boundary).
+Evidence records names only: `pass_env=` sorts agent names first, then sorts
+gate-only names with a `gate:` prefix. Unset requested names warn and are skipped.
+`dispatch-worker` emits `DISPATCH_ENV` on stderr; stdout remains the deliverable.
 
-Reviews and one-shot runs through `dispatch-worker` use the same agent
-allowlist. Review mode keeps its private `GIT_CONFIG_GLOBAL` for the reviewer.
-The worker accepts repeatable `--pass-env NAME` and ignores gate-only
-`CODING_DISPATCH_PASS_ENV_GATE` names because it has no gate. Before launch,
-stderr records `DISPATCH_ENV env=<allowlist|inherit> pass_env=<field>`, with
-names only; stdout remains the runtime deliverable.
+`CODING_DISPATCH_INHERIT_ENV=1` restores full inheritance, warns once and records
+`env=inherit pass_env=none`. Empty or `0` selects the allowlist; other settings
+are errors before side effects. Perl is required even under inherit.
 
-The build phase's staging, commits and other Git operations that can run
-repository code use the scrubbed gate environment. Preflight and runtime probes use the same scrubbed
-agent environment and runtime login allowlist as dispatch. Codex probes also
-exclude login API keys from shell children.
+Doctor check 8 runs the user's real bash/zsh login and interactive profiles with
+the allowlist even under inherit. Each probe is bounded to 10 seconds with stdin
+closed; profile side effects happen. Added credential-like names WARN; other
+names, including base allowlist names, produce NOTE. Failures and timeouts are
+not evaluated. A failed gate (including a no-op gate) or setup prints a hint to
+use `--pass-env-gate NAME`.
 
-The coding agent, gate and setup run with an allowlisted environment. Run
-`bin/lib/scrub-env.pl --list` to print the allowed names. Each agent runtime
-also keeps its own login variables. Codex receives its API keys with a shell
-policy excluding those keys from its tool shells.
-
-Use repeatable `--pass-env NAME` flags or whitespace-separated
-`CODING_DISPATCH_PASS_ENV` names to pass additional variables to all three.
-Use `--pass-env-gate NAME` or `CODING_DISPATCH_PASS_ENV_GATE` for gate and setup
-only. Names, never values, are recorded in evidence; gate-only names have a
-`gate:` prefix. Accepted `CODING_DISPATCH_CHILD_ENV` keys reach agent and gate;
-the control variable itself is removed.
-
-`CODING_DISPATCH_INHERIT_ENV=1` restores full inheritance, warns once, and records
-`env=inherit pass_env=none`. Empty or `0` selects the default; other values are
-usage errors before worktree creation. This prevents accidental disclosure.
-An agent running as the same user can still read other processes' environments,
-the keychain and files.
-
-A failed gate under the allowlist prints:
-`▶ the gate ran with an allowlisted environment; a gate that needs a variable gets it with --pass-env-gate NAME`
-A failed setup command prints:
-`▶ the setup ran with an allowlisted environment; a setup that needs a variable gets it with --pass-env-gate NAME`
+The boundary prevents accidental disclosure. It does not block an agent running
+as the same user from reading files, keychain entries or other processes.
+The credential-output clause reaches coding workers through the preamble;
+a hand-written worker brief must include it explicitly. See the
+[environment boundary](safety-and-data-flow.md#environment-boundary).
+Outside this boundary: the dispatcher's post-worker Git plumbing (guarded by
+the shared-config check), `drive-cold-session.sh`, `drive-cmux-session.sh`, direct
+`gate-run.sh`, `mutation-verify.sh`, `mutation-sweep.sh`, `run-stock-gate.sh`
+and `run-long-gate.sh`.
 
 
 ## `coding-build-phase.sh`
 
 Repeatable `--pass-env NAME` forwards a name to the agent and gate;
 `--pass-env-gate NAME` forwards it only to gate, setup and phase Git operations.
-Invalid names exit 2 before side effects; an unusable scrub environment exits 3.
+Invalid names and unusable scrub tooling exit 2 before side effects.
 The latter prints the helper diagnostic followed by:
 
 ```text
-PHASE=error: environment initialization failed
+PHASE=error: Perl unusable for the scrub
 ```
 
 ```
@@ -1873,7 +1874,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |
 | `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |
 | `CODING_DISPATCH_PASS_ENV` | `dispatch-worker`, `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |
-| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to gate and setup only |
+| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh`, `coding-build-phase.sh` | whitespace-separated gate-scope names; ignored by gateless tools |
 | `CODING_DISPATCH_INHERIT_ENV` | `dispatch-worker`, `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |
 | `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent and gate environments, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |
 | `PEER_REVIEW_LOG_ARCHIVE` | `review-log-status --archive` | existing directory outside the log repository for ignored-log snapshots; unset leaves the log local-only |

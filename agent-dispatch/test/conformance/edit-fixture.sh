@@ -91,10 +91,7 @@ chmod +x "$SCN_TMP/bin/python3"
 export PATH="$SCN_TMP/bin:$PATH"
 export CODING_DISPATCH_TIMEOUT=5s
 export CODING_DISPATCH_PASS_ENV="EDIT_MODE EDIT_REPLAY EDIT_PYTHON GIT_AUTHOR_DATE GIT_COMMITTER_DATE GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM SCN_REPO SCN_TMP STUB_RECORDING"
-# Phase commits now scrub too: keep the harness's dummy identity by name.
-case "$id" in
-  edit-phase-*) CODING_DISPATCH_PASS_ENV+=" GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL" ;;
-esac
+
 flags=()
 gate=true
 case "$id" in

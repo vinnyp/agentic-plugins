@@ -46,7 +46,7 @@
 #     Values cannot contain whitespace (the format is whitespace-separated); malformed
 #     entries are reported on stderr and skipped.
 #   env AGY_MODEL                  overrides agy model for agy dispatches (default in bin/lib/agy-models.sh)
-#   env DISPATCH_NO_VENV           1 = same as --no-venv (see above; #180)
+#   env DISPATCH_NO_VENV           any non-empty value = same as --no-venv (see above; #180)
 #
 # The prompt MUST instruct the agent to complete the task successfully. The final
 # injected completion block requires a worker-written marker as its last step,
@@ -108,6 +108,8 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 # shellcheck source=lib/bounded-run.sh
 . "$SCRIPT_DIR/lib/bounded-run.sh"
 # shellcheck source=lib/worker-env.sh
+[ -r "$SCRIPT_DIR/lib/worker-env.sh" ] || { echo "worker-env: broken install: worker-env.sh is unreadable" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/scrub-env.pl" ] || { echo "worker-env: broken install: scrub-env.pl is unreadable" >&2; exit 3; }
 . "$SCRIPT_DIR/lib/worker-env.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/timeout-bin.sh"
@@ -857,7 +859,7 @@ if [ "$WORKTREE" -eq 1 ]; then
     if [ "$SETUP_SET" -eq 0 ]; then
       for dependency_dir in "$PARENT_WORKDIR" "$PARENT_ROOT"; do
         for dependency in .venv node_modules; do
-          if [ "$dependency" = .venv ] && { [ "$NO_VENV" -eq 1 ] || [ "${DISPATCH_NO_VENV:-}" = 1 ]; }; then continue; fi
+          if [ "$dependency" = .venv ] && { [ "$NO_VENV" -eq 1 ] || [ -n "${DISPATCH_NO_VENV:-}" ]; }; then continue; fi
           if [ -e "$dependency_dir/$dependency" ] && git -C "$dependency_dir" check-ignore -q -- "$dependency"; then
             die needs-setup "ignored $dependency_dir/$dependency requires --setup \"<cmd>\"; use --setup true to opt out"
           fi
@@ -901,7 +903,10 @@ if [ "$WORKTREE" -eq 1 ]; then
     _fresh_slug=1
     trap cleanup_early_worktree HUP INT TERM
     CREATED_HERE=1
-    git worktree add -b "$SLUG" "$WT_DIR" "$WORKTREE_BASE_SHA" >&2 || die worktree-failed "git worktree add failed"
+    # Use scrub_run's prefix directly: redirect only the child, not signal-trap
+    # output, and preserve the dispatcher's parent relationship to Git/hooks.
+    worker_env_prefix gate || die guard-failed "worktree environment prefix failed"
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} git worktree add -b "$SLUG" "$WT_DIR" "$WORKTREE_BASE_SHA" >&2 || die worktree-failed "git worktree add failed"
     ADD_SUCCEEDED=1
     cd "$WT_DIR" || die worktree-failed "cannot enter new worktree $WT_DIR"
     STATE_DIR="$(git rev-parse --absolute-git-dir)/coding-dispatch"
@@ -919,7 +924,7 @@ if [ "$WORKTREE" -eq 1 ]; then
   _shared_gitdir=$(git rev-parse --absolute-git-dir) || die guard-failed 'cannot locate worktree config'
   if [ "$CREATED_HERE" -eq 1 ] && [ "$SETUP_SET" -eq 1 ]; then
     setup_timer=$(dispatch_timeout_bin || true)
-    worker_env_prefix gate
+    worker_env_prefix gate || die guard-failed "environment prefix failed"
     setup_rc=0
     if [ -n "$setup_timer" ]; then
       "$setup_timer" -k 30s "$SETUP_TIMEOUT" ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} bash -c "$SETUP" >&2 || setup_rc=$?
@@ -1335,7 +1340,7 @@ run_final_gates() {
   fi
   if [ -z "$build_cmd" ]; then note "no build gate ran"; return; fi
   _gate_run_args=(--expect-root "$target" --verdict-file "$verdict")
-  { [ "$NO_VENV" -eq 1 ] || [ "${DISPATCH_NO_VENV:-}" = 1 ]; } && _gate_run_args+=(--no-venv)
+  { [ "$NO_VENV" -eq 1 ] || [ -n "${DISPATCH_NO_VENV:-}" ]; } && _gate_run_args+=(--no-venv)
   if sha=$(git rev-parse HEAD); then _gated=$sha; else die internal "cannot resolve gate HEAD"; fi
   [ "$_gate_kind" != none ] || _gate_kind=inferred
   _gate_hash=$(printf '%s' "$build_cmd" | md5_hex)
@@ -1379,7 +1384,7 @@ run_final_gates() {
   trap '_sig_pending=1; bounded_signal=1' HUP INT TERM
   bounded_signal=$_sig_pending
   worker_env_add_keep gate CODING_DISPATCH_BASE_SHA
-  worker_env_prefix gate
+  worker_env_prefix gate || die guard-failed "environment prefix failed"
   # shellcheck disable=SC2016 # Perl owns these signal variables.
   CODING_DISPATCH_BASE_SHA="$BASE" bounded_run "$_gate_limit" 30 "$DISPATCH_PERL" -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
     ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
@@ -1439,7 +1444,7 @@ run_final_gates() {
   if [ "$reason" = shared-config ]; then
     shared_config_fail "$gate_replaced" gate
   fi
-  if [ "$reason" = gate ] && [ "$WORKER_ENV_MODE" = allowlist ]; then
+  if { [ "$reason" = gate ] || [ "$reason" = noop-gate ]; } && [ "$WORKER_ENV_MODE" = allowlist ]; then
     note "▶ the gate ran with an allowlisted environment; a gate that needs a variable gets it with --pass-env-gate NAME"
   fi
   if [ "$reason" = gate ] || [ "$reason" = noop-gate ]; then
@@ -1630,7 +1635,7 @@ _worker_start=$SECONDS
 trap cleanup_signal HUP INT TERM
 case "$agent" in
   codex)
-    worker_env_prefix agent --runtime codex
+    worker_env_prefix agent --runtime codex || die guard-failed "environment prefix failed"
     worker_env_codex_args
     if [ -n "$TIMEOUT_BIN" ]; then
       ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$TIMEOUT_BIN" -k 30s "$TIMEOUT" codex exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"} --dangerously-bypass-approvals-and-sandbox -C "$target" - < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
@@ -1642,7 +1647,7 @@ case "$agent" in
     fi
     ;;
   agy)
-    worker_env_prefix agent --runtime agy
+    worker_env_prefix agent --runtime agy || die guard-failed "environment prefix failed"
     # BARE STDIN is the only form agy 1.1.22 accepts. Do NOT reintroduce --print: it now
     # takes the NEXT TOKEN as its prompt, so `--print --dangerously-skip-permissions` makes
     # agy treat the flag as the prompt and IGNORE stdin entirely (rc=2). `exec` and a bare

@@ -2,7 +2,7 @@
 # Runtime launches use worker-env's agent allowlist and runtime login names.
 # CODING_DISPATCH_PASS_ENV adds names; CODING_DISPATCH_PASS_ENV_GATE stays gate-only.
 # See docs/commands.md for the explicit full-environment escape hatch.
-# Invalid environment configuration returns 2; unusable scrub tooling fails closed.
+# Invalid environment configuration returns 3; unusable scrub tooling fails closed.
 # Source-able agy OAuth freshness probe; retains successful output for model checks.
 
 _probe_source=${BASH_SOURCE[0]}
@@ -11,14 +11,16 @@ case "$_probe_source" in */*) _probe_dir=${_probe_source%/*} ;; *) _probe_dir=. 
 . "$_probe_dir/lib/timeout-bin.sh"
 if ! declare -F worker_env_init >/dev/null; then
   # shellcheck disable=SC1091
+[ -r "$_probe_dir/lib/worker-env.sh" ] || { echo "worker-env: broken install: worker-env.sh is unreadable" >&2; return 3; }
+[ -r "$_probe_dir/lib/scrub-env.pl" ] || { echo "worker-env: broken install: scrub-env.pl is unreadable" >&2; return 3; }
   . "$_probe_dir/lib/worker-env.sh"
 fi
 unset _probe_source _probe_dir
 
 agy_auth_probe() {
   local env_rc=0
-  worker_env_init || env_rc=$?
-  [ "$env_rc" -eq 0 ] || return "$env_rc"
+  CODING_DISPATCH_PASS_ENV_GATE='' worker_env_init || env_rc=$?
+  [ "$env_rc" -eq 0 ] || return 3
   worker_env_prefix agent --runtime agy || return "$?"
 
   AGY_AUTH_PROBE_OUTPUT=""

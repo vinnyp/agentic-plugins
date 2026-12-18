@@ -6,7 +6,7 @@ BIN=$(cd "$(dirname "$0")" && pwd -P)
 reset_dispatch_env
 
 # Explicit fixture controls for scrubbed dispatch children.
-export CODING_DISPATCH_PASS_ENV="GIT_AUTHOR_EMAIL GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_NAME GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM SEEN"
+export CODING_DISPATCH_PASS_ENV="GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM SEEN"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-default.XXXXXX")
 [ -n "$scratch" ]
 trap 'rm -rf "$scratch"' EXIT

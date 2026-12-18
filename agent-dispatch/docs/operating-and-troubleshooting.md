@@ -337,7 +337,7 @@ with an allowlist for agents, gates, setup, build-phase Git and probes, includin
 `dispatch-worker` runtimes. Gates that read caller variables, setup commands,
 hooks run by the phase commit, and wrappers that exported control variables to a
 stub are affected. Pass required names with repeatable `--pass-env NAME` for
-agent and gate, or `--pass-env-gate NAME` for gate, setup and phase Git only.
+agent and gate, or `--pass-env-gate NAME` for gate, setup, `git worktree add` and phase Git only.
 The corresponding whitespace-separated aliases are CODING_DISPATCH_PASS_ENV and
 CODING_DISPATCH_PASS_ENV_GATE. Pass names, never credential values in arguments.
 CODING_DISPATCH_INHERIT_ENV=1 is a temporary migration escape hatch: it restores
@@ -367,3 +367,21 @@ exports out of the profile into a file only interactive terminals source, or
 guard them so non-interactive and agent shells skip them. Other new names are
 NOTE only. A shell that fails or times out is not evaluated. A separate WARN for
 CODING_DISPATCH_INHERIT_ENV=1 means dispatches from this shell inherit everything.
+
+Gate-scope names are readable by any code the agent writes or changes because
+the gate runs that code. The scope keeps names out of the agent's own shell,
+not out of reach. Pass only low-privilege, test-scoped credentials to gates.
+
+Git identity (`GIT_AUTHOR_*` and `GIT_COMMITTER_*`) and `GIT_CONFIG_GLOBAL` /
+`GIT_CONFIG_NOSYSTEM` are kept. `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`,
+`GIT_CONFIG_VALUE_*` and `GIT_SSH_COMMAND` are not. Post-commit push hooks that
+relied on `GH_TOKEN` or `GIT_SSH_COMMAND` need explicit passes.
+Bedrock users must pass `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+`AWS_SESSION_TOKEN` with `--pass-env`. Common additional toolchain names include
+`RBENV_ROOT`, individual `ASDF_*`, `MISE_*` and `UV_*` names, `CONDA_PREFIX`,
+`PKG_CONFIG_PATH`, `PYTHONPATH` and `NODE_OPTIONS`; flags accept names, not globs.
+
+Manual Codex shell check: export a dummy `OPENAI_API_KEY` and run a real Codex
+dispatch whose brief asks its shell to run
+`perl -e 'print "$_\n" for sort keys %ENV'`. Confirm `OPENAI_API_KEY` is absent
+from the tool-shell names. Never use a real key for this diagnostic.

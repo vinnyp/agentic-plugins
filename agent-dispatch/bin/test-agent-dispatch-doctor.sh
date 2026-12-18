@@ -22,6 +22,7 @@ BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 reset_dispatch_env  # neutralize any operator-exported dispatch vars before the suite runs
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/lib/agy-models.sh"
+export CODING_DISPATCH_PASS_ENV='AGY_TEST_CODING_PIN AGY_TEST_REVIEW_PIN DOCTOR_DROP_MODEL DOCTOR_UNPARSEABLE'
 export AGY_TEST_CODING_PIN="$AGY_MODEL_CODING_DEFAULT" AGY_TEST_REVIEW_PIN="$AGY_MODEL_REVIEW_DEFAULT"
 DOCTOR_BIN="$BIN_DIR/agent-dispatch-doctor"
 RUN_TESTS_BIN="$BIN_DIR/run-tests.sh"
@@ -248,16 +249,42 @@ printf 'export ZZ_SECRET_CANARY=dummy\n' > "$HOME/.bashrc"
 profile_doctor
 if [ "$verify_rc" = 2 ] && printf '%s\n' "$verify_out" | grep -q 'WARN.*bash interactive.*ZZ_SECRET_CANARY' &&
    ! printf '%s\n' "$verify_out" | grep -q dummy; then pass 'secret name warns without value'; else fail 'secret profile warning'; fi
+# A terminal must not stop interactive profile probes with SIGTTIN.
+if command -v script >/dev/null 2>&1; then
+  script_rc=0
+  if script --version >/dev/null 2>&1; then
+    PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" script -q -c "$DOCTOR_BIN" /dev/null > "$TMP/pty" 2>&1 || script_rc=$?
+  else
+    PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" script -q /dev/null "$DOCTOR_BIN" > "$TMP/pty" 2>&1 || script_rc=$?
+  fi
+  if grep -q 'WARN.*bash interactive.*ZZ_SECRET_CANARY' "$TMP/pty"; then pass 'terminal profile warning'; else fail "terminal profile warning (rc=$script_rc)"; fi
+else
+  echo 'SKIP: terminal profile probe: script unavailable'
+fi
+: > "$HOME/.bashrc"
+printf 'export ZZ_LOGIN_SECRET=dummy\n' > "$HOME/.bash_profile"
+profile_doctor
+if printf '%s\n' "$verify_out" | grep -q 'WARN.*bash login.*ZZ_LOGIN_SECRET' &&
+   ! printf '%s\n' "$verify_out" | grep -q 'WARN.*bash interactive.*ZZ_LOGIN_SECRET'; then pass 'bash login isolation'; else fail 'bash login isolation'; fi
+: > "$HOME/.bash_profile"
+printf 'export SSH_AUTH_SOCK=dummy\n' > "$HOME/.bashrc"
+verify_rc=0
+verify_out="$(env -u SSH_AUTH_SOCK PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" "$DOCTOR_BIN" 2>&1)" || verify_rc=$?
+if printf '%s\n' "$verify_out" | grep -q 'NOTE.*bash interactive.*SSH_AUTH_SOCK' &&
+   ! printf '%s\n' "$verify_out" | grep -q 'WARN.*SSH_AUTH_SOCK'; then pass 'base allowlist name is NOTE'; else fail 'base allowlist name severity'; fi
 printf 'export INFOPATH=dummy ZZ_TOOL_PATH=dummy\n' > "$HOME/.bashrc"
 profile_doctor
 if [ "$verify_rc" = 0 ] && printf '%s\n' "$verify_out" | grep -q 'NOTE.*bash interactive.*INFOPATH, ZZ_TOOL_PATH'; then pass 'ordinary name is NOTE'; else fail 'ordinary profile name'; fi
 printf 'sleep 30\n' > "$HOME/.bashrc"
 profile_start=$SECONDS
 profile_doctor
-if [ "$((SECONDS - profile_start))" -lt 20 ] && printf '%s\n' "$verify_out" | grep -q 'not evaluated: bash interactive not evaluated: timed out'; then pass 'slow profile is bounded and not evaluated'; else fail 'slow profile timeout'; fi
+if [ "$((SECONDS - profile_start))" -lt 40 ] && printf '%s\n' "$verify_out" | grep -q 'not evaluated: bash interactive not evaluated: timed out'; then pass 'slow profile is bounded and not evaluated'; else fail 'slow profile timeout'; fi
 : > "$HOME/.bashrc"
 if command -v zsh >/dev/null 2>&1; then
   printf 'export ZZ_SECRET_CANARY=dummy\n' > "$HOME/.zprofile"
+  profile_doctor
+  if printf '%s\n' "$verify_out" | grep -q 'WARN.*zsh login.*ZZ_SECRET_CANARY' &&
+     ! printf '%s\n' "$verify_out" | grep -q 'WARN.*zsh interactive.*ZZ_SECRET_CANARY'; then pass 'zsh login isolation'; else fail 'zsh login isolation'; fi
   printf 'export ZZ_SECRET_CANARY=dummy\n' > "$HOME/.zshrc"
   profile_doctor
   for mode in login interactive; do
@@ -276,7 +303,7 @@ verify_out="$(CODING_DISPATCH_PASS_ENV_GATE=invalid-name PATH="$FAKE_RUNTIME_BIN
 if [ "$verify_rc" = 2 ] && printf '%s\n' "$verify_out" | grep -q 'WARN.*8. invalid environment setting: CODING_DISPATCH_PASS_ENV_GATE'; then pass 'invalid setting names its control'; else fail 'invalid profile environment setting'; fi
 verify_rc=0
 verify_out="$(DISPATCH_PERL="$TMP/no-perl" PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" "$DOCTOR_BIN" 2>&1)" || verify_rc=$?
-if [ "$verify_rc" = 1 ] && printf '%s\n' "$verify_out" | grep -q 'FAIL.*8. worker-env: the environment scrub needs Perl'; then pass 'unusable Perl fails check 8'; else fail 'profile Perl failure'; fi
+if [ "$verify_rc" = 1 ] && printf '%s\n' "$verify_out" | grep -q 'FAIL.*8. worker-env: the environment scrub needs a usable Perl'; then pass 'unusable Perl fails check 8'; else fail 'profile Perl failure'; fi
 # A controlled PATH hides zsh even on machines where it is installed.
 mkdir "$TMP/no-zsh"
 for command in bash dirname readlink perl cat mktemp rm grep sort git sed find jq timeout gtimeout; do

@@ -18,7 +18,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 reset_dispatch_env  # neutralize any operator-exported dispatch vars before the suite runs
 
 # Explicit fixture controls for scrubbed dispatch children.
-export CODING_DISPATCH_PASS_ENV="BLOCK BRIEF_DIR CURRENT FIRST GIT_AUTHOR_EMAIL GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_NAME GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM PRE RENDERED STUB_DIR TOK"
+export CODING_DISPATCH_PASS_ENV="BLOCK BRIEF_DIR CURRENT FIRST GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM PRE RENDERED STUB_DIR TOK"
 PLUGIN_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CD="$SCRIPT_DIR/coding-dispatch.sh"
 BLOCK="$PLUGIN_ROOT/docs/dispatch-preamble.md"

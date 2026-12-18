@@ -169,7 +169,7 @@ The exact runtime lists live in `bin/lib/scrub-env.pl`. Codex API keys are exclu
 from its tool shells by its shell environment policy.
 
 The two pass scopes are `--pass-env NAME` (agent, gate and setup) and
-`--pass-env-gate NAME` (gate, setup and phase Git only). Their whitespace-separated
+`--pass-env-gate NAME` (gate, setup, `git worktree add` and phase Git only). Their whitespace-separated
 aliases are CODING_DISPATCH_PASS_ENV and CODING_DISPATCH_PASS_ENV_GATE. Evidence
 records names only in `pass_env=`, with `gate:` for gate-only names.
 CODING_DISPATCH_INHERIT_ENV=1 temporarily restores full inheritance and warns;
@@ -186,6 +186,18 @@ profiles; credential-like keywords label severity only. Move exports into a file
 only interactive terminals source, or guard them so non-interactive and agent
 shells skip them. A profile timeout or launch failure is reported as not evaluated.
 
-Operator tools outside this boundary: `drive-cold-session.sh`,
+Outside this boundary: the dispatcher's post-worker Git plumbing (guarded by
+the shared-config check), and these operator tools: `drive-cold-session.sh`,
 `drive-cmux-session.sh`, direct `gate-run.sh` calls, `mutation-verify.sh`,
 `mutation-sweep.sh`, `run-stock-gate.sh`, and `run-long-gate.sh`.
+
+Gate-scope names are readable by any code the agent writes or changes because
+the gate runs that code. The scope keeps names out of the agent's own shell,
+not out of reach. Pass only low-privilege, test-scoped credentials to gates.
+
+Residual channels include agy and Claude login keys in their tool shells; only
+Codex has a shell exclusion. Codex's `-c shell_environment_policy.exclude=[…]`
+replaces any configured exclude array: array overrides replace rather than
+merge, and we have not verified a merge. Kept proxies such as `http_proxy`,
+`HTTPS_PROXY` and `GOPROXY` can embed credentials in their values.
+`SSH_AUTH_SOCK` lets the agent sign as the user.
