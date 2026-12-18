@@ -1,4 +1,4 @@
-CODING_DISPATCH_CHILD_ENV=fixture
+CODING_DISPATCH_CHILD_ENV=unset
 Minor: tracked.txt:1 synthetic finding.
 Checked the synthetic fixture and its boundaries.
 Checked the synthetic fixture and its boundaries.

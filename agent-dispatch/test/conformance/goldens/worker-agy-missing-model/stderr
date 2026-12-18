@@ -1,3 +1,4 @@
+DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING,WORKER_CASE,WORKER_REPLAY,WORKER_SOURCE
 agy auth probe healthy
 dispatch-worker: agy model 'gemini-4-neon-high' (review, default) not offered by installed agy — update <IMPL_BIN>/lib/agy-models.sh (or your --model/MODEL override); run 'agy models' for current IDs
 DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=9

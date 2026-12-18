@@ -4,6 +4,7 @@ SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 REAL_PERL=$(command -v perl)
 base_path=$PATH
 printf 'First brief line.\nReview the diff.\nFinal brief line.\n' > "$BRIEF"
+export CODING_DISPATCH_PASS_ENV="$CODING_DISPATCH_PASS_ENV SIGNAL_TAG SIGNAL_NAME SIGNAL_SCOPE SIGNAL_IGNORE SIGNAL_READY SIGNAL_INPUT SIGNAL_PID SIGNAL_DESCENDANT SIGNAL_DESC_PID SIGNAL_DRAIN SIGNAL_DRAINED SIGNAL_ROSTER_HANG"
 export SIGNAL_TAG="signal-$$-$RANDOM"
 mkdir "$TMP/helper-path"
 IFS=: read -r -a path_dirs <<< "$PATH"
@@ -127,21 +128,26 @@ for timer_mode in GNU helper; do
   fi
 done
 # Normal returns preserve status and the caller's signal handlers.
+mkdir "$TMP/normal-runtime"
+printf '#!/usr/bin/env bash\nexec bash "$@"\n' > "$TMP/normal-runtime/codex"
+chmod +x "$TMP/normal-runtime/codex"
 for normal_path in "$base_path" "$TMP/helper-path"; do
 (
   set -e
-  export PATH="$normal_path"
+  export PATH="$TMP/normal-runtime:$normal_path"
   . "$SELF_DIR/lib/timeout-bin.sh"
+  . "$SELF_DIR/lib/worker-env.sh"
+  worker_env_init
   eval "$(sed -n '/^run_with_timeout() {$/,/^}$/p' "$DW")"
   export TIMEOUT=3 KILL_AFTER=1
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
   before=$(trap -p INT TERM HUP)
   rc=0
-  run_with_timeout bash -c 'exit 7' || rc=$?
+  run_with_timeout codex -c 'exit 7' || rc=$?
   [ "$rc" = 7 ]
   [ "$(trap -p INT TERM HUP)" = "$before" ]
-  run_with_timeout true
+  run_with_timeout codex -c true
 ) || exit 1
 done
 

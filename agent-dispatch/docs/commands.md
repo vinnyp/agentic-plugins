@@ -538,6 +538,13 @@ Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.
 
 ### Environment
 
+Reviews and one-shot runs through `dispatch-worker` use the same agent
+allowlist. Review mode keeps its private `GIT_CONFIG_GLOBAL` for the reviewer.
+The worker accepts repeatable `--pass-env NAME` and ignores gate-only
+`CODING_DISPATCH_PASS_ENV_GATE` names because it has no gate. Before launch,
+stderr records `DISPATCH_ENV env=<allowlist|inherit> pass_env=<field>`, with
+names only; stdout remains the runtime deliverable.
+
 The build phase's staging, commits and other Git operations that can run
 repository code use the scrubbed gate environment. Preflight and runtime probes use the same scrubbed
 agent environment and runtime login allowlist as dispatch. Codex probes also
@@ -705,7 +712,7 @@ tests-only gate merges lint debt the repo enforces at ship. There is no auto-det
 
 ```
 dispatch-worker --brief <path> [--runtime codex|agy|claude|workflow|a2a-endpoint]
-                [--review] [--ceremony] [--model M] [--agent NAME] [--workdir D] [--timeout T]
+                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]
                 [--require-dep M]... [--module-dir D] [--allow-dirty] [--shape S]
 ```
 
@@ -731,6 +738,11 @@ Inconclusive auth probes and unparseable lists skip model validation with a warn
 Agy preflight emits `AGY_MODEL_CHECK=ok` or `AGY_MODEL_CHECK=skipped:<reason>`;
 its `CODING_INVOKE` includes the effective `--model`. Matching ignores case; tierless
 IDs warn that agy chooses a tier. Missing-model remedies name the absolute pin file.
+`--pass-env NAME` passes an additional environment variable by name to the runtime and its probes; repeat it for multiple names.
+
+Before runtime launch, stderr prints `DISPATCH_ENV env=<allowlist|inherit> pass_env=<field>`
+with names only. Review bodies remain on stdout.
+
 `--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before
 the brief is dispatched. The selected persona is retained on the one permitted review-timeout retry.
 
@@ -1847,9 +1859,9 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |
 | `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |
 | `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |
-| `CODING_DISPATCH_PASS_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |
+| `CODING_DISPATCH_PASS_ENV` | `dispatch-worker`, `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |
 | `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to gate and setup only |
-| `CODING_DISPATCH_INHERIT_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |
+| `CODING_DISPATCH_INHERIT_ENV` | `dispatch-worker`, `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |
 | `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent and gate environments, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |
 | `PEER_REVIEW_LOG_ARCHIVE` | `review-log-status --archive` | existing directory outside the log repository for ignored-log snapshots; unset leaves the log local-only |
 | `CODING_DISPATCH_PREAMBLE` | `coding-dispatch.sh` | path to the file holding the dispatch-preamble block (default: the plugin's `docs/dispatch-preamble.md`). A missing or empty block is a hard refusal (exit 2) before any side effect — a brief without the ground rules is the failure this exists to prevent. |

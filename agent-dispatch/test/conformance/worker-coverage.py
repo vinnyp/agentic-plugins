@@ -81,10 +81,10 @@ assert 'no labelled severity' in read('agy-evidence', 'stderr')
 assert 'DISPATCH_REVIEW_STATE=clean original_rc=0' in read('agy-spoof', 'stdout')
 assert 'DISPATCH_REVIEW_STATE=clean original_rc=8' in read('agy-spoof', 'stderr')
 assert '| R1.1 | ALIGN |\n| E1 | OBJECT |\n| M1 | ABSTAIN |' in read('agy-rows', 'stdout')
-assert 'CODING_DISPATCH_CHILD_ENV=fixture' in read('codex-child-env', 'stdout')
+assert 'CODING_DISPATCH_CHILD_ENV=unset' in read('codex-child-env', 'stdout')
 assert 'result 1' in read('codex-orphan', 'state')
 tags = {r[0]: r for r in rows('goldens.tsv')[1:]}
-for name in ('codex-child-env', 'codex-orphan'):
+for name in ('codex-orphan',):
     assert tags['worker-'+name][1:3] == ['known-defect', 'README.md#worker-known-defects']
 assert sum(int(r[3]) * (1 + int(r[4])) for r in tags.values()
            if r[0].startswith('worker-')) < 400

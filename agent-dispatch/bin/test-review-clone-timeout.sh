@@ -3,6 +3,7 @@ SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib/test-dispatch-worker-lib.sh
 . "$SELF_DIR/lib/test-dispatch-worker-lib.sh"
 set -e
+export CODING_DISPATCH_PASS_ENV="$CODING_DISPATCH_PASS_ENV REAL_CLONE_GIT"
 install_cfg_agy_stub
 repo="$TMP/source"
 make_git_repo "$repo"

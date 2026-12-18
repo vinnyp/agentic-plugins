@@ -35,6 +35,8 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      edit/coding "gemini-4-neon-medium".
                      An explicit --model always overrides the default. For codex, threaded
                      as 'codex exec -m M'; unset lets codex pick its config model.
+  --pass-env NAME    Pass an environment variable by name (repeatable; agent scope).
+                     CODING_DISPATCH_PASS_ENV also works; gate-only names are ignored.
   --agent NAME       Installed agy persona to dispatch as. agy-only; the name is
                      validated against 'agy agent' before dispatch so a typo cannot
                      silently fall back to agy's general assistant.

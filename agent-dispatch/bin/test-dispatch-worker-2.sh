@@ -485,7 +485,11 @@ last_repo="$TMP/last-repo"; make_git_repo "$last_repo"
 denied="$TMP/last-denied"; mkdir -m 555 "$denied"
 DISPATCH_REVIEW_WT_DIR="$denied" XDG_CACHE_HOME="$TMPDIR/cache" run_cfg_review "$last_repo" || fail 'last-resort launch failed'
 review_pwd=$(sed -n 's/^PWD=//p' "$AGY_ARGS_FILE")
-grep -qF "falling back to $review_pwd, where agy" "$TMP/cfg.err" || fail "last-resort path not reached: $review_pwd"
+# Bash recomputes PWD after the scrub; compare physical paths on symlinked temp roots.
+fallback_pwd=$(sed -n 's/.*falling back to \(.*\), where agy.*/\1/p' "$TMP/cfg.err")
+[ -n "$fallback_pwd" ] || fail "last-resort warning missing"
+fallback_pwd="$(cd -P "$(dirname "$fallback_pwd")" && pwd)/$(basename "$fallback_pwd")"
+[ "$fallback_pwd" = "$review_pwd" ] || fail "last-resort path not reached: $review_pwd"
 [ ! -e "$review_pwd" ] || fail "last-resort workspace survived: $review_pwd"
 [ -z "$(find "$TMPDIR" -name 'dispatch-review-wt.*' -print)" ] || fail 'last-resort workspace leaked'
 echo 'test 43 (private clone, refs, environment and fallback) PASS'

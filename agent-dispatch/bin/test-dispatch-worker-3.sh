@@ -27,8 +27,9 @@ run_hostile_review() (
   local timer='' rc=0
   timer=$(dispatch_timeout_bin) || exit 1
   export DW TMP BRIEF
-  export -f run_cfg_review
-  "$timer" -k 5 60 bash -c 'run_cfg_review "$1"' _ "$SRC" || rc=$?
+  declare -f run_cfg_review > "$TMP/run-cfg-review.sh"
+  printf 'run_cfg_review "$1"\n' >> "$TMP/run-cfg-review.sh"
+  "$timer" -k 5 60 bash "$TMP/run-cfg-review.sh" "$SRC" || rc=$?
   case "$rc" in
     124|137|143) fail "hostile $hostile: review hung (snapshot or pin-release unbounded)" ;;
   esac

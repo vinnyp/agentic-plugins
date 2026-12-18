@@ -229,3 +229,98 @@ for probe in codex agy; do
   DISPATCH_PERL=/nonexistent/scrub-perl bash "$BIN_DIR/coding-preflight.sh" "$probe" > "$scratch/closed.out" 2> "$scratch/closed.err" || rc=$?
   [ "$rc" = 1 ] || fail "$probe unusable scrub environment"
 done
+# dispatch-worker shares the allowlist for one-shot work and review bodies.
+export PATH="$scratch/bin:$PATH"
+reset_dispatch_env
+unset CODEX_API_KEY
+export OPENAI_API_KEY=dummy GEMINI_API_KEY=dummy ANTHROPIC_API_KEY=dummy
+cat > "$scratch/bin/worker-runtime" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+out=$(cd "$(dirname "$0")/.." && pwd)
+runtime=${0##*/}
+capture="$out/worker-$runtime"
+case "${1:-}" in models|agent) capture="$capture-$1" ;; esac
+perl -e 'print "$_\n" for sort keys %ENV' > "$capture"
+printf '%s\n' "$@" > "$capture-argv"
+case "${1:-}" in
+  models) printf 'custom-id\tCustom Model\n'; exit 0 ;;
+  agent) printf 'fixture-reviewer\n'; exit 0 ;;
+esac
+if [ "$runtime" = agy ] && [ -n "${GIT_CONFIG_GLOBAL:-}" ]; then
+  [ -f "$GIT_CONFIG_GLOBAL" ] || exit 90
+  case "$GIT_CONFIG_GLOBAL" in */dispatch-review-state.*/global.gitconfig) : > "$out/private-config-checked" ;; esac
+fi
+cat >/dev/null
+printf 'Minor: file:1 checked; R1 ALIGN\n'
+STUB
+for runtime in codex agy claude; do
+  cp "$scratch/bin/worker-runtime" "$scratch/bin/$runtime"
+  chmod +x "$scratch/bin/$runtime"
+done
+worker_run() {
+  local rc=0
+  (cd "$scratch/repo"; "$BIN_DIR/dispatch-worker" --brief "$scratch/brief" --runtime "$runtime" --model custom-id --timeout 5s "$@") > "$scratch/worker.out" 2> "$scratch/worker.err" || rc=$?
+  [ "$rc" = 0 ] || fail "worker $runtime exit $rc"
+}
+for runtime in codex agy claude; do
+  for mode in edit review; do
+    options=()
+    [ "$mode" != review ] || options=(--review)
+    [ "$runtime" != agy ] || options+=(--agent fixture-reviewer)
+    worker_run ${options[@]+"${options[@]}"}
+    capture="worker-$runtime"
+    has "$capture" HOME; has "$capture" PATH
+    for name in FAKE_API_KEY OAUTH_CLIENT_SECRET ZZ_PLAIN_CANARY; do lacks "$capture" "$name"; done
+    if grep -q fake_function "$scratch/$capture"; then fail 'worker function leaked'; fi
+    case "$runtime" in
+      codex) has "$capture" OPENAI_API_KEY
+        grep -Fxq 'shell_environment_policy.exclude=["OPENAI_API_KEY"]' "$scratch/$capture-argv" || fail 'worker shell key policy' ;;
+      agy) has "$capture" GEMINI_API_KEY
+        for probe in agent models; do
+          lacks "$capture-$probe" ZZ_PLAIN_CANARY
+          lacks "$capture-$probe" FAKE_API_KEY
+          if grep -q fake_function "$scratch/$capture-$probe"; then fail 'probe function leaked'; fi
+        done
+        if [ "$mode" = review ]; then
+          has "$capture" GIT_CONFIG_GLOBAL
+          [ -f "$scratch/private-config-checked" ] || fail 'private review config'
+        fi ;;
+      claude) has "$capture" ANTHROPIC_API_KEY ;;
+    esac
+    grep -qx 'DISPATCH_ENV env=allowlist pass_env=none' "$scratch/worker.err" || fail 'worker evidence'
+    if grep -q DISPATCH_ENV "$scratch/worker.out"; then fail 'worker stdout evidence'; fi
+    worker_run ${options[@]+"${options[@]}"} --pass-env FAKE_API_KEY
+    has "$capture" FAKE_API_KEY
+    grep -qx 'DISPATCH_ENV env=allowlist pass_env=FAKE_API_KEY' "$scratch/worker.err" || fail 'worker pass evidence'
+    CODING_DISPATCH_PASS_ENV=FAKE_API_KEY CODING_DISPATCH_PASS_ENV_GATE='invalid-name' worker_run ${options[@]+"${options[@]}"}
+    has "$capture" FAKE_API_KEY
+    CODING_DISPATCH_INHERIT_ENV=1 worker_run ${options[@]+"${options[@]}"}
+    has "$capture" ZZ_PLAIN_CANARY
+    grep -q fake_function "$scratch/$capture" || fail 'worker inherit function'
+    [ "$(grep -c '^⚠ environment inherited in full' "$scratch/worker.err")" = 1 ] || fail 'worker inherit warning count'
+    grep -qx 'DISPATCH_ENV env=inherit pass_env=none' "$scratch/worker.err" || fail 'worker inherit evidence'
+  done
+done
+# Preserve native timeout exit classifications, including exec failure codes.
+runtime=claude
+cat > "$scratch/bin/claude" <<'STUB'
+#!/usr/bin/env bash
+exit "${WORKER_TEST_RC:-0}"
+STUB
+for expected in 124 125 126 127 137; do
+  rc=0
+  WORKER_TEST_RC=$expected CODING_DISPATCH_PASS_ENV=WORKER_TEST_RC "$BIN_DIR/dispatch-worker" --runtime claude --brief "$scratch/brief" --timeout 5s > "$scratch/worker.out" 2> "$scratch/worker.err" || rc=$?
+  [ "$rc" = "$expected" ] || fail "worker classification $expected returned $rc"
+done
+mv "$scratch/bin/claude" "$scratch/bin/claude-hidden"
+# Hide any installed runtime as well by checking lookup in a controlled PATH.
+mkdir "$scratch/missing-bin"
+for command in bash dirname perl od tr sort rm git stat; do
+  ln -s "$(command -v "$command")" "$scratch/missing-bin/$command"
+done
+rc=0
+PATH="$scratch/missing-bin" "$BIN_DIR/dispatch-worker" --runtime claude --brief "$scratch/brief" > "$scratch/worker.out" 2> "$scratch/worker.err" || rc=$?
+[ "$rc" = 3 ] || fail 'missing worker runtime exit'
+grep -q 'dispatch-worker: claude not on PATH' "$scratch/worker.err" || fail 'missing worker runtime message'
+echo 'PASS: dispatch-worker runtime and roster environments'

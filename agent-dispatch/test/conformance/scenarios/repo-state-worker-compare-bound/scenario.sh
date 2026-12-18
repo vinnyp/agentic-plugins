@@ -10,6 +10,7 @@ printf 'Review this fixture.\n' > "$TMP/brief"
 mkdir "$TMP/bin"
 export REAL_GIT
 REAL_GIT=$(command -v git)
+export CODING_DISPATCH_PASS_ENV="BOUND_MODE REAL_GIT SCN_REPO SCN_TMP"
 export BOUND_MODE=compare
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash

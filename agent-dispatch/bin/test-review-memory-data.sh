@@ -5,6 +5,7 @@ SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib/test-env-reset.sh
 . "$SELF_DIR/lib/test-env-reset.sh"
 reset_dispatch_env
+export CODING_DISPATCH_PASS_ENV="SOURCE_REPO REAL_MEMORY_GIT TEST_MODE"
 TASK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/review-memory-data.XXXXXX")
 [ -n "$TASK_TMP" ] || exit 1
 trap 'rm -rf "$TASK_TMP"' EXIT

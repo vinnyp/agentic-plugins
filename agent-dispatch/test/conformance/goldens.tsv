@@ -78,7 +78,7 @@ worker-claude-timeout	preserve		8	0
 worker-codex-auth	preserve		8	0
 worker-codex-usage	preserve		8	0
 worker-codex-dep	preserve		8	0
-worker-codex-child-env	known-defect	README.md#worker-known-defects	8	0
+worker-codex-child-env	preserve		8	0
 worker-codex-orphan	known-defect	README.md#worker-known-defects	8	0
 worker-native-ten	preserve		8	0
 worker-unknown	preserve		3	0

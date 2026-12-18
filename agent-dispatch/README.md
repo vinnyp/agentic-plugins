@@ -379,3 +379,9 @@ flags and forwards them on every attempt. Its staging, commits and other Git
 operations that can run repository code use the scrubbed gate environment. Preflight and runtime probes use the
 same agent environment and login allowlist as dispatch; Codex shell children
 exclude login API keys. See [command environment details](docs/commands.md#environment).
+
+Worker reviews and one-shot runs use an allowlisted runtime environment. Use
+repeatable `dispatch-worker --pass-env NAME` or `CODING_DISPATCH_PASS_ENV` to
+pass extra names. Gate-only passes are ignored by the worker. Reviewers retain
+the private `GIT_CONFIG_GLOBAL`; stderr records `DISPATCH_ENV` with names only.
+See [the environment contract](docs/commands.md#environment).
