@@ -620,6 +620,12 @@ version_run() {
 version_expect() {
   printf '%s\n' "$version_out" | grep -q "$1" || fail "version check expected $1: $version_out"
 }
+# Check 8 adds its own not-evaluated notes where a shell is absent (zsh on Linux runners).
+version_expect_unevaluated() {
+  local extra
+  extra=$(printf '%s\n' "$version_out" | grep -c '^NOTE *8[.] .*not evaluated' || true)
+  version_expect "[ ,]$(( $1 + extra )) not evaluated"
+}
 # Settings cannot prevent an unevaluated comparison from remaining a note.
 echo '{' > "$CLAUDE_CONFIG_DIR/settings.json"
 version_run
@@ -728,7 +734,7 @@ for absent in no-record unlisted disabled; do
   esac
   version_run
   version_expect '^NOTE *7[.] .*not evaluated'
-  version_expect '1 not evaluated'
+  version_expect_unevaluated 1
   [ "$version_rc" != 1 ] || fail "$absent changed exit status: $version_out"
   if printf '%s\n' "$version_out" | grep -q '^PASS *7[.] '; then fail "$absent falsely passed"; fi
 done
@@ -789,7 +795,7 @@ cp "$TMP/conflict-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 version_run
 version_expect '^WARN *7[.] .*not evaluated.*different versions'
 version_expect 'agent-dispatch@other, user,'
-version_expect '1 not evaluated'
+version_expect_unevaluated 1
 version_record 1.9.0
 NO_JQ="$TMP/no-jq"
 mkdir -p "$NO_JQ"

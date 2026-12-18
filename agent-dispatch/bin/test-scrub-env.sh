@@ -5,6 +5,8 @@ set -euo pipefail
 BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib/test-env-reset.sh
 . "$BIN_DIR/lib/test-env-reset.sh"
+# shellcheck source=lib/timeout-bin.sh
+. "$BIN_DIR/lib/timeout-bin.sh"
 reset_dispatch_env
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/scrub-env.XXXXXX")
 [ -n "$scratch" ] || exit 1
@@ -57,7 +59,7 @@ envp = (ctypes.c_char_p * 2)(b'MALFORMED', None)
 libc.execve(args[0], argv, envp)
 raise SystemExit(1)
 PY
-timeout_bin=$(command -v timeout || command -v gtimeout)
+timeout_bin=$(dispatch_timeout_bin) || fail 'no timeout helper available'
 "$timeout_bin" -k 5 20 python3 "$scratch/malformed.py" "$perl_bin" "$helper" -- "$perl_bin" -e 'exit(exists $ENV{MALFORMED} ? 1 : 0)' || fail 'malformed environment hung or survived'
 export SCRUB_MULTILINE=$'dummy spaces\ndummy second line' SCRUB_EMPTY=''
 expected=$("$perl_bin" -MDigest::SHA=sha256_hex -e 'print sha256_hex($ENV{SCRUB_MULTILINE})')
