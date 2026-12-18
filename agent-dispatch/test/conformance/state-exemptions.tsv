@@ -82,7 +82,7 @@ repo-state-check	line	text	that cannot complete as critical and returns rc 10.	d
 repo-state-check	line	text	the `unreadable` pre-mark cannot be made by rename, snapshot exits 3 without writing to the	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	transcripts. Its default root under `$HOME` makes real Codex recordings refused	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	unexpected failure of the bounded git reads. The output file is replaced with `unreadable`	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
-repo-state-check	line	text	whose baseline already holds special files warns on stderr and still exits 0.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
+repo-state-check	line	text	whose baseline already holds FIFOs or devices warns on stderr and still exits 0.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	worktrees, dirty paths and configured identity. Files are mode 0600; keep them in a private	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	| --- | --- |	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 repo-state-check	line	text	| Exit | Meaning |	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
@@ -194,3 +194,5 @@ gate-run.sh	line	text	are readonly before command evaluation. `exec` can bypass 
 gate-run.sh	line	text	gate-run.sh [--expect-root <path>] [--no-venv] [--verdict-file <path>] -- <command...>	docs/commands.md	Documentation context; behavior is exercised by the trusted verdict cases in test-earned-ok-result.sh and test-gate-run.sh.
 gate-run.sh	line	text	mismatch. A changed top-level or an unexpected root makes the tree untrusted;	docs/commands.md	Documentation context; behavior is exercised by the trusted verdict cases in test-earned-ok-result.sh and test-gate-run.sh.
 gate-run.sh	line	text	no verdict. Without this option, output and exit behavior are unchanged.	docs/commands.md	Documentation context; behavior is exercised by the trusted verdict cases in test-earned-ok-result.sh and test-gate-run.sh.
+repo-state-check	line	text	Sockets are never critical; a newly appearing socket warns on stderr without changing	docs/commands.md	Socket verdict and warning asserted by test-conformance-repo-state.sh.
+repo-state-check	line	text	the exit code. FIFOs, character devices and block devices remain critical.	docs/commands.md	Socket and FIFO verdicts asserted by test-conformance-repo-state.sh.

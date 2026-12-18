@@ -34,10 +34,10 @@ for row in covered + rows('state-exemptions.tsv'):
 assert seen == inventory, f'uncovered inventory rows: {inventory - seen}'
 tags = {r[0]: r for r in rows('goldens.tsv')[1:] if r[0].startswith('state-')}
 assert sum(int(r[3]) * (1 + int(r[4])) for r in tags.values()) < 400
-for name in ('filter', 'socket', 'deleted', 'truncated'):
+for name in ('filter', 'deleted', 'truncated'):
     assert tags['state-compare-'+name][1:3] == [
-        'known-defect', ('vinnyp/foundry#267' if name == 'socket'
-                         else 'README.md#state-known-defects')], name
+        'known-defect', 'README.md#state-known-defects'], name
+assert tags['state-compare-socket'][1:3] == ['preserve', '-']
 if not actual:
     sys.exit(0)
 assert set(tags) == {p.name for p in actual.iterdir() if p.is_dir()}
@@ -51,7 +51,7 @@ for name in tags:
         'state-clone-filter': '4', 'state-clone-unsafe': '3',
         'state-compare-config': '2', 'state-compare-hook': '2',
         'state-compare-ref': '2', 'state-compare-filter': '2',
-        'state-compare-socket': '2', 'state-compare-deleted': '3',
+        'state-compare-socket': '0', 'state-compare-deleted': '3',
         'state-compare-truncated': '3', 'state-gate-fail': '7',
         'state-gate-moved': '2', 'state-long-missing': '2',
         'state-long-symlink': '2',
@@ -69,10 +69,10 @@ def output(name):
 
 for name, code in [('clean', 0), ('harmless', 0), ('config', 2), ('hook', 2),
                    ('ref', 2), ('deleted', 3), ('truncated', 3), ('filter', 2),
-                   ('socket', 2)]:
+                   ('socket', 0)]:
     assert f'observed_rc={code}\n' in output('compare-'+name), name
 for name, fragment in [('config', 'config fixture.changed'), ('hook', 'hooks pre-commit: added'),
-                       ('ref', 'ref refs/replace/'), ('socket', 'nonregular'),
+                       ('ref', 'ref refs/replace/'),
                        ('deleted', 'unreadable before snapshot'),
                        ('truncated', 'invalid before snapshot')]:
     assert fragment in output('compare-'+name), name

@@ -99,7 +99,7 @@ state-compare-harmless	preserve	-	12	0
 state-compare-deleted	known-defect	README.md#state-known-defects	12	0
 state-compare-truncated	known-defect	README.md#state-known-defects	12	0
 state-compare-filter	known-defect	README.md#state-known-defects	12	0
-state-compare-socket	known-defect	vinnyp/foundry#267	12	0
+state-compare-socket	preserve	-	12	0
 state-pin-block	preserve	-	12	0
 state-pin-stale	preserve	-	12	0
 state-pin-duplicate	preserve	-	12	0

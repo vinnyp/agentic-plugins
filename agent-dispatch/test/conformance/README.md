@@ -248,10 +248,6 @@ slice; they describe frozen observations and do not change production behavior.
   emptying a standalone baseline yields input error 3, rather than critical 2.
   Both are refused; neither is clean. Preserve these observations as known
   defects against the requested critical contract.
-- Issue #267 (`state-compare-socket`): a real Unix-domain socket at
-  `.git/fsmonitor--daemon.ipc` is classified as nonregular/critical even though
-  Git's fsmonitor socket can be legitimate. The fixture binds a relative path
-  to avoid platform Unix-socket path-length limits, then closes its own socket.
 
 ### Capture mapping
 
@@ -272,8 +268,8 @@ without `setsid` in PATH. It never runs a full gate or a real agent.
 linked worktree writes shared Git configuration and dispatch rejects the run.
 The changed settings remain for repair.
 `capture-limit-file` pins the fixed behaviour: printing a document containing a
-capacity phrase stays unfinished without session-log proof. The existing socket
-capture explicitly preserves vinnyp/foundry#267.
+capacity phrase stays unfinished without session-log proof. The socket capture
+preserves the warning for a newly appearing socket.
 
 `live-smoke.sh --models-only` is an attended metadata-only check. It compares
 both agy pins from `bin/lib/agy-models.sh` with `agy models`, then uses Codex's

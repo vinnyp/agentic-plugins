@@ -35,6 +35,9 @@ feeds as input errors. Repository-state snapshots hash sensitive config values a
 in config keys with the first 12 hex digits of its SHA-256 digest. Credentialed
 keys remain distinct for change detection; change reports omit the userinfo.
 
+Repository-state snapshots record sockets separately: existing sockets are silent,
+new sockets warn without changing the verdict, and FIFOs and devices remain critical.
+
 Review drift checks hash Git exclude, attributes, and alternates files. Snapshots and change lists stay in dispatcher shell memory; on-disk
 tampering cannot replace captured verdict data.
 

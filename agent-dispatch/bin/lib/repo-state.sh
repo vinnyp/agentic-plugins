@@ -171,7 +171,7 @@ _repo_state_tree() (
 # Inspect metadata without opening the special files themselves.
 _repo_state_nonregular_text() (
   set -o pipefail
-  local dir existing duplicate
+  local dir existing duplicate kind
   local dirs=()
   for dir in "$@"; do
     duplicate=0
@@ -184,7 +184,9 @@ _repo_state_nonregular_text() (
   [ "${#dirs[@]}" -gt 0 ] || return 0
   find -P "${dirs[@]}" \( -type p -o -type c -o -type b -o -type s \) -print0 |
     while IFS= read -r -d '' file; do
-      printf 'unsafe\t%s\n' "$(_repo_state_encode "$file")" || exit 3
+      kind=unsafe
+      [ ! -S "$file" ] || kind=socket
+      printf '%s\t%s\n' "$kind" "$(_repo_state_encode "$file")" || exit 3
     done
 )
 
@@ -254,7 +256,9 @@ _repo_state_snapshot_text() (
   fi
   repo_state_nonregular_sweep_memory "$common" "$gitdir" || return 3
   unsafe=$REPO_STATE_BOUND_OUT
-  [ -z "$unsafe" ] || metadata_unsafe=1
+  while IFS=$'\t' read -r kind path; do
+    [ "$kind" != unsafe ] || metadata_unsafe=1
+  done <<< "$unsafe"
   top=$(_repo_state_git -C "$repo" rev-parse --path-format=absolute --show-toplevel 2>/dev/null) || return 3
   config=$(_repo_state_git -C "$repo" config --list --show-scope --show-origin -z | _repo_state_configs) || return 3
   refs=$(_repo_state_git -C "$repo" for-each-ref --format='ref%09%(refname)%09%(objectname)') || return 3
@@ -492,6 +496,19 @@ _repo_state_compare_text() (
     done || { _repo_state_compare_failed feed; return 3; }
     printf 'config: <unreadable after review>\n'
     return 2
+  fi
+  local sockets
+  sockets=$(_repo_state_tagged "$before" "$after" | LC_ALL=C awk -F '\t' '
+    $2=="socket" && $1=="O" {old[$3]=1}
+    $2=="socket" && $1=="N" && !seen[$3]++ {paths[++n]=$3}
+    END {for(i=1;i<=n;i++) if(!(paths[i] in old)) print paths[i]}') || {
+    _repo_state_compare_failed awk; return 3;
+  }
+  if [ -n "$sockets" ]; then
+    while IFS= read -r key; do
+      printf 'warning: socket %s: appeared\n' "$(_repo_state_escape_value "$(_repo_state_decode "$key")")" |
+        _repo_state_escape_output >&2
+    done <<< "$sockets"
   fi
   diff=$(_repo_state_pairs config "$before" "$after") || { _repo_state_compare_failed awk; return 3; }
   rc=0

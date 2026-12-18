@@ -1950,7 +1950,7 @@ repo-state-check	exit	0	compare exits: 0 clean, 1 warn, 2 critical or not evalua
 repo-state-check	exit	0	literal exit 0	bin/repo-state-check
 repo-state-check	exit	0	snapshot exits: 0 ok, 3 failure or not evaluated (<file> then reads "unreadable"), 64 usage or a <repo> that is not an absolute path (<file> still reads "unreadable")	help/repo-state-check.txt
 repo-state-check	exit	0	temp directory and remove them after inspection. Snapshot exits 0 on success or 3 for an	docs/commands.md
-repo-state-check	exit	0	whose baseline already holds special files warns on stderr and still exits 0.	docs/commands.md
+repo-state-check	exit	0	whose baseline already holds FIFOs or devices warns on stderr and still exits 0.	docs/commands.md
 repo-state-check	exit	0	| `0` | Snapshot succeeded, compare clean, or help printed |	docs/commands.md
 repo-state-check	exit	1	Compare prints named change lines and exits 0 for clean, 1 for warn-only drift or 2 for	docs/commands.md
 repo-state-check	exit	1	compare exits: 0 clean, 1 warn, 2 critical or not evaluated (a "state:" line or "config: <unreadable after review>"), 3 input error (unreadable before file, internal temp failure or a failed helper), 64 usage	help/repo-state-check.txt
@@ -2002,6 +2002,7 @@ repo-state-check	line	text	Results use an unlinked channel with a checked exit s
 repo-state-check	line	text	Snapshot exit 3 also means "not evaluated": a timeout, a missing completion record or an	docs/commands.md
 repo-state-check	line	text	Snapshot records effective config (including worktree config), hook hashes and modes, refs,	docs/commands.md
 repo-state-check	line	text	Snapshots also hash `info/exclude`, `info/attributes`, and	docs/commands.md
+repo-state-check	line	text	Sockets are never critical; a newly appearing socket warns on stderr without changing	docs/commands.md
 repo-state-check	line	text	TMPDIR. `DISPATCH_CONFORMANCE_TIMEOUT` and `DISPATCH_LIVE_TIMEOUT` can shorten	docs/commands.md
 repo-state-check	line	text	The dispatcher never reopens snapshot or changes paths to decide the verdict.	docs/commands.md
 repo-state-check	line	text	```	docs/commands.md
@@ -2044,10 +2045,11 @@ repo-state-check	line	text	snapshots and output is redacted. Treat compare exit 
 repo-state-check	line	text	temp directory and remove them after inspection. Snapshot exits 0 on success or 3 for an	docs/commands.md
 repo-state-check	line	text	that cannot complete as critical and returns rc 10.	docs/commands.md
 repo-state-check	line	text	the `unreadable` pre-mark cannot be made by rename, snapshot exits 3 without writing to the	docs/commands.md
+repo-state-check	line	text	the exit code. FIFOs, character devices and block devices remain critical.	docs/commands.md
 repo-state-check	line	text	transcripts. Its default root under `$HOME` makes real Codex recordings refused	docs/commands.md
 repo-state-check	line	text	unexpected failure of the bounded git reads. The output file is replaced with `unreadable`	docs/commands.md
 repo-state-check	line	text	usage: repo-state-check snapshot <abs-repo-dir> <file> | compare <before> <after>	help/repo-state-check.txt
-repo-state-check	line	text	whose baseline already holds special files warns on stderr and still exits 0.	docs/commands.md
+repo-state-check	line	text	whose baseline already holds FIFOs or devices warns on stderr and still exits 0.	docs/commands.md
 repo-state-check	line	text	worktrees, dirty paths and configured identity. Files are mode 0600; keep them in a private	docs/commands.md
 repo-state-check	line	text	| --- | --- |	docs/commands.md
 repo-state-check	line	text	| Exit | Meaning |	docs/commands.md

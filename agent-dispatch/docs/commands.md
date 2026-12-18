@@ -1963,7 +1963,9 @@ never a symlink. Partial results from a failed pre-sweep remain in the unreadabl
 the `unreadable` pre-mark cannot be made by rename, snapshot exits 3 without writing to the
 output path. A `repo-state-check` killed with SIGKILL cannot clean up and can leave empty
 `repo-state-*` directories in `TMPDIR` (they hold no secrets). A successful snapshot
-whose baseline already holds special files warns on stderr and still exits 0.
+whose baseline already holds FIFOs or devices warns on stderr and still exits 0.
+Sockets are never critical; a newly appearing socket warns on stderr without changing
+the exit code. FIFOs, character devices and block devices remain critical.
 A non-absolute or empty `<abs-repo-dir>` exits 64 with
 `repo-state-check: snapshot: <repo> must be an absolute path`, after the `unreadable` pre-mark.
 If the pre-mark itself fails (for example an unusable `<file>`), snapshot exits 3 first.
