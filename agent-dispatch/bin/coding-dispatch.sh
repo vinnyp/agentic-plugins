@@ -3,7 +3,7 @@
 # for ONE coding task. The PROMPT (real code + constraints + marker instruction) is
 # authored by the caller (Opus); this script owns only the mechanics + safety net.
 #
-# Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--pass-env NAME] [--pass-env-gate NAME] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]
+# Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--pass-env NAME|--pass-env=NAME] [--pass-env-gate NAME|--pass-env-gate=NAME] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]
 #   --in-place: opt into the original checkout; conflicts with --worktree and CODING_DISPATCH_WORKTREE.
 #     The worker commits on the caller's current branch and runs repository hooks on
 #     unchecked work, including any post-commit hook that pushes.
@@ -509,6 +509,9 @@ require_files=()
 _args=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --pass-env=*|--pass-env-gate=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;
+  esac
+  case "$1" in
     --worktree) WORKTREE_EXPLICIT=1; shift ;;
     --in-place) IN_PLACE=1; shift ;;
     --commit-subject)
@@ -532,7 +535,7 @@ while [ $# -gt 0 ]; do
     --no-venv) NO_VENV=1; shift ;;
     --allow-path) [ $# -ge 2 ] || die usage "--allow-path requires a pattern argument"; allow_paths+=("$2"); shift 2 ;;
     --require-file) [ $# -ge 2 ] || die usage "--require-file requires a path argument"; require_files+=("$2"); shift 2 ;;
-    --*) die usage "unknown option: $1" ;;
+    --*) die usage "unknown option: ${1%%=*}" ;;
     *) _args+=("$1"); shift ;;
   esac
 done
@@ -571,7 +574,7 @@ TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 SETUP_TIMEOUT="${CODING_DISPATCH_SETUP_TIMEOUT:-10m}"
 [[ "$SETUP_TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_SETUP_TIMEOUT: $SETUP_TIMEOUT"
 command -v jq >/dev/null 2>&1 || die environment "jq is required"
-[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--pass-env NAME] [--pass-env-gate NAME] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]; --in-place workers commit on the caller's current branch; repository hooks run on unchecked work, including a post-commit hook that pushes"
+[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--pass-env NAME|--pass-env=NAME] [--pass-env-gate NAME|--pass-env-gate=NAME] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]; --in-place workers commit on the caller's current branch; repository hooks run on unchecked work, including a post-commit hook that pushes"
 case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|agy)";; esac
 [ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
 [ "$WORKTREE" -eq 1 ] || [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--allow-stale-base requires --worktree"
@@ -1061,7 +1064,9 @@ if [ -n "${CODING_DISPATCH_CHILD_ENV:-}" ]; then
   _child_env_pairs=()
   read -ra _child_env_pairs -d '' <<< "$CODING_DISPATCH_CHILD_ENV" || true
   _child_env_last_key=""
+  _child_env_position=0
   for _kv in ${_child_env_pairs[@]+"${_child_env_pairs[@]}"}; do
+    _child_env_position=$((_child_env_position + 1))
     _k="${_kv%%=*}"
     case "$_kv" in
       *=*) ;;
@@ -1070,15 +1075,15 @@ if [ -n "${CODING_DISPATCH_CHILD_ENV:-}" ]; then
         # it (`MSG=hello world`), which the whitespace-separated format cannot carry. Say that,
         # and name the KEY whose value was cut — "ignoring 'world'" alone hides the real damage.
         if [ -n "$_child_env_last_key" ]; then
-          note "⚠ CODING_DISPATCH_CHILD_ENV: ignoring '$_kv' (expected KEY=VALUE) — values cannot contain whitespace, so $_child_env_last_key was set to the text before the space and the rest was dropped"
+          note "⚠ CODING_DISPATCH_CHILD_ENV: entry $_child_env_position ignored (expected KEY=VALUE) — values cannot contain whitespace, so $_child_env_last_key was set to the text before the space and the rest was dropped"
         else
-          note "⚠ CODING_DISPATCH_CHILD_ENV: ignoring '$_kv' (expected KEY=VALUE)"
+          note "⚠ CODING_DISPATCH_CHILD_ENV: entry $_child_env_position ignored (expected KEY=VALUE)"
         fi
         continue ;;
     esac
     case "$_k" in
       ''|*[!A-Za-z0-9_]*|[0-9]*)
-        note "⚠ CODING_DISPATCH_CHILD_ENV: ignoring '$_kv' (invalid variable name)"; _child_env_last_key=""; continue ;;
+        note "⚠ CODING_DISPATCH_CHILD_ENV: entry $_child_env_position has an invalid variable name"; _child_env_last_key=""; continue ;;
     esac
     export "${_k}=${_kv#*=}"
     worker_env_add_keep agent "$_k"

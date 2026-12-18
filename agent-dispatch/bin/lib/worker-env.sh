@@ -20,7 +20,11 @@ _worker_env_valid() {
 _worker_env_add() {
   local kind=$1 scope=$2 name=$3 source=${4:-} i position=1
   case "$scope" in agent|gate) ;; *) echo 'worker-env: usage: scope must be agent or gate' >&2; return 2 ;; esac
-  [ -n "$source" ] || { if [ "$scope" = gate ]; then source=--pass-env-gate; else source=--pass-env; fi; }
+  if [ -z "$source" ]; then
+    if [ "$kind" = keep ]; then source=keep-$scope
+    elif [ "$scope" = gate ]; then source=--pass-env-gate
+    else source=--pass-env; fi
+  fi
   for ((i=0; i<${#_worker_env_sources[@]}; i++)); do
     if [ "${_worker_env_sources[$i]}" = "$source" ]; then
       position=$(( ${_worker_env_positions[$i]} + 1 )); break

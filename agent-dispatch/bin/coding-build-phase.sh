@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # coding-build-phase.sh — drive a coding agent (codex/agy) through a set of plan tasks.
 #
-# Usage: coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate cmd>"
+# Usage: coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME|--pass-env=NAME] [--pass-env-gate NAME|--pass-env-gate=NAME] --build-cmd "<gate cmd>"
 #   e.g. coding-build-phase.sh codex .../plan.md ~/Projects/myrepo 2 3 4 5 6 --build-cmd "pytest -q"
 #
 # For each task id: extract that task's block VERBATIM from the plan, wrap it with the
@@ -70,7 +70,7 @@ refuse_if_review_pinned() {
   exit 9
 }
 
-[ $# -ge 3 ] || usage_error 'usage: <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"'
+[ $# -ge 3 ] || usage_error 'usage: <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME|--pass-env=NAME] [--pass-env-gate NAME|--pass-env-gate=NAME] --build-cmd "<gate>"'
 agent="$1"; plan="$2"; repo="$3"; shift 3
 case "$agent" in --*) usage_error "flag '$agent' must come AFTER the positionals" ;; codex|agy) ;; *) usage_error "unknown agent: $agent" ;; esac
 [ -f "$plan" ] || usage_error "plan not found: $plan"
@@ -90,6 +90,9 @@ BASE_REF=""
 pass_args=()
 task_ids=()
 while [ $# -gt 0 ]; do
+  case "$1" in
+    --pass-env=*|--pass-env-gate=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;
+  esac
   case "$1" in
     --pass-env|--pass-env-gate)
       [ $# -ge 2 ] || usage_error "$1 needs a value"
@@ -111,7 +114,7 @@ while [ $# -gt 0 ]; do
     --in-place) IN_PLACE=1; shift ;;
     --allow-stale-base) ALLOW_STALE_BASE=1; shift ;;
     --no-recall) shift ;;
-    --*) usage_error "unknown option: $1" ;;
+    --*) usage_error "unknown option: ${1%%=*}" ;;
     *) task_ids+=("$1"); shift ;;
   esac
 done

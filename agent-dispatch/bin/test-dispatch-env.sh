@@ -64,7 +64,7 @@ for capture in agent gate; do
   for name in FAKE_API_KEY OAUTH_CLIENT_SECRET ZZ_PLAIN_CANARY FAKE_DB_URL; do lacks "$capture" "$name"; done
   if grep -q fake_function "$scratch/$capture"; then fail 'exported function leaked'; fi
 done
-run --pass-env FAKE_API_KEY --pass-env-gate FAKE_DB_URL
+run --pass-env=FAKE_API_KEY --pass-env-gate=FAKE_DB_URL
 has agent FAKE_API_KEY; has gate FAKE_API_KEY; has gate FAKE_DB_URL; lacks agent FAKE_DB_URL
 grep -q 'env=allowlist pass_env=FAKE_API_KEY,gate:FAKE_DB_URL' "$scratch/out" || fail evidence
 export CODING_DISPATCH_PASS_ENV=FAKE_API_KEY CODING_DISPATCH_PASS_ENV_GATE=FAKE_DB_URL
@@ -274,7 +274,7 @@ printf 'DISPATCH_EVIDENCE mode=worktree snapshot=%s\n' "$tree"
 echo 'DISPATCH_RESULT kind=ok reason=changes'
 STUB
 chmod +x "$scratch/capture-dispatch"
-CODING_DISPATCH_WORKTREE=phase-capture CODING_BUILD_PHASE_DISPATCH="$scratch/capture-dispatch" bash "$BIN_DIR/coding-build-phase.sh" codex "$scratch/plan" "$scratch/repo" 1 --pass-env-gate FAKE_DB_URL --build-cmd true > "$scratch/capture.out" 2> "$scratch/capture.err" || fail 'phase executable config'
+CODING_DISPATCH_WORKTREE=phase-capture CODING_BUILD_PHASE_DISPATCH="$scratch/capture-dispatch" bash "$BIN_DIR/coding-build-phase.sh" codex "$scratch/plan" "$scratch/repo" 1 --pass-env-gate=FAKE_DB_URL --build-cmd true > "$scratch/capture.out" 2> "$scratch/capture.err" || fail 'phase executable config'
 for capture in filter-names fsmonitor-names; do
   has "$capture" FAKE_DB_URL
   lacks "$capture" FAKE_API_KEY; lacks "$capture" ZZ_PLAIN_CANARY
@@ -403,7 +403,7 @@ for runtime in codex agy claude; do
     esac
     grep -qx 'DISPATCH_ENV env=allowlist pass_env=none' "$scratch/worker.err" || fail 'worker evidence'
     if grep -q DISPATCH_ENV "$scratch/worker.out"; then fail 'worker stdout evidence'; fi
-    worker_run ${options[@]+"${options[@]}"} --pass-env FAKE_API_KEY
+    worker_run ${options[@]+"${options[@]}"} --pass-env=FAKE_API_KEY
     has "$capture" FAKE_API_KEY
     grep -qx 'DISPATCH_ENV env=allowlist pass_env=FAKE_API_KEY' "$scratch/worker.err" || fail 'worker pass evidence'
     CODING_DISPATCH_PASS_ENV=FAKE_API_KEY CODING_DISPATCH_PASS_ENV_GATE='invalid-name' worker_run ${options[@]+"${options[@]}"}
@@ -497,20 +497,31 @@ grep -q 'WARN.*8. invalid environment setting: CODING_DISPATCH_INHERIT_ENV must 
 if grep -q '^PASS[[:space:]]*8[.]' "$scratch/doctor.out"; then fail 'invalid inherit probed profiles'; fi
 # Rejected input is never echoed, on either stream, by any launcher.
 for launcher in coding-dispatch.sh coding-build-phase.sh coding-preflight.sh dispatch-worker; do
-  for source in flag environment; do
+  for source in flag attached gate-attached unknown environment; do
     args=()
     case "$launcher" in
       coding-build-phase.sh) args=(codex "$scratch/plan" "$scratch/repo" 1 --build-cmd true) ;;
       coding-preflight.sh) args=(codex) ;;
     esac
-    if [ "$source" = flag ]; then
+    if [ "$source" != environment ]; then
       # Preflight accepts environment names through its environment only.
       [ "$launcher" != coding-preflight.sh ] || continue
-      args+=(--pass-env 'FAKE_API_KEY=dummy-secret-value')
+      case "$source" in
+        flag) args+=(--pass-env 'FAKE_API_KEY=dummy-secret-value') ;;
+        attached) args+=(--pass-env=FAKE_API_KEY=dummy-secret-value) ;;
+        gate-attached)
+          [ "$launcher" != dispatch-worker ] || continue
+          args+=(--pass-env-gate=FAKE_API_KEY=dummy-secret-value) ;;
+        unknown) args+=(--bogus=dummy-secret-value) ;;
+      esac
       line=''
       case "$launcher" in
         coding-dispatch.sh) line='DISPATCH_RESULT kind=error reason=usage' ;;
-        coding-build-phase.sh) line='PHASE=error: invalid environment name' ;;
+        dispatch-worker)
+          if [ "$source" = unknown ]; then line='dispatch-worker — dispatch a worker brief to a runtime.'; fi ;;
+        coding-build-phase.sh)
+          if [ "$source" = unknown ]; then line='PHASE=error: unknown option: --bogus'
+          else line='PHASE=error: invalid environment name'; fi ;;
       esac
       error_case 2 "$line" bash "$BIN_DIR/$launcher" ${args[@]+"${args[@]}"}
     else
@@ -538,3 +549,21 @@ for probe in agy-auth agy-print-form codex-exec; do
   error_case 3 '' bash -c '. "$1/$2-probe.sh"; worker_env_init() { return 0; }; worker_env_prefix() { return 2; }; "$3"' _ "$BIN_DIR" "$probe" "$function_name"
 done
 echo 'PASS: error contracts, gateless settings and doctor inherit policy'
+
+# Keep entries have independent labels and counters for both scopes.
+for scope in agent gate; do
+  error_case 2 '' bash -c '
+    . "$1/lib/worker-env.sh"
+    worker_env_add_pass "$2" VALID
+    worker_env_add_keep "$2" VALID
+    worker_env_add_keep "$2" "BAD=dummy-secret-value"
+  ' _ "$BIN_DIR" "$scope"
+  grep -q "keep-$scope: entry 2 is not a valid environment name" "$scratch/error.err" || fail 'keep source and position'
+  if grep -q dummy-secret-value "$scratch/error.out" "$scratch/error.err"; then fail 'keep value echoed'; fi
+  error_case 2 '' bash -c '
+    . "$1/lib/worker-env.sh"
+    worker_env_add_keep "$2" VALID
+    worker_env_add_pass "$2" "BAD=dummy-secret-value"
+  ' _ "$BIN_DIR" "$scope"
+  grep -q 'entry 1 is not a valid environment name' "$scratch/error.err" || fail 'keep advanced pass counter'
+done

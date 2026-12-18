@@ -49,7 +49,7 @@ human notes on stderr. Run it once when you opt into a runtime, before delegatin
   form is caught here rather than mid-dispatch.
 
 Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready
-(`PREFLIGHT=error: <reason>` on stdout), `2` unknown agent.
+(`PREFLIGHT=error: <reason>` on stdout), `2` unknown agent or invalid environment configuration.
 During the codex probe, TERM/INT/HUP to the preflight PID stops the codex child
 and removes the probe directory. Preflight exits `143`/`130`/`129`, respectively.
 
@@ -127,8 +127,8 @@ block overrides conflicting caller instructions; your prompt need not repeat it.
 | `--base <ref>` | (worktree mode) branch from `<ref>` instead of `HEAD`; refuses a base behind its local tracking ref |
 | `--allow-stale-base` | permit that stale base, still printing the staleness |
 | `--keep-on-fail` | (non-worktree) skip the hard revert; leave the tree exactly as the agent left it |
-| `--pass-env NAME` | repeatable; pass a named variable to the agent, gate and setup |
-| `--pass-env-gate NAME` | repeatable; pass a named variable to the gate and setup only |
+| `--pass-env NAME` (or `--pass-env=NAME`) | repeatable; pass a named variable to the agent, gate and setup |
+| `--pass-env-gate NAME` (or `--pass-env-gate=NAME`) | repeatable; pass a named variable to the gate and setup only |
 | `--no-venv` | don't prepend `<workdir>/.venv/bin` to the gate's PATH |
 | `--allow-path <glob>` | repeatable scope allowlist. The globs are injected into the brief AND enforced afterwards: any changed path outside them fails the dispatch. |
 | `--require-file <path>` | repeatable. Fail if the named file was not delivered. |
@@ -554,9 +554,9 @@ policy excluding them from tool shells. Review mode retains its private
 Pass names, never values. Rejected entries are identified by source and 1-based
 position; diagnostics never echo the rejected token or any part of it.
 
-Use repeatable `--pass-env NAME` (or whitespace-separated
+Use repeatable `--pass-env NAME` (or `--pass-env=NAME`) (or whitespace-separated
 `CODING_DISPATCH_PASS_ENV`) for the agent and all gate scope operations.
-Use `--pass-env-gate NAME` (or `CODING_DISPATCH_PASS_ENV_GATE`) for gate scope:
+Use `--pass-env-gate NAME` (or `--pass-env-gate=NAME`) (or `CODING_DISPATCH_PASS_ENV_GATE`) for gate scope:
 the gate, `--setup`, `git worktree add` and build-phase Git operations.
 A gate-scope name is readable by any code the agent writes or changes, because
 the gate runs that code. This scope keeps a name out of the agent's own shell,
@@ -578,7 +578,7 @@ the allowlist even under inherit. Each probe is bounded to 10 seconds with stdin
 closed; profile side effects happen. Added credential-like names WARN; other
 names, including base allowlist names, produce NOTE. Failures and timeouts are
 not evaluated. A failed gate (including a no-op gate) or setup prints a hint to
-use `--pass-env-gate NAME`.
+use `--pass-env-gate NAME` (or `--pass-env-gate=NAME`).
 
 The boundary prevents accidental disclosure. It does not block an agent running
 as the same user from reading files, keychain entries or other processes.
@@ -593,8 +593,8 @@ and `run-long-gate.sh`.
 
 ## `coding-build-phase.sh`
 
-Repeatable `--pass-env NAME` forwards a name to the agent and gate;
-`--pass-env-gate NAME` forwards it only to gate, setup and phase Git operations.
+Repeatable `--pass-env NAME` (or `--pass-env=NAME`) forwards a name to the agent and gate;
+`--pass-env-gate NAME` (or `--pass-env-gate=NAME`) forwards it only to gate, setup and phase Git operations.
 Invalid names and unusable scrub tooling exit 2 before side effects.
 The latter prints the helper diagnostic followed by:
 
@@ -755,7 +755,7 @@ Inconclusive auth probes and unparseable lists skip model validation with a warn
 Agy preflight emits `AGY_MODEL_CHECK=ok` or `AGY_MODEL_CHECK=skipped:<reason>`;
 its `CODING_INVOKE` includes the effective `--model`. Matching ignores case; tierless
 IDs warn that agy chooses a tier. Missing-model remedies name the absolute pin file.
-`--pass-env NAME` passes an additional environment variable by name to the runtime and its probes; repeat it for multiple names.
+`--pass-env NAME` (or `--pass-env=NAME`) passes an additional environment variable by name to the runtime and its probes; repeat it for multiple names.
 
 Before runtime launch, stderr prints `DISPATCH_ENV env=<allowlist|inherit> pass_env=<field>`
 with names only. Review bodies remain on stdout.

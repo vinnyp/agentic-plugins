@@ -168,8 +168,8 @@ AWS_REGION, AWS_PROFILE, AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE.
 The exact runtime lists live in `bin/lib/scrub-env.pl`. Codex API keys are excluded
 from its tool shells by its shell environment policy.
 
-The two pass scopes are `--pass-env NAME` (agent, gate and setup) and
-`--pass-env-gate NAME` (gate, setup, `git worktree add` and phase Git only). Their whitespace-separated
+The two pass scopes are `--pass-env NAME` (or `--pass-env=NAME`) (agent, gate and setup) and
+`--pass-env-gate NAME` (or `--pass-env-gate=NAME`) (gate, setup, `git worktree add` and phase Git only). Their whitespace-separated
 aliases are CODING_DISPATCH_PASS_ENV and CODING_DISPATCH_PASS_ENV_GATE. Evidence
 records names only in `pass_env=`, with `gate:` for gate-only names.
 CODING_DISPATCH_INHERIT_ENV=1 temporarily restores full inheritance and warns;

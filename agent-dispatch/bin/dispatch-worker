@@ -197,7 +197,7 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      edit/coding "$AGY_MODEL_CODING_DEFAULT".
                      An explicit --model always overrides the default. For codex, threaded
                      as 'codex exec -m M'; unset lets codex pick its config model.
-  --pass-env NAME    Pass an environment variable by name (repeatable; agent scope).
+  --pass-env NAME    Pass an environment variable by name (also --pass-env=NAME; repeatable; agent scope).
                      CODING_DISPATCH_PASS_ENV also works; gate-only names are ignored.
   --agent NAME       Installed agy persona to dispatch as. agy-only; the name is
                      validated against 'agy agent' before dispatch so a typo cannot
@@ -259,6 +259,9 @@ USAGE
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --pass-env=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;
+  esac
+  case "$1" in
     --brief)    BRIEF="${2:-}"; shift 2 ;;
     --runtime)  RUNTIME="${2:-codex}"; shift 2 ;;
     --shape)    SHAPE="${2:-mechanical}"; shift 2 ;;
@@ -277,7 +280,7 @@ while [ $# -gt 0 ]; do
     --recall-project) RECALL_PROJECT="${2:-}"; RECALL_PROJECT_EXPLICIT=1; printf 'dispatch-worker: recall is retired; the flag is accepted and ignored.\n' >&2; shift 2 ;;
     --no-recall) NO_RECALL=1; shift ;;
     --help|-h)  usage; exit 0 ;;
-    *)          echo "dispatch-worker: unknown arg: $1" >&2; usage; exit 2 ;;
+    *)          echo "dispatch-worker: unknown arg: ${1%%=*}" >&2; usage; exit 2 ;;
   esac
 done
 
