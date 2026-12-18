@@ -329,3 +329,41 @@ A stopped gate reports leftover `index.lock` and `HEAD.lock` paths even when
 settings are unreadable. Check that no git process owns a lock before removing it.
 
 A gate process that survives KILL is reported on stderr as still running, can still write to the worktree, and must be checked before the changes are used.
+
+## Migrating to the allowlisted environment
+
+The major-version environment change replaces caller-environment inheritance
+with an allowlist for agents, gates, setup, build-phase Git and probes, including
+`dispatch-worker` runtimes. Gates that read caller variables, setup commands,
+hooks run by the phase commit, and wrappers that exported control variables to a
+stub are affected. Pass required names with repeatable `--pass-env NAME` for
+agent and gate, or `--pass-env-gate NAME` for gate, setup and phase Git only.
+The corresponding whitespace-separated aliases are CODING_DISPATCH_PASS_ENV and
+CODING_DISPATCH_PASS_ENV_GATE. Pass names, never credential values in arguments.
+CODING_DISPATCH_INHERIT_ENV=1 is a temporary migration escape hatch: it restores
+full inheritance, warns, and records `env=inherit pass_env=none`. Remove it after
+identifying the required names.
+
+### A gate or setup fails after upgrading because a variable is missing
+
+Look for the allowlist hint on stderr. Pass the required name with
+`--pass-env-gate NAME`, then check `DISPATCH_EVIDENCE` for `pass_env=` (gate-only
+names have a `gate:` prefix). An unset requested name is skipped with a warning;
+evidence never records values.
+
+### The agent cannot authenticate
+
+Runtime login names are kept for the selected runtime; the exact lists are in
+`bin/lib/scrub-env.pl`. Anything else needs `--pass-env NAME`. Report the required
+name and stop if the task needs a credential; never print a value or read another
+process's environment to diagnose authentication.
+
+### The doctor warns about a shell profile
+
+Check 8 starts scrubbed bash/zsh login and interactive shells and compares only
+variable names. A WARN means the profile added a credential-like name; the
+keywords label severity rather than proving the value is a credential. Move the
+exports out of the profile into a file only interactive terminals source, or
+guard them so non-interactive and agent shells skip them. Other new names are
+NOTE only. A shell that fails or times out is not evaluated. A separate WARN for
+CODING_DISPATCH_INHERIT_ENV=1 means dispatches from this shell inherit everything.

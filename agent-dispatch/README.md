@@ -385,3 +385,8 @@ repeatable `dispatch-worker --pass-env NAME` or `CODING_DISPATCH_PASS_ENV` to
 pass extra names. Gate-only passes are ignored by the worker. Reviewers retain
 the private `GIT_CONFIG_GLOBAL`; stderr records `DISPATCH_ENV` with names only.
 See [the environment contract](docs/commands.md#environment).
+
+Agents, gates, setup commands, phase Git operations and probes start with an
+allowlisted environment. Pass additional variable names explicitly when needed.
+See the [environment boundary](docs/safety-and-data-flow.md#environment-boundary)
+and [migration guide](docs/operating-and-troubleshooting.md#migrating-to-the-allowlisted-environment).

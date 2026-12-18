@@ -324,3 +324,17 @@ PATH="$scratch/missing-bin" "$BIN_DIR/dispatch-worker" --runtime claude --brief 
 [ "$rc" = 3 ] || fail 'missing worker runtime exit'
 grep -q 'dispatch-worker: claude not on PATH' "$scratch/worker.err" || fail 'missing worker runtime message'
 echo 'PASS: dispatch-worker runtime and roster environments'
+
+# Doctor warns when the operator explicitly chooses full inheritance.
+mkdir -p "$scratch/doctor-home" "$scratch/doctor-bin"
+# shellcheck source=lib/agy-models.sh
+. "$BIN_DIR/lib/agy-models.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$scratch/doctor-bin/codex"
+cp "$scratch/doctor-bin/codex" "$scratch/doctor-bin/shellcheck"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s" "%s"\n' "$AGY_MODEL_CODING_DEFAULT" "$AGY_MODEL_REVIEW_DEFAULT" > "$scratch/doctor-bin/agy"
+chmod +x "$scratch/doctor-bin/"*
+rc=0
+HOME="$scratch/doctor-home" ZDOTDIR="$scratch/doctor-home" CLAUDE_CONFIG_DIR="$scratch/doctor-home/config" \
+  PATH="$scratch/doctor-bin:$BIN_DIR:$PATH" CODING_DISPATCH_INHERIT_ENV=1 "$BIN_DIR/agent-dispatch-doctor" > "$scratch/doctor.out" 2>/dev/null || rc=$?
+grep -q 'WARN.*8. CODING_DISPATCH_INHERIT_ENV=1: dispatches from this shell inherit everything' "$scratch/doctor.out" || fail 'doctor inherit warning'
+[ "$rc" = 2 ] || fail 'doctor inherit warning exit'

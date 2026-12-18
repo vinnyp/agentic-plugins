@@ -570,7 +570,7 @@ case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|
 [ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
 [ "$WORKTREE" -eq 1 ] || [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--allow-stale-base requires --worktree"
 
-# Dispatch preamble: the four clauses in docs/dispatch-preamble.md are
+# Dispatch preamble: the five clauses in docs/dispatch-preamble.md are
 # CONCATENATED into every brief (see the assembly below), not cited from it.
 # They used to be a rule each assembling path was expected to reference, which
 # is how two correct rules ended up unreachable — a citation register is not

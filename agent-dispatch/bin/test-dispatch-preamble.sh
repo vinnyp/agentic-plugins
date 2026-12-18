@@ -58,6 +58,9 @@ CLAUSE
 IFS= read -r C_CLAUSE4 <<'CLAUSE'
 - **Scratch repos fail closed.** Create a throwaway repo only under an absolute `mktemp -d "${TMPDIR:-/tmp}/<name>.XXXXXX"`, in a script running `set -eu`, and abort if the path is empty. Every `git config`, `checkout`, `branch`, `merge`, `commit` or `push` in it carries `-C <that path>`. Pass an identity per command (`-c user.name=… -c user.email=…`, or `GIT_AUTHOR_*`/`GIT_COMMITTER_*` env), never with `git config`, and never `--global`. `git -C ""` silently runs in the current directory, and in a linked worktree `git config` rewrites the shared repository's config. One exception: a new case in an existing test suite may follow that suite's fixture idiom, inside that suite's own temporary directory. Everything else stays under this clause, whether typed or scripted.
 CLAUSE
+IFS= read -r C_CLAUSE5 <<'CLAUSE'
+- **Keep credentials out of your output.** Never print, echo, log, commit or send the values of environment variables, credentials, tokens or the contents of credential files, and never read another process's environment (`ps e`, `ps -E`, `/proc/*/environ`). If a task needs a credential, report its name and stop.
+CLAUSE
 C_NONE="${C_CLAUSE2%%'{{DIRTY_PATHS}}'*}none${C_CLAUSE2#*'{{DIRTY_PATHS}}'}"
 require_clause() { # <label> <whole line>
   printf '%s\n' "$CLAUSES" | grep -qxF -- "$2" && return 0
@@ -67,15 +70,16 @@ require_clause cleanup "$C_CLAUSE1"
 require_clause dirty-paths "$C_CLAUSE2"
 require_clause long-gate "$C_CLAUSE3"
 require_clause scratch "$C_CLAUSE4"
-if [ "$(printf '%s\n' "$CLAUSES" | grep -c .)" -eq 4 ] && [ "$(printf '%s\n' "$CLAUSES" | grep -c '^- \*\*')" -eq 4 ]; then
-  ok "the shipped block is exactly four clauses, each pinned as a whole line"
+require_clause credentials "$C_CLAUSE5"
+if [ "$(printf '%s\n' "$CLAUSES" | grep -c .)" -eq 5 ] && [ "$(printf '%s\n' "$CLAUSES" | grep -c '^- \*\*')" -eq 5 ]; then
+  ok "the shipped block is exactly five clauses, each pinned as a whole line"
 else
-  bad "the shipped block is not exactly four clause lines"
+  bad "the shipped block is not exactly five clause lines"
 fi
 
 # Position is independent of both published copies.
 position=1
-for expected in "$C_CLAUSE1" "$C_CLAUSE2" "$C_CLAUSE3" "$C_CLAUSE4"; do
+for expected in "$C_CLAUSE1" "$C_CLAUSE2" "$C_CLAUSE3" "$C_CLAUSE4" "$C_CLAUSE5"; do
   if [ "$(printf '%s\n' "$CLAUSES" | sed -n "${position}p")" = "$expected" ]; then
     ok "clause $position has its absolute position"
   else bad "clause $position has changed position"; fi
@@ -95,7 +99,7 @@ fi
 
 clauses_above_body() { # <brief> <body text>
   local top bottom
-  top=$(grep -nxF -- "$C_CLAUSE4" "$1" | head -1 | cut -d: -f1)
+  top=$(grep -nxF -- "$C_CLAUSE5" "$1" | head -1 | cut -d: -f1)
   bottom=$(grep -nF -- "$2" "$1" | head -1 | cut -d: -f1)
   [ -n "$top" ] && [ -n "$bottom" ] && [ "$top" -lt "$bottom" ]
 }
@@ -135,6 +139,7 @@ if [ "$dispatch_rc" -eq 0 ] && [ -s "$CAPTURE" ]; then
   grep -qxF -- "$C_NONE"    "$CAPTURE" || miss="$miss dirty-paths"
   grep -qxF -- "$C_CLAUSE3" "$CAPTURE" || miss="$miss long-gate"
   grep -qxF -- "$C_CLAUSE4" "$CAPTURE" || miss="$miss scratch"
+  grep -qxF -- "$C_CLAUSE5" "$CAPTURE" || miss="$miss credentials"
   if [ -z "$miss" ]; then ok "the generated brief carries every clause"
   else bad "the generated brief is missing:$miss"; fi
   if grep -qF '{{DIRTY_PATHS}}' "$CAPTURE"; then
@@ -205,7 +210,7 @@ fi
 
 # --- The peer-review gate skill carries the clauses -------------------------
 # The list is compared exactly, so a stale extra line or a reordered clause fails too.
-awk '/The four clauses are:/ {on=1; next} on && /^$/ {next} on && /^- / {print; next} on {exit}' "$SKILL" > "$TMP/skill-clauses"
+awk '/The five clauses are:/ {on=1; next} on && /^$/ {next} on && /^- / {print; next} on {exit}' "$SKILL" > "$TMP/skill-clauses"
 printf '%s\n' "$CLAUSES" > "$TMP/block-clauses"
 if cmp -s "$TMP/skill-clauses" "$TMP/block-clauses"; then ok "the skill's clause list matches the shipped block exactly"
 else bad "the skill's clause list differs from the shipped block"; fi
@@ -240,7 +245,7 @@ elif ! grep -qF 'for b in "$BRIEF_DIR"/brief-' "$TMP/reviewer-snippet.sh" ||
   bad "the skill's snippet must use BRIEF_DIR globs and contain no /tmp/ literal"
 elif (cd "$SNIP_REPO" && BRIEF_DIR="$RB" CLAUDE_PLUGIN_ROOT="$PLUGIN_ROOT" bash -eu "$TMP/reviewer-snippet.sh") > "$TMP/snippet.out" 2>&1; then
   rendered=0
-  for line in "$C_CLAUSE1" "$RENDERED_DIRTY" "$C_CLAUSE3" "$C_CLAUSE4"; do
+  for line in "$C_CLAUSE1" "$RENDERED_DIRTY" "$C_CLAUSE3" "$C_CLAUSE4" "$C_CLAUSE5"; do
     grep -qxF -- "$line" "$RB/brief-one.md" || rendered=$((rendered + 1))
   done
   if [ "$rendered" -eq 0 ]; then ok "the skill's snippet renders every clause into a reviewer brief, naming the dirty path"

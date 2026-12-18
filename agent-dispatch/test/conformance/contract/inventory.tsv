@@ -28,9 +28,12 @@ agent-dispatch-doctor	flag	--live	  agent-dispatch-doctor --live     run attende
 agent-dispatch-doctor	flag	--live	`--live` runs five bounded runtime checks using `agy`, `codex`, and `claude` from	docs/commands.md
 agent-dispatch-doctor	flag	--live	agent-dispatch-doctor --live       # attended runtime smoke checks	docs/commands.md
 agent-dispatch-doctor	flag	--print-entrypoints	`--print-entrypoints` lists the installed command names.	docs/commands.md
+agent-dispatch-doctor	line	text	     Credential-like words in names are severity labels only, never value inspection.	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	     Matching versions: PASS; differing code: NOTE; behind upstream: WARN	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	     Mismatch or broken input: FAIL; absent/disabled plugin: NOTE, not evaluated	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	     Missing jq or conflicting enabled versions: WARN, not evaluated	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	     New credential-like names or full environment inheritance: WARN; other names: NOTE.	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	     Unavailable or timed-out shells: NOTE, not evaluated.	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  1. Each entrypoint is on PATH and executable	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  2. lib/ is NOT on PATH (guard for future lib extraction)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  3. codex is on PATH (WARN if missing — codex-runtime dispatch unavailable)	help/agent-dispatch-doctor.txt
@@ -38,6 +41,7 @@ agent-dispatch-doctor	line	text	  4. agy is on PATH (WARN if missing — agy-run
 agent-dispatch-doctor	line	text	  5. If agy present: probe 'agy models' works	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  6. Lint entrypoints with shellcheck	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  7. Compare PATH versions with the enabled Claude Code installation (not code)	help/agent-dispatch-doctor.txt
+agent-dispatch-doctor	line	text	  8. Detect names reintroduced by bash/zsh login and interactive profiles	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  Perl with MIME::Base64 and Digest::SHA is required.	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor            run health checks (verify mode)	help/agent-dispatch-doctor.txt
 agent-dispatch-doctor	line	text	  agent-dispatch-doctor --install  symlink entrypoints into ~/.local/bin	help/agent-dispatch-doctor.txt
@@ -473,6 +477,7 @@ coding-dispatch.sh	line	text	DISPATCH_RESULT kind=ok reason=changes	docs/command
 coding-dispatch.sh	line	text	Direct calls to `gate-run.sh` remain unlimited.	docs/commands.md
 coding-dispatch.sh	line	text	Dispatch never synthesizes it. Dispatch removes the marker before launch and reads it once	docs/commands.md
 coding-dispatch.sh	line	text	Dispatch preserves the starting commit in `refs/coding-dispatch/rescue/<slug>/<run id>/history`	docs/commands.md
+coding-dispatch.sh	line	text	Doctor check 8 probes bash and zsh login and interactive profiles under the scrub.	docs/commands.md
 coding-dispatch.sh	line	text	EOF	docs/commands.md
 coding-dispatch.sh	line	text	Every dispatch scans records against every registered checkout's layout. If the	docs/commands.md
 coding-dispatch.sh	line	text	Every failure snapshots the pre-revert diff directly to a private scratch file using a throwaway	docs/commands.md
@@ -504,12 +509,14 @@ coding-dispatch.sh	line	text	Local and worktree settings can reject the run. New
 coding-dispatch.sh	line	text	Metadata links to existing nonregular files reject the run as unreadable settings.	docs/commands.md
 coding-dispatch.sh	line	text	Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.	docs/commands.md
 coding-dispatch.sh	line	text	Named worktrees stay after empty failures and successful no-ops; unnamed empty	docs/commands.md
+coding-dispatch.sh	line	text	New credential-like names produce WARN; other new names produce NOTE. The name	docs/commands.md
 coding-dispatch.sh	line	text	On failure instead:	docs/commands.md
 coding-dispatch.sh	line	text	One dispatch with a build gate, in an isolated worktree:	docs/commands.md
 coding-dispatch.sh	line	text	One task: snapshot → delegate → validate → revert. **You** author the prompt; this owns the	docs/commands.md
 coding-dispatch.sh	line	text	Only a branch this run created that still points at its base is deleted on empty cleanup.	docs/commands.md
 coding-dispatch.sh	line	text	Only after recovery, delete each ref with `git update-ref -d <ref>` before re-dispatch.	docs/commands.md
 coding-dispatch.sh	line	text	Operationally, `hung timeout` means a timer and a finite limit are present and rc is 124, or rc is 137	docs/commands.md
+coding-dispatch.sh	line	text	Operator tools outside this boundary: `drive-cold-session.sh`,	docs/commands.md
 coding-dispatch.sh	line	text	Other markers are removed and unstaged before policy checks or gates. A gate cannot	docs/commands.md
 coding-dispatch.sh	line	text	Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor	docs/commands.md
 coding-dispatch.sh	line	text	Pre-worker failures append nothing. Log write failures produce a stderr note	docs/commands.md
@@ -523,12 +530,14 @@ coding-dispatch.sh	line	text	Restore uses this run's in-memory snapshot SHA even
 coding-dispatch.sh	line	text	Reuse refuses while any rescue ref for the slug exists: recover the saved work using the printed	docs/commands.md
 coding-dispatch.sh	line	text	Reuse requires HEAD on `refs/heads/<slug>`.	docs/commands.md
 coding-dispatch.sh	line	text	Reviews and one-shot runs through `dispatch-worker` use the same agent	docs/commands.md
+coding-dispatch.sh	line	text	See [environment boundary](safety-and-data-flow.md#environment-boundary).	docs/commands.md
 coding-dispatch.sh	line	text	Setup runs in the target before the worker; both output streams go to stderr.	docs/commands.md
 coding-dispatch.sh	line	text	Stdout can contain anything the worker wrote; treat it like the worker’s log.	docs/commands.md
 coding-dispatch.sh	line	text	The build phase's own commit in its worktree also runs repository hooks, as before.	docs/commands.md
 coding-dispatch.sh	line	text	The build phase's staging, commits and other Git operations that can run	docs/commands.md
 coding-dispatch.sh	line	text	The changes are **not committed**. Review the diff, then commit them yourself, or land the branch	docs/commands.md
 coding-dispatch.sh	line	text	The coding agent, gate and setup run with an allowlisted environment. Run	docs/commands.md
+coding-dispatch.sh	line	text	The credential-output clause reaches coding workers through `coding-dispatch.sh`	docs/commands.md
 coding-dispatch.sh	line	text	The refusal exits 2 before agent launch and is never deduplicated. Other	docs/commands.md
 coding-dispatch.sh	line	text	The run ID is minted once. The gate command text is logged, so it must not carry secrets.	docs/commands.md
 coding-dispatch.sh	line	text	The snapshot uses a private index and fixed identity and dates, bypasses hooks and	docs/commands.md
@@ -578,6 +587,7 @@ coding-dispatch.sh	line	text	`cd-<YYYYmmddHHMMSS>-<pid>`. Elapsed seconds measur
 coding-dispatch.sh	line	text	`coding-dispatch-results.log` in the workdir's absolute Git common directory.	docs/commands.md
 coding-dispatch.sh	line	text	`coding-dispatch/` and survive signal cleanup.	docs/commands.md
 coding-dispatch.sh	line	text	`coding-dispatch/`; successful setup writes `setup-done`. The run base and	docs/commands.md
+coding-dispatch.sh	line	text	`drive-cmux-session.sh`, direct `gate-run.sh` calls, `mutation-verify.sh`,	docs/commands.md
 coding-dispatch.sh	line	text	`env=inherit pass_env=none`. Empty or `0` selects the default; other values are	docs/commands.md
 coding-dispatch.sh	line	text	`gate:` prefix. Accepted `CODING_DISPATCH_CHILD_ENV` keys reach agent and gate;	docs/commands.md
 coding-dispatch.sh	line	text	`gated=<sha>` before HEAD moves. After the gate, dispatch restores the saved HEAD	docs/commands.md
@@ -586,6 +596,7 @@ coding-dispatch.sh	line	text	`git -C <wt> log -1 <ref>` for inspection and a not
 coding-dispatch.sh	line	text	`includeIf.*.path` changes print a warning with values hidden; other global and	docs/commands.md
 coding-dispatch.sh	line	text	`info/exclude`, `info/attributes`, `info/grafts`, `shallow`,	docs/commands.md
 coding-dispatch.sh	line	text	`kind=error reason=internal`.	docs/commands.md
+coding-dispatch.sh	line	text	`mutation-sweep.sh`, `run-stock-gate.sh`, and `run-long-gate.sh`.	docs/commands.md
 coding-dispatch.sh	line	text	`no build gate ran` for a valid no-op. No-op required files must be tracked blobs	docs/commands.md
 coding-dispatch.sh	line	text	`noop-gate` means the gate failed on a run with no changes.	docs/commands.md
 coding-dispatch.sh	line	text	`nothing to revert`; salvage, keep-on-fail and RM_ON_FAIL say `nothing to save`.	docs/commands.md
@@ -611,6 +622,7 @@ coding-dispatch.sh	line	text	also keeps its own login variables. Codex receives 
 coding-dispatch.sh	line	text	and again after the gate against the post-worker state, including no-op runs.	docs/commands.md
 coding-dispatch.sh	line	text	and removes the worktree and branch created by this run.	docs/commands.md
 coding-dispatch.sh	line	text	and repository-configured hooks outside the worker tree. It also records shared	docs/commands.md
+coding-dispatch.sh	line	text	and reviewers through the review-gate skill. A hand-written `dispatch-worker`	docs/commands.md
 coding-dispatch.sh	line	text	and submodule output. A second index checks `git apply --cached --check` against the base	docs/commands.md
 coding-dispatch.sh	line	text	and survive worktree removal; the result prints the saved path.	docs/commands.md
 coding-dispatch.sh	line	text	are `unfinished worker-exit`. Timeout `hung` and `worker-exec-failed` take precedence over capacity. Capacity applies only to an otherwise `unfinished` run with no changes.	docs/commands.md
@@ -622,6 +634,7 @@ coding-dispatch.sh	line	text	base against the recorded creation base (missing re
 coding-dispatch.sh	line	text	before any revert or removal. This covers untracked files and per-task commits without mutating	docs/commands.md
 coding-dispatch.sh	line	text	block overrides conflicting caller instructions; your prompt need not repeat it.	docs/commands.md
 coding-dispatch.sh	line	text	breaks, as do U+0085, U+2028 and U+2029; other controls except tab are removed.	docs/commands.md
+coding-dispatch.sh	line	text	brief carries it only if its author includes the preamble block.	docs/commands.md
 coding-dispatch.sh	line	text	build gate if one runs, otherwise before the compatibility and result lines:	docs/commands.md
 coding-dispatch.sh	line	text	case "$rc:$verdict" in	docs/commands.md
 coding-dispatch.sh	line	text	cat > /tmp/task.md <<'EOF'	docs/commands.md
@@ -664,6 +677,7 @@ coding-dispatch.sh	line	text	inference; otherwise the result is `build-unverifie
 coding-dispatch.sh	line	text	inspect it with `git -C <wt> log -1 <ref>`; no recovery command is needed.	docs/commands.md
 coding-dispatch.sh	line	text	is read once after the worker: newly tracked in HEAD is	docs/commands.md
 coding-dispatch.sh	line	text	is unavailable. `gate=given` identifies the command source even if it never ran. `gated=` identifies HEAD when the gate started. `gated=none` means the gate never started: no gate command, an empty run without a valid marker, timeout/capacity/exec-failed empty runs, or mutation-marker and scope rejections. Gated no-ops (`ok noop`, `build-failed noop-gate`) carry the gated SHA; required-file rejection precedes the gate. Preparation failure before the snapshot lock and record succeed leaves `gated=none`. After those succeed, evidence names the snapshot even if moving HEAD fails before the gate runs.	docs/commands.md
+coding-dispatch.sh	line	text	keywords are severity labels only. Shell failures and timeouts are not evaluated.	docs/commands.md
 coding-dispatch.sh	line	text	lock is reported as already locked with `gated=none`. Evidence is emitted after	docs/commands.md
 coding-dispatch.sh	line	text	matching stdout line wins, otherwise the last matching stderr line; echoed	docs/commands.md
 coding-dispatch.sh	line	text	means stop and fix unless its reason is `uncommitted`.	docs/commands.md

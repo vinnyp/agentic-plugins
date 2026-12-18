@@ -25,6 +25,8 @@ resolve_self() {
   cd -P "$(dirname "$s")" && pwd
 }
 BIN_DIR="$(resolve_self)"
+[ -r "$BIN_DIR/lib/worker-env.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/worker-env.sh"; exit 1; }
+[ -r "$BIN_DIR/lib/scrub-env.pl" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/scrub-env.pl"; exit 1; }
 [ -r "$BIN_DIR/lib/agy-models.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/agy-models.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/perl-bin.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/perl-bin.sh"; exit 1; }
 [ -r "$BIN_DIR/lib/repo-state.sh" ] || { echo "FAIL broken install: cannot read $BIN_DIR/lib/repo-state.sh"; exit 1; }
@@ -44,6 +46,8 @@ BIN_DIR="$(resolve_self)"
 . "$BIN_DIR/lib/perl-bin.sh"
 # shellcheck disable=SC1091
 . "$BIN_DIR/lib/agy-models.sh"
+# shellcheck source=lib/worker-env.sh
+. "$BIN_DIR/lib/worker-env.sh"
 LIB_DIR="$(cd "$BIN_DIR/../lib" 2>/dev/null && pwd || echo "$BIN_DIR/../lib")"
 
 # ---------------------------------------------------------------------------
@@ -121,6 +125,11 @@ Verify mode checks:
      Mismatch or broken input: FAIL; absent/disabled plugin: NOTE, not evaluated
      Missing jq or conflicting enabled versions: WARN, not evaluated
      Matching versions: PASS; differing code: NOTE; behind upstream: WARN
+
+  8. Detect names reintroduced by bash/zsh login and interactive profiles
+     Credential-like words in names are severity labels only, never value inspection.
+     New credential-like names or full environment inheritance: WARN; other names: NOTE.
+     Unavailable or timed-out shells: NOTE, not evaluated.
 
 Verify summary: N fail, N warn, N not evaluated (NOTE does not change exit).
 
@@ -358,7 +367,7 @@ version_older() {
   }
 }
 not_evaluated() {
-  report "$1" "7. not evaluated: $2"
+  report "$1" "${3:-7}. not evaluated: $2"
   NOT_EVALUATED=$((NOT_EVALUATED + 1))
 }
 check_versions() {
@@ -495,6 +504,91 @@ check_versions() {
   done
 }
 check_versions
+
+# Check 8: profiles can reintroduce names after the environment boundary.
+# Run in a subshell so its temporary-file traps cannot replace caller traps.
+check_shell_profiles() (
+  local tmp init_rc=0 timer shell mode flag rc given added sensitive ordinary name setting
+  if [ "${CODING_DISPATCH_INHERIT_ENV:-}" = 1 ]; then
+    report WARN '8. CODING_DISPATCH_INHERIT_ENV=1: dispatches from this shell inherit everything'
+  fi
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/doctor-profiles.XXXXXX") || {
+    not_evaluated NOTE 'shell profiles not evaluated: cannot create temporary directory' 8; return;
+  }
+  [ -n "$tmp" ] || return 1
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 1' HUP INT TERM
+  worker_env_init 2>"$tmp/init" || init_rc=$?
+  if [ "$init_rc" = 3 ]; then report FAIL "8. $(cat "$tmp/init")"; return; fi
+  if [ "$init_rc" != 0 ]; then
+    case "${CODING_DISPATCH_INHERIT_ENV:-}" in
+      ''|0|1)
+        for setting in CODING_DISPATCH_PASS_ENV CODING_DISPATCH_PASS_ENV_GATE; do
+          if ! "$DISPATCH_PERL" -e 'exit(grep { !/^[A-Za-z_][A-Za-z0-9_]*$/ } grep {length} split /\s+/, ($ENV{$ARGV[0]} // ""))' "$setting"; then
+            report WARN "8. invalid environment setting: $setting (valid environment names required)"
+          fi
+        done ;;
+      *) report WARN '8. invalid environment setting: CODING_DISPATCH_INHERIT_ENV must be 0 or 1' ;;
+    esac
+    return
+  fi
+  worker_env_prefix agent || return
+  timer=$(dispatch_timeout_bin) || {
+    not_evaluated NOTE 'shell profiles not evaluated: timeout helper unavailable' 8; return;
+  }
+  given="$tmp/given"
+  if ! ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" -e 'print "$_\n" for sort keys %ENV' > "$given" 2>/dev/null; then
+    not_evaluated NOTE 'shell profiles not evaluated: cannot capture supplied names' 8; return
+  fi
+  for shell in bash zsh; do
+    if ! command -v "$shell" >/dev/null 2>&1; then
+      not_evaluated NOTE "$shell not checked: not on PATH" 8; continue
+    fi
+    for mode in login interactive; do
+      if [ "$mode" = login ]; then flag=-lc; else flag=-ic; fi
+      rm -f "$tmp/names"
+      rc=0
+      "$timer" -k 1 10 ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$shell" "$flag" \
+        'perl -e '\''print "$_\n" for sort keys %ENV'\'' > "$1"' doctor-profile "$tmp/names" \
+        </dev/null >/dev/null 2>&1 || rc=$?
+      if [ "$rc" != 0 ] || [ ! -s "$tmp/names" ]; then
+        case "$rc" in
+          124|137) added='timed out' ;;
+          0) added='no names file written' ;;
+          *) added="shell could not complete (exit $rc)" ;;
+        esac
+        not_evaluated NOTE "$shell $mode not evaluated: $added" 8
+        continue
+      fi
+      added=$("$DISPATCH_PERL" -e '
+        open my $f, "<", $ARGV[0] or die; my %given = map {chomp; $_ => 1} <$f>;
+        open my $s, "<", $ARGV[1] or die;
+        while (<$s>) {chomp; next if $given{$_} || /^(PWD|OLDPWD|SHLVL|_)$/;
+          print "$_\n";}
+      ' "$given" "$tmp/names")
+      sensitive=''; ordinary=''
+      while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        if printf '%s\n' "$name" | grep -Eiq 'KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH|_PAT($|_)|DSN'; then
+          sensitive="${sensitive}${sensitive:+, }$name"
+        else ordinary="${ordinary}${ordinary:+, }$name"; fi
+      done <<< "$added"
+      if [ -n "$sensitive" ]; then
+        report WARN "8. $shell $mode profile adds credential-like names: $sensitive; move those exports into a file only interactive terminals source, or guard them so non-interactive and agent shells skip them"
+      fi
+      [ -z "$ordinary" ] || report NOTE "8. $shell $mode profile adds names: $ordinary"
+      [ -n "$added" ] || report PASS "8. $shell $mode profile adds no names"
+    done
+  done
+)
+# Preserve report counters from the profile subshell without exposing shell output.
+profile_report=$(check_shell_profiles)
+printf '%s\n' "$profile_report"
+while IFS= read -r profile_line; do
+  case "$profile_line" in FAIL*) FAILS=$((FAILS + 1));; WARN*) WARNS=$((WARNS + 1));; esac
+  case "$profile_line" in *'not evaluated:'*) NOT_EVALUATED=$((NOT_EVALUATED + 1));; esac
+done <<< "$profile_report"
+
 
 echo
 echo "Summary: $FAILS fail, $WARNS warn, $NOT_EVALUATED not evaluated"

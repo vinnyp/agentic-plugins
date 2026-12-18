@@ -39,7 +39,12 @@ fi
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/doctor-test.XXXXXX")"
 [ -n "$TMP" ] || exit 1
 TMP="$(cd "$TMP" && pwd -P)"
-export HOME="$TMP" CLAUDE_CONFIG_DIR="$TMP/claude-config"
+export HOME="$TMP" ZDOTDIR="$TMP" CLAUDE_CONFIG_DIR="$TMP/claude-config"
+unset BASH_ENV ENV
+: > "$HOME/.bash_profile"
+: > "$HOME/.bashrc"
+: > "$HOME/.zprofile"
+: > "$HOME/.zshrc"
 
 ENTRYPOINTS=()
 while IFS= read -r entrypoint || [ -n "$entrypoint" ]; do
@@ -230,6 +235,56 @@ else
   printf '%s\n' "$verify_out"
   fail "Test 5: verify mode did not pass check 1 for all registered entrypoints"
 fi
+
+# Profile probes must inspect names only and use this suite's private HOME.
+profile_doctor() {
+  verify_rc=0
+  verify_out="$(PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" "$DOCTOR_BIN" 2>&1)" || verify_rc=$?
+}
+profile_doctor
+if [ "$verify_rc" = 0 ] && printf '%s\n' "$verify_out" | grep -q 'PASS.*8. bash interactive profile adds no names' &&
+   ! printf '%s\n' "$verify_out" | grep -q '^WARN'; then pass 'clean profiles pass'; else fail 'clean profiles'; fi
+printf 'export ZZ_SECRET_CANARY=dummy\n' > "$HOME/.bashrc"
+profile_doctor
+if [ "$verify_rc" = 2 ] && printf '%s\n' "$verify_out" | grep -q 'WARN.*bash interactive.*ZZ_SECRET_CANARY' &&
+   ! printf '%s\n' "$verify_out" | grep -q dummy; then pass 'secret name warns without value'; else fail 'secret profile warning'; fi
+printf 'export INFOPATH=dummy ZZ_TOOL_PATH=dummy\n' > "$HOME/.bashrc"
+profile_doctor
+if [ "$verify_rc" = 0 ] && printf '%s\n' "$verify_out" | grep -q 'NOTE.*bash interactive.*INFOPATH, ZZ_TOOL_PATH'; then pass 'ordinary name is NOTE'; else fail 'ordinary profile name'; fi
+printf 'sleep 30\n' > "$HOME/.bashrc"
+profile_start=$SECONDS
+profile_doctor
+if [ "$((SECONDS - profile_start))" -lt 20 ] && printf '%s\n' "$verify_out" | grep -q 'not evaluated: bash interactive not evaluated: timed out'; then pass 'slow profile is bounded and not evaluated'; else fail 'slow profile timeout'; fi
+: > "$HOME/.bashrc"
+if command -v zsh >/dev/null 2>&1; then
+  printf 'export ZZ_SECRET_CANARY=dummy\n' > "$HOME/.zprofile"
+  printf 'export ZZ_SECRET_CANARY=dummy\n' > "$HOME/.zshrc"
+  profile_doctor
+  for mode in login interactive; do
+    if printf '%s\n' "$verify_out" | grep -q "WARN.*zsh $mode.*ZZ_SECRET_CANARY"; then pass "zsh $mode probe"; else fail "zsh $mode probe"; fi
+  done
+  : > "$HOME/.zprofile"
+  : > "$HOME/.zshrc"
+fi
+# A successful early shell exit without a names file is never a PASS.
+printf 'exit 0\n' > "$HOME/.bashrc"
+profile_doctor
+if printf '%s\n' "$verify_out" | grep -q 'not evaluated: bash interactive not evaluated: no names file written'; then pass 'missing names file is not evaluated'; else fail 'missing profile names file'; fi
+: > "$HOME/.bashrc"
+verify_rc=0
+verify_out="$(CODING_DISPATCH_PASS_ENV_GATE=invalid-name PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" "$DOCTOR_BIN" 2>&1)" || verify_rc=$?
+if [ "$verify_rc" = 2 ] && printf '%s\n' "$verify_out" | grep -q 'WARN.*8. invalid environment setting: CODING_DISPATCH_PASS_ENV_GATE'; then pass 'invalid setting names its control'; else fail 'invalid profile environment setting'; fi
+verify_rc=0
+verify_out="$(DISPATCH_PERL="$TMP/no-perl" PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" "$DOCTOR_BIN" 2>&1)" || verify_rc=$?
+if [ "$verify_rc" = 1 ] && printf '%s\n' "$verify_out" | grep -q 'FAIL.*8. worker-env: the environment scrub needs Perl'; then pass 'unusable Perl fails check 8'; else fail 'profile Perl failure'; fi
+# A controlled PATH hides zsh even on machines where it is installed.
+mkdir "$TMP/no-zsh"
+for command in bash dirname readlink perl cat mktemp rm grep sort git sed find jq timeout gtimeout; do
+  command_path=$(command -v "$command" 2>/dev/null) || continue
+  ln -s "$command_path" "$TMP/no-zsh/$command"
+done
+verify_out="$(PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$TMP/no-zsh" "$DOCTOR_BIN" 2>&1)"
+if printf '%s\n' "$verify_out" | grep -q 'NOTE.*zsh not checked: not on PATH'; then pass 'missing zsh is NOTE'; else fail 'missing zsh NOTE'; fi
 
 # Both pins fail closed independently, including through relative symlink hops.
 mkdir -p "$TMP/links/hop"
@@ -480,14 +535,14 @@ else
 fi
 
 # A partial installation must diagnose every required review helper.
-for missing_helper in perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
+for missing_helper in worker-env.sh scrub-env.pl perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
   fake_install="$TMP/missing-$missing_helper"
   mkdir -p "$fake_install/lib"
   fake_install="$(cd "$fake_install" && pwd -P)"
   cp "$DOCTOR_BIN" "$fake_install/agent-dispatch-doctor"
   cp "$(dirname "$DOCTOR_BIN")/lib/portable-timeout" "$(dirname "$DOCTOR_BIN")/lib/portable-stat.sh" "$fake_install/lib/"
   cp "$(dirname "$DOCTOR_BIN")/lib/agy-models.sh" "$fake_install/lib/agy-models.sh"
-  for helper in perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
+  for helper in worker-env.sh scrub-env.pl perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
     if [ "$helper" != "$missing_helper" ]; then
       cp "$(dirname "$DOCTOR_BIN")/lib/$helper" "$fake_install/lib/$helper"
     fi

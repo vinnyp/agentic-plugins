@@ -538,6 +538,19 @@ Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.
 
 ### Environment
 
+The credential-output clause reaches coding workers through `coding-dispatch.sh`
+and reviewers through the review-gate skill. A hand-written `dispatch-worker`
+brief carries it only if its author includes the preamble block.
+
+Operator tools outside this boundary: `drive-cold-session.sh`,
+`drive-cmux-session.sh`, direct `gate-run.sh` calls, `mutation-verify.sh`,
+`mutation-sweep.sh`, `run-stock-gate.sh`, and `run-long-gate.sh`.
+
+Doctor check 8 probes bash and zsh login and interactive profiles under the scrub.
+New credential-like names produce WARN; other new names produce NOTE. The name
+keywords are severity labels only. Shell failures and timeouts are not evaluated.
+See [environment boundary](safety-and-data-flow.md#environment-boundary).
+
 Reviews and one-shot runs through `dispatch-worker` use the same agent
 allowlist. Review mode keeps its private `GIT_CONFIG_GLOBAL` for the reviewer.
 The worker accepts repeatable `--pass-env NAME` and ignores gate-only
