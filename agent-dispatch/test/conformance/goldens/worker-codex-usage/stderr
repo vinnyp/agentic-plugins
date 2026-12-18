@@ -1,3 +1,4 @@
+DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING,WORKER_CASE,WORKER_REPLAY,WORKER_SOURCE
 usage limit reached
 dispatch-worker: codex appears to have hit a usage/rate limit (not a build result) — a limit signature appeared and codex produced no substantive output (0B).
 dispatch-worker: do NOT accept this as a completed fix (codex can exit 0 with a zero-edit no-op on a limit). Wait for the reset time shown above, then re-dispatch. Treat as a BLOCKED phase.

@@ -11,6 +11,9 @@ export GIT_CONFIG_GLOBAL=/dev/null
 BIN_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$BIN_DIR/lib/test-env-reset.sh"
 reset_dispatch_env
+
+# Explicit fixture controls for scrubbed dispatch children.
+export CODING_DISPATCH_PASS_ENV="CODEX_HOME GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM LIMIT_BIN LIMIT_MODE SNAPSHOT_REAL_GIT SNAP_TEST_CASE SNAP_TEST_OTHER SNAP_TEST_REAL_GIT SNAP_TEST_SCRATCH"
 if [ "$2" = unrelated-broken ] || [ "$2" = make-delete-fail ]; then
   BIN_DIR=$(cd "$(dirname "$0")" && pwd -P)
   . "$BIN_DIR/lib/hash.sh"

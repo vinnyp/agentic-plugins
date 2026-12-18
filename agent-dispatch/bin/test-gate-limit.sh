@@ -5,6 +5,9 @@ BIN_DIR=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib/test-env-reset.sh
 . "$BIN_DIR/lib/test-env-reset.sh"
 reset_dispatch_env
+
+# Explicit fixture controls for scrubbed dispatch children.
+export CODING_DISPATCH_PASS_ENV="CASE_DIR GATE_DISPATCH_PID GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM MUTATION_BIN WORKER_MODE"
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/gate-limit.XXXXXX")
 [ -n "$scratch" ] || exit 1
 trap 'rm -rf "$scratch"' EXIT

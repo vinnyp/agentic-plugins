@@ -48,6 +48,10 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/repo-state.sh" ] || { echo "dispatch-worker: broken install: cannot read $SCRIPT_DIR/lib/repo-state.sh" >&2; exit 3; }
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/repo-state.sh"
+[ -r "$SCRIPT_DIR/lib/worker-env.sh" ] || { echo "dispatch-worker: broken install: cannot read $SCRIPT_DIR/lib/worker-env.sh" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/scrub-env.pl" ] || { echo "worker-env: broken install: scrub-env.pl is unreadable" >&2; exit 3; }
+# shellcheck disable=SC1091
+. "$SCRIPT_DIR/lib/worker-env.sh"
 RUNTIME="${RUNTIME:-codex}"
 SHAPE="mechanical"
 BRIEF=""
@@ -193,6 +197,8 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      edit/coding "$AGY_MODEL_CODING_DEFAULT".
                      An explicit --model always overrides the default. For codex, threaded
                      as 'codex exec -m M'; unset lets codex pick its config model.
+  --pass-env NAME    Pass an environment variable by name (also --pass-env=NAME; repeatable; agent scope).
+                     CODING_DISPATCH_PASS_ENV also works; gate-only names are ignored.
   --agent NAME       Installed agy persona to dispatch as. agy-only; the name is
                      validated against 'agy agent' before dispatch so a typo cannot
                      silently fall back to agy's general assistant.
@@ -253,6 +259,9 @@ USAGE
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --pass-env=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;
+  esac
+  case "$1" in
     --brief)    BRIEF="${2:-}"; shift 2 ;;
     --runtime)  RUNTIME="${2:-codex}"; shift 2 ;;
     --shape)    SHAPE="${2:-mechanical}"; shift 2 ;;
@@ -262,6 +271,8 @@ while [ $# -gt 0 ]; do
     --model)    MODEL="${2:-}"; shift 2 ;;
     --agent)    [ $# -ge 2 ] || { echo "dispatch-worker: --agent requires a value" >&2; exit 2; }
                 AGENT="$2"; shift 2 ;;
+    --pass-env) [ $# -ge 2 ] || { usage; exit 2; }
+                worker_env_add_pass agent "$2" || exit 2; shift 2 ;;
     --require-dep) REQUIRE_DEPS+=("${2:-}"); shift 2 ;;
     --module-dir)  MODULE_DIR="${2:-.}"; shift 2 ;;
     --workdir)  WORKDIR="${2:-}"; shift 2 ;;
@@ -269,9 +280,20 @@ while [ $# -gt 0 ]; do
     --recall-project) RECALL_PROJECT="${2:-}"; RECALL_PROJECT_EXPLICIT=1; printf 'dispatch-worker: recall is retired; the flag is accepted and ignored.\n' >&2; shift 2 ;;
     --no-recall) NO_RECALL=1; shift ;;
     --help|-h)  usage; exit 0 ;;
-    *)          echo "dispatch-worker: unknown arg: $1" >&2; usage; exit 2 ;;
+    *)          echo "dispatch-worker: unknown arg: ${1%%=*}" >&2; usage; exit 2 ;;
   esac
 done
+
+# This launcher has no gate. Do not validate, report or forward gate-only passes.
+env_rc=0
+CODING_DISPATCH_PASS_ENV_GATE='' worker_env_init || env_rc=$?
+case "$env_rc" in
+  0) ;;
+  2) exit 2 ;;
+  *) exit 3 ;;
+esac
+worker_env_codex_args
+printf 'DISPATCH_ENV env=%s pass_env=%s\n' "$WORKER_ENV_MODE" "$WORKER_ENV_PASS_FIELD" >&2
 
 if [ "$REVIEW" = "1" ]; then
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_PREFIX
@@ -415,14 +437,15 @@ verify_required_deps() {
 # kill returns 124, surfaced as a blocked phase; the dep gate skips it (rc != 0).
 run_with_timeout() {
   local t="$TIMEOUT" tcmd=""
+  worker_env_prefix agent --runtime "$1" || return "$?"
   if [ "$t" = "0" ] || [ "$t" = "none" ] || [ -z "$t" ]; then
-    "$@"; return $?
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$@"; return $?
   fi
   if tcmd=$(dispatch_timeout_bin); then
     :
   else
     echo "dispatch-worker: no 'timeout'/'gtimeout' on PATH — running peer agent UNBOUNDED (a hang will not be auto-killed; install coreutils); no perl helper was usable either" >&2
-    "$@"; return $?
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$@"; return $?
   fi
   local timer_pid='' rc=0 wait_rc=0 caught=0 old_int old_term old_hup
   old_int=$(trap -p INT); old_term=$(trap -p TERM); old_hup=$(trap -p HUP)
@@ -431,7 +454,7 @@ run_with_timeout() {
   trap 'caught=130; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' INT
   trap 'caught=143; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' TERM
   trap 'caught=143; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' HUP
-  "$tcmd" -k "$KILL_AFTER" "$t" "$@" <&0 &
+  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$tcmd" -k "$KILL_AFTER" "$t" "$@" <&0 &
   timer_pid=$!
   if [ "$caught" -ne 0 ]; then kill -TERM "$timer_pid" 2>/dev/null || :; fi
   while :; do
@@ -628,7 +651,7 @@ dispatch_codex() {
   # caller already opted into danger-full-access. A read-only/in-repo run keeps the check.
   [ "$CEREMONY" = "1" ] && [ "$REVIEW" != "1" ] && codex_flags+=(--skip-git-repo-check)
   local errlog stdoutlog errtext stdouttext rc=0 produced=0
-  local -a codex_args=(exec)
+  local -a codex_args=(exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"})
   if [ "${#codex_flags[@]}" -gt 0 ]; then codex_args+=("${codex_flags[@]}"); fi
   [ -n "$codex_cd_dir" ] && codex_args+=(-C "$codex_cd_dir")
   codex_args+=(--sandbox "$sandbox" -)
@@ -763,6 +786,7 @@ run_agy_review_attempt() {
     cd "$review_path" || exit 1
     if [ "$REVIEW_HERMETIC" = "1" ]; then
       export GIT_CONFIG_GLOBAL="$REVIEW_STATE_DIR/global.gitconfig"
+      worker_env_add_keep agent GIT_CONFIG_GLOBAL
     fi
     run_with_timeout agy "${model_args[@]}" <<< "$agy_brief_text" 40>&- 41>&- 42>&-
   ) | tee -a /dev/fd/40
@@ -812,12 +836,13 @@ dispatch_agy() {
   if [ -n "$AGENT" ]; then
     local agent_roster agent_rc=0 roster_timeout=""
     roster_timeout=$(dispatch_timeout_bin) || roster_timeout=""
+    worker_env_prefix agent --runtime agy || return 3
     set +e
     if [ -n "$roster_timeout" ]; then
-      agent_roster="$("$roster_timeout" 5s agy agent </dev/null 2>&1)"
+      agent_roster="$(${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$roster_timeout" 5s agy agent </dev/null 2>&1)"
     else
       echo "dispatch-worker: no timeout binary — agy persona roster probe is unbounded; no perl helper was usable either" >&2
-      agent_roster="$(agy agent </dev/null 2>&1)"
+      agent_roster="$(${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} agy agent </dev/null 2>&1)"
     fi
     agent_rc=$?
     set -e

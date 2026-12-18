@@ -1,2 +1,3 @@
+DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING,WORKER_CASE,WORKER_REPLAY,WORKER_SOURCE
 dispatch-worker: --review forces read-only (plan mode) for claude; ignoring --ceremony.
 DISPATCH_REVIEW_STATE=clean original_rc=0

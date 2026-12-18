@@ -4,6 +4,9 @@ SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib/test-env-reset.sh
 . "$SELF_DIR/lib/test-env-reset.sh"
 reset_dispatch_env
+
+# Explicit fixture controls for scrubbed dispatch children.
+export CODING_DISPATCH_PASS_ENV="AGY_MODEL_REVIEW_DEFAULT GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM LAUNCH_MARKER REPO_STATE_SRC REVIEW_RUNTIME_LAUNCHED RUN_ID TEST_WORKER_PID WORKDIR"
 TASK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/review-launch-safety.XXXXXX")
 [ -n "$TASK_TMP" ] || exit 1
 trap 'rm -rf "$TASK_TMP"' EXIT

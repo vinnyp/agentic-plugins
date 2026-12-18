@@ -3,7 +3,7 @@
 # for ONE coding task. The PROMPT (real code + constraints + marker instruction) is
 # authored by the caller (Opus); this script owns only the mechanics + safety net.
 #
-# Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]
+# Usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--pass-env NAME|--pass-env=NAME] [--pass-env-gate NAME|--pass-env-gate=NAME] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]
 #   --in-place: opt into the original checkout; conflicts with --worktree and CODING_DISPATCH_WORKTREE.
 #     The worker commits on the caller's current branch and runs repository hooks on
 #     unchecked work, including any post-commit hook that pushes.
@@ -14,6 +14,8 @@
 #     clean. On success the worktree + branch are LEFT for the caller to land (no auto-merge).
 #     Slug = $CODING_DISPATCH_WORKTREE (default cd-<ts>-$$); a worktree with that slug is
 #     REUSED across calls so a multi-task phase accumulates commits on one branch.
+#   --pass-env NAME: pass a variable to the agent, gate and setup (repeatable).
+#   --pass-env-gate NAME: pass a variable only to the gate and setup (repeatable).
 #   --setup <cmd>: provision a new worktree once in the workdir target; skipped on reuse.
 #   --base <ref>: in --worktree mode, create the isolated branch from <ref> instead of HEAD.
 #     The ref is checked against its existing local upstream tracking ref when one is present.
@@ -40,11 +42,11 @@
 #   env CODING_DISPATCH_MUT_EXEMPT whitespace-separated path globs skipped by the mutation-marker
 #     guard (default *test-mutants*): mutation suites carry "# MUT" by design (foundry#236).
 #   env CODING_DISPATCH_CHILD_ENV  whitespace-separated KEY=VALUE pairs exported into the
-#     dispatched agent's environment (e.g. CODING_DISPATCH_CHILD_ENV="MYREPO_LEDGER=off").
+#     dispatched agent and gate environments (e.g. CODING_DISPATCH_CHILD_ENV="MYREPO_LEDGER=off").
 #     Values cannot contain whitespace (the format is whitespace-separated); malformed
 #     entries are reported on stderr and skipped.
 #   env AGY_MODEL                  overrides agy model for agy dispatches (default in bin/lib/agy-models.sh)
-#   env DISPATCH_NO_VENV           1 = same as --no-venv (see above; #180)
+#   env DISPATCH_NO_VENV           any non-empty value = same as --no-venv (see above; #180)
 #
 # The prompt MUST instruct the agent to complete the task successfully. The final
 # injected completion block requires a worker-written marker as its last step,
@@ -105,6 +107,10 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/bounded-run.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/bounded-run.sh" >&2; exit 3; }
 # shellcheck source=lib/bounded-run.sh
 . "$SCRIPT_DIR/lib/bounded-run.sh"
+[ -r "$SCRIPT_DIR/lib/worker-env.sh" ] || { echo "worker-env: broken install: worker-env.sh is unreadable" >&2; exit 3; }
+[ -r "$SCRIPT_DIR/lib/scrub-env.pl" ] || { echo "worker-env: broken install: scrub-env.pl is unreadable" >&2; exit 3; }
+# shellcheck source=lib/worker-env.sh
+. "$SCRIPT_DIR/lib/worker-env.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/timeout-bin.sh"
 # shellcheck disable=SC1091
@@ -214,8 +220,8 @@ print_evidence() {
   [ "$_worker_reached" -eq 1 ] && [ "$_evidence_printed" -eq 0 ] || return 0
   local line mode=in-place command_text
   [ "$WORKTREE" -eq 0 ] || mode=worktree
-  printf -v line 'DISPATCH_EVIDENCE mode=%s slug=%s tool=%s rc=%s elapsed=%ss limit=%s marker=%s base=%s head_after_worker=%s snapshot=%s gated=%s gate=%s gate_hash=%s' \
-    "$mode" "${_evidence_slug:-none}" "$agent" "${agent_rc:-none}" "$_elapsed" "${_limit:-none}" "${_marker_state:-none}" "${BASE:-none}" "${_head_after_worker:-none}" "${SNAPSHOT_SHA:-none}" "${_gated:-none}" "${_gate_kind:-none}" "${_gate_hash:-none}"
+  printf -v line 'DISPATCH_EVIDENCE mode=%s slug=%s tool=%s rc=%s elapsed=%ss limit=%s marker=%s base=%s head_after_worker=%s snapshot=%s gated=%s gate=%s gate_hash=%s env=%s pass_env=%s' \
+    "$mode" "${_evidence_slug:-none}" "$agent" "${agent_rc:-none}" "$_elapsed" "${_limit:-none}" "${_marker_state:-none}" "${BASE:-none}" "${_head_after_worker:-none}" "${SNAPSHOT_SHA:-none}" "${_gated:-none}" "${_gate_kind:-none}" "${_gate_hash:-none}" "${WORKER_ENV_MODE:-allowlist}" "${WORKER_ENV_PASS_FIELD:-none}"
   _stdout_line "$line"
   _evidence_printed=1
   _log_line "$line"
@@ -503,6 +509,9 @@ require_files=()
 _args=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --pass-env=*|--pass-env-gate=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;
+  esac
+  case "$1" in
     --worktree) WORKTREE_EXPLICIT=1; shift ;;
     --in-place) IN_PLACE=1; shift ;;
     --commit-subject)
@@ -513,6 +522,12 @@ while [ $# -gt 0 ]; do
       [ "${#COMMIT_SUBJECT}" -le 200 ] || die usage "--commit-subject exceeds 200 characters"
       shift 2 ;;
 
+    --pass-env|--pass-env-gate)
+      [ $# -ge 2 ] || die usage "$1 requires a name"
+      _pass_scope=agent
+      [ "$1" != --pass-env-gate ] || _pass_scope=gate
+      worker_env_add_pass "$_pass_scope" "$2" || die usage "invalid environment name"
+      shift 2 ;;
     --setup) [ $# -ge 2 ] || die usage "--setup requires a command"; SETUP=$2; SETUP_SET=1; shift 2 ;;
     --base) [ $# -ge 2 ] || die usage "--base requires a ref argument"; BASE_REF="$2"; shift 2 ;;
     --allow-stale-base) ALLOW_STALE_BASE=1; shift ;;
@@ -520,10 +535,22 @@ while [ $# -gt 0 ]; do
     --no-venv) NO_VENV=1; shift ;;
     --allow-path) [ $# -ge 2 ] || die usage "--allow-path requires a pattern argument"; allow_paths+=("$2"); shift 2 ;;
     --require-file) [ $# -ge 2 ] || die usage "--require-file requires a path argument"; require_files+=("$2"); shift 2 ;;
-    --*) die usage "unknown option: $1" ;;
+    --*) die usage "unknown option: ${1%%=*}" ;;
     *) _args+=("$1"); shift ;;
   esac
 done
+# Clear repository redirects before any Git operation, including under inherit.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_PREFIX
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars 2>/dev/null)
+_env_init_rc=0
+worker_env_init || _env_init_rc=$?
+case "$_env_init_rc" in
+  0) ;;
+  2) die usage "invalid environment options" ;;
+  *) die environment "Perl is required for environment scrubbing" ;;
+esac
+
 if [ "$IN_PLACE" -eq 1 ]; then
   [ "$WORKTREE_EXPLICIT" -eq 0 ] && [ -z "${CODING_DISPATCH_WORKTREE:-}" ] && [ "$SETUP_SET" -eq 0 ] && [ -z "$BASE_REF" ] && [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--in-place conflicts with worktree options"
   WORKTREE=0
@@ -547,14 +574,12 @@ TIMEOUT="${CODING_DISPATCH_TIMEOUT:-15m}"
 SETUP_TIMEOUT="${CODING_DISPATCH_SETUP_TIMEOUT:-10m}"
 [[ "$SETUP_TIMEOUT" =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$ ]] || die usage "invalid CODING_DISPATCH_SETUP_TIMEOUT: $SETUP_TIMEOUT"
 command -v jq >/dev/null 2>&1 || die environment "jq is required"
-DISPATCH_PERL=$(dispatch_perl_bin) ||
-  die environment "Perl with MIME::Base64 and Digest::SHA is required; install Perl (brew install perl)"
-[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]; --in-place workers commit on the caller's current branch; repository hooks run on unchecked work, including a post-commit hook that pushes"
+[ -n "$agent" ] && [ -n "$workdir" ] && [ -n "$prompt_file" ] || die usage "usage: coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--pass-env NAME|--pass-env=NAME] [--pass-env-gate NAME|--pass-env-gate=NAME] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail] [--no-venv] [--allow-path <glob>] [--require-file <path>] <codex|agy> <workdir> <prompt-file> [build-cmd]; --in-place workers commit on the caller's current branch; repository hooks run on unchecked work, including a post-commit hook that pushes"
 case "$agent" in codex|agy) ;; *) die usage "unknown agent '$agent' (use: codex|agy)";; esac
 [ "$WORKTREE" -eq 1 ] || [ -z "$BASE_REF" ] || die usage "--base requires --worktree"
 [ "$WORKTREE" -eq 1 ] || [ "$ALLOW_STALE_BASE" -eq 0 ] || die usage "--allow-stale-base requires --worktree"
 
-# Dispatch preamble: the four clauses in docs/dispatch-preamble.md are
+# Dispatch preamble: the five clauses in docs/dispatch-preamble.md are
 # CONCATENATED into every brief (see the assembly below), not cited from it.
 # They used to be a rule each assembling path was expected to reference, which
 # is how two correct rules ended up unreachable — a citation register is not
@@ -841,7 +866,7 @@ if [ "$WORKTREE" -eq 1 ]; then
     if [ "$SETUP_SET" -eq 0 ]; then
       for dependency_dir in "$PARENT_WORKDIR" "$PARENT_ROOT"; do
         for dependency in .venv node_modules; do
-          if [ "$dependency" = .venv ] && { [ "$NO_VENV" -eq 1 ] || [ "${DISPATCH_NO_VENV:-}" = 1 ]; }; then continue; fi
+          if [ "$dependency" = .venv ] && { [ "$NO_VENV" -eq 1 ] || [ -n "${DISPATCH_NO_VENV:-}" ]; }; then continue; fi
           if [ -e "$dependency_dir/$dependency" ] && git -C "$dependency_dir" check-ignore -q -- "$dependency"; then
             die needs-setup "ignored $dependency_dir/$dependency requires --setup \"<cmd>\"; use --setup true to opt out"
           fi
@@ -885,7 +910,10 @@ if [ "$WORKTREE" -eq 1 ]; then
     _fresh_slug=1
     trap cleanup_early_worktree HUP INT TERM
     CREATED_HERE=1
-    git worktree add -b "$SLUG" "$WT_DIR" "$WORKTREE_BASE_SHA" >&2 || die worktree-failed "git worktree add failed"
+    # Use scrub_run's prefix directly: redirect only the child, not signal-trap
+    # output, and preserve the dispatcher's parent relationship to Git/hooks.
+    worker_env_prefix gate || die guard-failed "worktree environment prefix failed"
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} git worktree add -b "$SLUG" "$WT_DIR" "$WORKTREE_BASE_SHA" >&2 || die worktree-failed "git worktree add failed"
     ADD_SUCCEEDED=1
     cd "$WT_DIR" || die worktree-failed "cannot enter new worktree $WT_DIR"
     STATE_DIR="$(git rev-parse --absolute-git-dir)/coding-dispatch"
@@ -903,11 +931,15 @@ if [ "$WORKTREE" -eq 1 ]; then
   _shared_gitdir=$(git rev-parse --absolute-git-dir) || die guard-failed 'cannot locate worktree config'
   if [ "$CREATED_HERE" -eq 1 ] && [ "$SETUP_SET" -eq 1 ]; then
     setup_timer=$(dispatch_timeout_bin || true)
+    worker_env_prefix gate || die guard-failed "environment prefix failed"
     setup_rc=0
     if [ -n "$setup_timer" ]; then
-      "$setup_timer" -k 30s "$SETUP_TIMEOUT" bash -c "$SETUP" >&2 || setup_rc=$?
+      "$setup_timer" -k 30s "$SETUP_TIMEOUT" ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} bash -c "$SETUP" >&2 || setup_rc=$?
     else
-      bash -c "$SETUP" >&2 || setup_rc=$?
+      ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} bash -c "$SETUP" >&2 || setup_rc=$?
+    fi
+    if [ "$setup_rc" -ne 0 ] && [ "$WORKER_ENV_MODE" = allowlist ]; then
+      note "▶ the setup ran with an allowlisted environment; a setup that needs a variable gets it with --pass-env-gate NAME"
     fi
     setup_problem=""
     case "$setup_rc" in
@@ -1016,7 +1048,7 @@ note "▶ brief fingerprint: $_brief_hash ($(wc -c < "$prompt_file" | tr -d ' ')
 TIMEOUT_BIN="$(dispatch_timeout_bin || true)"
 target="$PWD"   # the worktree in --worktree mode, else == $workdir (we cd'd there above)
 # Child-environment hook: CODING_DISPATCH_CHILD_ENV is a whitespace-separated list of
-# KEY=VALUE pairs exported into the dispatched agent's environment. Use it when the target
+# KEY=VALUE pairs exported into the dispatched agent and gate environments. Use it when the target
 # repo's own tooling needs a variable pinned for the duration of a dispatch — the motivating
 # case was a repo whose test runner appends to a shared results ledger, which an ad-hoc
 # dispatch must not write to (an earlier incident polluted that ledger twice, and the rows
@@ -1032,7 +1064,9 @@ if [ -n "${CODING_DISPATCH_CHILD_ENV:-}" ]; then
   _child_env_pairs=()
   read -ra _child_env_pairs -d '' <<< "$CODING_DISPATCH_CHILD_ENV" || true
   _child_env_last_key=""
+  _child_env_position=0
   for _kv in ${_child_env_pairs[@]+"${_child_env_pairs[@]}"}; do
+    _child_env_position=$((_child_env_position + 1))
     _k="${_kv%%=*}"
     case "$_kv" in
       *=*) ;;
@@ -1041,17 +1075,19 @@ if [ -n "${CODING_DISPATCH_CHILD_ENV:-}" ]; then
         # it (`MSG=hello world`), which the whitespace-separated format cannot carry. Say that,
         # and name the KEY whose value was cut — "ignoring 'world'" alone hides the real damage.
         if [ -n "$_child_env_last_key" ]; then
-          note "⚠ CODING_DISPATCH_CHILD_ENV: ignoring '$_kv' (expected KEY=VALUE) — values cannot contain whitespace, so $_child_env_last_key was set to the text before the space and the rest was dropped"
+          note "⚠ CODING_DISPATCH_CHILD_ENV: entry $_child_env_position ignored (expected KEY=VALUE) — values cannot contain whitespace, so $_child_env_last_key was set to the text before the space and the rest was dropped"
         else
-          note "⚠ CODING_DISPATCH_CHILD_ENV: ignoring '$_kv' (expected KEY=VALUE)"
+          note "⚠ CODING_DISPATCH_CHILD_ENV: entry $_child_env_position ignored (expected KEY=VALUE)"
         fi
         continue ;;
     esac
     case "$_k" in
       ''|*[!A-Za-z0-9_]*|[0-9]*)
-        note "⚠ CODING_DISPATCH_CHILD_ENV: ignoring '$_kv' (invalid variable name)"; _child_env_last_key=""; continue ;;
+        note "⚠ CODING_DISPATCH_CHILD_ENV: entry $_child_env_position has an invalid variable name"; _child_env_last_key=""; continue ;;
     esac
     export "${_k}=${_kv#*=}"
+    worker_env_add_keep agent "$_k"
+    worker_env_add_keep gate "$_k"
     _child_env_last_key="$_k"
     note "▶ child env: $_k set from CODING_DISPATCH_CHILD_ENV"
   done
@@ -1313,7 +1349,7 @@ run_final_gates() {
   fi
   if [ -z "$build_cmd" ]; then note "no build gate ran"; return; fi
   _gate_run_args=(--expect-root "$target" --verdict-file "$verdict")
-  [ "$NO_VENV" -eq 1 ] && _gate_run_args+=(--no-venv)
+  { [ "$NO_VENV" -eq 1 ] || [ -n "${DISPATCH_NO_VENV:-}" ]; } && _gate_run_args+=(--no-venv)
   if sha=$(git rev-parse HEAD); then _gated=$sha; else die internal "cannot resolve gate HEAD"; fi
   [ "$_gate_kind" != none ] || _gate_kind=inferred
   _gate_hash=$(printf '%s' "$build_cmd" | md5_hex)
@@ -1356,9 +1392,11 @@ run_final_gates() {
   bounded_signal_grace=15
   trap '_sig_pending=1; bounded_signal=1' HUP INT TERM
   bounded_signal=$_sig_pending
+  worker_env_add_keep gate CODING_DISPATCH_BASE_SHA
+  worker_env_prefix gate || die guard-failed "environment prefix failed"
   # shellcheck disable=SC2016 # Perl owns these signal variables.
   CODING_DISPATCH_BASE_SHA="$BASE" bounded_run "$_gate_limit" 30 "$DISPATCH_PERL" -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' \
-    "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$SCRIPT_DIR/gate-run.sh" "${_gate_run_args[@]}" -- "$build_cmd" >&2 || gate_rc=$?
   # Require one complete record, including its final newline; reject trailing bytes.
   local trusted=0 verdict_moved=0
   local verdict_re='^GATE_VERDICT tree=(trusted|untrusted) code=([0-9]+) pre_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>) post_head=([0-9a-f]{40}|[0-9a-f]{64}|<none>)$'
@@ -1414,6 +1452,9 @@ run_final_gates() {
   fi
   if [ "$reason" = shared-config ]; then
     shared_config_fail "$gate_replaced" gate
+  fi
+  if { [ "$reason" = gate ] || [ "$reason" = noop-gate ]; } && [ "$WORKER_ENV_MODE" = allowlist ]; then
+    note "▶ the gate ran with an allowlisted environment; a gate that needs a variable gets it with --pass-env-gate NAME"
   fi
   if [ "$reason" = gate ] || [ "$reason" = noop-gate ]; then
     label="build/vet failed ($build_cmd)"
@@ -1603,16 +1644,19 @@ _worker_start=$SECONDS
 trap cleanup_signal HUP INT TERM
 case "$agent" in
   codex)
+    worker_env_prefix agent --runtime codex || die guard-failed "environment prefix failed"
+    worker_env_codex_args
     if [ -n "$TIMEOUT_BIN" ]; then
-      "$TIMEOUT_BIN" -k 30s "$TIMEOUT" codex exec --dangerously-bypass-approvals-and-sandbox -C "$target" - < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
+      ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$TIMEOUT_BIN" -k 30s "$TIMEOUT" codex exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"} --dangerously-bypass-approvals-and-sandbox -C "$target" - < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
       child=$!
     else
       note "⚠ no timeout/gtimeout binary — codex hang cannot be externally bounded (brew install coreutils); no perl helper was usable either"
-      codex exec --dangerously-bypass-approvals-and-sandbox -C "$target" - < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
+      ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} codex exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"} --dangerously-bypass-approvals-and-sandbox -C "$target" - < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
       child=$!
     fi
     ;;
   agy)
+    worker_env_prefix agent --runtime agy || die guard-failed "environment prefix failed"
     # BARE STDIN is the only form agy 1.1.22 accepts. Do NOT reintroduce --print: it now
     # takes the NEXT TOKEN as its prompt, so `--print --dangerously-skip-permissions` makes
     # agy treat the flag as the prompt and IGNORE stdin entirely (rc=2). `exec` and a bare
@@ -1622,11 +1666,11 @@ case "$agent" in
     # proven UNRELIABLE (observed hanging 6.5h past a 15m setting) and is tied to --print,
     # so the EXTERNAL timeout (separate process, own clock) is the real bound, as for codex.
     if [ -n "$TIMEOUT_BIN" ]; then
-      "$TIMEOUT_BIN" -k 30s "$TIMEOUT" agy --model "$agy_model" --dangerously-skip-permissions --add-dir "$target" < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
+      ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$TIMEOUT_BIN" -k 30s "$TIMEOUT" agy --model "$agy_model" --dangerously-skip-permissions --add-dir "$target" < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
       child=$!
     else
       note "⚠ no timeout/gtimeout binary — agy hang cannot be externally bounded (brew install coreutils); no perl helper was usable either"
-      agy --model "$agy_model" --dangerously-skip-permissions --add-dir "$target" < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
+      ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} agy --model "$agy_model" --dangerously-skip-permissions --add-dir "$target" < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
       child=$!
     fi
     ;;

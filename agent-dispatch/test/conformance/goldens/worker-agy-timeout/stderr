@@ -1,3 +1,4 @@
+DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING,WORKER_CASE,WORKER_REPLAY,WORKER_SOURCE
 agy auth probe healthy
 dispatch-worker: agy model: gemini-4-neon-high (review, default)
 dispatch-worker: peer agent exceeded the external 1s bound and was killed — treat as a BLOCKED phase, not a result (the agent's own --print-timeout is not a trustworthy bound)

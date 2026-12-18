@@ -5,6 +5,7 @@ SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib/test-env-reset.sh
 . "$SELF_DIR/lib/test-env-reset.sh"
 reset_dispatch_env
+export CODING_DISPATCH_PASS_ENV="LAUNCH_MARKER REAL_GIT RUN_ID RUN_PID_FILE"
 TASK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/review-launch.XXXXXX")
 [ -n "$TASK_TMP" ] || exit 1
 trap 'rm -rf "$TASK_TMP"' EXIT

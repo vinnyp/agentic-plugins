@@ -4,6 +4,7 @@ set -euo pipefail
 CD="$IMPL_BIN/coding-dispatch.sh"
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
 
+export CODING_DISPATCH_PASS_ENV="TIMEOUT_LOG GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM"
 TMP=$SCN_TMP
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/codex" <<'STUB'

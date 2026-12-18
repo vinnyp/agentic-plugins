@@ -7,3 +7,4 @@ HEAD is now at 22d655d fixture
 gate-env: python=<SCN_TMP>/bin/python3 Python fixture ruff=absent
 GATE_TREE_PRE pwd=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> top=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> head=dd6e78b8ce19f6df5e827643081d0a3abc1b7798
 GATE_TREE_POST pwd=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> top=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> head=dd6e78b8ce19f6df5e827643081d0a3abc1b7798 code=1
+▶ the gate ran with an allowlisted environment; a gate that needs a variable gets it with --pass-env-gate NAME

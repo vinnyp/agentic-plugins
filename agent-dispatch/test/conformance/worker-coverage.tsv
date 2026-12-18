@@ -59,7 +59,6 @@ dispatch-worker	exit	8	| `8` | review ran but output is below the byte floor or 
 dispatch-worker	exit	9	  9   agy effective model missing from live models; update bin/lib/agy-models.sh	help/dispatch-worker.txt	worker-agy-missing-model	rc=9
 dispatch-worker	exit	9	role model (exit 9 if missing); the doctor fails if either pinned default is missing.	docs/commands.md	worker-agy-missing-model	rc=9
 dispatch-worker	exit	9	| `9` | effective agy model missing from live `agy models`; update `bin/lib/agy-models.sh` or the override |	docs/commands.md	worker-agy-missing-model	rc=9
-dispatch-worker	flag	--agent	                [--review] [--ceremony] [--model M] [--agent NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-agy-review	argv:--agent=fixture-reviewer
 dispatch-worker	flag	--agent	  --agent NAME       Installed agy persona to dispatch as. agy-only; the name is	help/dispatch-worker.txt	worker-agy-review	argv:--agent=fixture-reviewer
 dispatch-worker	flag	--agent	`--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before	docs/commands.md	worker-agy-review	argv:--agent=fixture-reviewer
 dispatch-worker	flag	--agent	"| `agy` | `agy [--model M] [--agent=NAME] < brief` (bare stdin — never `agy exec -`, `agy -`, or `agy --print ""…""`) | auth-preflighted; `--agent NAME` is checked against `agy agent` before dispatch; an autonomous-execution preamble for edits, a read-only preamble for `--review` |"	docs/commands.md	worker-agy-review	argv:--agent=fixture-reviewer
@@ -71,7 +70,6 @@ dispatch-worker	flag	--brief	  --brief <path>     Path to the brief (markdown). 
 dispatch-worker	flag	--brief	  --brief ~/briefs/security-lens.md \	docs/commands.md	worker-codex-review	stdin.codex.1:Review tracked.txt.
 dispatch-worker	flag	--brief	dispatch-worker --brief <path> [--runtime codex|agy|claude|workflow|a2a-endpoint]	docs/commands.md	worker-codex-review	stdin.codex.1:Review tracked.txt.
 dispatch-worker	flag	--ceremony	                     --ceremony auto-approves tools (--dangerously-skip-permissions) for an	help/dispatch-worker.txt	worker-codex-edit	argv:--sandbox danger-full-access
-dispatch-worker	flag	--ceremony	                [--review] [--ceremony] [--model M] [--agent NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-codex-edit	argv:--sandbox danger-full-access
 dispatch-worker	flag	--ceremony	  --ceremony         Allow the worker network + out-of-cwd writes (codex: --sandbox	help/dispatch-worker.txt	worker-codex-edit	argv:--sandbox danger-full-access
 dispatch-worker	flag	--ceremony	* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). Same story: the review's	docs/commands.md	worker-claude-review	argv:--permission-mode plan
 dispatch-worker	flag	--ceremony	* **codex** — `--sandbox read-only` is forced (an explicit `--ceremony` is overridden, and it says	docs/commands.md	worker-codex-review	argv:--sandbox read-only
@@ -84,7 +82,6 @@ dispatch-worker	flag	--help	  --help             Show this.	help/dispatch-worker
 dispatch-worker	flag	--help	isn't the in-repo edit cycle `coding-dispatch.sh` owns. Run `dispatch-worker --help` for the	docs/commands.md	worker-help	stdout:dispatch-worker —
 dispatch-worker	flag	--model	                     An explicit --model always overrides the default. For codex, threaded	help/dispatch-worker.txt	worker-agy-review	argv:--model fixture\ model
 dispatch-worker	flag	--model	                     claude: native headless one-shot ('claude -p'); --model sets the model;	help/dispatch-worker.txt	worker-agy-review	argv:--model fixture\ model
-dispatch-worker	flag	--model	                [--review] [--ceremony] [--model M] [--agent NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-agy-review	argv:--model fixture\ model
 dispatch-worker	flag	--model	      or pass --model (MODEL). No dispatch was started.	help/dispatch-worker.txt	worker-agy-review	argv:--model fixture\ model
 dispatch-worker	flag	--model	  --model M          Model to pass to agy (--model M). Multi-word names with spaces/parens	help/dispatch-worker.txt	worker-agy-review	argv:--model fixture\ model
 dispatch-worker	flag	--model	`--model`/`MODEL` (dispatch-worker) or `AGY_MODEL` (coding) for a one-off override.	docs/commands.md	worker-agy-review	argv:--model fixture\ model
@@ -103,7 +100,6 @@ dispatch-worker	flag	--require-dep	  --require-dep M    Assert module M is prese
 dispatch-worker	flag	--require-dep	  4   --require-dep gate failed (a promised dep is missing from go.mod).	help/dispatch-worker.txt	worker-codex-dep	rc=4
 dispatch-worker	flag	--require-dep	| `4` | `--require-dep` gate failed — a promised module is missing from `go.mod` |	docs/commands.md	worker-codex-dep	rc=4
 dispatch-worker	flag	--review	                     uncommitted/untracked path in a dirty tree (--review, agy runtime).	help/dispatch-worker.txt	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
-dispatch-worker	flag	--review	                [--review] [--ceremony] [--model M] [--agent NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	  --review           Read-only PEER-REVIEW mode. The brief is a reviewer persona, not an	help/dispatch-worker.txt	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	  10  --review: the source repo's config, hooks, commit identity, an unreadable after-snapshot, or a compare that could not complete triggered a review failure (see DISPATCH_REVIEW_STATE)	help/dispatch-worker.txt	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	  124 blocked (timeout; after one internal retry for agy --review).	help/dispatch-worker.txt	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
@@ -134,13 +130,11 @@ dispatch-worker	flag	--shape	                [--require-dep M]... [--module-dir 
 dispatch-worker	flag	--shape	  --shape S          mechanical (default — codex sweet spot) | parallel-with-claude-reasoning (suggests workflow)	help/dispatch-worker.txt	worker-workflow-edit	stdout:mechanical
 dispatch-worker	flag	--skip-git-repo-check	| `codex` (default) | `codex exec [-m M] [-C D] --sandbox <mode> -` , brief on stdin | `--sandbox read-only` (no network, no writes). `--workdir` is passed as `-C` when it names an existing directory. `--ceremony` → `--sandbox danger-full-access` + `--skip-git-repo-check`. |	docs/commands.md	worker-codex-edit	argv:--skip-git-repo-check
 dispatch-worker	flag	--timeout	                     unattended tool-using task; bounded by the same external --timeout.	help/dispatch-worker.txt	worker-agy-timeout	rc=124
-dispatch-worker	flag	--timeout	                [--review] [--ceremony] [--model M] [--agent NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-agy-timeout	rc=124
 dispatch-worker	flag	--timeout	  --timeout 20m > review.md	docs/commands.md	worker-agy-timeout	rc=124
 dispatch-worker	flag	--timeout	  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy),	help/dispatch-worker.txt	worker-agy-timeout	rc=124
-dispatch-worker	flag	--workdir	                [--review] [--ceremony] [--model M] [--agent NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-codex-edit	argv:-C 
-dispatch-worker	flag	--workdir	  --workdir D        Repo root the worker edits (absolute). For the agy runtime this	help/dispatch-worker.txt	worker-codex-edit	argv:-C 
-dispatch-worker	flag	--workdir	  --workdir ~/code/myrepo \	docs/commands.md	worker-codex-edit	argv:-C 
-dispatch-worker	flag	--workdir	| `codex` (default) | `codex exec [-m M] [-C D] --sandbox <mode> -` , brief on stdin | `--sandbox read-only` (no network, no writes). `--workdir` is passed as `-C` when it names an existing directory. `--ceremony` → `--sandbox danger-full-access` + `--skip-git-repo-check`. |	docs/commands.md	worker-codex-edit	argv:-C 
+dispatch-worker	flag	--workdir	  --workdir D        Repo root the worker edits (absolute). For the agy runtime this	help/dispatch-worker.txt	worker-codex-edit	argv:-C
+dispatch-worker	flag	--workdir	  --workdir ~/code/myrepo \	docs/commands.md	worker-codex-edit	argv:-C
+dispatch-worker	flag	--workdir	| `codex` (default) | `codex exec [-m M] [-C D] --sandbox <mode> -` , brief on stdin | `--sandbox read-only` (no network, no writes). `--workdir` is passed as `-C` when it names an existing directory. `--ceremony` → `--sandbox danger-full-access` + `--skip-git-repo-check`. |	docs/commands.md	worker-codex-edit	argv:-C
 dispatch-worker	line	text	                     $D/_coding-result.json so agy doesn't write it to a sandbox cwd the	help/dispatch-worker.txt	worker-help	stdout:                     $D/_coding-result.json so agy doesn't write it to a sandbox cwd the
 dispatch-worker	line	text	                     (default: $MODULE_DIR or the current dir).	help/dispatch-worker.txt	worker-help	stdout:                     (default: $MODULE_DIR or the current dir).
 dispatch-worker	line	text	                     --ceremony auto-approves tools (--dangerously-skip-permissions) for an	help/dispatch-worker.txt	worker-help	stdout:                     --ceremony auto-approves tools (--dangerously-skip-permissions) for an
@@ -278,3 +272,17 @@ dispatch-worker	line	text	| other | the runtime's own exit code; native 10 is re
 dispatch-worker	line	text	A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line	docs/commands.md	worker-agy-rows	stdout:| R1.1 | ALIGN |
 dispatch-worker	line	text	by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a complete short	docs/commands.md	worker-agy-rows	stdout:| R1.1 | ALIGN |
 dispatch-worker	line	text	review from the byte floor for either runtime; one separator is enough, and other text may intervene.	docs/commands.md	worker-agy-rows	stdout:| R1.1 | ALIGN |
+dispatch-worker	env	CODING_DISPATCH_INHERIT_ENV	| `CODING_DISPATCH_INHERIT_ENV` | `dispatch-worker`, `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |	docs/commands.md	worker-codex-review	stderr:DISPATCH_ENV env=allowlist
+dispatch-worker	env	CODING_DISPATCH_PASS_ENV	| `CODING_DISPATCH_PASS_ENV` | `dispatch-worker`, `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |	docs/commands.md	worker-codex-review	stderr:DISPATCH_ENV env=allowlist
+dispatch-worker	flag	--pass-env	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-help	stdout:--pass-env NAME
+dispatch-worker	flag	--pass-env	  --pass-env NAME    Pass an environment variable by name (also --pass-env=NAME; repeatable; agent scope).	help/dispatch-worker.txt	worker-help	stdout:--pass-env NAME
+dispatch-worker	flag	--pass-env	`--pass-env NAME` (or `--pass-env=NAME`) passes an additional environment variable by name to the runtime and its probes; repeat it for multiple names.	docs/commands.md	worker-help	stdout:--pass-env NAME
+dispatch-worker	line	text	                     CODING_DISPATCH_PASS_ENV also works; gate-only names are ignored.	help/dispatch-worker.txt	worker-help	stdout:--pass-env NAME
+dispatch-worker	line	text	  --pass-env NAME    Pass an environment variable by name (also --pass-env=NAME; repeatable; agent scope).	help/dispatch-worker.txt	worker-help	stdout:--pass-env NAME
+dispatch-worker	flag	--agent	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-agy-review	argv:--agent=fixture-reviewer
+dispatch-worker	flag	--ceremony	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-codex-edit	argv:--sandbox danger-full-access
+dispatch-worker	flag	--model	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-agy-review	argv:--model fixture\ model
+dispatch-worker	flag	--review	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
+dispatch-worker	flag	--timeout	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-agy-timeout	rc=124
+dispatch-worker	flag	--workdir	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-codex-edit	argv:-C
+dispatch-worker	line	text	Before runtime launch, stderr prints `DISPATCH_ENV env=<allowlist|inherit> pass_env=<field>`	docs/commands.md	worker-codex-review	stderr:DISPATCH_ENV env=allowlist

@@ -1,2 +1,3 @@
+DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING,WORKER_CASE,WORKER_REPLAY,WORKER_SOURCE
 dispatch-worker: runtime exited 10 natively; reported as 1 (10 is reserved for source-repo drift).
 DISPATCH_REVIEW_STATE=clean original_rc=10

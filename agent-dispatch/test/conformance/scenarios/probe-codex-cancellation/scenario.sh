@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export CODING_DISPATCH_PASS_ENV="PROBE_PID_FILE PROBE_DIR_FILE"
 fail() { echo "FAIL: $*"; exit 1; }
 mkdir "$SCN_TMP/tools"
 export PROBE_PID_FILE="$SCN_TMP/stub-pid" PROBE_DIR_FILE="$SCN_TMP/stub-dir"

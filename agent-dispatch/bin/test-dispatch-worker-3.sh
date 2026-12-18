@@ -27,8 +27,9 @@ run_hostile_review() (
   local timer='' rc=0
   timer=$(dispatch_timeout_bin) || exit 1
   export DW TMP BRIEF
-  export -f run_cfg_review
-  "$timer" -k 5 60 bash -c 'run_cfg_review "$1"' _ "$SRC" || rc=$?
+  declare -f run_cfg_review > "$TMP/run-cfg-review.sh"
+  printf 'run_cfg_review "$1"\n' >> "$TMP/run-cfg-review.sh"
+  "$timer" -k 5 60 bash "$TMP/run-cfg-review.sh" "$SRC" || rc=$?
   case "$rc" in
     124|137|143) fail "hostile $hostile: review hung (snapshot or pin-release unbounded)" ;;
   esac
@@ -102,7 +103,7 @@ hostile='before-FETCH_HEAD'
 # Termination inside the after-snapshot window must leave a pessimistic EXIT status.
 mkdir -p "$TMP/sentinel/bin/lib"
 cp "$DW" "$TMP/sentinel/bin/dispatch-worker"
-cp "$SELF_DIR/lib/portable-timeout" "$SELF_DIR/lib/"*.sh "$TMP/sentinel/bin/lib/"
+cp "$SELF_DIR/lib/portable-timeout" "$SELF_DIR/lib/scrub-env.pl" "$SELF_DIR/lib/"*.sh "$TMP/sentinel/bin/lib/"
 cp "$SELF_DIR/review-pin.sh" "$SELF_DIR/agy-auth-probe.sh" "$TMP/sentinel/bin/"
 # Inject only into the test-owned copy, before the bounded helper does any work.
 sed '/^review_state_snapshot_bounded() {$/a\

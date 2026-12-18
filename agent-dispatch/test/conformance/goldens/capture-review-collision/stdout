@@ -1,3 +1,4 @@
+DISPATCH_ENV env=allowlist pass_env=EDIT_MODE,EDIT_PYTHON,EDIT_REPLAY,GIT_AUTHOR_DATE,GIT_COMMITTER_DATE,GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING
 agy auth probe healthy
 dispatch-worker: agy model: fixture-model (review, --model/MODEL)
 dispatch-worker: review output must be a regular file

@@ -37,6 +37,10 @@ DISPATCH_ENV_VARS=(
   CODING_DISPATCH_WORKTREE
   CODING_DISPATCH_RM_ON_FAIL
   CODING_DISPATCH_CHILD_ENV
+  # Environment scrub controls must not leak into test launches.
+  CODING_DISPATCH_PASS_ENV
+  CODING_DISPATCH_PASS_ENV_GATE
+  CODING_DISPATCH_INHERIT_ENV
   # Registered 2026-10-20. coding-dispatch.sh reads it to skip mutation-suite paths in the marker guard (foundry#236); an operator value would change which tests fail.
   CODING_DISPATCH_MUT_EXEMPT
   # Registered 2026-10-20. coding-build-phase.sh reads it to cap the PLAN CONTEXT block (foundry#237); an operator value would change every generated task prompt.

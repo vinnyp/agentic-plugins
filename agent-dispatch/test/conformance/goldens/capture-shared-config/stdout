@@ -7,7 +7,7 @@ HEAD is now at 22d655d fixture
 shared config changed after the worker; another session using the same repository may have made the change
 config conformance.sharedworkerwrite (local:file:<SCN_TMP>/repo/.git/config): (absent) -> <changed>
 saved config: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch.config; can hold credentials; delete it after repair
-DISPATCH_EVIDENCE mode=worktree slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH_EVIDENCE mode=worktree slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09 env=allowlist pass_env=EDIT_MODE,EDIT_PYTHON,EDIT_REPLAY,GIT_AUTHOR_DATE,GIT_COMMITTER_DATE,GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING
 WORKER_MESSAGE none
 DISPATCH=fail: shared git settings changed (found after the worker; the run would have ended ok/changes) — patch: <SCN_TMP>/repo/.git/coding-dispatch-fail-patches/cd-<TS>-<PID>-<TS>-<PID>.patch; worktree kept at <SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> until recovered
 DISPATCH_RESULT kind=rejected reason=shared-config

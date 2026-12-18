@@ -188,8 +188,8 @@ seconds, with no harness retries.
   the requested exit 125 cannot be captured without changing production code.
   The golden preserves exit 3 and verifies that no reviewer launches.
 
-- `worker-codex-child-env` preserves `CODING_DISPATCH_CHILD_ENV` reaching the
-  runtime. The synthetic child prints the received value to make leakage visible.
+`worker-codex-child-env` now verifies that the environment control is removed
+before the runtime launches.
 - `worker-codex-orphan` preserves an orphaned `_coding-result.json` after a
   successful direct worker dispatch. The synthetic child writes the marker;
   automatic repository-state capture proves that it remains.

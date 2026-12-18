@@ -15,6 +15,11 @@ export TMPDIR="$TMP"
 # shellcheck disable=SC1091
 . "$SELF_DIR/lib/agy-models.sh"
 reset_dispatch_env  # neutralize any operator-exported dispatch vars before the suite runs
+
+# Explicit fixture controls for scrubbed dispatch children.
+CODEX_LIMIT_FIXTURE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../test" && pwd)/fixture-codex-limit"
+export CODEX_LIMIT_FIXTURE
+export CODING_DISPATCH_PASS_ENV="CODEX_HOME CODEX_LIMIT_FIXTURE AGENT234 AGENT_INVOKED_FILE AGY_BRIEF_CAPTURE AGY_INVOKE_FILE CAPTURE_ENV CASE234 CD_TEST_AGENT_MARKER CD_TEST_WAVE5_ONLY EARLY_MARKER EARLY_PID GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GUARD_NAME GUARD_REAL_GIT GUARD_SCENARIO HUMAN_COPY_REAL_CAT MESSAGE_FILE MESSAGE_OUTCOME MESSAGE_REAL_PERL MODE234 PID234 REAL_TEE234 SIGNAL_COMMIT SIGNAL_GRACE_FILE SIGNAL_HELPER_FILE SIGNAL_PID_FILE SIGNAL_STUBBORN STUB_COMMIT TIMEOUT_ARGS_FILE"
 export CODEX_HOME="$TMP/codex-home"
 CD="$SELF_DIR/coding-dispatch.sh"
 fail() { echo "FAIL: $1"; exit 1; }
@@ -389,8 +394,8 @@ env -u REPO_LEDGER CAPTURE_ENV="$TMP/childenv_four.env" PATH="$TMP/childenv_four
   CODING_DISPATCH_CHILD_ENV="NOTAPAIR 9BAD=x REPO_LEDGER=off" \
   bash "$CD" --in-place codex "$P_ce4" "$TMP/prompt" "true" >"$TMP/out_childenv_four" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || { cat "$TMP/out_childenv_four"; fail "child-env: a malformed entry must not fail the dispatch, got rc=$rc"; }
-grep -qF "ignoring 'NOTAPAIR'" "$TMP/out_childenv_four" || { cat "$TMP/out_childenv_four"; fail "child-env: a non-KEY=VALUE entry should be reported"; }
-grep -qF "ignoring '9BAD=x'" "$TMP/out_childenv_four" || { cat "$TMP/out_childenv_four"; fail "child-env: an invalid variable name should be reported"; }
+grep -qF "entry 1 ignored (expected KEY=VALUE)" "$TMP/out_childenv_four" || { cat "$TMP/out_childenv_four"; fail "child-env: a non-KEY=VALUE entry should be reported"; }
+grep -qF "entry 2 has an invalid variable name" "$TMP/out_childenv_four" || { cat "$TMP/out_childenv_four"; fail "child-env: an invalid variable name should be reported"; }
 grep -q '^REPO_LEDGER=off$' "$TMP/childenv_four.env" || { cat "$TMP/out_childenv_four"; fail "child-env: a well-formed pair alongside malformed ones should still be exported"; }
 echo "test child-env 4 (malformed entries reported + skipped) PASS"
 
@@ -417,7 +422,7 @@ env -u MSG CAPTURE_ENV="$TMP/childenv_six.env" PATH="$TMP/childenv_five_bin:$PAT
 [ "$rc" -eq 0 ] || { cat "$TMP/out_childenv_six"; fail "child-env glob: bare-glob dispatch should exit 0, got $rc"; }
 grep -q '^KEEP=1$' "$TMP/childenv_six.env" || fail "child-env glob: the well-formed pair alongside a bare glob was lost"
 grep -qF "ignoring 'decoy_one'" "$TMP/out_childenv_six" && { cat "$TMP/out_childenv_six"; fail "child-env glob: a bare '*' fanned out into the workdir's filenames"; }
-[ "$(grep -c "CODING_DISPATCH_CHILD_ENV: ignoring" "$TMP/out_childenv_six")" -eq 1 ] || { cat "$TMP/out_childenv_six"; fail "child-env glob: expected exactly one malformed-entry warning for the bare glob"; }
+[ "$(grep -c "CODING_DISPATCH_CHILD_ENV: entry" "$TMP/out_childenv_six")" -eq 1 ] || { cat "$TMP/out_childenv_six"; fail "child-env glob: expected exactly one malformed-entry warning for the bare glob"; }
 echo "test child-env 6 (bare glob stays one entry, no fan-out) PASS"
 
 # child-env 7: a value with a space is truncated at the space by the format. The warning must
@@ -431,6 +436,20 @@ grep -q '^MSG=hello$' "$TMP/childenv_seven.env" || fail "child-env truncation: M
 grep -qF "values cannot contain whitespace" "$TMP/out_childenv_seven" || { cat "$TMP/out_childenv_seven"; fail "child-env truncation: the warning does not explain that the value was cut at whitespace"; }
 grep -qF "MSG was set to" "$TMP/out_childenv_seven" || { cat "$TMP/out_childenv_seven"; fail "child-env truncation: the warning does not name the KEY whose value was truncated"; }
 echo "test child-env 7 (truncated value names the key it belonged to) PASS"
+
+# Rejected keys and a cut value must never reach either diagnostic stream.
+P_ce8="$TMP/childenv_redacted"; new_parent "$P_ce8"
+env CAPTURE_ENV="$TMP/childenv_eight.env" PATH="$TMP/childenv_five_bin:$PATH" \
+  CODING_DISPATCH_CHILD_ENV='GOOD=1 BAD-KEY=dummy-secret-value =dummy-secret-value TOKEN=Bearer dummy-secret-value' \
+  bash "$CD" --in-place codex "$P_ce8" "$TMP/prompt" true >"$TMP/out_childenv_eight" 2>"$TMP/err_childenv_eight"; rc=$?
+[ "$rc" -eq 0 ] || fail 'child-env redaction dispatch failed'
+for position in 2 3; do
+  grep -qF "CODING_DISPATCH_CHILD_ENV: entry $position has an invalid variable name" "$TMP/out_childenv_eight" "$TMP/err_childenv_eight" || fail 'child-env invalid position missing'
+done
+grep -qF 'entry 5 ignored (expected KEY=VALUE)' "$TMP/out_childenv_eight" "$TMP/err_childenv_eight" || fail 'child-env tail position missing'
+grep -qF 'TOKEN was set to' "$TMP/out_childenv_eight" "$TMP/err_childenv_eight" || fail 'child-env cut key missing'
+if grep -qE 'dummy-secret-value|BAD-KEY|Bearer' "$TMP/out_childenv_eight" "$TMP/err_childenv_eight"; then fail 'child-env input echoed'; fi
+echo 'test child-env 8 (source and position without rejected input) PASS'
 
 # (a) worktree created OUTSIDE the parent checkout; agent's file lands INSIDE it; contract emitted.
 P="$TMP/wtA"; new_parent "$P"
@@ -2127,9 +2146,9 @@ for case234 in a a-wt h b c d e f i j; do
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 case "$CASE234" in
-  a|a-wt|e|f|j) fixture_codex_limit ;;
-  c) fixture_codex_limit '   Too many requests. Please try again later.   ' ;;
-  i) fixture_codex_limit "$(printf 'at capacity '; printf '%0288d' 0 | tr '0' x)" ;;
+  a|a-wt|e|f|j) "$CODEX_LIMIT_FIXTURE" ;;
+  c) "$CODEX_LIMIT_FIXTURE" '   Too many requests. Please try again later.   ' ;;
+  i) "$CODEX_LIMIT_FIXTURE" "$(printf 'at capacity '; printf '%0288d' 0 | tr '0' x)" ;;
 esac
 case "$CASE234" in
   a|a-wt) echo 'Selected model is at capacity' >&2; exit 1 ;;
@@ -2248,7 +2267,7 @@ for branch234 in l m n; do
     cat > "$TMP/bin/$agent234" <<'STUB'
 #!/usr/bin/env bash
 if [ "$MODE234" = capacity ]; then
-  [ "${AGENT234:-}" != codex ] || fixture_codex_limit
+  [ "${AGENT234:-}" != codex ] || "$CODEX_LIMIT_FIXTURE"
   echo 'Selected model is at capacity' >&2
 else
   echo OUT-LINE; echo ERR-LINE >&2

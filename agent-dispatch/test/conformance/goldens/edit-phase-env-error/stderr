@@ -1,0 +1,1 @@
+worker-env: the environment scrub needs a usable Perl with the core modules MIME::Base64 and Digest::SHA; install Perl (brew install perl)

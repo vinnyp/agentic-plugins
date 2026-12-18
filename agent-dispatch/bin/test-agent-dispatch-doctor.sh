@@ -22,6 +22,7 @@ BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 reset_dispatch_env  # neutralize any operator-exported dispatch vars before the suite runs
 # shellcheck disable=SC1091
 . "$(cd "$(dirname "$0")" && pwd)/lib/agy-models.sh"
+export CODING_DISPATCH_PASS_ENV='AGY_TEST_CODING_PIN AGY_TEST_REVIEW_PIN DOCTOR_DROP_MODEL DOCTOR_UNPARSEABLE'
 export AGY_TEST_CODING_PIN="$AGY_MODEL_CODING_DEFAULT" AGY_TEST_REVIEW_PIN="$AGY_MODEL_REVIEW_DEFAULT"
 DOCTOR_BIN="$BIN_DIR/agent-dispatch-doctor"
 RUN_TESTS_BIN="$BIN_DIR/run-tests.sh"
@@ -39,7 +40,12 @@ fi
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/doctor-test.XXXXXX")"
 [ -n "$TMP" ] || exit 1
 TMP="$(cd "$TMP" && pwd -P)"
-export HOME="$TMP" CLAUDE_CONFIG_DIR="$TMP/claude-config"
+export HOME="$TMP" ZDOTDIR="$TMP" CLAUDE_CONFIG_DIR="$TMP/claude-config"
+unset BASH_ENV ENV
+: > "$HOME/.bash_profile"
+: > "$HOME/.bashrc"
+: > "$HOME/.zprofile"
+: > "$HOME/.zshrc"
 
 ENTRYPOINTS=()
 while IFS= read -r entrypoint || [ -n "$entrypoint" ]; do
@@ -230,6 +236,82 @@ else
   printf '%s\n' "$verify_out"
   fail "Test 5: verify mode did not pass check 1 for all registered entrypoints"
 fi
+
+# Profile probes must inspect names only and use this suite's private HOME.
+profile_doctor() {
+  verify_rc=0
+  verify_out="$(PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" "$DOCTOR_BIN" 2>&1)" || verify_rc=$?
+}
+profile_doctor
+if [ "$verify_rc" = 0 ] && printf '%s\n' "$verify_out" | grep -q 'PASS.*8. bash interactive profile adds no names' &&
+   ! printf '%s\n' "$verify_out" | grep -q '^WARN'; then pass 'clean profiles pass'; else fail 'clean profiles'; fi
+printf 'export ZZ_SECRET_CANARY=dummy\n' > "$HOME/.bashrc"
+profile_doctor
+if [ "$verify_rc" = 2 ] && printf '%s\n' "$verify_out" | grep -q 'WARN.*bash interactive.*ZZ_SECRET_CANARY' &&
+   ! printf '%s\n' "$verify_out" | grep -q dummy; then pass 'secret name warns without value'; else fail 'secret profile warning'; fi
+# A terminal must not stop interactive profile probes with SIGTTIN.
+if command -v script >/dev/null 2>&1; then
+  script_rc=0
+  if script --version >/dev/null 2>&1; then
+    PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" script -q -c "$DOCTOR_BIN" /dev/null > "$TMP/pty" 2>&1 || script_rc=$?
+  else
+    PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" script -q /dev/null "$DOCTOR_BIN" > "$TMP/pty" 2>&1 || script_rc=$?
+  fi
+  if grep -q 'WARN.*bash interactive.*ZZ_SECRET_CANARY' "$TMP/pty"; then pass 'terminal profile warning'; else fail "terminal profile warning (rc=$script_rc)"; fi
+else
+  echo 'SKIP: terminal profile probe: script unavailable'
+fi
+: > "$HOME/.bashrc"
+printf 'export ZZ_LOGIN_SECRET=dummy\n' > "$HOME/.bash_profile"
+profile_doctor
+if printf '%s\n' "$verify_out" | grep -q 'WARN.*bash login.*ZZ_LOGIN_SECRET' &&
+   ! printf '%s\n' "$verify_out" | grep -q 'WARN.*bash interactive.*ZZ_LOGIN_SECRET'; then pass 'bash login isolation'; else fail 'bash login isolation'; fi
+: > "$HOME/.bash_profile"
+printf 'export SSH_AUTH_SOCK=dummy\n' > "$HOME/.bashrc"
+verify_rc=0
+verify_out="$(env -u SSH_AUTH_SOCK PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" "$DOCTOR_BIN" 2>&1)" || verify_rc=$?
+if printf '%s\n' "$verify_out" | grep -q 'NOTE.*bash interactive.*SSH_AUTH_SOCK' &&
+   ! printf '%s\n' "$verify_out" | grep -q 'WARN.*SSH_AUTH_SOCK'; then pass 'base allowlist name is NOTE'; else fail 'base allowlist name severity'; fi
+printf 'export INFOPATH=dummy ZZ_TOOL_PATH=dummy\n' > "$HOME/.bashrc"
+profile_doctor
+if [ "$verify_rc" = 0 ] && printf '%s\n' "$verify_out" | grep -q 'NOTE.*bash interactive.*INFOPATH, ZZ_TOOL_PATH'; then pass 'ordinary name is NOTE'; else fail 'ordinary profile name'; fi
+printf 'sleep 30\n' > "$HOME/.bashrc"
+profile_start=$SECONDS
+profile_doctor
+if [ "$((SECONDS - profile_start))" -lt 40 ] && printf '%s\n' "$verify_out" | grep -q 'not evaluated: bash interactive not evaluated: timed out'; then pass 'slow profile is bounded and not evaluated'; else fail 'slow profile timeout'; fi
+: > "$HOME/.bashrc"
+if command -v zsh >/dev/null 2>&1; then
+  printf 'export ZZ_SECRET_CANARY=dummy\n' > "$HOME/.zprofile"
+  profile_doctor
+  if printf '%s\n' "$verify_out" | grep -q 'WARN.*zsh login.*ZZ_SECRET_CANARY' &&
+     ! printf '%s\n' "$verify_out" | grep -q 'WARN.*zsh interactive.*ZZ_SECRET_CANARY'; then pass 'zsh login isolation'; else fail 'zsh login isolation'; fi
+  printf 'export ZZ_SECRET_CANARY=dummy\n' > "$HOME/.zshrc"
+  profile_doctor
+  for mode in login interactive; do
+    if printf '%s\n' "$verify_out" | grep -q "WARN.*zsh $mode.*ZZ_SECRET_CANARY"; then pass "zsh $mode probe"; else fail "zsh $mode probe"; fi
+  done
+  : > "$HOME/.zprofile"
+  : > "$HOME/.zshrc"
+fi
+# A successful early shell exit without a names file is never a PASS.
+printf 'exit 0\n' > "$HOME/.bashrc"
+profile_doctor
+if printf '%s\n' "$verify_out" | grep -q 'not evaluated: bash interactive not evaluated: no names file written'; then pass 'missing names file is not evaluated'; else fail 'missing profile names file'; fi
+: > "$HOME/.bashrc"
+verify_rc=0
+verify_out="$(CODING_DISPATCH_PASS_ENV_GATE=invalid-name PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" "$DOCTOR_BIN" 2>&1)" || verify_rc=$?
+if [ "$verify_rc" = 2 ] && printf '%s\n' "$verify_out" | grep -q 'WARN.*8. invalid environment setting: CODING_DISPATCH_PASS_ENV_GATE'; then pass 'invalid setting names its control'; else fail 'invalid profile environment setting'; fi
+verify_rc=0
+verify_out="$(DISPATCH_PERL="$TMP/no-perl" PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$PATH" "$DOCTOR_BIN" 2>&1)" || verify_rc=$?
+if [ "$verify_rc" = 1 ] && printf '%s\n' "$verify_out" | grep -q 'FAIL.*8. worker-env: the environment scrub needs a usable Perl'; then pass 'unusable Perl fails check 8'; else fail 'profile Perl failure'; fi
+# A controlled PATH hides zsh even on machines where it is installed.
+mkdir "$TMP/no-zsh"
+for command in bash dirname readlink perl cat mktemp rm grep sort git sed find jq timeout gtimeout; do
+  command_path=$(command -v "$command" 2>/dev/null) || continue
+  ln -s "$command_path" "$TMP/no-zsh/$command"
+done
+verify_out="$(PATH="$FAKE_RUNTIME_BIN:$BIN_DIR:$TMP/no-zsh" "$DOCTOR_BIN" 2>&1)"
+if printf '%s\n' "$verify_out" | grep -q 'NOTE.*zsh not checked: not on PATH'; then pass 'missing zsh is NOTE'; else fail 'missing zsh NOTE'; fi
 
 # Both pins fail closed independently, including through relative symlink hops.
 mkdir -p "$TMP/links/hop"
@@ -480,14 +562,14 @@ else
 fi
 
 # A partial installation must diagnose every required review helper.
-for missing_helper in perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
+for missing_helper in worker-env.sh scrub-env.pl perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
   fake_install="$TMP/missing-$missing_helper"
   mkdir -p "$fake_install/lib"
   fake_install="$(cd "$fake_install" && pwd -P)"
   cp "$DOCTOR_BIN" "$fake_install/agent-dispatch-doctor"
   cp "$(dirname "$DOCTOR_BIN")/lib/portable-timeout" "$(dirname "$DOCTOR_BIN")/lib/portable-stat.sh" "$fake_install/lib/"
   cp "$(dirname "$DOCTOR_BIN")/lib/agy-models.sh" "$fake_install/lib/agy-models.sh"
-  for helper in perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
+  for helper in worker-env.sh scrub-env.pl perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
     if [ "$helper" != "$missing_helper" ]; then
       cp "$(dirname "$DOCTOR_BIN")/lib/$helper" "$fake_install/lib/$helper"
     fi
@@ -537,6 +619,12 @@ version_run() {
 }
 version_expect() {
   printf '%s\n' "$version_out" | grep -q "$1" || fail "version check expected $1: $version_out"
+}
+# Check 8 adds its own not-evaluated notes where a shell is absent (zsh on Linux runners).
+version_expect_unevaluated() {
+  local extra
+  extra=$(printf '%s\n' "$version_out" | grep -c '^NOTE *8[.] .*not evaluated' || true)
+  version_expect "[ ,]$(( $1 + extra )) not evaluated"
 }
 # Settings cannot prevent an unevaluated comparison from remaining a note.
 echo '{' > "$CLAUDE_CONFIG_DIR/settings.json"
@@ -646,7 +734,7 @@ for absent in no-record unlisted disabled; do
   esac
   version_run
   version_expect '^NOTE *7[.] .*not evaluated'
-  version_expect '1 not evaluated'
+  version_expect_unevaluated 1
   [ "$version_rc" != 1 ] || fail "$absent changed exit status: $version_out"
   if printf '%s\n' "$version_out" | grep -q '^PASS *7[.] '; then fail "$absent falsely passed"; fi
 done
@@ -707,7 +795,7 @@ cp "$TMP/conflict-record" "$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json"
 version_run
 version_expect '^WARN *7[.] .*not evaluated.*different versions'
 version_expect 'agent-dispatch@other, user,'
-version_expect '1 not evaluated'
+version_expect_unevaluated 1
 version_record 1.9.0
 NO_JQ="$TMP/no-jq"
 mkdir -p "$NO_JQ"

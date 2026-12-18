@@ -11,7 +11,7 @@ start at the [README](../README.md); before pointing any of these at code you di
 |---|---|---|
 | `bash` 3.2+ | everything | macOS's system bash is fine; Linux bash works too |
 | `git` | every dispatch command | the snapshot/revert net is git-based |
-| `/usr/bin/perl` with `MIME::Base64` and `Digest::SHA` | `coding-dispatch.sh` | Exits 2 with an environment error before creating a worktree if unavailable. |
+| usable Perl with core `MIME::Base64` and `Digest::SHA` | every launcher, the probes and doctor, even under inherit | Shared resolver prefers `/usr/bin/perl`, then PATH. |
 | `jq` | `coding-dispatch.sh`, `dispatch-worker --runtime workflow` | `coding-dispatch.sh` exits 2 without it |
 | `python3` | `run-long-gate.sh` (launch mode) | used to detach the gate into its own session |
 | `timeout`, `gtimeout`, or `perl` | bounding agent runs | The bundled Perl helper supplies a bound without coreutils. Runs are unbounded only if none is usable. |
@@ -28,6 +28,8 @@ resolved through a portable helper, and every `mktemp` use is template-based rat
 on GNU-only flags. `run-long-gate.sh` needs `python3` on both.
 
 ## `coding-preflight.sh`
+
+Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 2. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.
 
 ```
 coding-preflight.sh <codex|agy>
@@ -47,7 +49,7 @@ human notes on stderr. Run it once when you opt into a runtime, before delegatin
   form is caught here rather than mid-dispatch.
 
 Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready
-(`PREFLIGHT=error: <reason>` on stdout), `2` unknown agent.
+(`PREFLIGHT=error: <reason>` on stdout), `2` unknown agent or invalid environment configuration.
 During the codex probe, TERM/INT/HUP to the preflight PID stops the codex child
 and removes the probe directory. Preflight exits `143`/`130`/`129`, respectively.
 
@@ -66,7 +68,7 @@ and check macOS quarantine/Gatekeeper on the codex cask binaries.
 
 ```
 coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]
-                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...
+                   [--no-venv] [--pass-env NAME]... [--pass-env-gate NAME]... [--allow-path <glob>]... [--require-file <path>]...
                    <codex|agy> <workdir> <prompt-file> [build-cmd]
 ```
 
@@ -125,6 +127,8 @@ block overrides conflicting caller instructions; your prompt need not repeat it.
 | `--base <ref>` | (worktree mode) branch from `<ref>` instead of `HEAD`; refuses a base behind its local tracking ref |
 | `--allow-stale-base` | permit that stale base, still printing the staleness |
 | `--keep-on-fail` | (non-worktree) skip the hard revert; leave the tree exactly as the agent left it |
+| `--pass-env NAME` (or `--pass-env=NAME`) | repeatable; pass a named variable to the agent, gate and setup |
+| `--pass-env-gate NAME` (or `--pass-env-gate=NAME`) | repeatable; pass a named variable to the gate and setup only |
 | `--no-venv` | don't prepend `<workdir>/.venv/bin` to the gate's PATH |
 | `--allow-path <glob>` | repeatable scope allowlist. The globs are injected into the brief AND enforced afterwards: any changed path outside them fails the dispatch. |
 | `--require-file <path>` | repeatable. Fail if the named file was not delivered. |
@@ -414,7 +418,7 @@ Every launched worker produces exactly one stdout evidence record, before the
 build gate if one runs, otherwise before the compatibility and result lines:
 
 ```text
-DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=<full sha or none> gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
+DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=<full sha or none> gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none> env=<allowlist|inherit> pass_env=<sorted names or none>
 ```
 
 After an interruption, `rc` is the timer's own status for a signal: 143 under GNU `timeout` and the bundled helper, 124 under uutils `timeout`; `kind`/`reason` are the verdict.
@@ -483,7 +487,7 @@ coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
 DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8
 ▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…
 ▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…
-DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=…
+DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=… env=allowlist pass_env=none
 WORKER_MESSAGE bytes=5 shown=4
 WORKER| Done
 DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go
@@ -534,10 +538,72 @@ runs are cleaned. A gate that moves HEAD always leaves the worktree intact.
 
 Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.
 
+### Environment
+
+Agents, gates, setup, build-phase Git operations and probes start with an
+allowlisted environment. `bin/lib/scrub-env.pl --list` prints the base names;
+`--list --runtime codex`, `--runtime agy` or `--runtime claude` also lists the
+selected runtime's login names. These include `OPENAI_API_KEY` and `CODEX_API_KEY`
+for Codex, `GEMINI_API_KEY` and `GOOGLE_API_KEY` for agy, and
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN` for Claude.
+The [environment boundary](safety-and-data-flow.md#environment-boundary) lists
+the remaining runtime configuration names. Codex receives its login API keys with a shell
+policy excluding them from tool shells. Review mode retains its private
+`GIT_CONFIG_GLOBAL`, overriding the caller's value.
+
+Pass names, never values. Rejected entries are identified by source and 1-based
+position; diagnostics never echo the rejected token or any part of it.
+
+Use repeatable `--pass-env NAME` (or `--pass-env=NAME`) (or whitespace-separated
+`CODING_DISPATCH_PASS_ENV`) for the agent and all gate scope operations.
+Use `--pass-env-gate NAME` (or `--pass-env-gate=NAME`) (or `CODING_DISPATCH_PASS_ENV_GATE`) for gate scope:
+the gate, `--setup`, `git worktree add` and build-phase Git operations.
+A gate-scope name is readable by any code the agent writes or changes, because
+the gate runs that code. This scope keeps a name out of the agent's own shell,
+not out of reach. Pass only low-privilege, test-scoped credentials to gates.
+Gateless workers, preflight and probes ignore gate-only names.
+Accepted `CODING_DISPATCH_CHILD_ENV` keys reach agent and gate; the control
+variable itself is removed.
+
+Evidence records names only: `pass_env=` sorts agent names first, then sorts
+gate-only names with a `gate:` prefix. Unset requested names warn and are skipped.
+`dispatch-worker` emits `DISPATCH_ENV` on stderr; stdout remains the deliverable.
+
+`CODING_DISPATCH_INHERIT_ENV=1` restores full inheritance, warns once and records
+`env=inherit pass_env=none`. Empty or `0` selects the allowlist; other settings
+are errors before side effects. Perl is required even under inherit.
+
+Doctor check 8 runs the user's real bash/zsh login and interactive profiles with
+the allowlist even under inherit. Each probe is bounded to 10 seconds with stdin
+closed; profile side effects happen. Added credential-like names WARN; other
+names, including base allowlist names, produce NOTE. Failures and timeouts are
+not evaluated. A failed gate (including a no-op gate) or setup prints a hint to
+use `--pass-env-gate NAME` (or `--pass-env-gate=NAME`).
+
+The boundary prevents accidental disclosure. It does not block an agent running
+as the same user from reading files, keychain entries or other processes.
+The credential-output clause reaches coding workers through the preamble;
+a hand-written worker brief must include it explicitly. See the
+[environment boundary](safety-and-data-flow.md#environment-boundary).
+Outside this boundary: the dispatcher's post-worker Git plumbing (guarded by
+the shared-config check), `drive-cold-session.sh`, `drive-cmux-session.sh`, direct
+`gate-run.sh`, `mutation-verify.sh`, `mutation-sweep.sh`, `run-stock-gate.sh`
+and `run-long-gate.sh`.
+
+
 ## `coding-build-phase.sh`
 
+Repeatable `--pass-env NAME` (or `--pass-env=NAME`) forwards a name to the agent and gate;
+`--pass-env-gate NAME` (or `--pass-env-gate=NAME`) forwards it only to gate, setup and phase Git operations.
+Invalid names and unusable scrub tooling exit 2 before side effects.
+The latter prints the helper diagnostic followed by:
+
+```text
+PHASE=error: Perl unusable for the scrub
 ```
-coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"
+
+```
+coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"
 ```
 
 Drives a coding agent through a set of plan tasks. For each id it extracts that task's block
@@ -663,7 +729,7 @@ tests-only gate merges lint debt the repo enforces at ship. There is no auto-det
 
 ```
 dispatch-worker --brief <path> [--runtime codex|agy|claude|workflow|a2a-endpoint]
-                [--review] [--ceremony] [--model M] [--agent NAME] [--workdir D] [--timeout T]
+                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]
                 [--require-dep M]... [--module-dir D] [--allow-dirty] [--shape S]
 ```
 
@@ -689,6 +755,11 @@ Inconclusive auth probes and unparseable lists skip model validation with a warn
 Agy preflight emits `AGY_MODEL_CHECK=ok` or `AGY_MODEL_CHECK=skipped:<reason>`;
 its `CODING_INVOKE` includes the effective `--model`. Matching ignores case; tierless
 IDs warn that agy chooses a tier. Missing-model remedies name the absolute pin file.
+`--pass-env NAME` (or `--pass-env=NAME`) passes an additional environment variable by name to the runtime and its probes; repeat it for multiple names.
+
+Before runtime launch, stderr prints `DISPATCH_ENV env=<allowlist|inherit> pass_env=<field>`
+with names only. Review bodies remain on stdout.
+
 `--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before
 the brief is dispatched. The selected persona is retained on the one permitted review-timeout retry.
 
@@ -1805,7 +1876,10 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |
 | `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |
 | `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |
-| `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent's environment, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |
+| `CODING_DISPATCH_PASS_ENV` | `dispatch-worker`, `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |
+| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh`, `coding-build-phase.sh` | whitespace-separated gate-scope names; ignored by gateless tools |
+| `CODING_DISPATCH_INHERIT_ENV` | `dispatch-worker`, `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |
+| `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent and gate environments, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |
 | `PEER_REVIEW_LOG_ARCHIVE` | `review-log-status --archive` | existing directory outside the log repository for ignored-log snapshots; unset leaves the log local-only |
 | `CODING_DISPATCH_PREAMBLE` | `coding-dispatch.sh` | path to the file holding the dispatch-preamble block (default: the plugin's `docs/dispatch-preamble.md`). A missing or empty block is a hard refusal (exit 2) before any side effect — a brief without the ground rules is the failure this exists to prevent. |
 | `CODING_BUILD_PHASE_DISPATCH` | `coding-build-phase.sh` | test-only dispatch executable override; stderr names it |
@@ -1813,7 +1887,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `CODING_BUILD_PLAN_CONTEXT_MAX` | `coding-build-phase.sh` | `12000` — character cap on the plan-preamble `PLAN CONTEXT` block sent with every task; positive decimal integer (leading zeros accepted; zero rejected with exit 2). A longer preamble is cut with a worker note naming the absolute plan path and one stdout warning per phase |
 | `CODING_COMMIT_SCOPE` | `coding-build-phase.sh` | conventional-commit scope (default: repo dir basename) |
 | `AGY_MODEL` | `coding-dispatch.sh` | agy model for edit dispatches (default: coding pin in `bin/lib/agy-models.sh`) |
-| `DISPATCH_NO_VENV` | `gate-run.sh` via `lib/gate-env.sh` | any value = same as `--no-venv` |
+| `DISPATCH_NO_VENV` | `gate-run.sh` via `lib/gate-env.sh` | any non-empty value (including `0`) = same as `--no-venv` |
 | `DISPATCH_GATE_ADVISORY_TTL_SECS` | `coding-dispatch.sh` | `3600` — how long skipped gate-target advisories are deduplicated; partial-runner refusals are never deduplicated |
 | `DISPATCH_REVIEW_PIN_TTL_SECS` | `review-pin.sh` | `14400` — after this a pin is stale and auto-removed |
 | `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |

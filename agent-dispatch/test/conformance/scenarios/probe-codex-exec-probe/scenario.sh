@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Hermetic probe and preflight coverage; never invokes a provider binary.
 set -uo pipefail
+export CODING_DISPATCH_PASS_ENV="LOG BEHAVIOR REAL_TIMEOUT"
 BIN_DIR="$IMPL_BIN"
 TMP="$SCN_TMP/fixture"
 mkdir -p "$TMP"

@@ -149,3 +149,55 @@ clean failed, so the tree may be partly reverted; the printed patch is the recov
 Failure patches use Git's binary-safe `--binary` format with pinned diff settings and apply with `git apply`.
 
 Before any revert or removal, the binary-safe patch is checked with `git apply --cached --check` against the base in a throwaway index.
+
+## Environment boundary
+
+The agent, gate, setup commands, build-phase Git operations (including phase
+commit hooks), probes and `dispatch-worker` runtimes start in an allowlisted
+environment. `bin/lib/scrub-env.pl --list` prints the base names: home and PATH,
+locale, terminal, toolchain, proxy, certificate and related runtime settings.
+Runtime login names are additionally kept for the selected runtime: Codex's
+OPENAI_API_KEY, CODEX_API_KEY, OPENAI_BASE_URL and CODEX_HOME; agy's
+GEMINI_API_KEY, GOOGLE_API_KEY, GOOGLE_APPLICATION_CREDENTIALS,
+GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION and GOOGLE_GENAI_USE_VERTEXAI;
+Claude's ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL,
+ANTHROPIC_MODEL, ANTHROPIC_SMALL_FAST_MODEL, CLAUDE_CODE_OAUTH_TOKEN,
+CLAUDE_CONFIG_DIR, CLAUDE_CODE_USE_BEDROCK, CLAUDE_CODE_USE_VERTEX,
+ANTHROPIC_VERTEX_PROJECT_ID, CLOUD_ML_REGION, GOOGLE_APPLICATION_CREDENTIALS,
+AWS_REGION, AWS_PROFILE, AWS_CONFIG_FILE and AWS_SHARED_CREDENTIALS_FILE.
+The exact runtime lists live in `bin/lib/scrub-env.pl`. Codex API keys are excluded
+from its tool shells by its shell environment policy.
+
+The two pass scopes are `--pass-env NAME` (or `--pass-env=NAME`) (agent, gate and setup) and
+`--pass-env-gate NAME` (or `--pass-env-gate=NAME`) (gate, setup, `git worktree add` and phase Git only). Their whitespace-separated
+aliases are CODING_DISPATCH_PASS_ENV and CODING_DISPATCH_PASS_ENV_GATE. Evidence
+records names only in `pass_env=`, with `gate:` for gate-only names.
+CODING_DISPATCH_INHERIT_ENV=1 temporarily restores full inheritance and warns;
+empty or 0 keeps the allowlist, and other settings are rejected.
+
+This boundary stops accidental disclosure, not a hostile agent. An agent running
+as the same user can still read ancestor process environments (`ps -E` on macOS),
+the login keychain (`git credential fill`, `gh auth token`), `launchctl getenv`,
+credential files under the home directory, and anything its own shell profile
+exports. These are residual channels, not suggested diagnostic commands. The
+preamble forbids credential output and reading another process's environment.
+Doctor check 8 detects names reintroduced by bash/zsh login and interactive
+profiles; credential-like keywords label severity only. Move exports into a file
+only interactive terminals source, or guard them so non-interactive and agent
+shells skip them. A profile timeout or launch failure is reported as not evaluated.
+
+Outside this boundary: the dispatcher's post-worker Git plumbing (guarded by
+the shared-config check), and these operator tools: `drive-cold-session.sh`,
+`drive-cmux-session.sh`, direct `gate-run.sh` calls, `mutation-verify.sh`,
+`mutation-sweep.sh`, `run-stock-gate.sh`, and `run-long-gate.sh`.
+
+Gate-scope names are readable by any code the agent writes or changes because
+the gate runs that code. The scope keeps names out of the agent's own shell,
+not out of reach. Pass only low-privilege, test-scoped credentials to gates.
+
+Residual channels include agy and Claude login keys in their tool shells; only
+Codex has a shell exclusion. Codex's `-c shell_environment_policy.exclude=[…]`
+replaces any configured exclude array: array overrides replace rather than
+merge, and we have not verified a merge. Kept proxies such as `http_proxy`,
+`HTTPS_PROXY` and `GOPROXY` can embed credentials in their values.
+`SSH_AUTH_SOCK` lets the agent sign as the user.
