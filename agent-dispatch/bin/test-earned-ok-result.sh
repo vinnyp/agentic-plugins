@@ -8,7 +8,8 @@ BIN_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 reset_dispatch_env
 
 # Explicit fixture controls for scrubbed dispatch children.
-export CODEX_LIMIT_FIXTURE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../test" && pwd)/fixture-codex-limit"
+CODEX_LIMIT_FIXTURE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../test" && pwd)/fixture-codex-limit"
+export CODEX_LIMIT_FIXTURE
 export CODING_DISPATCH_PASS_ENV="CODEX_LIMIT_FIXTURE EARNED_CASE EARNED_DISPATCH_SCRIPT EARNED_REAL_GIT EARNED_REPO EARNED_SCRATCH GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM LEFTOVER_CASE LEFTOVER_IMPL LEFTOVER_REAL_GIT RECOVERY_CASE RECOVERY_GIT RESULT_CASE RESULT_DISPATCH_PID RESULT_OUTSIDE RESULT_REAL_CP RESULT_REAL_GIT RESULT_REPO SAFETY_CASE TRUST_CASE TRUST_DISPATCH_SCRIPT TRUST_SCRATCH"
 
 # Observe the selected timer under the dispatch case PATH, including group TERM.
