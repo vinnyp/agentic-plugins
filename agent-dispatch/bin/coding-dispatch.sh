@@ -107,9 +107,9 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 [ -r "$SCRIPT_DIR/lib/bounded-run.sh" ] || { echo "coding-dispatch.sh: broken install: cannot read $SCRIPT_DIR/lib/bounded-run.sh" >&2; exit 3; }
 # shellcheck source=lib/bounded-run.sh
 . "$SCRIPT_DIR/lib/bounded-run.sh"
-# shellcheck source=lib/worker-env.sh
 [ -r "$SCRIPT_DIR/lib/worker-env.sh" ] || { echo "worker-env: broken install: worker-env.sh is unreadable" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/scrub-env.pl" ] || { echo "worker-env: broken install: scrub-env.pl is unreadable" >&2; exit 3; }
+# shellcheck source=lib/worker-env.sh
 . "$SCRIPT_DIR/lib/worker-env.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/timeout-bin.sh"
@@ -536,6 +536,10 @@ while [ $# -gt 0 ]; do
     *) _args+=("$1"); shift ;;
   esac
 done
+# Clear repository redirects before any Git operation, including under inherit.
+unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_PREFIX
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars 2>/dev/null)
 _env_init_rc=0
 worker_env_init || _env_init_rc=$?
 case "$_env_init_rc" in

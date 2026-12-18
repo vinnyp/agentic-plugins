@@ -303,7 +303,7 @@ if [ "$AGY_PRESENT" -eq 1 ]; then
   TIMEOUT_BIN=$(dispatch_timeout_bin) || TIMEOUT_BIN=""
 
   if [ -n "$TIMEOUT_BIN" ]; then
-    agy_models_out="$(worker_env_init && worker_env_prefix agent --runtime agy && "${WORKER_ENV_PREFIX[@]}" "$TIMEOUT_BIN" 20 agy models 2>&1)" && agy_models_ok=1 || agy_models_ok=0
+    agy_models_out="$(worker_env_init && worker_env_prefix agent --runtime agy && ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$TIMEOUT_BIN" 20 agy models 2>&1)" && agy_models_ok=1 || agy_models_ok=0
   else
     agy_models_out="$(worker_env_init && scrub_run agent --runtime agy -- agy models 2>&1)" && agy_models_ok=1 || agy_models_ok=0
   fi
@@ -510,6 +510,10 @@ check_versions
 # Run in a subshell so its temporary-file traps cannot replace caller traps.
 check_shell_profiles() (
   local tmp init_rc=0 timer shell mode flag rc given added sensitive ordinary name setting
+  case "${CODING_DISPATCH_INHERIT_ENV:-}" in
+    ''|0|1) ;;
+    *) report WARN '8. invalid environment setting: CODING_DISPATCH_INHERIT_ENV must be 0 or 1'; return ;;
+  esac
   if [ "${CODING_DISPATCH_INHERIT_ENV:-}" = 1 ]; then
     report WARN '8. CODING_DISPATCH_INHERIT_ENV=1: dispatches from this shell inherit everything'
   fi
@@ -522,15 +526,8 @@ check_shell_profiles() (
   CODING_DISPATCH_INHERIT_ENV=0 worker_env_init 2>"$tmp/init" || init_rc=$?
   if [ "$init_rc" = 3 ]; then report FAIL "8. $(cat "$tmp/init")"; return; fi
   if [ "$init_rc" != 0 ]; then
-    case "${CODING_DISPATCH_INHERIT_ENV:-}" in
-      ''|0|1)
-        for setting in CODING_DISPATCH_PASS_ENV CODING_DISPATCH_PASS_ENV_GATE; do
-          if ! "$DISPATCH_PERL" -e 'exit(grep { !/^[A-Za-z_][A-Za-z0-9_]*$/ } grep {length} split /\s+/, ($ENV{$ARGV[0]} // ""))' "$setting"; then
-            report WARN "8. invalid environment setting: $setting (valid environment names required)"
-          fi
-        done ;;
-      *) report WARN '8. invalid environment setting: CODING_DISPATCH_INHERIT_ENV must be 0 or 1' ;;
-    esac
+    setting=$(cat "$tmp/init")
+    report WARN "8. invalid environment setting: ${setting#worker-env: }"
     return
   fi
   worker_env_prefix agent || return
@@ -540,6 +537,9 @@ check_shell_profiles() (
   given="$tmp/given"
   if ! ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" -e 'print "$_\n" for sort keys %ENV' > "$given" 2>/dev/null; then
     not_evaluated NOTE 'shell profiles not evaluated: cannot capture supplied names' 8; return
+  fi
+  if ! "$DISPATCH_PERL" "$BIN_DIR/lib/scrub-env.pl" --list > "$tmp/base"; then
+    not_evaluated NOTE 'shell profiles not evaluated: cannot list base environment names' 8; return
   fi
   for shell in bash zsh; do
     if ! command -v "$shell" >/dev/null 2>&1; then
@@ -568,7 +568,6 @@ check_shell_profiles() (
           print "$_\n";}
       ' "$given" "$tmp/names")
       sensitive=''; ordinary=''
-      "$DISPATCH_PERL" "$BIN_DIR/lib/scrub-env.pl" --list > "$tmp/base"
       while IFS= read -r name; do
         [ -n "$name" ] || continue
         if ! grep -Fxq "$name" "$tmp/base" && printf '%s\n' "$name" | grep -Eiq 'KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|AUTH|_PAT($|_)|DSN'; then

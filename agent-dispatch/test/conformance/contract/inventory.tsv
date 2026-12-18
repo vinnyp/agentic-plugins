@@ -528,6 +528,7 @@ coding-dispatch.sh	line	text	Operationally, `hung timeout` means a timer and a f
 coding-dispatch.sh	line	text	Other markers are removed and unstaged before policy checks or gates. A gate cannot	docs/commands.md
 coding-dispatch.sh	line	text	Otherwise, run `git -C <wt> merge --ff-only <ref>` when `refs/heads/<slug>` is an ancestor	docs/commands.md
 coding-dispatch.sh	line	text	Outside this boundary: the dispatcher's post-worker Git plumbing (guarded by	docs/commands.md
+coding-dispatch.sh	line	text	Pass names, never values. Rejected entries are identified by source and 1-based	docs/commands.md
 coding-dispatch.sh	line	text	Pre-worker failures append nothing. Log write failures produce a stderr note	docs/commands.md
 coding-dispatch.sh	line	text	Printed error text alone is not proof.	docs/commands.md
 coding-dispatch.sh	line	text	Quoted limit text gets the same cleaning and is capped at 200 bytes; without Perl	docs/commands.md
@@ -704,6 +705,7 @@ coding-dispatch.sh	line	text	or if Perl fails, it falls back to printable ASCII.
 coding-dispatch.sh	line	text	output, including a blank last 64 KB, prints `WORKER_MESSAGE none`.	docs/commands.md
 coding-dispatch.sh	line	text	patches do not overwrite an earlier patch. In place, a successful empty capture says	docs/commands.md
 coding-dispatch.sh	line	text	policy excluding them from tool shells. Review mode retains its private	docs/commands.md
+coding-dispatch.sh	line	text	position; diagnostics never echo the rejected token or any part of it.	docs/commands.md
 coding-dispatch.sh	line	text	pre-gate HEAD returns `build-unverified untrusted-tree`. A trusted verdict with	docs/commands.md
 coding-dispatch.sh	line	text	prompt lines are ignored. Check the agent's limits before dispatching again	docs/commands.md
 coding-dispatch.sh	line	text	rate limit. This applies only to unfinished runs without changes, excluding an	docs/commands.md
@@ -882,7 +884,6 @@ coding-preflight.sh	env	CODING_DISPATCH_INHERIT_ENV	| `CODING_DISPATCH_INHERIT_E
 coding-preflight.sh	env	CODING_DISPATCH_PASS_ENV	| `CODING_DISPATCH_PASS_ENV` | `dispatch-worker`, `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |	docs/commands.md
 coding-preflight.sh	env	CODING_PREFLIGHT_CODEX_PROBE	| `CODING_PREFLIGHT_CODEX_PROBE`, `CODEX_EXEC_PROBE_TIMEOUT` | `coding-preflight.sh codex` | enabled unless exactly `0`; `75s` timeout |	docs/commands.md
 coding-preflight.sh	exit	0	Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready	docs/commands.md
-coding-preflight.sh	exit	1	Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 1. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.	docs/commands.md
 coding-preflight.sh	exit	1	Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready	docs/commands.md
 coding-preflight.sh	exit	1	literal exit 1	bin/coding-preflight.sh
 coding-preflight.sh	exit	129	and removes the probe directory. Preflight exits `143`/`130`/`129`, respectively.	docs/commands.md
@@ -891,9 +892,9 @@ coding-preflight.sh	exit	130	and removes the probe directory. Preflight exits `1
 coding-preflight.sh	exit	130	literal exit 130	bin/coding-preflight.sh
 coding-preflight.sh	exit	143	and removes the probe directory. Preflight exits `143`/`130`/`129`, respectively.	docs/commands.md
 coding-preflight.sh	exit	143	literal exit 143	bin/coding-preflight.sh
-coding-preflight.sh	exit	2	Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 1. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.	docs/commands.md
+coding-preflight.sh	exit	2	Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 2. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.	docs/commands.md
 coding-preflight.sh	exit	2	literal exit 2	bin/coding-preflight.sh
-coding-preflight.sh	exit	3	Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 1. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.	docs/commands.md
+coding-preflight.sh	exit	3	Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 2. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.	docs/commands.md
 coding-preflight.sh	flag	--help	If the probe reports a code-mode host error, run `codex-code-mode-host --help` once	docs/commands.md
 coding-preflight.sh	line	text	  `AGY_SESSION_ID`); a live auth probe; and a *prompt-form* probe that sends a sentinel prompt	docs/commands.md
 coding-preflight.sh	line	text	  `CODEX_SESSION_ID`); `codex login status` reports logged in; reports the model from	docs/commands.md
@@ -911,7 +912,7 @@ coding-preflight.sh	line	text	During the codex probe, TERM/INT/HUP to the prefli
 coding-preflight.sh	line	text	Env: `AGY_FORM_PROBE_TIMEOUT` (default `30s`) bounds the live prompt-form probe.	docs/commands.md
 coding-preflight.sh	line	text	If the probe reports a code-mode host error, run `codex-code-mode-host --help` once	docs/commands.md
 coding-preflight.sh	line	text	Only `CODING_PREFLIGHT_CODEX_PROBE=0` skips it, for repeated scripted preflights.	docs/commands.md
-coding-preflight.sh	line	text	Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 1. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.	docs/commands.md
+coding-preflight.sh	line	text	Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 2. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.	docs/commands.md
 coding-preflight.sh	line	text	Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready	docs/commands.md
 coding-preflight.sh	line	text	The bound must match `^[1-9][0-9]*[smh]?$`; invalid values (including zero)	docs/commands.md
 coding-preflight.sh	line	text	The probe usually takes tens of seconds. Allow at least 120s in the calling agent's	docs/commands.md
@@ -1425,7 +1426,7 @@ drive-cold-session.sh	line	text	pastes the prompt as one bracketed-paste block, 
 drive-cold-session.sh	line	text	permission prompt (claude/agy: `--dangerously-skip-permissions`; codex:	docs/commands.md
 drive-cold-session.sh	line	text	screen stops changing, prints the transcript, and **leaves a live session running** for you to	docs/commands.md
 gate-run.sh	env	DISPATCH_NO_VENV	`<cwd>/.venv/bin` to `PATH` when that directory exists (unless `--no-venv` / `DISPATCH_NO_VENV`)	docs/commands.md
-gate-run.sh	env	DISPATCH_NO_VENV	| `DISPATCH_NO_VENV` | `gate-run.sh` via `lib/gate-env.sh` | any value = same as `--no-venv` |	docs/commands.md
+gate-run.sh	env	DISPATCH_NO_VENV	| `DISPATCH_NO_VENV` | `gate-run.sh` via `lib/gate-env.sh` | any non-empty value (including `0`) = same as `--no-venv` |	docs/commands.md
 gate-run.sh	env	GATE_TREE_POST	It also stamps `GATE_TREE_PRE`/`GATE_TREE_POST` (pwd, toplevel, HEAD) around the command, and with	docs/commands.md
 gate-run.sh	env	GATE_TREE_PRE	It also stamps `GATE_TREE_PRE`/`GATE_TREE_POST` (pwd, toplevel, HEAD) around the command, and with	docs/commands.md
 gate-run.sh	env	GATE_TREE_UNTRUSTWORTHY	`--expect-root` exits `2` with `GATE_TREE_UNTRUSTWORTHY` if the gate ended up in a different repo	docs/commands.md

@@ -38,8 +38,8 @@ done
 # shellcheck source=lib/result-kinds.sh
 . "$SCRIPT_DIR/lib/result-kinds.sh"
 
-# shellcheck source=lib/worker-env.sh
 [ -r "$SCRIPT_DIR/lib/scrub-env.pl" ] || usage_error "broken install: scrub-env.pl is unreadable"
+# shellcheck source=lib/worker-env.sh
 . "$SCRIPT_DIR/lib/worker-env.sh"
 
 refuse_if_review_pinned() {

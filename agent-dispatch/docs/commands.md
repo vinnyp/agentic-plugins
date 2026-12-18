@@ -29,7 +29,7 @@ on GNU-only flags. `run-long-gate.sh` needs `python3` on both.
 
 ## `coding-preflight.sh`
 
-Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 1. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.
+Preflight environment configuration errors print `PREFLIGHT=error: invalid environment configuration` on stdout and exit 2. Auth probe environment initialization errors return 3 (fatal); return 2 remains inconclusive.
 
 ```
 coding-preflight.sh <codex|agy>
@@ -550,6 +550,9 @@ The [environment boundary](safety-and-data-flow.md#environment-boundary) lists
 the remaining runtime configuration names. Codex receives its login API keys with a shell
 policy excluding them from tool shells. Review mode retains its private
 `GIT_CONFIG_GLOBAL`, overriding the caller's value.
+
+Pass names, never values. Rejected entries are identified by source and 1-based
+position; diagnostics never echo the rejected token or any part of it.
 
 Use repeatable `--pass-env NAME` (or whitespace-separated
 `CODING_DISPATCH_PASS_ENV`) for the agent and all gate scope operations.
@@ -1884,7 +1887,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `CODING_BUILD_PLAN_CONTEXT_MAX` | `coding-build-phase.sh` | `12000` — character cap on the plan-preamble `PLAN CONTEXT` block sent with every task; positive decimal integer (leading zeros accepted; zero rejected with exit 2). A longer preamble is cut with a worker note naming the absolute plan path and one stdout warning per phase |
 | `CODING_COMMIT_SCOPE` | `coding-build-phase.sh` | conventional-commit scope (default: repo dir basename) |
 | `AGY_MODEL` | `coding-dispatch.sh` | agy model for edit dispatches (default: coding pin in `bin/lib/agy-models.sh`) |
-| `DISPATCH_NO_VENV` | `gate-run.sh` via `lib/gate-env.sh` | any value = same as `--no-venv` |
+| `DISPATCH_NO_VENV` | `gate-run.sh` via `lib/gate-env.sh` | any non-empty value (including `0`) = same as `--no-venv` |
 | `DISPATCH_GATE_ADVISORY_TTL_SECS` | `coding-dispatch.sh` | `3600` — how long skipped gate-target advisories are deduplicated; partial-runner refusals are never deduplicated |
 | `DISPATCH_REVIEW_PIN_TTL_SECS` | `review-pin.sh` | `14400` — after this a pin is stale and auto-removed |
 | `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |

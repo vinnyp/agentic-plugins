@@ -111,7 +111,7 @@ SH
  chmod +x "$scratch/perl-wrapper"
  DISPATCH_PERL="$scratch/perl-wrapper"
  worker_env_prefix agent
- printf '%s\n' "${WORKER_ENV_PREFIX[@]}" > "$scratch/prefix"
+ printf '%s\n' ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} > "$scratch/prefix"
  grep -qx FAKE_API_KEY "$scratch/prefix" || fail 'prefix missing name'
  if grep -qx dummy "$scratch/prefix"; then fail 'value in prefix'; fi
  scrub_run agent -- /dummy/command > "$scratch/argv"

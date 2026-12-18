@@ -10,16 +10,26 @@ _worker_env_gate_pass=()
 _worker_env_agent_keep=()
 _worker_env_gate_keep=()
 _worker_env_initialized=0
+_worker_env_sources=()
+_worker_env_positions=()
 
 _worker_env_valid() {
   case "$1" in agent|gate) ;; *) return 2 ;; esac
   [[ "$2" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]
 }
 _worker_env_add() {
-  local kind=$1 scope=$2 name=$3 source=${4:-}
+  local kind=$1 scope=$2 name=$3 source=${4:-} i position=1
+  case "$scope" in agent|gate) ;; *) echo 'worker-env: usage: scope must be agent or gate' >&2; return 2 ;; esac
   [ -n "$source" ] || { if [ "$scope" = gate ]; then source=--pass-env-gate; else source=--pass-env; fi; }
+  for ((i=0; i<${#_worker_env_sources[@]}; i++)); do
+    if [ "${_worker_env_sources[$i]}" = "$source" ]; then
+      position=$(( ${_worker_env_positions[$i]} + 1 )); break
+    fi
+  done
+  _worker_env_sources[i]=$source
+  _worker_env_positions[i]=$position
   if ! _worker_env_valid "$scope" "$name"; then
-    printf 'worker-env: %s: invalid environment name %s; expected [A-Za-z_][A-Za-z0-9_]*\n' "$source" "$name" >&2
+    printf 'worker-env: %s: entry %s is not a valid environment name (letters, digits and underscore, not starting with a digit); pass names, never values\n' "$source" "$position" >&2
     return 2
   fi
   case "$name" in

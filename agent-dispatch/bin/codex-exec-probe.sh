@@ -10,9 +10,9 @@ case "$_probe_source" in */*) _probe_dir=${_probe_source%/*} ;; *) _probe_dir=. 
 # shellcheck disable=SC1091
 . "$_probe_dir/lib/timeout-bin.sh"
 if ! declare -F worker_env_init >/dev/null; then
+  [ -r "$_probe_dir/lib/worker-env.sh" ] || { echo "worker-env: broken install: worker-env.sh is unreadable" >&2; return 3; }
+  [ -r "$_probe_dir/lib/scrub-env.pl" ] || { echo "worker-env: broken install: scrub-env.pl is unreadable" >&2; return 3; }
   # shellcheck disable=SC1091
-[ -r "$_probe_dir/lib/worker-env.sh" ] || { echo "worker-env: broken install: worker-env.sh is unreadable" >&2; return 3; }
-[ -r "$_probe_dir/lib/scrub-env.pl" ] || { echo "worker-env: broken install: scrub-env.pl is unreadable" >&2; return 3; }
   . "$_probe_dir/lib/worker-env.sh"
 fi
 unset _probe_source _probe_dir
@@ -25,7 +25,7 @@ _codex_exec_probe_run() {
   local env_rc=0
   CODING_DISPATCH_PASS_ENV_GATE='' worker_env_init || env_rc=$?
   [ "$env_rc" -eq 0 ] || return 3
-  worker_env_prefix agent --runtime codex || return "$?"
+  worker_env_prefix agent --runtime codex || return 3
 
   local codex_bin="${CODEX_BIN:-codex}"
   local probe_timeout="${CODEX_EXEC_PROBE_TIMEOUT-75s}"

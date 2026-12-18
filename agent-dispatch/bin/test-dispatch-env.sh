@@ -223,6 +223,19 @@ for inherit in 0 1; do
   [ "$(git -C "$scratch/other" rev-parse HEAD)" = "$other_head" ] || fail 'foreign HEAD changed'
   [ "$(cat "$scratch/other/untracked")" = keep ] || fail 'foreign untracked file changed'
 done
+# Dispatch must ignore foreign Git redirects in both environment modes.
+foreign_branches=$(git -C "$scratch/other" for-each-ref)
+foreign_worktrees=$(git -C "$scratch/other" worktree list --porcelain)
+rm "$scratch/change"
+for inherit in 0 1; do
+  GIT_DIR="$scratch/other/.git" GIT_WORK_TREE="$scratch/other" CODING_DISPATCH_INHERIT_ENV="$inherit" CODING_DISPATCH_WORKTREE="dispatch-redirect-$inherit" bash "$BIN_DIR/coding-dispatch.sh" --setup true --no-venv codex "$scratch/repo" "$scratch/brief" true > "$scratch/redirect.out" 2> "$scratch/redirect.err" || { cat "$scratch/redirect.out" "$scratch/redirect.err"; fail 'dispatch foreign redirects'; }
+  grep -q 'DISPATCH_RESULT kind=ok' "$scratch/redirect.out" || fail 'redirect dispatch result'
+  [ "$(git -C "$scratch/other" for-each-ref)" = "$foreign_branches" ] || fail 'foreign branches changed'
+  [ "$(git -C "$scratch/other" worktree list --porcelain)" = "$foreign_worktrees" ] || fail 'foreign worktrees changed'
+  [ "$(git -C "$scratch/other" rev-parse HEAD)" = "$other_head" ] || fail 'foreign HEAD changed'
+  [ "$(cat "$scratch/other/untracked")" = keep ] || fail 'foreign untracked changed'
+done
+touch "$scratch/change"
 # Phase Git must scrub executable config, including clean filters and fsmonitor.
 cat > "$scratch/filter" <<'STUB'
 #!/usr/bin/env bash
@@ -449,7 +462,7 @@ error_case() {
 }
 error_case 2 'DISPATCH_RESULT kind=error reason=usage' bash "$BIN_DIR/coding-dispatch.sh" --pass-env BAD-NAME
 error_case 2 'PHASE=error: invalid environment configuration' env CODING_DISPATCH_PASS_ENV=BAD-NAME bash "$BIN_DIR/coding-build-phase.sh" codex "$scratch/plan" "$scratch/repo" 1 --build-cmd true
-error_case 1 'PREFLIGHT=error: invalid environment configuration' env CODING_DISPATCH_PASS_ENV=BAD-NAME bash "$BIN_DIR/coding-preflight.sh" codex
+error_case 2 'PREFLIGHT=error: invalid environment configuration' env CODING_DISPATCH_PASS_ENV=BAD-NAME bash "$BIN_DIR/coding-preflight.sh" codex
 error_case 2 '' bash "$BIN_DIR/dispatch-worker" --pass-env BAD-NAME
 error_case 2 '' env CODING_DISPATCH_PASS_ENV=BAD-NAME bash "$BIN_DIR/dispatch-worker" --runtime codex --brief "$scratch/brief"
 error_case 3 '' env CODING_DISPATCH_PASS_ENV=BAD-NAME bash -c '. "$1/agy-auth-probe.sh"; agy_auth_probe' _ "$BIN_DIR"
@@ -460,6 +473,68 @@ mkdir "$scratch/profile-home"
 for profile in .bash_profile .zprofile .zshrc; do : > "$scratch/profile-home/$profile"; done
 printf 'export ZZ_PROFILE_SECRET=dummy\n' > "$scratch/profile-home/.bashrc"
 rc=0
-PATH="$scratch/doctor-bin:$BIN_DIR:$PATH" HOME="$scratch/profile-home" CODING_DISPATCH_INHERIT_ENV=1 bash "$BIN_DIR/agent-dispatch-doctor" > "$scratch/doctor.out" 2> "$scratch/doctor.err" || rc=$?
+PATH="$scratch/doctor-bin:$BIN_DIR:$PATH" HOME="$scratch/profile-home" ZDOTDIR="$scratch/profile-home" CLAUDE_CONFIG_DIR="$scratch/profile-home/config" CODING_DISPATCH_INHERIT_ENV=1 bash "$BIN_DIR/agent-dispatch-doctor" > "$scratch/doctor.out" 2> "$scratch/doctor.err" || rc=$?
 grep -q 'WARN.*bash interactive.*ZZ_PROFILE_SECRET' "$scratch/doctor.out" || fail 'doctor inherited environment hid profile leak'
+# Failure to generate the base set cannot produce a profile PASS.
+cat > "$scratch/list-failure-perl" <<'STUB'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [ "$arg" = --list ]; then exit 1; fi
+done
+exec perl "$@"
+STUB
+chmod +x "$scratch/list-failure-perl"
+HOME="$scratch/doctor-home" ZDOTDIR="$scratch/doctor-home" CLAUDE_CONFIG_DIR="$scratch/doctor-home/config" PATH="$scratch/doctor-bin:$BIN_DIR:$PATH" DISPATCH_PERL="$scratch/list-failure-perl" bash "$BIN_DIR/agent-dispatch-doctor" > "$scratch/doctor.out" 2> "$scratch/doctor.err" || :
+grep -q '8. not evaluated:.*cannot list base environment names' "$scratch/doctor.out" || fail 'doctor base list failure'
+if grep -q '^PASS[[:space:]]*8[.]' "$scratch/doctor.out"; then fail 'failed base list passed'; fi
+# Explicit system Bash exercises empty arrays on macOS Bash 3.2.
+if [ -x /bin/bash ]; then
+  HOME="$scratch/doctor-home" ZDOTDIR="$scratch/doctor-home" CLAUDE_CONFIG_DIR="$scratch/doctor-home/config" PATH="$scratch/doctor-bin:$BIN_DIR:$PATH" CODING_DISPATCH_INHERIT_ENV=1 /bin/bash "$BIN_DIR/agent-dispatch-doctor" > "$scratch/doctor.out" 2> "$scratch/doctor.err" || :
+  grep -q 'PASS.*5. agy models: OK' "$scratch/doctor.out" || fail 'doctor Bash inherit models'
+fi
+HOME="$scratch/doctor-home" ZDOTDIR="$scratch/doctor-home" CLAUDE_CONFIG_DIR="$scratch/doctor-home/config" PATH="$scratch/doctor-bin:$BIN_DIR:$PATH" CODING_DISPATCH_INHERIT_ENV=yes bash "$BIN_DIR/agent-dispatch-doctor" > "$scratch/doctor.out" 2> "$scratch/doctor.err" || :
+grep -q 'WARN.*8. invalid environment setting: CODING_DISPATCH_INHERIT_ENV must be 0 or 1' "$scratch/doctor.out" || fail 'doctor invalid inherit'
+if grep -q '^PASS[[:space:]]*8[.]' "$scratch/doctor.out"; then fail 'invalid inherit probed profiles'; fi
+# Rejected input is never echoed, on either stream, by any launcher.
+for launcher in coding-dispatch.sh coding-build-phase.sh coding-preflight.sh dispatch-worker; do
+  for source in flag environment; do
+    args=()
+    case "$launcher" in
+      coding-build-phase.sh) args=(codex "$scratch/plan" "$scratch/repo" 1 --build-cmd true) ;;
+      coding-preflight.sh) args=(codex) ;;
+    esac
+    if [ "$source" = flag ]; then
+      # Preflight accepts environment names through its environment only.
+      [ "$launcher" != coding-preflight.sh ] || continue
+      args+=(--pass-env 'FAKE_API_KEY=dummy-secret-value')
+      line=''
+      case "$launcher" in
+        coding-dispatch.sh) line='DISPATCH_RESULT kind=error reason=usage' ;;
+        coding-build-phase.sh) line='PHASE=error: invalid environment name' ;;
+      esac
+      error_case 2 "$line" bash "$BIN_DIR/$launcher" ${args[@]+"${args[@]}"}
+    else
+      line=''
+      case "$launcher" in
+        coding-dispatch.sh) line='DISPATCH_RESULT kind=error reason=usage' ;;
+        coding-build-phase.sh) line='PHASE=error: invalid environment configuration' ;;
+        coding-preflight.sh) line='PREFLIGHT=error: invalid environment configuration' ;;
+      esac
+      error_case 2 "$line" env CODING_DISPATCH_PASS_ENV='OK dummy-secret-value' bash "$BIN_DIR/$launcher" ${args[@]+"${args[@]}"}
+      grep -q 'entry 2 is not a valid environment name' "$scratch/error.err" || fail 'bad entry position'
+    fi
+    if grep -q 'dummy-secret-value' "$scratch/error.out" "$scratch/error.err"; then fail 'rejected token echoed'; fi
+  done
+done
+HOME="$scratch/doctor-home" ZDOTDIR="$scratch/doctor-home" CLAUDE_CONFIG_DIR="$scratch/doctor-home/config" PATH="$scratch/doctor-bin:$BIN_DIR:$PATH" CODING_DISPATCH_PASS_ENV='OK dummy-secret-value' bash "$BIN_DIR/agent-dispatch-doctor" > "$scratch/doctor.out" 2> "$scratch/doctor.err" || :
+grep -q 'WARN.*8. invalid environment setting: CODING_DISPATCH_PASS_ENV: entry 2' "$scratch/doctor.out" || fail 'doctor rejected entry position'
+if grep -q 'dummy-secret-value' "$scratch/doctor.out" "$scratch/doctor.err"; then fail 'doctor rejected token echoed'; fi
+# Internal scope failures take precedence over name validation.
+error_case 2 '' bash -c '. "$1/lib/worker-env.sh"; worker_env_add_keep invalid VALID_NAME' _ "$BIN_DIR"
+grep -q 'scope must be agent or gate' "$scratch/error.err" || fail 'invalid scope diagnosis'
+# A prefix error must never be mistaken for an inconclusive probe (2).
+for probe in agy-auth agy-print-form codex-exec; do
+  function_name=${probe//-/_}_probe
+  error_case 3 '' bash -c '. "$1/$2-probe.sh"; worker_env_init() { return 0; }; worker_env_prefix() { return 2; }; "$3"' _ "$BIN_DIR" "$probe" "$function_name"
+done
 echo 'PASS: error contracts, gateless settings and doctor inherit policy'

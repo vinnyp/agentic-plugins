@@ -2,7 +2,7 @@
 # Runtime launches use worker-env's agent allowlist and runtime login names.
 # CODING_DISPATCH_PASS_ENV adds names; CODING_DISPATCH_PASS_ENV_GATE stays gate-only.
 # See docs/commands.md for the explicit full-environment escape hatch.
-# Invalid environment configuration returns 1; unusable scrub tooling fails closed.
+# Invalid environment configuration returns 2; unusable scrub tooling fails closed.
 # coding-preflight.sh — deterministic readiness check for a coding-dispatch agent.
 #
 # Usage: coding-preflight.sh <codex|agy>
@@ -29,15 +29,15 @@ agent="${1:-}"
 note() { printf '%s\n' "$*" >&2; }
 fail() { printf 'PREFLIGHT=error: %s\n' "$1"; note "✗ ${agent:-?} preflight: $1"; exit 1; }
 
-# shellcheck source=lib/worker-env.sh
 [ -r "$SCRIPT_DIR/lib/worker-env.sh" ] || fail "broken install: worker-env.sh is unreadable"
 [ -r "$SCRIPT_DIR/lib/scrub-env.pl" ] || fail "broken install: scrub-env.pl is unreadable"
+# shellcheck source=lib/worker-env.sh
 . "$SCRIPT_DIR/lib/worker-env.sh"
 env_rc=0
 CODING_DISPATCH_PASS_ENV_GATE='' worker_env_init || env_rc=$?
 case "$env_rc" in
   0) ;;
-  2) fail 'invalid environment configuration' ;;
+  2) printf '%s\n' 'PREFLIGHT=error: invalid environment configuration'; note 'invalid environment configuration'; exit 2 ;;
   *) fail 'environment initialization failed' ;;
 esac
 

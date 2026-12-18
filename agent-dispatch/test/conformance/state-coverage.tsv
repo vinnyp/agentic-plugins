@@ -1,5 +1,5 @@
 gate-run.sh	env	DISPATCH_NO_VENV	`<cwd>/.venv/bin` to `PATH` when that directory exists (unless `--no-venv` / `DISPATCH_NO_VENV`)	docs/commands.md	state-gate-venv	stdout:Python fixture
-gate-run.sh	env	DISPATCH_NO_VENV	| `DISPATCH_NO_VENV` | `gate-run.sh` via `lib/gate-env.sh` | any value = same as `--no-venv` |	docs/commands.md	state-gate-venv	stdout:Python fixture
+gate-run.sh	env	DISPATCH_NO_VENV	| `DISPATCH_NO_VENV` | `gate-run.sh` via `lib/gate-env.sh` | any non-empty value (including `0`) = same as `--no-venv` |	docs/commands.md	state-gate-venv	stdout:Python fixture
 gate-run.sh	env	GATE_TREE_POST	It also stamps `GATE_TREE_PRE`/`GATE_TREE_POST` (pwd, toplevel, HEAD) around the command, and with	docs/commands.md	state-gate-pass	stderr:GATE_TREE_POST
 gate-run.sh	env	GATE_TREE_PRE	It also stamps `GATE_TREE_PRE`/`GATE_TREE_POST` (pwd, toplevel, HEAD) around the command, and with	docs/commands.md	state-gate-pass	stderr:GATE_TREE_PRE
 gate-run.sh	env	GATE_TREE_UNTRUSTWORTHY	`--expect-root` exits `2` with `GATE_TREE_UNTRUSTWORTHY` if the gate ended up in a different repo	docs/commands.md	state-gate-moved	stderr:GATE_TREE_UNTRUSTWORTHY

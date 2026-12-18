@@ -49,8 +49,8 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/repo-state.sh"
 [ -r "$SCRIPT_DIR/lib/worker-env.sh" ] || { echo "dispatch-worker: broken install: cannot read $SCRIPT_DIR/lib/worker-env.sh" >&2; exit 3; }
-# shellcheck disable=SC1091
 [ -r "$SCRIPT_DIR/lib/scrub-env.pl" ] || { echo "worker-env: broken install: scrub-env.pl is unreadable" >&2; exit 3; }
+# shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/worker-env.sh"
 RUNTIME="${RUNTIME:-codex}"
 SHAPE="mechanical"
