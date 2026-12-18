@@ -44,7 +44,7 @@ for mode in missing multiple complete uncommitted marker; do
   git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
   base=$(git -C "$repo" rev-parse HEAD)
   rc=0
-  COMMIT_MODE=$mode bash "$ROOT/bin/coding-dispatch.sh" --in-place codex "$repo" "$TMP/prompt" true > "$TMP/out" 2>&1 || rc=$?
+  COMMIT_MODE=$mode bash "$ROOT/bin/coding-dispatch.sh" --pass-env COMMIT_MODE --in-place codex "$repo" "$TMP/prompt" true > "$TMP/out" 2>&1 || rc=$?
   expected=0
   case "$mode" in missing|multiple) expected=10 ;; uncommitted) expected=12 ;; marker) expected=13 ;; esac
   [ "$rc" -eq "$expected" ] || { cat "$TMP/out"; exit 1; }

@@ -15,6 +15,10 @@ export TMPDIR="$TMP"
 # shellcheck disable=SC1091
 . "$SELF_DIR/lib/agy-models.sh"
 reset_dispatch_env  # neutralize any operator-exported dispatch vars before the suite runs
+
+# Explicit fixture controls for scrubbed dispatch children.
+export CODEX_LIMIT_FIXTURE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../test" && pwd)/fixture-codex-limit"
+export CODING_DISPATCH_PASS_ENV="CODEX_HOME CODEX_LIMIT_FIXTURE AGENT234 AGENT_INVOKED_FILE AGY_BRIEF_CAPTURE AGY_INVOKE_FILE CAPTURE_ENV CASE234 CD_TEST_AGENT_MARKER CD_TEST_WAVE5_ONLY EARLY_MARKER EARLY_PID GIT_AUTHOR_EMAIL GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_NAME GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GUARD_NAME GUARD_REAL_GIT GUARD_SCENARIO HUMAN_COPY_REAL_CAT MESSAGE_FILE MESSAGE_OUTCOME MESSAGE_REAL_PERL MODE234 PID234 REAL_TEE234 SIGNAL_COMMIT SIGNAL_GRACE_FILE SIGNAL_HELPER_FILE SIGNAL_PID_FILE SIGNAL_STUBBORN STUB_COMMIT TIMEOUT_ARGS_FILE"
 export CODEX_HOME="$TMP/codex-home"
 CD="$SELF_DIR/coding-dispatch.sh"
 fail() { echo "FAIL: $1"; exit 1; }
@@ -2127,9 +2131,9 @@ for case234 in a a-wt h b c d e f i j; do
 #!/usr/bin/env bash
 wd=""; while [ $# -gt 0 ]; do [ "$1" = "-C" ] && { wd="$2"; shift 2; continue; }; shift; done
 case "$CASE234" in
-  a|a-wt|e|f|j) fixture_codex_limit ;;
-  c) fixture_codex_limit '   Too many requests. Please try again later.   ' ;;
-  i) fixture_codex_limit "$(printf 'at capacity '; printf '%0288d' 0 | tr '0' x)" ;;
+  a|a-wt|e|f|j) "$CODEX_LIMIT_FIXTURE" ;;
+  c) "$CODEX_LIMIT_FIXTURE" '   Too many requests. Please try again later.   ' ;;
+  i) "$CODEX_LIMIT_FIXTURE" "$(printf 'at capacity '; printf '%0288d' 0 | tr '0' x)" ;;
 esac
 case "$CASE234" in
   a|a-wt) echo 'Selected model is at capacity' >&2; exit 1 ;;
@@ -2248,7 +2252,7 @@ for branch234 in l m n; do
     cat > "$TMP/bin/$agent234" <<'STUB'
 #!/usr/bin/env bash
 if [ "$MODE234" = capacity ]; then
-  [ "${AGENT234:-}" != codex ] || fixture_codex_limit
+  [ "${AGENT234:-}" != codex ] || "$CODEX_LIMIT_FIXTURE"
   echo 'Selected model is at capacity' >&2
 else
   echo OUT-LINE; echo ERR-LINE >&2

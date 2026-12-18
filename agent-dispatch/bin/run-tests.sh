@@ -12,6 +12,19 @@ done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
+# Test fixtures must exercise the scrubbed default. Keep the escape hatch
+# confined to its library and dispatcher contract suites.
+_inherit_control=CODING_DISPATCH_INHERIT_ENV
+while IFS= read -r _env_test; do
+  case "$_env_test" in
+    "$SCRIPT_DIR/test-scrub-env.sh"|"$SCRIPT_DIR/test-dispatch-env.sh") continue ;;
+  esac
+  if grep -q "$_inherit_control" "$_env_test"; then
+    printf 'run-tests.sh: forbidden inherit control in %s\n' "$_env_test" >&2
+    exit 1
+  fi
+done < <(find "$SCRIPT_DIR" "$ROOT/test" -type f -name '*.sh' ! -path '*/lib/*' ! -name run-tests.sh)
+
 # Each top-level invocation probes its own PATH; only internal wrappers may
 # inherit the parent decision (including when a runner starts another runner).
 if [ "${1:-}" != --_run-one ] || [ -z "${RUN_TESTS__PS_AVAILABLE:-}" ]; then

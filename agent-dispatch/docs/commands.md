@@ -66,7 +66,7 @@ and check macOS quarantine/Gatekeeper on the codex cask binaries.
 
 ```
 coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]
-                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...
+                   [--no-venv] [--pass-env NAME]... [--pass-env-gate NAME]... [--allow-path <glob>]... [--require-file <path>]...
                    <codex|agy> <workdir> <prompt-file> [build-cmd]
 ```
 
@@ -125,6 +125,8 @@ block overrides conflicting caller instructions; your prompt need not repeat it.
 | `--base <ref>` | (worktree mode) branch from `<ref>` instead of `HEAD`; refuses a base behind its local tracking ref |
 | `--allow-stale-base` | permit that stale base, still printing the staleness |
 | `--keep-on-fail` | (non-worktree) skip the hard revert; leave the tree exactly as the agent left it |
+| `--pass-env NAME` | repeatable; pass a named variable to the agent, gate and setup |
+| `--pass-env-gate NAME` | repeatable; pass a named variable to the gate and setup only |
 | `--no-venv` | don't prepend `<workdir>/.venv/bin` to the gate's PATH |
 | `--allow-path <glob>` | repeatable scope allowlist. The globs are injected into the brief AND enforced afterwards: any changed path outside them fails the dispatch. |
 | `--require-file <path>` | repeatable. Fail if the named file was not delivered. |
@@ -414,7 +416,7 @@ Every launched worker produces exactly one stdout evidence record, before the
 build gate if one runs, otherwise before the compatibility and result lines:
 
 ```text
-DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=<full sha or none> gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>
+DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=<full sha or none> gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none> env=<allowlist|inherit> pass_env=<sorted names or none>
 ```
 
 After an interruption, `rc` is the timer's own status for a signal: 143 under GNU `timeout` and the bundled helper, 124 under uutils `timeout`; `kind`/`reason` are the verdict.
@@ -483,7 +485,7 @@ coding-dispatch.sh --worktree codex ~/code/myrepo /tmp/task.md "go test ./..."
 DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8
 ▶ brief fingerprint: 9f1c4b2ae0d1 (92B); first line: Add a --json flag to cmd/report…
 ▶ dispatching to codex in ~/code/.worktrees/myrepo_3f2a91cc/cd-20260830… (timeout 15m, base 1a0d56f2c1b8)…
-DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=…
+DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=… env=allowlist pass_env=none
 WORKER_MESSAGE bytes=5 shown=4
 WORKER| Done
 DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go
@@ -533,6 +535,32 @@ Named worktrees stay after empty failures and successful no-ops; unnamed empty
 runs are cleaned. A gate that moves HEAD always leaves the worktree intact.
 
 Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.
+
+### Environment
+
+The coding agent, gate and setup run with an allowlisted environment. Run
+`bin/lib/scrub-env.pl --list` to print the allowed names. Each agent runtime
+also keeps its own login variables. Codex receives its API keys with a shell
+policy excluding those keys from its tool shells.
+
+Use repeatable `--pass-env NAME` flags or whitespace-separated
+`CODING_DISPATCH_PASS_ENV` names to pass additional variables to all three.
+Use `--pass-env-gate NAME` or `CODING_DISPATCH_PASS_ENV_GATE` for gate and setup
+only. Names, never values, are recorded in evidence; gate-only names have a
+`gate:` prefix. Accepted `CODING_DISPATCH_CHILD_ENV` keys reach agent and gate;
+the control variable itself is removed.
+
+`CODING_DISPATCH_INHERIT_ENV=1` restores full inheritance, warns once, and records
+`env=inherit pass_env=none`. Empty or `0` selects the default; other values are
+usage errors before worktree creation. This prevents accidental disclosure.
+An agent running as the same user can still read other processes' environments,
+the keychain and files.
+
+A failed gate under the allowlist prints:
+`▶ the gate ran with an allowlisted environment; a gate that needs a variable gets it with --pass-env-gate NAME`
+A failed setup command prints:
+`▶ the setup ran with an allowlisted environment; a setup that needs a variable gets it with --pass-env-gate NAME`
+
 
 ## `coding-build-phase.sh`
 
@@ -1805,7 +1833,10 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |
 | `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |
 | `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |
-| `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent's environment, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |
+| `CODING_DISPATCH_PASS_ENV` | `coding-dispatch.sh` | whitespace-separated names passed to agent, gate and setup |
+| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh` | whitespace-separated names passed to gate and setup only |
+| `CODING_DISPATCH_INHERIT_ENV` | `coding-dispatch.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |
+| `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent and gate environments, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |
 | `PEER_REVIEW_LOG_ARCHIVE` | `review-log-status --archive` | existing directory outside the log repository for ignored-log snapshots; unset leaves the log local-only |
 | `CODING_DISPATCH_PREAMBLE` | `coding-dispatch.sh` | path to the file holding the dispatch-preamble block (default: the plugin's `docs/dispatch-preamble.md`). A missing or empty block is a hard refusal (exit 2) before any side effect — a brief without the ground rules is the failure this exists to prevent. |
 | `CODING_BUILD_PHASE_DISPATCH` | `coding-build-phase.sh` | test-only dispatch executable override; stderr names it |

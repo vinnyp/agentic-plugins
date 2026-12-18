@@ -5,6 +5,10 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 # shellcheck disable=SC1091
 . "$SELF_DIR/lib/test-env-reset.sh"
 reset_dispatch_env  # neutralize any operator-exported dispatch vars before the suite runs
+
+# Explicit fixture controls for scrubbed dispatch children.
+export CODEX_LIMIT_FIXTURE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../test" && pwd)/fixture-codex-limit"
+export CODING_DISPATCH_PASS_ENV="CODEX_HOME CODEX_LIMIT_FIXTURE CD_ARGS_FILE CD_TIMEOUT_FILE CTX_DIR GIT_AUTHOR_EMAIL GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_NAME GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM NOOP_SEEN OUTCOME PHASE_GUARD_CASE PHASE_GUARD_GIT PHASE_GUARD_LIB PHASE_GUARD_SEEN PHASE_TEST_LIB REAL_DISPATCH REATTACH_DIR RESUME_LOG RESUME_MODE RESUME_REPO RETRY_DISPATCH RETRY_GUARD RETRY_IN_PLACE RETRY_LOG RETRY_MESSAGE RETRY_MODE RETRY_PLAN RETRY_REAL_GIT RETRY_SHIM RETRY_SIGNAL RETRY_TASKS SAFE_CASE SAFE_DIR SAFE_GIT SAFE_LIB SHARED_PHASE_COUNT SIGNAL_DELAY SIGNAL_DIR SNAPSHOT_PATH TREE_CASE TYPED_ARGS TYPED_EDIT TYPED_LINE TYPED_PROMPT TYPED_RC WORKER_COMMITS"
 export CODEX_HOME="$TMP/codex-home"
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/coding-dispatch.sh" <<'STUB'
@@ -1334,7 +1338,7 @@ n=$((n + 1)); echo "$n" > "$RESUME_LOG/count"
 case "$RESUME_MODE:$n" in
   provision:1) ;;
   unfinished:2) echo unfinished >> "$wd/tracked.txt"; echo "STOPPED: fixture keeps edits"; exit 0 ;;
-  unavailable:*) fixture_codex_limit; echo 'Selected model is at capacity'; exit 0 ;;
+  unavailable:*) "$CODEX_LIMIT_FIXTURE"; echo 'Selected model is at capacity'; exit 0 ;;
   *) echo changed >> "$wd/tracked.txt" ;;
 esac
 printf '{"status":"complete"}' > "$wd/_coding-result.json"

@@ -90,6 +90,9 @@ worker_env_init
  scrub_run agent -- "$perl_bin" -e 'print "$_\n" for sort keys %ENV' > "$scratch/names"
  has FAKE_API_KEY; lacks OAUTH_CLIENT_SECRET
  for name in CODING_DISPATCH_CHILD_ENV CODING_DISPATCH_PASS_ENV CODING_DISPATCH_PASS_ENV_GATE CODING_DISPATCH_INHERIT_ENV; do lacks "$name"; done
+ worker_env_prefix agent --runtime codex
+ ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$perl_bin" -e 'print "$_\n" for sort keys %ENV' > "$scratch/names"
+ has OPENAI_API_KEY; has FAKE_API_KEY; lacks OAUTH_CLIENT_SECRET
  scrub_run gate -- "$perl_bin" -e 'print "$_\n" for sort keys %ENV' > "$scratch/names"
  has OAUTH_CLIENT_SECRET
  # Capture argv with a dummy Perl wrapper: only option names and env names.
@@ -99,6 +102,10 @@ printf '%s\n' "$@"
 SH
  chmod +x "$scratch/perl-wrapper"
  DISPATCH_PERL="$scratch/perl-wrapper"
+ worker_env_prefix agent
+ printf '%s\n' "${WORKER_ENV_PREFIX[@]}" > "$scratch/prefix"
+ grep -qx FAKE_API_KEY "$scratch/prefix" || fail 'prefix missing name'
+ if grep -qx dummy "$scratch/prefix"; then fail 'value in prefix'; fi
  scrub_run agent -- /dummy/command > "$scratch/argv"
  if grep -qx dummy "$scratch/argv"; then fail 'value in argv'; fi
  grep -qx FAKE_API_KEY "$scratch/argv" || fail 'name absent from argv'
@@ -110,6 +117,8 @@ SH
  export CODING_DISPATCH_INHERIT_ENV=1
  worker_env_init
  worker_env_init
+ worker_env_prefix gate
+ [ "${#WORKER_ENV_PREFIX[@]}" -eq 0 ] || fail 'inherit prefix not empty'
  [ "$WORKER_ENV_PASS_FIELD" = none ] || fail 'inherit evidence'
  for i in 1 2 3; do scrub_run agent -- "$perl_bin" -e 'exit(exists $ENV{FAKE_API_KEY} ? 0 : 1)'; done
 ) 2> "$scratch/inherit"

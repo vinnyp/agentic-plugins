@@ -43,10 +43,10 @@ worker_env_init() {
     *) echo 'worker-env: usage: CODING_DISPATCH_INHERIT_ENV must be 0 or 1' >&2; return 2 ;;
   esac
   if [ -z "${DISPATCH_PERL:-}" ]; then
-    DISPATCH_PERL=$(dispatch_perl_bin) || { echo 'worker-env: environment scrub needs perl' >&2; return 3; }
+    DISPATCH_PERL=$(dispatch_perl_bin) || { echo 'worker-env: the environment scrub needs Perl with MIME::Base64 and Digest::SHA; install Perl (brew install perl)' >&2; return 3; }
   fi
-  if ! "$DISPATCH_PERL" -e 'exit 0' >/dev/null 2>&1; then
-    echo 'worker-env: environment scrub needs perl' >&2
+  if ! "$DISPATCH_PERL" -MMIME::Base64 -MDigest::SHA -e 'exit 0' >/dev/null 2>&1; then
+    echo 'worker-env: the environment scrub needs Perl with MIME::Base64 and Digest::SHA; install Perl (brew install perl)' >&2
     return 3
   fi
   for scope in agent gate; do
@@ -86,18 +86,28 @@ worker_env_init() {
   fi
   _worker_env_initialized=1
 }
-scrub_run() {
+worker_env_prefix() {
   local scope=${1:-} name
   shift || return 2
   case "$scope" in agent|gate) ;; *) echo 'worker-env: usage: scrub_run <agent|gate> [--runtime R] -- command' >&2; return 2 ;; esac
   [ "$_worker_env_initialized" = 1 ] || { worker_env_init || return "$?"; }
   local options=() names=()
   if [ "${1:-}" = --runtime ]; then options+=(--runtime "${2:-}"); shift 2 || return 2; fi
-  [ "${1:-}" = -- ] && [ "$#" -gt 1 ] || return 2
-  shift
-  if [ "$WORKER_ENV_MODE" = inherit ]; then "$@"; return "$?"; fi
+  [ "$#" -eq 0 ] || return 2
+  WORKER_ENV_PREFIX=()
+  if [ "$WORKER_ENV_MODE" = inherit ]; then return 0; fi
   names=(${_worker_env_agent_pass[@]+"${_worker_env_agent_pass[@]}"})
   if [ "$scope" = agent ]; then names+=(${_worker_env_agent_keep[@]+"${_worker_env_agent_keep[@]}"}); else names+=(${_worker_env_gate_pass[@]+"${_worker_env_gate_pass[@]}"} ${_worker_env_gate_keep[@]+"${_worker_env_gate_keep[@]}"}); fi
   for name in ${names[@]+"${names[@]}"}; do options+=(--keep "$name"); done
-  "$DISPATCH_PERL" "$_WORKER_ENV_DIR/scrub-env.pl" ${options[@]+"${options[@]}"} -- "$@"
+  WORKER_ENV_PREFIX=("$DISPATCH_PERL" "$_WORKER_ENV_DIR/scrub-env.pl" ${options[@]+"${options[@]}"} --)
+}
+scrub_run() {
+  local scope=${1:-}
+  shift || return 2
+  local runtime=()
+  if [ "${1:-}" = --runtime ]; then runtime=(--runtime "${2:-}"); shift 2 || return 2; fi
+  [ "${1:-}" = -- ] && [ "$#" -gt 1 ] || return 2
+  shift
+  worker_env_prefix "$scope" ${runtime[@]+"${runtime[@]}"} || return "$?"
+  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$@"
 }

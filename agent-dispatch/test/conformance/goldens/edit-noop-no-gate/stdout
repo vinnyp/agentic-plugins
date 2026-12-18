@@ -1,4 +1,4 @@
-DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=none gate_hash=none
+DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=codex rc=0 elapsed=<ELAPSED> limit=5s marker=valid base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=none gate_hash=none env=allowlist pass_env=EDIT_MODE,EDIT_PYTHON,EDIT_REPLAY,GIT_AUTHOR_DATE,GIT_COMMITTER_DATE,GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING
 WORKER_MESSAGE none
 DISPATCH=ok-noop: codex found prior work already complete (no changes needed)
 DISPATCH_RESULT kind=ok reason=noop

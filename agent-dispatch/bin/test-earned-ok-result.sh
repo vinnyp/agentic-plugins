@@ -7,6 +7,10 @@ BIN_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$BIN_DIR/lib/test-env-reset.sh"
 reset_dispatch_env
 
+# Explicit fixture controls for scrubbed dispatch children.
+export CODEX_LIMIT_FIXTURE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../test" && pwd)/fixture-codex-limit"
+export CODING_DISPATCH_PASS_ENV="CODEX_LIMIT_FIXTURE EARNED_CASE EARNED_DISPATCH_SCRIPT EARNED_REAL_GIT EARNED_REPO EARNED_SCRATCH GIT_AUTHOR_EMAIL GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_NAME GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM LEFTOVER_CASE LEFTOVER_IMPL LEFTOVER_REAL_GIT RECOVERY_CASE RECOVERY_GIT RESULT_CASE RESULT_DISPATCH_PID RESULT_OUTSIDE RESULT_REAL_CP RESULT_REAL_GIT RESULT_REPO SAFETY_CASE TRUST_CASE TRUST_DISPATCH_SCRIPT TRUST_SCRATCH"
+
 # Observe the selected timer under the dispatch case PATH, including group TERM.
 signalled_timer_rc() (
   . "$BIN_DIR/lib/timeout-bin.sh"
@@ -785,7 +789,7 @@ while [ $# -gt 0 ]; do if [ "$1" = -C ]; then cd "$2"; shift 2; else shift; fi; 
 cat > "$EARNED_SCRATCH/prompt-seen"
 touch "$EARNED_SCRATCH/ran"
 case "$EARNED_CASE" in
-  earned-echo*) cat "$EARNED_SCRATCH/prompt-seen" >&2; [ "$EARNED_CASE" != earned-echo-capacity ] || { fixture_codex_limit; echo 'ERROR: stream error: 429 Too Many Requests' >&2; }; exit 0 ;;
+  earned-echo*) cat "$EARNED_SCRATCH/prompt-seen" >&2; [ "$EARNED_CASE" != earned-echo-capacity ] || { "$CODEX_LIMIT_FIXTURE"; echo 'ERROR: stream error: 429 Too Many Requests' >&2; }; exit 0 ;;
   earned-unlimited124) exit 124 ;;
   earned-history*) git reset --hard HEAD~1
     if [ "$EARNED_CASE" = earned-history-drop ]; then printf '{"status":"complete"}' > _coding-result.json; exit 0; fi ;;
@@ -988,7 +992,7 @@ TIMER
   signal-grace) trap '' TERM; sleep 1; kill -TERM "$RESULT_DISPATCH_PID"; exec sleep 20 ;;
   worker-exit) exit 3 ;;
   invalid-marker) printf '{"status":"partial"}' > "$RESULT_REPO/_coding-result.json"; exit 0 ;;
-  capacity) fixture_codex_limit; echo 'Selected model is at capacity'; exit 1 ;;
+  capacity) "$CODEX_LIMIT_FIXTURE"; echo 'Selected model is at capacity'; exit 1 ;;
   timer-fraction) exec sleep 3 ;;
   timeout) sleep 2; exit 124 ;;
   symlink-marker|symlink-commit)
@@ -1237,7 +1241,7 @@ STUB
     esac
     if [ "$test_case" = timer-exec ]; then timer_rc=127; expected_rc=2; expected='error reason=worker-exec-failed'; fi
     # Only the worker invocation uses the 30s kill grace; pass preflight commands through.
-    printf '#!/usr/bin/env bash\nif [ "$1" = -k ] && [ "$2" = 30s ]; then fixture_codex_limit; echo "Selected model is at capacity" >&2; sleep %s; exit %s; fi\nif [ "$1" = -k ]; then shift 2; fi\nshift; exec "$@"\n' "$timer_sleep" "$timer_rc" > "$case_dir/bin/timeout"
+    printf '#!/usr/bin/env bash\nif [ "$1" = -k ] && [ "$2" = 30s ]; then "$CODEX_LIMIT_FIXTURE"; echo "Selected model is at capacity" >&2; sleep %s; exit %s; fi\nif [ "$1" = -k ]; then shift 2; fi\nshift; exec "$@"\n' "$timer_sleep" "$timer_rc" > "$case_dir/bin/timeout"
     if [ "$test_case" = timer-fraction ]; then
       cat > "$case_dir/bin/timeout" <<'FRACTION_TIMER'
 #!/usr/bin/env bash
@@ -1322,7 +1326,7 @@ NO_TIMER
       expected_rc=10; expected='unfinished reason=worker-exit'
     fi
     if [ "$test_case" = no-timer-capacity ]; then
-      printf '#!/usr/bin/env bash\ncat >/dev/null\nfixture_codex_limit\necho "Selected model is at capacity"\nexit 137\n' > "$case_dir/bin/codex"
+      printf '#!/usr/bin/env bash\ncat >/dev/null\n"$CODEX_LIMIT_FIXTURE"\necho "Selected model is at capacity"\nexit 137\n' > "$case_dir/bin/codex"
       expected_rc=6; expected='unavailable reason=capacity'
     fi ;;
 esac
@@ -1600,7 +1604,7 @@ case "$test_case" in
     if [ "$(sed 's/.*left it: //' "$case_dir/err" | grep -c 'DISPATCH=ok')" -ne 0 ]; then exit 1; fi ;;
   invalid-marker) grep -q 'marker=invalid ' "$case_dir/out" ;;
   committed-marker) grep -q 'marker=committed ' "$case_dir/out" ;;
-  no-gate) grep -q 'gate=none gate_hash=none$' "$case_dir/out" ;;
+  no-gate) grep -q 'gate=none gate_hash=none env=allowlist pass_env=' "$case_dir/out" ;;
   scope-remove)
     [ "$(cat "$case_dir/out" "$case_dir/err" | grep -c '^DISPATCH=fail:')" -eq 1 ]
     patch=$(sed -n '/patch: / { s/.*patch: //; s/; worker commits kept:.*//; p; }' "$case_dir/err")
@@ -1613,7 +1617,7 @@ case "$test_case" in
     grep -q '^DISPATCH=ok: codex completed; files: tracked.txt; work committed by the worker at ' "$case_dir/out"
     worker_head=$(git -C "$repo" rev-parse HEAD)
     hash=$(printf true | ( . "$BIN_DIR/lib/hash.sh"; md5_hex ))
-    grep -Eq "^DISPATCH_EVIDENCE mode=in-place slug=cd-[0-9]{14}-[0-9]+ tool=codex rc=0 elapsed=[0-9]+s limit=900s marker=valid base=$base head_after_worker=$worker_head snapshot=none gated=$worker_head gate=given gate_hash=$hash$" "$case_dir/out" ;;
+    grep -Eq "^DISPATCH_EVIDENCE mode=in-place slug=cd-[0-9]{14}-[0-9]+ tool=codex rc=0 elapsed=[0-9]+s limit=900s marker=valid base=$base head_after_worker=$worker_head snapshot=none gated=$worker_head gate=given gate_hash=$hash env=allowlist pass_env=" "$case_dir/out" ;;
   stray-commit) [ "$(git -C "$repo" rev-parse HEAD)" != "$base" ]; git -C "$repo" log -1 --format=%s | grep -qx worker ;;
   forged)
     [ "$(grep -c '^DISPATCH_RESULT kind=ok$' "$case_dir/err")" -eq 2 ]

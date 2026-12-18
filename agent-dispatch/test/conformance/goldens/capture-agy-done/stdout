@@ -2,7 +2,7 @@
 agy model: fixture-model
 ▶ dispatching to agy in <SCN_TMP>/repo (timeout 5s, base 22d655def6c9)…
 Done. All requested work is complete.
-DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=agy rc=0 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH_EVIDENCE mode=in-place slug=cd-<TS>-<PID> tool=agy rc=0 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09 env=allowlist pass_env=EDIT_MODE,EDIT_PYTHON,EDIT_REPLAY,GIT_AUTHOR_DATE,GIT_COMMITTER_DATE,GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING
 WORKER_MESSAGE bytes=38 shown=37
 WORKER| Done. All requested work is complete.
 DISPATCH=fail: empty diff (agent changed nothing, rc=0) — nothing to revert
@@ -17,7 +17,7 @@ HEAD is now at 22d655d fixture
 agy model: fixture-model
 ▶ dispatching to agy in <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> (timeout 5s, base 22d655def6c9)…
 Done. All requested work is complete.
-DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=agy rc=0 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=agy rc=0 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09 env=allowlist pass_env=EDIT_MODE,EDIT_PYTHON,EDIT_REPLAY,GIT_AUTHOR_DATE,GIT_COMMITTER_DATE,GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING
 WORKER_MESSAGE bytes=38 shown=37
 WORKER| Done. All requested work is complete.
 DISPATCH=fail: empty diff (agent changed nothing, rc=0) — worktree kept at <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>
@@ -28,7 +28,7 @@ DISPATCH_BASE base_ref=reused-worktree base_sha=22d655d
 agy model: fixture-model
 ▶ dispatching to agy in <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID> (timeout 5s, base 22d655def6c9)…
 Done. All requested work is complete.
-DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=agy rc=0 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09
+DISPATCH_EVIDENCE mode=worktree slug=phase-repo-<TS>-<PID> tool=agy rc=0 elapsed=<ELAPSED> limit=5s marker=absent base=22d655def6c92ac5944765a9910bf86566ea8d86 head_after_worker=22d655def6c92ac5944765a9910bf86566ea8d86 snapshot=none gated=none gate=given gate_hash=b326b5062b2f0e69046810717534cb09 env=allowlist pass_env=EDIT_MODE,EDIT_PYTHON,EDIT_REPLAY,GIT_AUTHOR_DATE,GIT_COMMITTER_DATE,GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING
 WORKER_MESSAGE bytes=38 shown=37
 WORKER| Done. All requested work is complete.
 DISPATCH=fail: empty diff (agent changed nothing, rc=0) — worktree kept at <SCN_TMP>/.worktrees/repo__<HASH>/phase-repo-<TS>-<PID>

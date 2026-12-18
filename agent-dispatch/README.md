@@ -369,3 +369,7 @@ Dispatch requires Perl with MIME::Base64 and Digest::SHA. It uses a usable
 `/usr/bin/perl`, then Perl on PATH. The settings check reports changes; it is
 not a sandbox. New submodule URL and active keys are notes; changing existing
 keys or replace refs rejects the run.
+
+Coding dispatch runs agents, build gates and setup with an allowlisted environment.
+Use `--pass-env NAME` for all scopes or `--pass-env-gate NAME` for gate and setup.
+See [Environment](docs/commands.md#environment) for runtime login names and the inheritance escape hatch.

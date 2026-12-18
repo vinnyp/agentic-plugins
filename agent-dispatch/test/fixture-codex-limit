@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Synthetic runtime helper invoked explicitly after environment scrubbing.
+set -eu
+fixture_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=../bin/lib/test-env-reset.sh
+. "$fixture_dir/../bin/lib/test-env-reset.sh"
+fixture_codex_limit "$@"

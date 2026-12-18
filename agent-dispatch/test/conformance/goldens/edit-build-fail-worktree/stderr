@@ -9,3 +9,4 @@ Recovery reset -q returns the index to HEAD and keeps working files; worker stag
 gate-env: python=<SCN_TMP>/bin/python3 Python fixture ruff=absent
 GATE_TREE_PRE pwd=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> top=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> head=4954e2ad340e88f94efbe2b4a1aa6f7798c8f100
 GATE_TREE_POST pwd=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> top=<SCN_TMP>/.worktrees/repo__<HASH>/cd-<TS>-<PID> head=4954e2ad340e88f94efbe2b4a1aa6f7798c8f100 code=1
+▶ the gate ran with an allowlisted environment; a gate that needs a variable gets it with --pass-env-gate NAME

@@ -261,9 +261,15 @@ coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	(or worker commits in place); di
 coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	Every gate receives `CODING_DISPATCH_BASE_SHA`, the full base commit, in its	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	`CODING_DISPATCH_BASE_SHA` still use HEAD at run start. Reuse checks stranded	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	`CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or	docs/commands.md
-coding-dispatch.sh	env	CODING_DISPATCH_CHILD_ENV	| `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent's environment, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_CHILD_ENV	`gate:` prefix. Accepted `CODING_DISPATCH_CHILD_ENV` keys reach agent and gate;	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_CHILD_ENV	| `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent and gate environments, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_GATE_TIMEOUT	| `CODING_DISPATCH_GATE_TIMEOUT` | `coding-dispatch.sh` | `30m` — build gate limit; 0 disables; same duration syntax and rounding as `CODING_DISPATCH_TIMEOUT` |	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_INHERIT_ENV	| `CODING_DISPATCH_INHERIT_ENV` | `coding-dispatch.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_MUT_EXEMPT	| `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV	`CODING_DISPATCH_PASS_ENV` names to pass additional variables to all three.	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV	| `CODING_DISPATCH_PASS_ENV` | `coding-dispatch.sh` | whitespace-separated names passed to agent, gate and setup |	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV_GATE	Use `--pass-env-gate NAME` or `CODING_DISPATCH_PASS_ENV_GATE` for gate and setup	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV_GATE	| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh` | whitespace-separated names passed to gate and setup only |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_PREAMBLE	| `CODING_DISPATCH_PREAMBLE` | `coding-dispatch.sh` | path to the file holding the dispatch-preamble block (default: the plugin's `docs/dispatch-preamble.md`). A missing or empty block is a hard refusal (exit 2) before any side effect — a brief without the ground rules is the failure this exists to prevent. |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_RM_ON_FAIL	| `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_SETUP_TIMEOUT	`CODING_DISPATCH_SETUP_TIMEOUT` defaults to `10m`, with the same duration syntax as	docs/commands.md
@@ -323,7 +329,7 @@ coding-dispatch.sh	exit	9	literal exit 9	bin/coding-dispatch.sh
 coding-dispatch.sh	exit	9	| `9` | review pin active or its status could not be determined |	docs/commands.md
 coding-dispatch.sh	flag	--all-files	In both modes, after a worktree snapshot or an in-place worker commit, `git diff`, `git diff --cached`, `git status --porcelain` and `pre-commit run` without `--all-files` see no changes. A gate selecting changed files must diff against `$CODING_DISPATCH_BASE_SHA`. This advisory is the only warning and does not affect the verdict.	docs/commands.md
 coding-dispatch.sh	flag	--all-files	`pre-commit run` without `--all-files` print this advisory on stderr:	docs/commands.md
-coding-dispatch.sh	flag	--allow-path	                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
+coding-dispatch.sh	flag	--allow-path	                   [--no-venv] [--pass-env NAME]... [--pass-env-gate NAME]... [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
 coding-dispatch.sh	flag	--allow-path	| `--allow-path <glob>` | repeatable scope allowlist. The globs are injected into the brief AND enforced afterwards: any changed path outside them fails the dispatch. |	docs/commands.md
 coding-dispatch.sh	flag	--allow-stale-base	coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]	docs/commands.md
 coding-dispatch.sh	flag	--allow-stale-base	| `--allow-stale-base` | permit that stale base, still printing the staleness |	docs/commands.md
@@ -356,15 +362,24 @@ coding-dispatch.sh	flag	--keep-on-fail	`--keep-on-fail`. Worker commits stay on 
 coding-dispatch.sh	flag	--keep-on-fail	coding-dispatch.sh [--in-place|--worktree] [--commit-subject <text>] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--keep-on-fail]	docs/commands.md
 coding-dispatch.sh	flag	--keep-on-fail	| `--keep-on-fail` | (non-worktree) skip the hard revert; leave the tree exactly as the agent left it |	docs/commands.md
 coding-dispatch.sh	flag	--keep-on-fail	| `--keep-on-fail` | accepted | usage error | usage error |	docs/commands.md
-coding-dispatch.sh	flag	--no-venv	                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
+coding-dispatch.sh	flag	--list	`bin/lib/scrub-env.pl --list` to print the allowed names. Each agent runtime	docs/commands.md
+coding-dispatch.sh	flag	--no-venv	                   [--no-venv] [--pass-env NAME]... [--pass-env-gate NAME]... [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
 coding-dispatch.sh	flag	--no-venv	`--no-venv` or `DISPATCH_NO_VENV=1` exempts only the virtual environment check.	docs/commands.md
 coding-dispatch.sh	flag	--no-venv	| `--no-venv` | don't prepend `<workdir>/.venv/bin` to the gate's PATH |	docs/commands.md
 coding-dispatch.sh	flag	--only	`&&`, `||`, `;`, or `|`) must invoke that runner and contain a whole `--only`	docs/commands.md
 coding-dispatch.sh	flag	--only	or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as	docs/commands.md
 coding-dispatch.sh	flag	--only	| error | partial-gate | `--only/--changed/--shard` cannot be the build gate; **stop and fix**; do not re-dispatch |	docs/commands.md
+coding-dispatch.sh	flag	--pass-env	                   [--no-venv] [--pass-env NAME]... [--pass-env-gate NAME]... [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
+coding-dispatch.sh	flag	--pass-env	Use repeatable `--pass-env NAME` flags or whitespace-separated	docs/commands.md
+coding-dispatch.sh	flag	--pass-env	| `--pass-env NAME` | repeatable; pass a named variable to the agent, gate and setup |	docs/commands.md
+coding-dispatch.sh	flag	--pass-env-gate	                   [--no-venv] [--pass-env NAME]... [--pass-env-gate NAME]... [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
+coding-dispatch.sh	flag	--pass-env-gate	Use `--pass-env-gate NAME` or `CODING_DISPATCH_PASS_ENV_GATE` for gate and setup	docs/commands.md
+coding-dispatch.sh	flag	--pass-env-gate	`▶ the gate ran with an allowlisted environment; a gate that needs a variable gets it with --pass-env-gate NAME`	docs/commands.md
+coding-dispatch.sh	flag	--pass-env-gate	`▶ the setup ran with an allowlisted environment; a setup that needs a variable gets it with --pass-env-gate NAME`	docs/commands.md
+coding-dispatch.sh	flag	--pass-env-gate	| `--pass-env-gate NAME` | repeatable; pass a named variable to the gate and setup only |	docs/commands.md
 coding-dispatch.sh	flag	--porcelain	In both modes, after a worktree snapshot or an in-place worker commit, `git diff`, `git diff --cached`, `git status --porcelain` and `pre-commit run` without `--all-files` see no changes. A gate selecting changed files must diff against `$CODING_DISPATCH_BASE_SHA`. This advisory is the only warning and does not affect the verdict.	docs/commands.md
 coding-dispatch.sh	flag	--porcelain	`CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or	docs/commands.md
-coding-dispatch.sh	flag	--require-file	                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
+coding-dispatch.sh	flag	--require-file	                   [--no-venv] [--pass-env NAME]... [--pass-env-gate NAME]... [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
 coding-dispatch.sh	flag	--require-file	| `--require-file <path>` | repeatable. Fail if the named file was not delivered. |	docs/commands.md
 coding-dispatch.sh	flag	--setup	Use lockfile-exact setup commands such as `--setup "npm ci"` or	docs/commands.md
 coding-dispatch.sh	flag	--setup	`--setup "uv sync --frozen"`; use `--setup true` to opt out.	docs/commands.md
@@ -379,11 +394,12 @@ coding-dispatch.sh	flag	--worktree	| `--in-place` | Select the original checkout
 coding-dispatch.sh	flag	--worktree	| `--worktree` | run the cycle in an isolated worktree at `<repo>/../.worktrees/<repo>_<hash>/<slug>`, outside the parent checkout. The parent need not be clean. On success the worktree and branch are left for you to land. |	docs/commands.md
 coding-dispatch.sh	flag	--worktree	| `--worktree` | usage error | accepted | accepted |	docs/commands.md
 coding-dispatch.sh	line	text	                   <codex|agy> <workdir> <prompt-file> [build-cmd]	docs/commands.md
-coding-dispatch.sh	line	text	                   [--no-venv] [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
+coding-dispatch.sh	line	text	                   [--no-venv] [--pass-env NAME]... [--pass-env-gate NAME]... [--allow-path <glob>]... [--require-file <path>]...	docs/commands.md
 coding-dispatch.sh	line	text	  '0:DISPATCH_RESULT kind=ok reason='*) : ;; # review the delivered work	docs/commands.md
 coding-dispatch.sh	line	text	  *) printf '%s\n' "Non-ok dispatch: $rc $verdict" >&2 ;;	docs/commands.md
 coding-dispatch.sh	line	text	# Accept only a recognized kind with its matching exit; ok requires rc=0.	docs/commands.md
 coding-dispatch.sh	line	text	## `coding-dispatch.sh`	docs/commands.md
+coding-dispatch.sh	line	text	### Environment	docs/commands.md
 coding-dispatch.sh	line	text	### Reading a result	docs/commands.md
 coding-dispatch.sh	line	text	### The 3-strike rule	docs/commands.md
 coding-dispatch.sh	line	text	### What ok does not prove	docs/commands.md
@@ -394,6 +410,8 @@ coding-dispatch.sh	line	text	(see [Worktree isolation](worktree-isolation.md)).	
 coding-dispatch.sh	line	text	**Validation order:** worker exit code → completion marker → mutation-marker guard →	docs/commands.md
 coding-dispatch.sh	line	text	A branch without a worktree returns `error branch-exists` and prints the exact	docs/commands.md
 coding-dispatch.sh	line	text	A critical change is `rejected shared-config` (exit 13). Settings are never	docs/commands.md
+coding-dispatch.sh	line	text	A failed gate under the allowlist prints:	docs/commands.md
+coding-dispatch.sh	line	text	A failed setup command prints:	docs/commands.md
 coding-dispatch.sh	line	text	A gate reads `/dev/null`. Its limit sends TERM to the process group, then KILL	docs/commands.md
 coding-dispatch.sh	line	text	A gate that `exec`s or exits from its own EXIT trap ends `build-unverified`.	docs/commands.md
 coding-dispatch.sh	line	text	A gate using HEAD or the index to select changed files sees none on the snapshot	docs/commands.md
@@ -414,6 +432,7 @@ coding-dispatch.sh	line	text	After marker, mutation, scope and required-file che
 coding-dispatch.sh	line	text	After setup and before worker launch, dispatch records the shared config and	docs/commands.md
 coding-dispatch.sh	line	text	Agy limits and unproven Codex limits stay `unfinished` (exit 10), with	docs/commands.md
 coding-dispatch.sh	line	text	Allowed result pairs (phase-only reasons are reserved for the phase command):	docs/commands.md
+coding-dispatch.sh	line	text	An agent running as the same user can still read other processes' environments,	docs/commands.md
 coding-dispatch.sh	line	text	An ancestry-check error stops dispatch with an internal error. Unknown ref kinds print	docs/commands.md
 coding-dispatch.sh	line	text	An undetermined review pin starts its compatibility line with `DISPATCH=refused:`.	docs/commands.md
 coding-dispatch.sh	line	text	An unknown kind, a missing verdict, or an exit that does not match the kind is non-ok.	docs/commands.md
@@ -430,8 +449,8 @@ coding-dispatch.sh	line	text	Creation records `base` and optional `setup` under 
 coding-dispatch.sh	line	text	DISPATCH=fail: build/vet failed (go test ./...) — diff SALVAGED in ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821 (branch cd-20260830131500-4821); remove with: git -C ~/code/myrepo worktree remove --force --force ~/code/.worktrees/myrepo_a1b2c3d4/cd-20260830131500-4821; then: git -C ~/code/myrepo branch -d cd-20260830131500-4821; patch: ~/code/myrepo/.git/coding-dispatch-fail-patches/cd-20260830131500-4821-<timestamp>-<pid>.patch	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH=ok worktree_ns=… worktree=… branch=cd-20260830131500-4821 base_sha=1a0d56f2c1b8 head=… files=cmd/report/json.go, cmd/report/json_test.go	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_BASE base_ref=HEAD base_sha=1a0d56f2c1b8	docs/commands.md
-coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=<full sha or none> gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none>	docs/commands.md
-coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=…	docs/commands.md
+coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=<worktree|in-place> slug=<slug> tool=<codex|agy> rc=<worker rc|none> elapsed=<N>s limit=<seconds>s|none marker=<none|valid|absent|invalid|committed> base=<full sha> head_after_worker=<full sha|none> snapshot=<full sha or none> gated=<full sha or none> gate=<given|inferred|none> gate_hash=<md5 hex or none> env=<allowlist|inherit> pass_env=<sorted names or none>	docs/commands.md
+coding-dispatch.sh	line	text	DISPATCH_EVIDENCE mode=worktree slug=cd-20260830131500-4821 tool=codex rc=0 elapsed=20s limit=900s marker=valid base=… head_after_worker=… snapshot=… gated=… gate=given gate_hash=… env=allowlist pass_env=none	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=build-failed reason=gate	docs/commands.md
 coding-dispatch.sh	line	text	DISPATCH_RESULT kind=ok reason=changes	docs/commands.md
 coding-dispatch.sh	line	text	Direct calls to `gate-run.sh` remain unlimited.	docs/commands.md
@@ -490,6 +509,7 @@ coding-dispatch.sh	line	text	Setup runs in the target before the worker; both ou
 coding-dispatch.sh	line	text	Stdout can contain anything the worker wrote; treat it like the worker’s log.	docs/commands.md
 coding-dispatch.sh	line	text	The build phase's own commit in its worktree also runs repository hooks, as before.	docs/commands.md
 coding-dispatch.sh	line	text	The changes are **not committed**. Review the diff, then commit them yourself, or land the branch	docs/commands.md
+coding-dispatch.sh	line	text	The coding agent, gate and setup run with an allowlisted environment. Run	docs/commands.md
 coding-dispatch.sh	line	text	The refusal exits 2 before agent launch and is never deduplicated. Other	docs/commands.md
 coding-dispatch.sh	line	text	The run ID is minted once. The gate command text is logged, so it must not carry secrets.	docs/commands.md
 coding-dispatch.sh	line	text	The snapshot uses a private index and fixed identity and dates, bypasses hooks and	docs/commands.md
@@ -499,7 +519,9 @@ coding-dispatch.sh	line	text	These outcomes apply with or without changes. Worke
 coding-dispatch.sh	line	text	These outcomes name the patch and keep the worktree until recovered; stderr prints	docs/commands.md
 coding-dispatch.sh	line	text	Unknown options beginning with `--` and more than	docs/commands.md
 coding-dispatch.sh	line	text	Unknown pairs passed internally to `finish` become	docs/commands.md
+coding-dispatch.sh	line	text	Use `--pass-env-gate NAME` or `CODING_DISPATCH_PASS_ENV_GATE` for gate and setup	docs/commands.md
 coding-dispatch.sh	line	text	Use lockfile-exact setup commands such as `--setup "npm ci"` or	docs/commands.md
+coding-dispatch.sh	line	text	Use repeatable `--pass-env NAME` flags or whitespace-separated	docs/commands.md
 coding-dispatch.sh	line	text	Use the full runner as the build gate.	docs/commands.md
 coding-dispatch.sh	line	text	WORKER_MESSAGE bytes=5 shown=4	docs/commands.md
 coding-dispatch.sh	line	text	WORKER| Done	docs/commands.md
@@ -519,6 +541,8 @@ coding-dispatch.sh	line	text	`; possible limit, not confirmed: <line>` after the
 coding-dispatch.sh	line	text	`<common git dir>/coding-dispatch-fail-patches/<slug>-<ts>-<pid>.patch`;	docs/commands.md
 coding-dispatch.sh	line	text	`CODING_DISPATCH_BASE_SHA` still use HEAD at run start. Reuse checks stranded	docs/commands.md
 coding-dispatch.sh	line	text	`CODING_DISPATCH_BASE_SHA`, `git diff --cached`, `git status --porcelain`, or	docs/commands.md
+coding-dispatch.sh	line	text	`CODING_DISPATCH_INHERIT_ENV=1` restores full inheritance, warns once, and records	docs/commands.md
+coding-dispatch.sh	line	text	`CODING_DISPATCH_PASS_ENV` names to pass additional variables to all three.	docs/commands.md
 coding-dispatch.sh	line	text	`CODING_DISPATCH_RM_ON_FAIL=1`. Failure patches for these outcomes cover base to	docs/commands.md
 coding-dispatch.sh	line	text	`CODING_DISPATCH_SETUP_TIMEOUT` defaults to `10m`, with the same duration syntax as	docs/commands.md
 coding-dispatch.sh	line	text	`DISPATCH=fail: interrupted (signal) after the run reached <kind> <reason>; tree left as that outcome left it: <prior compatibility line without its leading DISPATCH prefix>`.	docs/commands.md
@@ -528,10 +552,13 @@ coding-dispatch.sh	line	text	```	docs/commands.md
 coding-dispatch.sh	line	text	```bash	docs/commands.md
 coding-dispatch.sh	line	text	```text	docs/commands.md
 coding-dispatch.sh	line	text	`agent-dispatch/bin/run-tests.sh` are checked relative to the workdir too.	docs/commands.md
+coding-dispatch.sh	line	text	`bin/lib/scrub-env.pl --list` to print the allowed names. Each agent runtime	docs/commands.md
 coding-dispatch.sh	line	text	`cd-<YYYYmmddHHMMSS>-<pid>`. Elapsed seconds measure the worker wait. Marker state	docs/commands.md
 coding-dispatch.sh	line	text	`coding-dispatch-results.log` in the workdir's absolute Git common directory.	docs/commands.md
 coding-dispatch.sh	line	text	`coding-dispatch/` and survive signal cleanup.	docs/commands.md
 coding-dispatch.sh	line	text	`coding-dispatch/`; successful setup writes `setup-done`. The run base and	docs/commands.md
+coding-dispatch.sh	line	text	`env=inherit pass_env=none`. Empty or `0` selects the default; other values are	docs/commands.md
+coding-dispatch.sh	line	text	`gate:` prefix. Accepted `CODING_DISPATCH_CHILD_ENV` keys reach agent and gate;	docs/commands.md
 coding-dispatch.sh	line	text	`gated=<sha>` before HEAD moves. After the gate, dispatch restores the saved HEAD	docs/commands.md
 coding-dispatch.sh	line	text	`gc.*`, `maintenance.*`, added submodule URL and active settings, regular exclude and attributes changes print one note.	docs/commands.md
 coding-dispatch.sh	line	text	`git -C <wt> log -1 <ref>` for inspection and a note identifying the unknown kind.	docs/commands.md
@@ -551,10 +578,13 @@ coding-dispatch.sh	line	text	`restore-failed` preserves the record, lock and wor
 coding-dispatch.sh	line	text	`snapshot-failed` means preparation failed and the gate did not run. A pre-existing	docs/commands.md
 coding-dispatch.sh	line	text	`unfinished worker-exit`. Without a timer, 124/137 are ordinary non-zero exits.	docs/commands.md
 coding-dispatch.sh	line	text	`worker-exec-failed` means rc 126/127, or 125 under a timer. Other non-zero exits	docs/commands.md
+coding-dispatch.sh	line	text	`▶ the gate ran with an allowlisted environment; a gate that needs a variable gets it with --pass-env-gate NAME`	docs/commands.md
+coding-dispatch.sh	line	text	`▶ the setup ran with an allowlisted environment; a setup that needs a variable gets it with --pass-env-gate NAME`	docs/commands.md
 coding-dispatch.sh	line	text	`⚠ WARNING: the build command selects changed files without CODING_DISPATCH_BASE_SHA and may check nothing: <cmd>`.	docs/commands.md
 coding-dispatch.sh	line	text	a different post-gate HEAD returns `build-unverified head-moved`.	docs/commands.md
 coding-dispatch.sh	line	text	a marker committed by the worker is rejected (`marker-committed`) and left intact.	docs/commands.md
 coding-dispatch.sh	line	text	after 30 seconds. The result is `build-unverified gate-timeout`.	docs/commands.md
+coding-dispatch.sh	line	text	also keeps its own login variables. Codex receives its API keys with a shell	docs/commands.md
 coding-dispatch.sh	line	text	and again after the gate against the post-worker state, including no-op runs.	docs/commands.md
 coding-dispatch.sh	line	text	and removes the worktree and branch created by this run.	docs/commands.md
 coding-dispatch.sh	line	text	and repository-configured hooks outside the worker tree. It also records shared	docs/commands.md
@@ -620,12 +650,14 @@ coding-dispatch.sh	line	text	moves HEAD prints the gated, current and worker SHA
 coding-dispatch.sh	line	text	moves HEAD returns `head-moved` and also preserves the worktree, even under	docs/commands.md
 coding-dispatch.sh	line	text	names the cause and paths. Failed setup removes even a named worktree and its branch.	docs/commands.md
 coding-dispatch.sh	line	text	of the ref, or `git -C <wt> cherry-pick refs/heads/<slug>..<ref>` for divergent history.	docs/commands.md
+coding-dispatch.sh	line	text	only. Names, never values, are recorded in evidence; gate-only names have a	docs/commands.md
 coding-dispatch.sh	line	text	or `--changed` or `--shard` token (including `--only=…` and `--shard=…`). Nested paths such as	docs/commands.md
 coding-dispatch.sh	line	text	or a signal interrupted it before output collection finished. A signal during the build	docs/commands.md
 coding-dispatch.sh	line	text	or fails, the block is absent. At most the last 64 KB	docs/commands.md
 coding-dispatch.sh	line	text	or if Perl fails, it falls back to printable ASCII. None of this affects the verdict. The block is absent if the worker never started	docs/commands.md
 coding-dispatch.sh	line	text	output, including a blank last 64 KB, prints `WORKER_MESSAGE none`.	docs/commands.md
 coding-dispatch.sh	line	text	patches do not overwrite an earlier patch. In place, a successful empty capture says	docs/commands.md
+coding-dispatch.sh	line	text	policy excluding those keys from its tool shells.	docs/commands.md
 coding-dispatch.sh	line	text	pre-gate HEAD returns `build-unverified untrusted-tree`. A trusted verdict with	docs/commands.md
 coding-dispatch.sh	line	text	prompt lines are ignored. Check the agent's limits before dispatching again	docs/commands.md
 coding-dispatch.sh	line	text	rate limit. This applies only to unfinished runs without changes, excluding an	docs/commands.md
@@ -659,7 +691,9 @@ coding-dispatch.sh	line	text	system changes are silent. Hooks named only by glob
 coding-dispatch.sh	line	text	that cannot restore returns `restore-failed`, retaining the record, lock and	docs/commands.md
 coding-dispatch.sh	line	text	the base commit is a no-op: its gate, if present, must also pass and provide a	docs/commands.md
 coding-dispatch.sh	line	text	the comparison and report that settings were not compared.	docs/commands.md
+coding-dispatch.sh	line	text	the control variable itself is removed.	docs/commands.md
 coding-dispatch.sh	line	text	the gate text with newlines replaced by spaces (or none), and its result to	docs/commands.md
+coding-dispatch.sh	line	text	the keychain and files.	docs/commands.md
 coding-dispatch.sh	line	text	the lock and record succeed, before moving HEAD. If moving HEAD then fails,	docs/commands.md
 coding-dispatch.sh	line	text	the repository's hooks on unchecked work, including a post-commit hook that pushes.	docs/commands.md
 coding-dispatch.sh	line	text	the task yourself. Every other non-ok result means stop and fix; do not re-dispatch.	docs/commands.md
@@ -676,6 +710,7 @@ coding-dispatch.sh	line	text	under `<common git dir>/coding-dispatch-fail-patche
 coding-dispatch.sh	line	text	unfinished and hung are strikes; new rejected reasons require inspection.	docs/commands.md
 coding-dispatch.sh	line	text	unique session log whose last completion records a recognized capacity, usage or	docs/commands.md
 coding-dispatch.sh	line	text	unlocked worktree. Record deletion uses compare-and-swap.	docs/commands.md
+coding-dispatch.sh	line	text	usage errors before worktree creation. This prevents accidental disclosure.	docs/commands.md
 coding-dispatch.sh	line	text	use stdout; scope and required-file rejections, interruption, and final snapshot restore failures use stderr. Each failure prints one line: rejection causes are folded into the disposition, a saved non-empty patch is named `patch: <path>`, and signal demotion carries the prior line. Worker output streams live to stderr; the final worker message is also quoted on stdout. Gate output goes to stderr. Worker stdout and stderr retain separate capture logs and feed a shared FIFO through their tees; a single reader writes the human copy to stderr, including when stderr is redirected with `2>`. Dispatch waits for that reader before reporting the result.	docs/commands.md
 coding-dispatch.sh	line	text	verdict=$(tail -n 1 "$out")	docs/commands.md
 coding-dispatch.sh	line	text	very last step, after committing in place or leaving changes uncommitted in worktree mode.	docs/commands.md
@@ -705,6 +740,8 @@ coding-dispatch.sh	line	text	| `--in-place` | Select the original checkout; conf
 coding-dispatch.sh	line	text	| `--keep-on-fail` | (non-worktree) skip the hard revert; leave the tree exactly as the agent left it |	docs/commands.md
 coding-dispatch.sh	line	text	| `--keep-on-fail` | accepted | usage error | usage error |	docs/commands.md
 coding-dispatch.sh	line	text	| `--no-venv` | don't prepend `<workdir>/.venv/bin` to the gate's PATH |	docs/commands.md
+coding-dispatch.sh	line	text	| `--pass-env NAME` | repeatable; pass a named variable to the agent, gate and setup |	docs/commands.md
+coding-dispatch.sh	line	text	| `--pass-env-gate NAME` | repeatable; pass a named variable to the gate and setup only |	docs/commands.md
 coding-dispatch.sh	line	text	| `--require-file <path>` | repeatable. Fail if the named file was not delivered. |	docs/commands.md
 coding-dispatch.sh	line	text	| `--setup <cmd>` | usage error | skipped with a stderr note | runs once |	docs/commands.md
 coding-dispatch.sh	line	text	| `--worktree` | run the cycle in an isolated worktree at `<repo>/../.worktrees/<repo>_<hash>/<slug>`, outside the parent checkout. The parent need not be clean. On success the worktree and branch are left for you to land. |	docs/commands.md
