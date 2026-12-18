@@ -373,3 +373,9 @@ keys or replace refs rejects the run.
 Coding dispatch runs agents, build gates and setup with an allowlisted environment.
 Use `--pass-env NAME` for all scopes or `--pass-env-gate NAME` for gate and setup.
 See [Environment](docs/commands.md#environment) for runtime login names and the inheritance escape hatch.
+
+The build phase accepts repeatable `--pass-env NAME` and `--pass-env-gate NAME`
+flags and forwards them on every attempt. Its staging, commits and other Git
+operations that can run repository code use the scrubbed gate environment. Preflight and runtime probes use the
+same agent environment and login allowlist as dispatch; Codex shell children
+exclude login API keys. See [command environment details](docs/commands.md#environment).

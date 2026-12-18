@@ -5,6 +5,9 @@ SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
 . "$SELF_DIR/lib/test-env-reset.sh"
 reset_dispatch_env  # neutralize any operator-exported dispatch vars before the suite runs
+# Auth/model probes now use the dispatch agent environment.
+export CODING_DISPATCH_PASS_ENV="AGY_TEST_CODING_PIN AGY_TEST_REVIEW_PIN AGY_ARGS_FILE AGY_MISSING_REVIEW"
+export AGY_MISSING_REVIEW=0
 # shellcheck disable=SC1091
 . "$SELF_DIR/lib/agy-models.sh"
 export AGY_TEST_CODING_PIN="$AGY_MODEL_CODING_DEFAULT" AGY_TEST_REVIEW_PIN="$AGY_MODEL_REVIEW_DEFAULT"

@@ -1,0 +1,2 @@
+worker-env: the environment scrub needs Perl with MIME::Base64 and Digest::SHA; install Perl (brew install perl)
+PHASE=error: environment initialization failed

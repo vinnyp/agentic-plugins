@@ -145,3 +145,21 @@ scrub_run agent -- "$2" -e 'exit 0'
 SH
 status 0 bash -c 'exec bash "$1" "$2" "$3"' _ "$scratch/exec-caller" "$BIN_DIR/lib/worker-env.sh" "$perl_bin"
 pass 'library initialization, scopes, argv and inherit mode'
+
+(
+ . "$BIN_DIR/lib/worker-env.sh"
+ worker_env_init
+ worker_env_codex_args
+ [ "${WORKER_ENV_CODEX_ARGS[*]}" = '-c shell_environment_policy.exclude=["OPENAI_API_KEY"]' ] || fail 'single Codex key filter'
+ export CODEX_API_KEY=dummy
+ worker_env_codex_args
+ [ "${WORKER_ENV_CODEX_ARGS[*]}" = '-c shell_environment_policy.exclude=["OPENAI_API_KEY","CODEX_API_KEY"]' ] || fail 'both Codex key filters'
+ unset OPENAI_API_KEY CODEX_API_KEY
+ worker_env_codex_args
+ [ "${#WORKER_ENV_CODEX_ARGS[@]}" = 0 ] || fail 'absent keys changed argv'
+ export OPENAI_API_KEY=dummy
+ WORKER_ENV_MODE=inherit
+ worker_env_codex_args
+ [ "${#WORKER_ENV_CODEX_ARGS[@]}" = 0 ] || fail 'inherit changed argv'
+)
+pass 'shared Codex shell key filter'

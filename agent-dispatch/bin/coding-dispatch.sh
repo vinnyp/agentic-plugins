@@ -1631,22 +1631,13 @@ trap cleanup_signal HUP INT TERM
 case "$agent" in
   codex)
     worker_env_prefix agent --runtime codex
-    _codex_env_args=()
-    if [ "$WORKER_ENV_MODE" = allowlist ]; then
-      _codex_exclude=''
-      for _key in OPENAI_API_KEY CODEX_API_KEY; do
-        if "$DISPATCH_PERL" -e 'exit(exists $ENV{$ARGV[0]} ? 0 : 1)' "$_key"; then
-          _codex_exclude="${_codex_exclude}${_codex_exclude:+,}\"${_key}\""
-        fi
-      done
-      [ -z "$_codex_exclude" ] || _codex_env_args=(-c "shell_environment_policy.exclude=[$_codex_exclude]")
-    fi
+    worker_env_codex_args
     if [ -n "$TIMEOUT_BIN" ]; then
-      ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$TIMEOUT_BIN" -k 30s "$TIMEOUT" codex exec ${_codex_env_args[@]+"${_codex_env_args[@]}"} --dangerously-bypass-approvals-and-sandbox -C "$target" - < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
+      ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$TIMEOUT_BIN" -k 30s "$TIMEOUT" codex exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"} --dangerously-bypass-approvals-and-sandbox -C "$target" - < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
       child=$!
     else
       note "⚠ no timeout/gtimeout binary — codex hang cannot be externally bounded (brew install coreutils); no perl helper was usable either"
-      ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} codex exec ${_codex_env_args[@]+"${_codex_env_args[@]}"} --dangerously-bypass-approvals-and-sandbox -C "$target" - < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
+      ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} codex exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"} --dangerously-bypass-approvals-and-sandbox -C "$target" - < "$_effective_prompt" >&6 2>&8 5<&- 6>&- 7<&- 8>&- &
       child=$!
     fi
     ;;

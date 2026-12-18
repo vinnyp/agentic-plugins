@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -eu
+export CODING_DISPATCH_PASS_ENV="MODE"
 mkdir -p "$SCN_TMP/bin"
 cat > "$SCN_TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash

@@ -120,40 +120,49 @@ coding-build-phase.sh	env	CODING_BUILD_PLAN_CONTEXT_MAX	context block. The block
 coding-build-phase.sh	env	CODING_BUILD_PLAN_CONTEXT_MAX	| `CODING_BUILD_PLAN_CONTEXT_MAX` | `coding-build-phase.sh` | `12000` — character cap on the plan-preamble `PLAN CONTEXT` block sent with every task; positive decimal integer (leading zeros accepted; zero rejected with exit 2). A longer preamble is cut with a worker note naming the absolute plan path and one stdout warning per phase |	docs/commands.md
 coding-build-phase.sh	env	CODING_COMMIT_SCOPE	(`CODING_COMMIT_SCOPE` overrides). The default runs the entire invocation in one isolated	docs/commands.md
 coding-build-phase.sh	env	CODING_COMMIT_SCOPE	| `CODING_COMMIT_SCOPE` | `coding-build-phase.sh` | conventional-commit scope (default: repo dir basename) |	docs/commands.md
+coding-build-phase.sh	env	CODING_DISPATCH_INHERIT_ENV	| `CODING_DISPATCH_INHERIT_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |	docs/commands.md
+coding-build-phase.sh	env	CODING_DISPATCH_PASS_ENV	| `CODING_DISPATCH_PASS_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |	docs/commands.md
+coding-build-phase.sh	env	CODING_DISPATCH_PASS_ENV_GATE	| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to gate and setup only |	docs/commands.md
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with	docs/commands.md
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks	docs/commands.md
 coding-build-phase.sh	env	CODING_DISPATCH_WORKTREE	| `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |	docs/commands.md
 coding-build-phase.sh	env	DISPATCH_EVIDENCE	In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.	docs/commands.md
+coding-build-phase.sh	exit	2	Invalid names exit 2 before side effects; an unusable scrub environment exits 3.	docs/commands.md
 coding-build-phase.sh	exit	2	`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.	docs/commands.md
 coding-build-phase.sh	exit	2	literal exit 2	bin/coding-build-phase.sh
+coding-build-phase.sh	exit	3	Invalid names exit 2 before side effects; an unusable scrub environment exits 3.	docs/commands.md
 coding-build-phase.sh	exit	9	literal exit 9	bin/coding-build-phase.sh
 coding-build-phase.sh	flag	--allow-stale-base	`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with	docs/commands.md
 coding-build-phase.sh	flag	--allow-stale-base	before any task runs. `--setup <cmd>`, `--base <ref>` and `--allow-stale-base` are passed only	docs/commands.md
-coding-build-phase.sh	flag	--allow-stale-base	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"	docs/commands.md
+coding-build-phase.sh	flag	--allow-stale-base	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"	docs/commands.md
 coding-build-phase.sh	flag	--base	A mismatch reports that recorded SHA; omit `--base` when resuming if no comparison is needed.	docs/commands.md
 coding-build-phase.sh	flag	--base	Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,	docs/commands.md
 coding-build-phase.sh	flag	--base	before any task runs. `--setup <cmd>`, `--base <ref>` and `--allow-stale-base` are passed only	docs/commands.md
-coding-build-phase.sh	flag	--base	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"	docs/commands.md
+coding-build-phase.sh	flag	--base	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"	docs/commands.md
 coding-build-phase.sh	flag	--base	that `--base` resolves in the parent to its recorded creation base, and skips `--setup` on reuse with a note.	docs/commands.md
 coding-build-phase.sh	flag	--build-cmd	  --worktree --build-cmd "make lint && make test"	docs/commands.md
 coding-build-phase.sh	flag	--build-cmd	(the dispatch has already reverted or salvaged). `--build-cmd` is required — set `CODING_BUILD_CMD`	docs/commands.md
 coding-build-phase.sh	flag	--build-cmd	Set `--build-cmd` to the repo's **full** ship gate (lint *and* tests), not just tests. A	docs/commands.md
-coding-build-phase.sh	flag	--build-cmd	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"	docs/commands.md
+coding-build-phase.sh	flag	--build-cmd	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"	docs/commands.md
 coding-build-phase.sh	flag	--ff-only	PHASE=ok worktree=… branch=phase-myrepo-20260830131500-4821 tasks=[1 2 3] — land with: git -C '…' merge --ff-only 'phase-…' && git -C '…' worktree remove '…'	docs/commands.md
 coding-build-phase.sh	flag	--in-place	Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,	docs/commands.md
-coding-build-phase.sh	flag	--in-place	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"	docs/commands.md
+coding-build-phase.sh	flag	--in-place	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"	docs/commands.md
 coding-build-phase.sh	flag	--in-place	worktree; `--worktree` remains accepted and `--in-place` selects the original checkout.	docs/commands.md
 coding-build-phase.sh	flag	--no-recall	Retired recall compatibility option; no longer part of the advertised interface.	undocumented.tsv
 coding-build-phase.sh	flag	--options	`env -u CODING_DISPATCH_WORKTREE`). Unknown `--options` and contradictions are usage errors	docs/commands.md
+coding-build-phase.sh	flag	--pass-env	Repeatable `--pass-env NAME` forwards a name to the agent and gate;	docs/commands.md
+coding-build-phase.sh	flag	--pass-env	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"	docs/commands.md
+coding-build-phase.sh	flag	--pass-env-gate	`--pass-env-gate NAME` forwards it only to gate, setup and phase Git operations.	docs/commands.md
+coding-build-phase.sh	flag	--pass-env-gate	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"	docs/commands.md
 coding-build-phase.sh	flag	--recall-project	Retired recall compatibility option; accepted and ignored with a warning.	undocumented.tsv
 coding-build-phase.sh	flag	--setup	Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,	docs/commands.md
 coding-build-phase.sh	flag	--setup	before any task runs. `--setup <cmd>`, `--base <ref>` and `--allow-stale-base` are passed only	docs/commands.md
-coding-build-phase.sh	flag	--setup	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"	docs/commands.md
+coding-build-phase.sh	flag	--setup	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"	docs/commands.md
 coding-build-phase.sh	flag	--setup	that `--base` resolves in the parent to its recorded creation base, and skips `--setup` on reuse with a note.	docs/commands.md
 coding-build-phase.sh	flag	--worktree	  --worktree --build-cmd "make lint && make test"	docs/commands.md
 coding-build-phase.sh	flag	--worktree	**Flags go after the positionals.** `coding-build-phase.sh --worktree codex …` fails with a	docs/commands.md
 coding-build-phase.sh	flag	--worktree	Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,	docs/commands.md
-coding-build-phase.sh	flag	--worktree	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"	docs/commands.md
+coding-build-phase.sh	flag	--worktree	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"	docs/commands.md
 coding-build-phase.sh	flag	--worktree	worktree; `--worktree` remains accepted and `--in-place` selects the original checkout.	docs/commands.md
 coding-build-phase.sh	line	text	  --worktree --build-cmd "make lint && make test"	docs/commands.md
 coding-build-phase.sh	line	text	## `coding-build-phase.sh`	docs/commands.md
@@ -175,23 +184,28 @@ coding-build-phase.sh	line	text	HUP, INT, or TERM records an interruption and fo
 coding-build-phase.sh	line	text	In place the worker commits; any remaining paths cause `error commit-failed` without a phase commit.	docs/commands.md
 coding-build-phase.sh	line	text	In place, branch is the current branch and worktree is `none`. A removed worktree also prints	docs/commands.md
 coding-build-phase.sh	line	text	In worktree mode the run’s branch is the `DISPATCH_EVIDENCE` `slug=` value.	docs/commands.md
+coding-build-phase.sh	line	text	Invalid names exit 2 before side effects; an unusable scrub environment exits 3.	docs/commands.md
 coding-build-phase.sh	line	text	It quietly resets tracked changes and cleans untracked files without recursing into	docs/commands.md
 coding-build-phase.sh	line	text	On success or stop, the phase removes its own worktree and branch only if no task succeeded	docs/commands.md
 coding-build-phase.sh	line	text	Options follow the positionals. `--in-place` conflicts with `--worktree`, `--setup`, `--base`,	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=blocked-unavailable:<tid> kind=unavailable reason=<reason> branch=<branch> worktree=<path>	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=error: <message>	docs/commands.md
+coding-build-phase.sh	line	text	PHASE=error: environment initialization failed	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=ok branch=<branch|none> worktree=none tasks=[…]	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=ok worktree=<path> branch=<branch> tasks=[…] — land with: …	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=ok worktree=… branch=phase-myrepo-20260830131500-4821 tasks=[1 2 3] — land with: git -C '…' merge --ff-only 'phase-…' && git -C '…' worktree remove '…'	docs/commands.md
 coding-build-phase.sh	line	text	PHASE=stopped-at:<tid> kind=<kind> reason=<reason> branch=<branch> worktree=<path>	docs/commands.md
 coding-build-phase.sh	line	text	PHASE_RETRY task=<id> attempt=2 reason=no-marker patch=<path|none>	docs/commands.md
+coding-build-phase.sh	line	text	Repeatable `--pass-env NAME` forwards a name to the agent and gate;	docs/commands.md
 coding-build-phase.sh	line	text	Set `--build-cmd` to the repo's **full** ship gate (lint *and* tests), not just tests. A	docs/commands.md
 coding-build-phase.sh	line	text	The final stdout line is the phase result, except review-pin refusals, which print `PHASE=refused: …`	docs/commands.md
+coding-build-phase.sh	line	text	The latter prints the helper diagnostic followed by:	docs/commands.md
 coding-build-phase.sh	line	text	The phase replays dispatch stdout, validates its final typed result against the exit code,	docs/commands.md
 coding-build-phase.sh	line	text	The phase requires the original branch and start commit, no worktree lock or changed	docs/commands.md
 coding-build-phase.sh	line	text	The phase validates all task ids before dispatching. In worktree mode it commits only the gated	docs/commands.md
 coding-build-phase.sh	line	text	The phase's two attempts count as one strike. A retried task shows the first attempt's	docs/commands.md
 coding-build-phase.sh	line	text	`--allow-stale-base`, and a non-empty `CODING_DISPATCH_WORKTREE` (clear it with	docs/commands.md
+coding-build-phase.sh	line	text	`--pass-env-gate NAME` forwards it only to gate, setup and phase Git operations.	docs/commands.md
 coding-build-phase.sh	line	text	`CODING_DISPATCH_WORKTREE` to the previous slug: dispatch requires a clean worktree, checks	docs/commands.md
 coding-build-phase.sh	line	text	`PHASE=error: <message>` on stdout means a usage, configuration, or installation error: the phase did nothing and exits 2.	docs/commands.md
 coding-build-phase.sh	line	text	```	docs/commands.md
@@ -213,7 +227,7 @@ coding-build-phase.sh	line	text	base. Branch deletion follows successful worktre
 coding-build-phase.sh	line	text	before any task runs. `--setup <cmd>`, `--base <ref>` and `--allow-stale-base` are passed only	docs/commands.md
 coding-build-phase.sh	line	text	carries the plan's preamble (everything above the first `### Task ` heading: goal, spec path,	docs/commands.md
 coding-build-phase.sh	line	text	clarifies that orchestrator instructions are not for the worker. Workers may change files	docs/commands.md
-coding-build-phase.sh	line	text	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"	docs/commands.md
+coding-build-phase.sh	line	text	coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"	docs/commands.md
 coding-build-phase.sh	line	text	coding-build-phase.sh codex ~/plans/retry.md ~/code/myrepo 1 2 3 \	docs/commands.md
 coding-build-phase.sh	line	text	context block. The block is capped at `CODING_BUILD_PLAN_CONTEXT_MAX` characters, with a	docs/commands.md
 coding-build-phase.sh	line	text	does. Plan-wide rules belong above the first task. A block that stops at a `## ` heading names it	docs/commands.md
@@ -264,12 +278,12 @@ coding-dispatch.sh	env	CODING_DISPATCH_BASE_SHA	`CODING_DISPATCH_BASE_SHA`, `git
 coding-dispatch.sh	env	CODING_DISPATCH_CHILD_ENV	`gate:` prefix. Accepted `CODING_DISPATCH_CHILD_ENV` keys reach agent and gate;	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_CHILD_ENV	| `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent and gate environments, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_GATE_TIMEOUT	| `CODING_DISPATCH_GATE_TIMEOUT` | `coding-dispatch.sh` | `30m` — build gate limit; 0 disables; same duration syntax and rounding as `CODING_DISPATCH_TIMEOUT` |	docs/commands.md
-coding-dispatch.sh	env	CODING_DISPATCH_INHERIT_ENV	| `CODING_DISPATCH_INHERIT_ENV` | `coding-dispatch.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_INHERIT_ENV	| `CODING_DISPATCH_INHERIT_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_MUT_EXEMPT	| `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV	`CODING_DISPATCH_PASS_ENV` names to pass additional variables to all three.	docs/commands.md
-coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV	| `CODING_DISPATCH_PASS_ENV` | `coding-dispatch.sh` | whitespace-separated names passed to agent, gate and setup |	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV	| `CODING_DISPATCH_PASS_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV_GATE	Use `--pass-env-gate NAME` or `CODING_DISPATCH_PASS_ENV_GATE` for gate and setup	docs/commands.md
-coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV_GATE	| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh` | whitespace-separated names passed to gate and setup only |	docs/commands.md
+coding-dispatch.sh	env	CODING_DISPATCH_PASS_ENV_GATE	| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to gate and setup only |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_PREAMBLE	| `CODING_DISPATCH_PREAMBLE` | `coding-dispatch.sh` | path to the file holding the dispatch-preamble block (default: the plugin's `docs/dispatch-preamble.md`). A missing or empty block is a hard refusal (exit 2) before any side effect — a brief without the ground rules is the failure this exists to prevent. |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_RM_ON_FAIL	| `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |	docs/commands.md
 coding-dispatch.sh	env	CODING_DISPATCH_SETUP_TIMEOUT	`CODING_DISPATCH_SETUP_TIMEOUT` defaults to `10m`, with the same duration syntax as	docs/commands.md
@@ -508,6 +522,7 @@ coding-dispatch.sh	line	text	Reuse requires HEAD on `refs/heads/<slug>`.	docs/co
 coding-dispatch.sh	line	text	Setup runs in the target before the worker; both output streams go to stderr.	docs/commands.md
 coding-dispatch.sh	line	text	Stdout can contain anything the worker wrote; treat it like the worker’s log.	docs/commands.md
 coding-dispatch.sh	line	text	The build phase's own commit in its worktree also runs repository hooks, as before.	docs/commands.md
+coding-dispatch.sh	line	text	The build phase's staging, commits and other Git operations that can run	docs/commands.md
 coding-dispatch.sh	line	text	The changes are **not committed**. Review the diff, then commit them yourself, or land the branch	docs/commands.md
 coding-dispatch.sh	line	text	The coding agent, gate and setup run with an allowlisted environment. Run	docs/commands.md
 coding-dispatch.sh	line	text	The refusal exits 2 before agent launch and is never deduplicated. Other	docs/commands.md
@@ -584,6 +599,7 @@ coding-dispatch.sh	line	text	`⚠ WARNING: the build command selects changed fil
 coding-dispatch.sh	line	text	a different post-gate HEAD returns `build-unverified head-moved`.	docs/commands.md
 coding-dispatch.sh	line	text	a marker committed by the worker is rejected (`marker-committed`) and left intact.	docs/commands.md
 coding-dispatch.sh	line	text	after 30 seconds. The result is `build-unverified gate-timeout`.	docs/commands.md
+coding-dispatch.sh	line	text	agent environment and runtime login allowlist as dispatch. Codex probes also	docs/commands.md
 coding-dispatch.sh	line	text	also keeps its own login variables. Codex receives its API keys with a shell	docs/commands.md
 coding-dispatch.sh	line	text	and again after the gate against the post-worker state, including no-op runs.	docs/commands.md
 coding-dispatch.sh	line	text	and removes the worktree and branch created by this run.	docs/commands.md
@@ -623,6 +639,7 @@ coding-dispatch.sh	line	text	early exit 137 under a timer. The dispatcher looks 
 coding-dispatch.sh	line	text	environment. Gates selecting changed files should diff against that commit.	docs/commands.md
 coding-dispatch.sh	line	text	esac	docs/commands.md
 coding-dispatch.sh	line	text	evidence names the snapshot although the gate never ran. Failure after HEAD moves	docs/commands.md
+coding-dispatch.sh	line	text	exclude login API keys from shell children.	docs/commands.md
 coding-dispatch.sh	line	text	failures use stderr. It names	docs/commands.md
 coding-dispatch.sh	line	text	followed by lines prefixed with `WORKER| `. CRLF and bare carriage returns become line	docs/commands.md
 coding-dispatch.sh	line	text	form and exact index bytes. Worker commits remain on their branch. In-place stays	docs/commands.md
@@ -665,6 +682,7 @@ coding-dispatch.sh	line	text	raw worker bytes and displayed message bytes before
 coding-dispatch.sh	line	text	rc=0	docs/commands.md
 coding-dispatch.sh	line	text	reattach command: `git -C <toplevel> worktree add <WT_DIR> <slug>`.	docs/commands.md
 coding-dispatch.sh	line	text	recorded SHA, or locked with coding-dispatch/head.saved in their Git directory. Both fallback matches require coding-dispatch/slug to equal the record slug exactly. It lists stranded or still	docs/commands.md
+coding-dispatch.sh	line	text	repository code use the scrubbed gate environment. Preflight and runtime probes use the same scrubbed	docs/commands.md
 coding-dispatch.sh	line	text	rescue a missing marker. Changed paths in `files=` come from Git, never the marker.	docs/commands.md
 coding-dispatch.sh	line	text	restored automatically. The worktree stays, including with removal requested;	docs/commands.md
 coding-dispatch.sh	line	text	result line. Worker and gate output streams live to stderr. After `DISPATCH_EVIDENCE`,	docs/commands.md
@@ -827,6 +845,9 @@ coding-preflight.sh	env	CODEX_EXEC_PROBE_TIMEOUT	`CODEX_EXEC_PROBE_TIMEOUT` (def
 coding-preflight.sh	env	CODEX_EXEC_PROBE_TIMEOUT	| `CODING_PREFLIGHT_CODEX_PROBE`, `CODEX_EXEC_PROBE_TIMEOUT` | `coding-preflight.sh codex` | enabled unless exactly `0`; `75s` timeout |	docs/commands.md
 coding-preflight.sh	env	CODEX_SANDBOX	* **codex**: binary present; not already inside a codex sandbox (`CODEX_SANDBOX` /	docs/commands.md
 coding-preflight.sh	env	CODEX_SESSION_ID	  `CODEX_SESSION_ID`); `codex login status` reports logged in; reports the model from	docs/commands.md
+coding-preflight.sh	env	CODING_DISPATCH_INHERIT_ENV	| `CODING_DISPATCH_INHERIT_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |	docs/commands.md
+coding-preflight.sh	env	CODING_DISPATCH_PASS_ENV	| `CODING_DISPATCH_PASS_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |	docs/commands.md
+coding-preflight.sh	env	CODING_DISPATCH_PASS_ENV_GATE	| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to gate and setup only |	docs/commands.md
 coding-preflight.sh	env	CODING_PREFLIGHT_CODEX_PROBE	| `CODING_PREFLIGHT_CODEX_PROBE`, `CODEX_EXEC_PROBE_TIMEOUT` | `coding-preflight.sh codex` | enabled unless exactly `0`; `75s` timeout |	docs/commands.md
 coding-preflight.sh	exit	0	Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready	docs/commands.md
 coding-preflight.sh	exit	1	Stdout on success ends with `PREFLIGHT=ok`. Exit codes: `0` ready, `1` not ready	docs/commands.md

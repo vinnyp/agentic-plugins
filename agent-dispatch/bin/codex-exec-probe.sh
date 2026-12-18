@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
+# Runtime launches use worker-env's agent allowlist and runtime login names.
+# CODING_DISPATCH_PASS_ENV adds names; CODING_DISPATCH_PASS_ENV_GATE stays gate-only.
+# See docs/commands.md for the explicit full-environment escape hatch.
+# Invalid environment configuration returns 2; unusable scrub tooling fails closed.
 # Source-able shell-tool readiness probe. The last stdout line is the reason;
 # diagnostics stay on stderr. Subshell traps cannot overwrite the caller's traps.
 _probe_source=${BASH_SOURCE[0]}
 case "$_probe_source" in */*) _probe_dir=${_probe_source%/*} ;; *) _probe_dir=. ;; esac
 # shellcheck disable=SC1091
 . "$_probe_dir/lib/timeout-bin.sh"
+if ! declare -F worker_env_init >/dev/null; then
+  # shellcheck disable=SC1091
+  . "$_probe_dir/lib/worker-env.sh"
+fi
 unset _probe_source _probe_dir
 
 # _codex_exec_probe_run installs traps and uses non-local dir/child (a brace function
@@ -12,6 +20,11 @@ unset _probe_source _probe_dir
 # Under preflight a & job starts with SIGINT ignored, so its INT trap is inert there;
 # preflight's own INT trap sends TERM instead.
 _codex_exec_probe_run() {
+  local env_rc=0
+  worker_env_init || env_rc=$?
+  [ "$env_rc" -eq 0 ] || return "$env_rc"
+  worker_env_prefix agent --runtime codex || return "$?"
+
   local codex_bin="${CODEX_BIN:-codex}"
   local probe_timeout="${CODEX_EXEC_PROBE_TIMEOUT-75s}"
   local timeout_bin rc nonce digest digest_bin digest_command cache owner_mode
@@ -95,8 +108,9 @@ _codex_exec_probe_run() {
     digest="$(sha256sum "$dir/nonce.in")" || { rm -rf "$dir"; dir=""; return 2; }
   fi
   digest="${digest%% *}"
+  worker_env_codex_args
   # A regular file avoids waiting on a leaked helper holding a capture pipe open.
-  "$timeout_bin" -k 10s "$probe_timeout" "$codex_bin" exec --dangerously-bypass-approvals-and-sandbox -C "$dir" - < "$dir/.prompt" > "$dir/.probe.out" 2>&1 &
+  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$timeout_bin" -k 10s "$probe_timeout" "$codex_bin" exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"} --dangerously-bypass-approvals-and-sandbox -C "$dir" - < "$dir/.prompt" > "$dir/.probe.out" 2>&1 &
   child=$!
   wait "$child"
   rc=$?

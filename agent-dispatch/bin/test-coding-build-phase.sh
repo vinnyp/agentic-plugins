@@ -386,7 +386,7 @@ echo "test #140 build phase refuses active review pin before dispatch PASS"
 # A packaged phase without review-pin.sh still dispatches its task.
 missing_pin_bin="$TMP/missing-pin-bin"; mkdir -p "$missing_pin_bin/lib"
 cp "$SELF_DIR/coding-build-phase.sh" "$missing_pin_bin/"
-cp "$SELF_DIR/lib/hash.sh" "$SELF_DIR/lib/snapshot.sh" "$SELF_DIR/lib/result-kinds.sh" "$SELF_DIR/lib/guards.sh" "$missing_pin_bin/lib/"
+cp "$SELF_DIR/lib/hash.sh" "$SELF_DIR/lib/snapshot.sh" "$SELF_DIR/lib/result-kinds.sh" "$SELF_DIR/lib/guards.sh" "$SELF_DIR/lib/worker-env.sh" "$SELF_DIR/lib/perl-bin.sh" "$SELF_DIR/lib/scrub-env.pl" "$missing_pin_bin/lib/"
 [ ! -e "$missing_pin_bin/review-pin.sh" ] || { echo "FAIL: missing-pin fixture unexpectedly has helper"; exit 1; }
 : > "$CD_ARGS_FILE"
 out="$(bash "$missing_pin_bin/coding-build-phase.sh" codex "$TMP/plan.md" "$TMP" 1 --build-cmd true 2>&1)"; rc=$?
@@ -1063,7 +1063,15 @@ run_retry() {
     "$SELF_DIR/coding-build-phase.sh" codex "${RETRY_PLAN:-$TMP/plan.md}" "$retry_repo" "${retry_tasks[@]}" --build-cmd true "$@" 2> "$RETRY_LOG/stderr"); rc=$?
   retry_path=$(cat "$RETRY_LOG/path")
 }
-run_retry edits edits
+export PHASE_AGENT_PASS=dummy PHASE_GATE_PASS=dummy
+run_retry edits edits --pass-env PHASE_AGENT_PASS --pass-env-gate PHASE_GATE_PASS
+for attempt in 1 2; do
+  for flag in --pass-env --pass-env-gate; do
+    retry_check "attempt $attempt forwards $flag" grep -Fxq -- "$flag" "$RETRY_LOG/argv.$attempt"
+  done
+  retry_check "attempt $attempt forwards agent name" grep -Fxq PHASE_AGENT_PASS "$RETRY_LOG/argv.$attempt"
+  retry_check "attempt $attempt forwards gate name" grep -Fxq PHASE_GATE_PASS "$RETRY_LOG/argv.$attempt"
+done
 retry_check 'clean suppresses Removing lines' test "$(printf '%s\n' "$out" | grep -c '^Removing ')" = 0
 retry_check "successful retry exits zero" test "$rc" -eq 0
 retry_check 'reset suppresses HEAD message' test "$(printf '%s\n' "$out" | grep -c '^HEAD is now at')" = 0

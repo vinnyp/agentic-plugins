@@ -538,6 +538,11 @@ Migration note: per-run archives replaced `coding-dispatch-last-fail.patch`.
 
 ### Environment
 
+The build phase's staging, commits and other Git operations that can run
+repository code use the scrubbed gate environment. Preflight and runtime probes use the same scrubbed
+agent environment and runtime login allowlist as dispatch. Codex probes also
+exclude login API keys from shell children.
+
 The coding agent, gate and setup run with an allowlisted environment. Run
 `bin/lib/scrub-env.pl --list` to print the allowed names. Each agent runtime
 also keeps its own login variables. Codex receives its API keys with a shell
@@ -564,8 +569,17 @@ A failed setup command prints:
 
 ## `coding-build-phase.sh`
 
+Repeatable `--pass-env NAME` forwards a name to the agent and gate;
+`--pass-env-gate NAME` forwards it only to gate, setup and phase Git operations.
+Invalid names exit 2 before side effects; an unusable scrub environment exits 3.
+The latter prints the helper diagnostic followed by:
+
+```text
+PHASE=error: environment initialization failed
 ```
-coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"
+
+```
+coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"
 ```
 
 Drives a coding agent through a set of plan tasks. For each id it extracts that task's block
@@ -1833,9 +1847,9 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `CODING_DISPATCH_WORKTREE` | `coding-dispatch.sh`, `coding-build-phase.sh` | the worktree/branch slug; a worktree with that slug is reused so a multi-task phase accumulates on one branch |
 | `CODING_DISPATCH_RM_ON_FAIL` | `coding-dispatch.sh` | `1` = remove the worktree on failure instead of salvaging it; the patch still survives under the parent repo's git dir |
 | `CODING_DISPATCH_MUT_EXEMPT` | `coding-dispatch.sh` | whitespace-separated basename globs (default `test-mutants*`), split without pathname expansion. Only dedicated mutation-suite files are exempt by default; directories never confer exemption. Each exempt file containing added marker lines prints its path, matching glob, and marker-line count (all marker lines for untracked files). Setting the variable prints an override-in-effect line including its value; an empty value scans every file. Globs matching any probe basename (`zz9-probe.x`, `main.go`, or `README`), including `*`, `**`, and `?*`, are refused with a stderr warning and do not exempt files. Globs containing `/` are also warned about and ignored because globs match basenames only. Leftover mutants must be removed; refusals name the tracked or untracked file. |
-| `CODING_DISPATCH_PASS_ENV` | `coding-dispatch.sh` | whitespace-separated names passed to agent, gate and setup |
-| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh` | whitespace-separated names passed to gate and setup only |
-| `CODING_DISPATCH_INHERIT_ENV` | `coding-dispatch.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |
+| `CODING_DISPATCH_PASS_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to agent, gate and setup |
+| `CODING_DISPATCH_PASS_ENV_GATE` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | whitespace-separated names passed to gate and setup only |
+| `CODING_DISPATCH_INHERIT_ENV` | `coding-dispatch.sh`, `coding-build-phase.sh`, `coding-preflight.sh`, `codex-exec-probe.sh`, `agy-auth-probe.sh`, `agy-print-form-probe.sh` | `1` inherits the full environment; empty or `0` uses the allowlist |
 | `CODING_DISPATCH_CHILD_ENV` | `coding-dispatch.sh` | whitespace-separated `KEY=VALUE` pairs exported into the dispatched agent and gate environments, e.g. `"MYREPO_LEDGER=off CI=1"`. Malformed entries are reported on stderr and skipped. |
 | `PEER_REVIEW_LOG_ARCHIVE` | `review-log-status --archive` | existing directory outside the log repository for ignored-log snapshots; unset leaves the log local-only |
 | `CODING_DISPATCH_PREAMBLE` | `coding-dispatch.sh` | path to the file holding the dispatch-preamble block (default: the plugin's `docs/dispatch-preamble.md`). A missing or empty block is a hard refusal (exit 2) before any side effect — a brief without the ground rules is the failure this exists to prevent. |

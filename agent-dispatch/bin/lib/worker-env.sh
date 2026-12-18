@@ -111,3 +111,17 @@ scrub_run() {
   worker_env_prefix "$scope" ${runtime[@]+"${runtime[@]}"} || return "$?"
   ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$@"
 }
+
+# Codex login keys reach the runtime, but must not reach its shell children.
+worker_env_codex_args() {
+  local key exclude=''
+  WORKER_ENV_CODEX_ARGS=()
+  [ "$WORKER_ENV_MODE" = allowlist ] || return 0
+  for key in OPENAI_API_KEY CODEX_API_KEY; do
+    if "$DISPATCH_PERL" -e 'exit(exists $ENV{$ARGV[0]} ? 0 : 1)' "$key"; then
+      exclude="${exclude}${exclude:+,}\"${key}\""
+    fi
+  done
+  [ -z "$exclude" ] || WORKER_ENV_CODEX_ARGS=(-c "shell_environment_policy.exclude=[$exclude]")
+  return 0
+}

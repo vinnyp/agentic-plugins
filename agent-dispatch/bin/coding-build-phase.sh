@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # coding-build-phase.sh — drive a coding agent (codex/agy) through a set of plan tasks.
 #
-# Usage: coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate cmd>"
+# Usage: coding-build-phase.sh <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate cmd>"
 #   e.g. coding-build-phase.sh codex .../plan.md ~/Projects/myrepo 2 3 4 5 6 --build-cmd "pytest -q"
 #
 # For each task id: extract that task's block VERBATIM from the plan, wrap it with the
@@ -28,7 +28,7 @@ while [ -L "$_src" ]; do
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 usage_error() { echo "PHASE=error: $*"; exit 2; }
-for helper in hash snapshot result-kinds; do
+for helper in hash snapshot result-kinds worker-env; do
   [ -r "$SCRIPT_DIR/lib/$helper.sh" ] || usage_error "broken install: cannot read $SCRIPT_DIR/lib/$helper.sh"
 done
 # shellcheck disable=SC1091  # dynamic source path ($SCRIPT_DIR); resolved at runtime
@@ -37,6 +37,9 @@ done
 . "$SCRIPT_DIR/lib/snapshot.sh"
 # shellcheck source=lib/result-kinds.sh
 . "$SCRIPT_DIR/lib/result-kinds.sh"
+
+# shellcheck source=lib/worker-env.sh
+. "$SCRIPT_DIR/lib/worker-env.sh"
 
 refuse_if_review_pinned() {
   local dir="$1" status sha="" pinned_at="" label="" line key value now age
@@ -66,7 +69,7 @@ refuse_if_review_pinned() {
   exit 9
 }
 
-[ $# -ge 3 ] || usage_error 'usage: <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] --build-cmd "<gate>"'
+[ $# -ge 3 ] || usage_error 'usage: <codex|agy> <plan.md> <repo-dir> <task-id...> [--in-place|--worktree] [--setup <cmd>] [--base <ref>] [--allow-stale-base] [--pass-env NAME] [--pass-env-gate NAME] --build-cmd "<gate>"'
 agent="$1"; plan="$2"; repo="$3"; shift 3
 case "$agent" in --*) usage_error "flag '$agent' must come AFTER the positionals" ;; codex|agy) ;; *) usage_error "unknown agent: $agent" ;; esac
 [ -f "$plan" ] || usage_error "plan not found: $plan"
@@ -84,9 +87,17 @@ BASE_SET=0
 ALLOW_STALE_BASE=0
 SETUP=""
 BASE_REF=""
+pass_args=()
 task_ids=()
 while [ $# -gt 0 ]; do
   case "$1" in
+    --pass-env|--pass-env-gate)
+      [ $# -ge 2 ] || usage_error "$1 needs a value"
+      pass_scope=agent
+      [ "$1" != --pass-env-gate ] || pass_scope=gate
+      worker_env_add_pass "$pass_scope" "$2" || usage_error 'invalid environment name'
+      pass_args+=("$1" "$2")
+      shift 2 ;;
     --build-cmd|--setup|--base|--recall-project)
       [ $# -ge 2 ] || usage_error "$1 needs a value"
       case "$1" in
@@ -111,6 +122,13 @@ if [ "$IN_PLACE" -eq 1 ]; then
 fi
 [ -n "$BUILD_CMD" ] || usage_error '--build-cmd "<cmd>" required (or set CODING_BUILD_CMD); no stack auto-detect'
 [ "${#task_ids[@]}" -gt 0 ] || usage_error 'no task-ids given'
+env_init_rc=0
+worker_env_init || env_init_rc=$?
+case "$env_init_rc" in
+  0) ;;
+  2) usage_error 'invalid environment configuration' ;;
+  *) echo 'PHASE=error: environment initialization failed' >&2; exit 3 ;;
+esac
 refuse_if_review_pinned "$repo"
 _phase_default_timeout="$([ "$agent" = agy ] && echo 25m || echo 20m)"
 DISPATCH="${CODING_BUILD_PHASE_DISPATCH:-$SCRIPT_DIR/coding-dispatch.sh}"
@@ -283,7 +301,7 @@ commit_task_if_changed() {
     echo "✓ Task $tid made no changes"
     return 0
   fi
-  status=$(git -C "$dir" status --porcelain --untracked-files=all -- :/) || {
+  status=$(scrub_run gate -- git -C "$dir" status --porcelain --untracked-files=all -- :/) || {
     echo "✗ Task $tid commit failed: git status failed"; return 1;
   }
   if [ "$WORKTREE" -eq 0 ] && [ -n "$status" ]; then
@@ -301,26 +319,26 @@ commit_task_if_changed() {
         echo "✗ Task $tid commit failed: missing gated tree"; return 1;
       }
       if [ -z "$status" ] && [ "$(git -C "$dir" rev-parse 'HEAD^{tree}')" != "$gated" ]; then
-        paths=$(git -C "$dir" diff --no-renames --name-only HEAD "$gated" -- :/) || paths='paths unavailable'
+        paths=$(scrub_run gate -- git -C "$dir" diff --no-renames --name-only HEAD "$gated" -- :/) || paths='paths unavailable'
         echo "✗ Task $tid commit failed: HEAD differs from gated tree: $paths"
         return 1
       fi
     fi
   fi
   if [ -n "$status" ]; then
-    git -C "$dir" add -A || { echo "✗ Task $tid commit failed: git add failed"; return 1; }
+    scrub_run gate -- git -C "$dir" add -A || { echo "✗ Task $tid commit failed: git add failed"; return 1; }
     staged=$(git -C "$dir" write-tree) || { echo "✗ Task $tid commit failed: git write-tree failed"; return 1; }
     if [ "$staged" != "$gated" ]; then
-      paths=$(git -C "$dir" diff --cached --no-renames --name-only "$gated" -- :/) || paths='paths unavailable'
-      git -C "$dir" reset -q || { echo "✗ Task $tid commit failed: could not unstage $paths"; return 1; }
+      paths=$(scrub_run gate -- git -C "$dir" diff --cached --no-renames --name-only "$gated" -- :/) || paths='paths unavailable'
+      scrub_run gate -- git -C "$dir" reset -q || { echo "✗ Task $tid commit failed: could not unstage $paths"; return 1; }
       echo "✗ Task $tid commit failed: paths differ from gated tree: $paths; worker staging was reset; ignore gate outputs or remove them in the gate"
       return 1
     fi
     check_task_head "$dir" "$tid" || return 1
-    git -C "$dir" commit -q -m "$subject" || { echo "✗ Task $tid commit failed"; return 1; }
+    scrub_run gate -- git -C "$dir" commit -q -m "$subject" || { echo "✗ Task $tid commit failed"; return 1; }
     head=$(git -C "$dir" rev-parse HEAD) || return 1
     if [ "$(git -C "$dir" rev-parse 'HEAD^{tree}')" != "$gated" ]; then
-      paths=$(git -C "$dir" diff --no-renames --name-only "$gated" HEAD -- :/) || paths='paths unavailable'
+      paths=$(scrub_run gate -- git -C "$dir" diff --no-renames --name-only "$gated" HEAD -- :/) || paths='paths unavailable'
       echo "✗ Task $tid commit failed: commit $head is not the gated tree: $paths"
       return 1
     fi
@@ -355,13 +373,13 @@ cleanup_worktree() {
   [ ! -e "$gd/locked" ] && [ -f "$gd/coding-dispatch/base" ] || return 0
   if git -C "$repo" show-ref --verify --quiet "refs/coding-dispatch/snapshots/$CODING_DISPATCH_WORKTREE"; then return 0; fi
   base=$(cat "$gd/coding-dispatch/base") || return 0
-  status=$(git -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) || return 0
+  status=$(scrub_run gate -- git -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) || return 0
   [ -z "$status" ] || return 0
   count=$(git -C "$WT_DIR" rev-list --count "$base..HEAD") || return 0
   [ "$count" = 0 ] || return 0
-  if git -C "$repo" worktree remove "$WT_DIR" >&2; then
+  if scrub_run gate -- git -C "$repo" worktree remove "$WT_DIR" >&2; then
     count=$(git -C "$repo" rev-list --count "$base..refs/heads/$CODING_DISPATCH_WORKTREE") || return 0
-    [ "$count" != 0 ] || git -C "$repo" branch -D "$CODING_DISPATCH_WORKTREE" >&2
+    [ "$count" != 0 ] || scrub_run gate -- git -C "$repo" branch -D "$CODING_DISPATCH_WORKTREE" >&2
   fi
   return 0
 }
@@ -389,7 +407,7 @@ stop_phase() {
 }
 # Both attempts use the same dispatch contract and result validation.
 run_attempt() {
-  args=("$agent" "$repo" "$pf" "$BUILD_CMD")
+  args=("$agent" "$repo" "$pf" "$BUILD_CMD" ${pass_args[@]+"${pass_args[@]}"})
   if [ "$WORKTREE" -eq 1 ]; then
     args+=(--worktree)
     task_dir="$WT_DIR"
@@ -458,10 +476,10 @@ silent_stop() {
   [ "$branch" = "refs/heads/$CODING_DISPATCH_WORKTREE" ] || return 1
   head=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" rev-parse HEAD) || return 1
   [ "$head" = "$retry_base" ] || return 1
-  status=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) || return 1
+  status=$(scrub_run gate -- git --no-optional-locks -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) || return 1
   # NUL paths keep unusual filenames from bypassing the ignore-file guard.
-  names=$( { snapshot_git -c core.fsmonitor=false -C "$WT_DIR" diff --no-renames --name-only -z HEAD -- :/ &&
-    snapshot_git -c core.fsmonitor=false -C "$WT_DIR" ls-files --others --exclude-standard -z -- :/; } |
+  names=$( { scrub_run gate -- git --no-optional-locks -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$WT_DIR" diff --no-renames --name-only -z HEAD -- :/ &&
+    scrub_run gate -- git --no-optional-locks -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$WT_DIR" ls-files --others --exclude-standard -z -- :/; } |
     perl -0ne 'chomp; if (m{(?:^|/)\.gitignore\z}i) { print "ignore" }') || return 1
   [ -z "$names" ] || return 1
   case "$fail" in
@@ -480,9 +498,9 @@ silent_stop() {
 
 reset_attempt() {
   local status
-  snapshot_git -c core.fsmonitor=false -c submodule.recurse=false -C "$WT_DIR" reset -q --hard "$retry_base" &&
-    snapshot_git -c core.fsmonitor=false -c submodule.recurse=false -C "$WT_DIR" clean -qfd &&
-    status=$(snapshot_git -c core.fsmonitor=false -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) &&
+  scrub_run gate -- git --no-optional-locks -c core.hooksPath=/dev/null -c core.fsmonitor=false -c submodule.recurse=false -C "$WT_DIR" reset -q --hard "$retry_base" &&
+    scrub_run gate -- git --no-optional-locks -c core.hooksPath=/dev/null -c core.fsmonitor=false -c submodule.recurse=false -C "$WT_DIR" clean -qfd &&
+    status=$(scrub_run gate -- git --no-optional-locks -c core.hooksPath=/dev/null -c core.fsmonitor=false -C "$WT_DIR" status --porcelain --untracked-files=all -- :/) &&
     [ -z "$status" ]
 }
 FIRST=1

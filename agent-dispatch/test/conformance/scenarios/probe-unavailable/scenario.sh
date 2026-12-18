@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 mkdir -p "$SCN_TMP/tools"
-for utility in bash dirname readlink awk grep head sed cat; do
+for utility in bash dirname readlink awk grep head sed cat sort; do
   ln -s "$(command -v "$utility")" "$SCN_TMP/tools/$utility"
 done
 cat > "$SCN_TMP/tools/agy" <<'STUB'

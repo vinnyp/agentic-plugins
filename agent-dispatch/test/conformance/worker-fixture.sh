@@ -14,6 +14,8 @@ esac
 git -C "$SCN_REPO" add .
 git -C "$SCN_REPO" -c user.name=Conformance -c user.email=conformance@example.invalid commit -qm fixture
 printf 'Review tracked.txt.\n' > "$SCN_TMP/brief"
+# Runtime auth probes use the same explicit fixture controls as dispatch.
+export CODING_DISPATCH_PASS_ENV="WORKER_REPLAY STUB_RECORDING SCN_TMP SCN_REPO GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM"
 export STUB_RECORDING="$here/scenarios/$id/recording"
 export WORKER_CASE="$id" WORKER_REPLAY="$here/stubs" WORKER_SOURCE="$SCN_REPO"
 cat > "$SCN_TMP/bin/runtime-stub" <<'STUB'

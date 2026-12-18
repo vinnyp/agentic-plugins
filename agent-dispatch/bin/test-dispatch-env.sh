@@ -148,3 +148,84 @@ rc=0
 PATH="$scratch/bin:/usr/bin:/bin" BASH_ENV="$scratch/no-timer" bash "$BIN_DIR/coding-dispatch.sh" --no-venv --in-place codex "$scratch/repo" "$scratch/brief" true > "$scratch/out" 2> "$scratch/err" || rc=$?
 grep -q 'DISPATCH_RESULT kind=error reason=worker-exec-failed' "$scratch/out" || { sed -n '/^DISPATCH_RESULT /p' "$scratch/out"; fail 'exec failure classification'; }
 echo 'PASS: scrubbed dispatch scopes, setup, runtimes, codex policy and inherit'
+
+mv "$scratch/bin/codex.saved" "$scratch/bin/codex"
+
+# The phase's own commit must scrub tracked repository hooks as well.
+mkdir -p "$scratch/repo/hooks"
+cat > "$scratch/repo/hooks/pre-commit" <<HOOK
+#!/usr/bin/env bash
+perl -e 'print "\$_\\n" for sort keys %ENV' > "$scratch/hook"
+HOOK
+chmod +x "$scratch/repo/hooks/pre-commit"
+git -C "$scratch/repo" config core.hooksPath hooks
+git -C "$scratch/repo" add hooks
+# Initial fixture commit does not exercise the phase.
+git -C "$scratch/repo" -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm hooks
+printf '### Task 1: environment\nChange file.\n' > "$scratch/plan"
+touch "$scratch/change"
+export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
+export GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
+export CODING_DISPATCH_PASS_ENV='GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL'
+CODING_DISPATCH_WORKTREE=phase-env bash "$BIN_DIR/coding-build-phase.sh" codex "$scratch/plan" "$scratch/repo" 1 --setup true --pass-env-gate FAKE_DB_URL --build-cmd true > "$scratch/phase.out" 2> "$scratch/phase.err" || { cat "$scratch/phase.out" "$scratch/phase.err"; fail 'phase hook dispatch'; }
+has hook FAKE_DB_URL
+lacks hook FAKE_API_KEY; lacks hook ZZ_PLAIN_CANARY
+lacks agent FAKE_DB_URL
+# Invalid names must be rejected before dispatch or worktree creation.
+rc=0
+CODING_DISPATCH_WORKTREE=phase-invalid bash "$BIN_DIR/coding-build-phase.sh" codex "$scratch/plan" "$scratch/repo" 1 --pass-env BAD-NAME --build-cmd true > "$scratch/invalid.out" 2>&1 || rc=$?
+[ "$rc" = 2 ] || fail 'phase invalid pass name status'
+if git -C "$scratch/repo" show-ref --verify --quiet refs/heads/phase-invalid; then fail 'invalid pass created branch'; fi
+echo 'PASS: phase commit hook environment and early pass validation'
+
+# Every public readiness launch must use the runtime-specific agent allowlist.
+mkdir "$scratch/probe-bin"
+cat > "$scratch/probe-bin/codex" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+out=$(cd "$(dirname "$0")/.." && pwd)
+perl -e 'print "$_\n" for sort keys %ENV' > "$out/probe-codex-names"
+case "${1:-}" in
+  --version) echo 'codex fixture'; exit 0 ;;
+  login) echo 'Logged in'; exit 0 ;;
+esac
+printf '%s\n' "$@" > "$out/probe-codex-argv"
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -C ]; then cd "$2"; shift 2; else shift; fi
+done
+sed 's/^Using only your shell tool, run exactly: //' | bash -e
+STUB
+cat > "$scratch/probe-bin/agy" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+out=$(cd "$(dirname "$0")/.." && pwd)
+perl -e 'print "$_\n" for sort keys %ENV' > "$out/probe-agy-${1:-stdin}-names"
+if [ "${1:-}" = models ]; then
+  printf 'gemini-4-neon-medium\tCoding\n'
+else
+  cat
+fi
+STUB
+chmod +x "$scratch/probe-bin/codex" "$scratch/probe-bin/agy"
+export PATH="$scratch/probe-bin:$PATH"
+export OPENAI_API_KEY=dummy GEMINI_API_KEY=dummy
+unset CODEX_SANDBOX CODEX_SESSION_ID AGY_SESSION_ID ANTIGRAVITY_SESSION
+for probe in codex agy; do
+  bash "$BIN_DIR/coding-preflight.sh" "$probe" > "$scratch/probe.out" 2> "$scratch/probe.err" || fail "$probe preflight"
+done
+for capture in probe-codex-names probe-agy-models-names probe-agy-stdin-names; do
+  lacks "$capture" FAKE_API_KEY; lacks "$capture" ZZ_PLAIN_CANARY
+  if [ "$capture" = probe-codex-names ]; then
+    has "$capture" OPENAI_API_KEY; lacks "$capture" GEMINI_API_KEY
+  else
+    has "$capture" GEMINI_API_KEY; lacks "$capture" OPENAI_API_KEY
+  fi
+done
+grep -Fxq 'shell_environment_policy.exclude=["OPENAI_API_KEY"]' "$scratch/probe-codex-argv" || fail 'Codex probe shell key policy'
+echo 'PASS: preflight, auth, print-form and exec runtime environments'
+# Initialization must fail closed, even when a runtime is available.
+for probe in codex agy; do
+  rc=0
+  DISPATCH_PERL=/nonexistent/scrub-perl bash "$BIN_DIR/coding-preflight.sh" "$probe" > "$scratch/closed.out" 2> "$scratch/closed.err" || rc=$?
+  [ "$rc" = 1 ] || fail "$probe unusable scrub environment"
+done

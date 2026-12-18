@@ -181,3 +181,4 @@ edit-no-gate	preserve		6	0
 edit-subdir	preserve		6	0
 edit-setup	preserve		6	0
 edit-needs-setup	preserve		6	0
+edit-phase-env-error	preserve		6	0

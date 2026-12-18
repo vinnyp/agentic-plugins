@@ -4,6 +4,8 @@
 # `agy - < prompt` forms. We stub `agy` (never call the real binary) and assert
 # the probe gates on the actual form dispatch-worker uses.
 set -uo pipefail
+export IMPL_BIN
+export CODING_DISPATCH_PASS_ENV="AGY_TEST_CODING_PIN AGY_TEST_REVIEW_PIN IMPL_BIN"
 unset RUN_TESTS_JOBS RUN_TESTS_TIMEOUT RUN_TESTS_KEEP_LOGS RUN_TESTS__TEST_DROP_RC
 
 SELF_DIR="$IMPL_BIN"
