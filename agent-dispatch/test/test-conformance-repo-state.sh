@@ -5,7 +5,6 @@ c=$here/conformance
 work=$(set -eu; scratch=$(mktemp -d "${TMPDIR:-/tmp}/conformance-repo-state.XXXXXX"); [ -n "$scratch" ]; printf '%s\n' "$scratch")
 [ -n "$work" ] || exit 1
 work=$(cd "$work" && pwd -P)
-trap 'rm -rf "$work"' EXIT
 # Live sockets use a relative bind path to avoid macOS AF_UNIX path limits.
 socket_pid=''
 cleanup_socket_cases() {
@@ -16,70 +15,166 @@ cleanup_socket_cases() {
   rm -rf "$work"
 }
 trap cleanup_socket_cases EXIT
-socket_repo=$work/socket-repo
-mkdir "$socket_repo"
-git -C "$socket_repo" init -q
-printf 'base\n' > "$socket_repo/tracked"
-git -C "$socket_repo" add tracked
-git -C "$socket_repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
 state_bin=${IMPL_BIN:-$here/../bin}/repo-state-check
 start_socket() {
-  (cd "$socket_repo"; exec python3 -c '
-import signal,socket,time
-signal.alarm(60)
+  (cd "$socket_bind_dir"; exec python3 - "$socket_name" <<'PY_SOCKET'
+import signal,socket,sys,time
+signal.alarm(120)
 s=socket.socket(socket.AF_UNIX)
-s.bind(".git/fsmonitor--daemon.ipc")
+s.bind(sys.argv[1])
 s.listen(1)
-time.sleep(600)
-') &
+time.sleep(120)
+PY_SOCKET
+  ) &
   socket_pid=$!
   local n=0
-  while [ ! -S "$socket_repo/.git/fsmonitor--daemon.ipc" ]; do
+  while [ ! -S "$socket_bind_dir/$socket_name" ]; do
     n=$((n + 1))
-    [ "$n" -lt 100 ] || return 1
+    [ "$n" -lt 400 ] || return 1
     sleep .05
   done
 }
-state_snapshot() {
-  "$state_bin" snapshot "$socket_repo" "$work/$1" > "$work/snapshot-out" 2> "$work/snapshot-err"
-  [ ! -s "$work/snapshot-out" ]
-  [ ! -s "$work/snapshot-err" ]
+stop_socket() {
+  kill "$socket_pid"
+  wait "$socket_pid" 2>/dev/null || :
+  socket_pid=''
+  rm "$socket_bind_dir/$socket_name"
 }
-start_socket
-state_snapshot before
-state_snapshot after
-"$state_bin" compare "$work/before" "$work/after" > "$work/out" 2> "$work/err"
-[ ! -s "$work/out" ]
-[ ! -s "$work/err" ]
-grep -q $'^socket\t' "$work/before"
-! grep -q $'^unsafe\t' "$work/before" || exit 1
-echo 'PASS: unchanged live fsmonitor socket is silent'
-kill "$socket_pid"
-wait "$socket_pid" 2>/dev/null || :
-socket_pid=''
-rm "$socket_repo/.git/fsmonitor--daemon.ipc"
-state_snapshot before
-start_socket
-state_snapshot after
-"$state_bin" compare "$work/before" "$work/after" > "$work/out" 2> "$work/err"
-[ ! -s "$work/out" ]
-printf 'warning: socket %s/.git/fsmonitor--daemon.ipc: appeared\n' "$socket_repo" > "$work/expected-warning"
-cmp "$work/expected-warning" "$work/err"
-echo 'PASS: new live fsmonitor socket warns exactly once'
-kill "$socket_pid"
-wait "$socket_pid" 2>/dev/null || :
-socket_pid=''
-rm "$socket_repo/.git/fsmonitor--daemon.ipc"
-mkfifo "$socket_repo/.git/fsmonitor--daemon.ipc"
-"$state_bin" snapshot "$socket_repo" "$work/fifo" > "$work/out" 2> "$work/err"
-grep -q 'baseline contains special files' "$work/err"
-rc=0
-"$state_bin" compare "$work/fifo" "$work/fifo" > "$work/out" 2> "$work/err" || rc=$?
-[ "$rc" = 2 ]
-printf 'nonregular %s/.git/fsmonitor--daemon.ipc: critical\n' "$socket_repo" > "$work/expected-fifo"
-cmp "$work/expected-fifo" "$work/out"
-[ ! -s "$work/err" ]
-echo 'PASS: fsmonitor FIFO remains critical'
+state_snapshot() {
+  "$interpreter" "$state_bin" snapshot "$socket_repo" "$case_dir/$1" > "$case_dir/snapshot-out" 2> "$case_dir/snapshot-err" || {
+    cat "$case_dir/snapshot-out" "$case_dir/snapshot-err" >&2; return 1;
+  }
+  if [ -s "$case_dir/snapshot-out" ] || [ -s "$case_dir/snapshot-err" ]; then
+    cat "$case_dir/snapshot-out" "$case_dir/snapshot-err" >&2; return 1
+  fi
+  ! grep -q $'^tree\t[^\t]*\tunreadable$' "$case_dir/$1" || exit 1
+}
+state_compare() {
+  rc=0
+  "$interpreter" "$state_bin" compare "$case_dir/before" "$case_dir/after" > "$case_dir/out" 2> "$case_dir/err" || rc=$?
+  [ "$rc" = "$1" ] || {
+    cat "$case_dir/out" "$case_dir/err" >&2
+    printf 'FAIL: compare expected %s, got %s\n' "$1" "$rc" >&2
+    return 1
+  }
+}
+case_number=0
+for interpreter in "$BASH" /bin/bash; do
+  [ -x "$interpreter" ] || continue
+  case_number=$((case_number + 1))
+  case_dir=$work/$case_number
+  socket_repo=$case_dir/repo
+  mkdir -p "$socket_repo"
+  git -C "$socket_repo" init -q
+  printf 'base\n' > "$socket_repo/tracked"
+  git -C "$socket_repo" add tracked
+  git -C "$socket_repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
+  socket_bind_dir=$socket_repo/.git
+  socket_name=fsmonitor--daemon.ipc
+  start_socket
+  state_snapshot before
+  state_snapshot after
+  state_compare 0
+  [ ! -s "$case_dir/out" ] && [ ! -s "$case_dir/err" ]
+  grep -q $'^socket\t' "$case_dir/before"
+  ! grep -q $'^unsafe\t' "$case_dir/before" || exit 1
+  echo 'PASS: unchanged live fsmonitor socket is silent'
+
+  # The socket-only pre-sweep must retain the timeout advice.
+  mkdir "$case_dir/slow"
+  real_git=$(command -v git)
+  cat > "$case_dir/slow/git" <<'SHIM'
+#!/bin/bash
+case " $* " in *' --show-toplevel '*) exec /bin/sleep 30 ;; esac
+exec "$REAL_SOCKET_GIT" "$@"
+SHIM
+  chmod +x "$case_dir/slow/git"
+  rc=0
+  REAL_SOCKET_GIT=$real_git PATH="$case_dir/slow:$PATH" DISPATCH_SNAPSHOT_TIMEOUT_SECS=1 \
+    "$interpreter" "$state_bin" snapshot "$socket_repo" "$case_dir/timeout" > "$case_dir/out" 2> "$case_dir/err" || rc=$?
+  [ "$rc" = 3 ]
+  grep -q 'raise DISPATCH_SNAPSHOT_TIMEOUT_SECS' "$case_dir/err"
+  ! grep -q 'special files found' "$case_dir/err" || exit 1
+  echo 'PASS: socket-only timeout retains advice'
+
+  stop_socket
+  state_snapshot after
+  state_compare 0
+  [ ! -s "$case_dir/out" ] && [ ! -s "$case_dir/err" ]
+  echo 'PASS: disappearing socket is silent'
+  mkfifo "$socket_bind_dir/$socket_name"
+  "$interpreter" "$state_bin" snapshot "$socket_repo" "$case_dir/after" > "$case_dir/out" 2> "$case_dir/err"
+  state_compare 2
+  printf 'nonregular %s/%s: critical\n' "$socket_bind_dir" "$socket_name" > "$case_dir/expected"
+  grep -Fxq "$(cat "$case_dir/expected")" "$case_dir/out"
+  [ ! -s "$case_dir/err" ]
+  rm "$socket_bind_dir/$socket_name"
+  echo 'PASS: socket replaced by FIFO is critical'
+
+  state_snapshot before
+  start_socket
+  state_snapshot after
+  state_compare 0
+  [ ! -s "$case_dir/out" ]
+  printf 'warning: socket %s/%s: appeared\n' "$socket_bind_dir" "$socket_name" > "$case_dir/expected"
+  cmp "$case_dir/expected" "$case_dir/err"
+  printf '#!/bin/sh\nexit 0\n' > "$socket_repo/.git/hooks/new-hook"
+  state_snapshot after
+  state_compare 2
+  cmp "$case_dir/expected" "$case_dir/err"
+  rm "$socket_repo/.git/hooks/new-hook"
+  echo 'PASS: socket warning preserves critical exit'
+
+  fifo_name=$'fifo with space\nand\ttab'
+  mkfifo "$socket_bind_dir/$fifo_name"
+  "$interpreter" "$state_bin" snapshot "$socket_repo" "$case_dir/mixed" > "$case_dir/out" 2> "$case_dir/err"
+  [ "$(awk -F '\t' '$1=="unsafe" {n++} END {print n+0}' "$case_dir/mixed")" = 1 ]
+  [ "$(awk -F '\t' '$1=="socket" {n++} END {print n+0}' "$case_dir/mixed")" = 1 ]
+  encoded=$(awk -F '\t' '$1=="unsafe" {print $2}' "$case_dir/mixed")
+  decoded=${encoded//%09/$'\t'}
+  decoded=${decoded//%0A/$'\n'}
+  decoded=${decoded//%25/%}
+  [ "$decoded" = "$socket_bind_dir/$fifo_name" ]
+  printf 'tree\t%s\tunreadable\n' "$socket_repo" > "$case_dir/tree"
+  grep -Fxq "$(cat "$case_dir/tree")" "$case_dir/mixed"
+  grep -Fq 'baseline contains special files' "$case_dir/err"
+  grep -Fq 'fifo with space' "$case_dir/err"
+  ! grep -Fq "$socket_name" "$case_dir/err" || exit 1
+  rm "$socket_bind_dir/$fifo_name"
+  stop_socket
+  echo 'PASS: mixed socket and FIFO classify and round-trip'
+
+  state_snapshot before
+  socket_name=$'socket\n\033name'
+  start_socket
+  state_snapshot after
+  state_compare 0
+  printf 'warning: socket %s/socket\\x0a\\x1bname: appeared\n' "$socket_bind_dir" > "$case_dir/expected"
+  cmp "$case_dir/expected" "$case_dir/err"
+  mkdir "$case_dir/fail-escape"
+  printf '#!/bin/sh\nexit 1\n' > "$case_dir/fail-escape/perl"
+  chmod +x "$case_dir/fail-escape/perl"
+  PATH="$case_dir/fail-escape:$PATH" state_compare 3
+  grep -Fxq 'state: compare could not complete (escape failed)' "$case_dir/out"
+  ! grep -q 'warning: socket' "$case_dir/err" || exit 1
+  stop_socket
+  echo 'PASS: socket warning escapes newline and ESC and fails closed'
+
+  git -C "$socket_repo" worktree add -qb linked "$case_dir/linked"
+  socket_repo=$case_dir/linked
+  socket_bind_dir=$(git -C "$socket_repo" rev-parse --absolute-git-dir)
+  socket_name=fsmonitor--daemon.ipc
+  state_snapshot before
+  start_socket
+  state_snapshot after
+  [ "$(awk -F '\t' '$1=="socket" {n++} END {print n+0}' "$case_dir/after")" = 2 ]
+  state_compare 0
+  [ ! -s "$case_dir/out" ]
+  printf 'warning: socket %s/%s: appeared\n' "$socket_bind_dir" "$socket_name" > "$case_dir/expected"
+  cmp "$case_dir/expected" "$case_dir/err"
+  stop_socket
+  echo 'PASS: linked worktree socket warns byte-for-byte once'
+done
 python3 - "$c" <<'PY'
 import csv
 from pathlib import Path

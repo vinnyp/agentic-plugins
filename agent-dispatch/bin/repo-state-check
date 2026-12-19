@@ -121,14 +121,16 @@ _rsc_snapshot() {
   if [ "$rc" = 124 ]; then
     case "$sweep_state" in
       ran)
-        if [ -s "$sweep" ]; then
-          echo "repo-state-check: snapshot timed out; special files found in git metadata: $(_rsc_paths "$sweep")" >&2
+        paths=$(_rsc_paths "$sweep")
+        if [ -n "$paths" ]; then
+          echo "repo-state-check: snapshot timed out; special files found in git metadata: $paths" >&2
         else
           echo "repo-state-check: snapshot timed out; no special file found in $gitdir; cause unknown (if the repo is large, raise DISPATCH_SNAPSHOT_TIMEOUT_SECS and the Bash tool timeout)" >&2
         fi ;;
       failed)
-        if [ -s "$sweep" ]; then
-          echo "repo-state-check: snapshot timed out; pre-sweep failed; special files found so far: $(_rsc_paths "$sweep"); cause unknown" >&2
+        paths=$(_rsc_paths "$sweep")
+        if [ -n "$paths" ]; then
+          echo "repo-state-check: snapshot timed out; pre-sweep failed; special files found so far: $paths; cause unknown" >&2
         else
           echo 'repo-state-check: snapshot timed out; pre-sweep failed; cause unknown' >&2
         fi ;;

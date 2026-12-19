@@ -171,7 +171,7 @@ _repo_state_tree() (
 # Inspect metadata without opening the special files themselves.
 _repo_state_nonregular_text() (
   set -o pipefail
-  local dir existing duplicate kind
+  local dir existing duplicate kind record file
   local dirs=()
   for dir in "$@"; do
     duplicate=0
@@ -182,10 +182,11 @@ _repo_state_nonregular_text() (
     dirs[${#dirs[@]}]=$dir
   done
   [ "${#dirs[@]}" -gt 0 ] || return 0
-  find -P "${dirs[@]}" \( -type p -o -type c -o -type b -o -type s \) -print0 |
-    while IFS= read -r -d '' file; do
-      kind=unsafe
-      [ ! -S "$file" ] || kind=socket
+  find -P "${dirs[@]}" \( -type s -exec sh -c 'for f do printf "socket\t%s\0" "$f"; done' _ {} + \) \
+    -o \( \( -type p -o -type c -o -type b \) -exec sh -c 'for f do printf "unsafe\t%s\0" "$f"; done' _ {} + \) |
+    while IFS= read -r -d '' record; do
+      kind=${record%%$'\t'*}
+      file=${record#*$'\t'}
       printf '%s\t%s\n' "$kind" "$(_repo_state_encode "$file")" || exit 3
     done
 )
@@ -256,9 +257,7 @@ _repo_state_snapshot_text() (
   fi
   repo_state_nonregular_sweep_memory "$common" "$gitdir" || return 3
   unsafe=$REPO_STATE_BOUND_OUT
-  while IFS=$'\t' read -r kind path; do
-    [ "$kind" != unsafe ] || metadata_unsafe=1
-  done <<< "$unsafe"
+  case $'\n'"$unsafe" in *$'\n'unsafe$'\t'*) metadata_unsafe=1 ;; esac
   top=$(_repo_state_git -C "$repo" rev-parse --path-format=absolute --show-toplevel 2>/dev/null) || return 3
   config=$(_repo_state_git -C "$repo" config --list --show-scope --show-origin -z | _repo_state_configs) || return 3
   refs=$(_repo_state_git -C "$repo" for-each-ref --format='ref%09%(refname)%09%(objectname)') || return 3
@@ -497,7 +496,7 @@ _repo_state_compare_text() (
     printf 'config: <unreadable after review>\n'
     return 2
   fi
-  local sockets
+  local sockets escaped
   sockets=$(_repo_state_tagged "$before" "$after" | LC_ALL=C awk -F '\t' '
     $2=="socket" && $1=="O" {old[$3]=1}
     $2=="socket" && $1=="N" && !seen[$3]++ {paths[++n]=$3}
@@ -506,8 +505,10 @@ _repo_state_compare_text() (
   }
   if [ -n "$sockets" ]; then
     while IFS= read -r key; do
-      printf 'warning: socket %s: appeared\n' "$(_repo_state_escape_value "$(_repo_state_decode "$key")")" |
-        _repo_state_escape_output >&2
+      escaped=$(_repo_state_escape_value "$(_repo_state_decode "$key")") || {
+        _repo_state_compare_failed escape; return 3;
+      }
+      printf 'warning: socket %s: appeared\n' "$escaped" >&2
     done <<< "$sockets"
   fi
   diff=$(_repo_state_pairs config "$before" "$after") || { _repo_state_compare_failed awk; return 3; }

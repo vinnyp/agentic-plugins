@@ -36,7 +36,9 @@ in config keys with the first 12 hex digits of its SHA-256 digest. Credentialed
 keys remain distinct for change detection; change reports omit the userinfo.
 
 Repository-state snapshots record sockets separately: existing sockets are silent,
-new sockets warn without changing the verdict, and FIFOs and devices remain critical.
+a socket elsewhere in the git directory is never critical on its own, and new sockets
+warn without changing the verdict. Sockets at hashed metadata paths or in `hooks/`
+still count as changed metadata. FIFOs and devices remain critical.
 
 Review drift checks hash Git exclude, attributes, and alternates files. Snapshots and change lists stay in dispatcher shell memory; on-disk
 tampering cannot replace captured verdict data.

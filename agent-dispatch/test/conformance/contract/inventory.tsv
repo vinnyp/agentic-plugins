@@ -1990,6 +1990,7 @@ repo-state-check	line	text	(1-86400 decimal seconds; default 60 for this command
 repo-state-check	line	text	(`state: compare timed out` or `state: compare could not complete (<reason>)`) or	docs/commands.md
 repo-state-check	line	text	--help, -h: print usage and exit 0	help/repo-state-check.txt
 repo-state-check	line	text	A non-absolute or empty `<abs-repo-dir>` exits 64 with	docs/commands.md
+repo-state-check	line	text	A socket elsewhere in the git directory is never critical on its own; a newly appearing	docs/commands.md
 repo-state-check	line	text	A timeout message lists special files found in git metadata (what was found, not a proven	docs/commands.md
 repo-state-check	line	text	Compare prints named change lines and exits 0 for clean, 1 for warn-only drift or 2 for	docs/commands.md
 repo-state-check	line	text	Conformance capture (`test/conformance/record.sh`) bounds each runtime to 20	docs/commands.md
@@ -2002,7 +2003,6 @@ repo-state-check	line	text	Results use an unlinked channel with a checked exit s
 repo-state-check	line	text	Snapshot exit 3 also means "not evaluated": a timeout, a missing completion record or an	docs/commands.md
 repo-state-check	line	text	Snapshot records effective config (including worktree config), hook hashes and modes, refs,	docs/commands.md
 repo-state-check	line	text	Snapshots also hash `info/exclude`, `info/attributes`, and	docs/commands.md
-repo-state-check	line	text	Sockets are never critical; a newly appearing socket warns on stderr without changing	docs/commands.md
 repo-state-check	line	text	TMPDIR. `DISPATCH_CONFORMANCE_TIMEOUT` and `DISPATCH_LIVE_TIMEOUT` can shorten	docs/commands.md
 repo-state-check	line	text	The dispatcher never reopens snapshot or changes paths to decide the verdict.	docs/commands.md
 repo-state-check	line	text	```	docs/commands.md
@@ -2032,6 +2032,7 @@ repo-state-check	line	text	limit and the calling tool's own timeout for very lar
 repo-state-check	line	text	never a symlink. Partial results from a failed pre-sweep remain in the unreadable snapshot. If	docs/commands.md
 repo-state-check	line	text	nonexistent or unreadable absolute repository path, a missing hasher, unreadable config or metadata files, or a hash failure in config.	docs/commands.md
 repo-state-check	line	text	once complete. The git reads are killed after `DISPATCH_SNAPSHOT_TIMEOUT_SECS`	docs/commands.md
+repo-state-check	line	text	or in `hooks/` still count as changed metadata. FIFOs, character devices and block devices remain critical.	docs/commands.md
 repo-state-check	line	text	output path. A `repo-state-check` killed with SIGKILL cannot clean up and can leave empty	docs/commands.md
 repo-state-check	line	text	over 64 MiB are not evaluated and produce exit 3 before launch or exit 10 afterwards.	docs/commands.md
 repo-state-check	line	text	present before the review or is `.` (the local repository);	docs/commands.md
@@ -2042,10 +2043,10 @@ repo-state-check	line	text	runs under the same bound and limit as snapshot. A he
 repo-state-check	line	text	seconds, uses Codex read-only and Claude plan mode, and refuses unsanitized	docs/commands.md
 repo-state-check	line	text	snapshot exits: 0 ok, 3 failure or not evaluated (<file> then reads "unreadable"), 64 usage or a <repo> that is not an absolute path (<file> still reads "unreadable")	help/repo-state-check.txt
 repo-state-check	line	text	snapshots and output is redacted. Treat compare exit 2 as review rc 10; exits 3/64 mean	docs/commands.md
+repo-state-check	line	text	socket warns on stderr without changing the exit code. Sockets at hashed metadata paths	docs/commands.md
 repo-state-check	line	text	temp directory and remove them after inspection. Snapshot exits 0 on success or 3 for an	docs/commands.md
 repo-state-check	line	text	that cannot complete as critical and returns rc 10.	docs/commands.md
 repo-state-check	line	text	the `unreadable` pre-mark cannot be made by rename, snapshot exits 3 without writing to the	docs/commands.md
-repo-state-check	line	text	the exit code. FIFOs, character devices and block devices remain critical.	docs/commands.md
 repo-state-check	line	text	transcripts. Its default root under `$HOME` makes real Codex recordings refused	docs/commands.md
 repo-state-check	line	text	unexpected failure of the bounded git reads. The output file is replaced with `unreadable`	docs/commands.md
 repo-state-check	line	text	usage: repo-state-check snapshot <abs-repo-dir> <file> | compare <before> <after>	help/repo-state-check.txt
