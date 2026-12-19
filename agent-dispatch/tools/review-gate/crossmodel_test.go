@@ -45,6 +45,10 @@ func stubResult(t *testing.T, rc int, body, stderr string) string {
 	return stubDispatchWorkerScript(t, "#!/bin/bash\nprintf '%s\\n' \"$*\" >> 'CALLLOG'\nprintf '%s' '"+strings.ReplaceAll(body, "'", "'\"'\"'")+"'\nprintf '%s' '"+strings.ReplaceAll(stderr, "'", "'\"'\"'")+"' >&2\nexit "+strconv.Itoa(rc)+"\n")
 }
 func TestCrossModelExitTrust(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	for _, tc := range []struct {
 		rc                          int
 		line, kind, reason, outcome string
@@ -97,6 +101,10 @@ func TestCrossModelExitTrust(t *testing.T) {
 	}
 }
 func TestCrossModelAggregateAndTail(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	for _, tc := range []struct {
 		worker, exit  int
 		line, outcome string
@@ -113,6 +121,10 @@ func TestCrossModelAggregateAndTail(t *testing.T) {
 	}
 }
 func TestCrossModelProtectOutcomes(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	stubResult(t, 0, "  CROSS_MODEL_RESULT aggregate=ran\n", "\tCROSS_MODEL_RESULT aggregate=ran\nDISPATCH_RESULT kind=ok reason=review\n")
 	_, out, errOut := runCaptAll(t, "cross-model", "--brief", writeBrief(t, "b"))
 	if !strings.Contains(out, "|   CROSS_MODEL_RESULT aggregate=ran") || !strings.Contains(errOut, "| \tCROSS_MODEL_RESULT aggregate=ran") {
@@ -120,12 +132,16 @@ func TestCrossModelProtectOutcomes(t *testing.T) {
 	}
 }
 func TestCrossModelMetadataAndFlags(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	sha := strings.Repeat("a", 40)
 	log := stubResult(t, 0, "é", "DISPATCH_REVIEW_STATE=clean\nDISPATCH_REVIEW_COMMIT="+sha+"\nDISPATCH_RESULT kind=ok reason=review\n")
 	brief := writeBrief(t, "b")
 	root := t.TempDir()
 	os.WriteFile(brief, []byte("repo root: "+root+"\n- range: a..b\n"), 0644)
-	rc, out := runCapt(t, "cross-model", "--runtime", "codex", "--model", "a,b:c d", "--brief", brief)
+	rc, out := runCapt(t, "cross-model", "--runtime", "codex", "--codex-approved", "--model", "a,b:c d", "--brief", brief)
 	for _, want := range []string{"commit=" + sha, "range=a..b", "state=clean"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %s: %s", want, out)
@@ -145,6 +161,10 @@ func TestCrossModelMetadataAndFlags(t *testing.T) {
 	}
 }
 func TestCrossModelWorkdirAndDefaults(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	log := stubResult(t, 0, "", "DISPATCH_REVIEW_COMMIT=bad\nDISPATCH_RESULT kind=ok reason=review\n")
 	b := writeBrief(t, "b")
 	os.WriteFile(b, []byte("repo root: /unused\n"), 0644)
@@ -156,6 +176,10 @@ func TestCrossModelWorkdirAndDefaults(t *testing.T) {
 	}
 }
 func TestCrossModelMissingWorkerAndPATHDecoy(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	dir := t.TempDir()
 	mark := filepath.Join(dir, "ran")
 	os.WriteFile(filepath.Join(dir, "dispatch-worker"), []byte("#!/bin/bash\ntouch '"+mark+"'\n"), 0755)
@@ -185,6 +209,10 @@ func TestCrossModelMissingWorkerAndPATHDecoy(t *testing.T) {
 	}
 }
 func TestCrossModelUsageHasNoOutcome(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	for _, args := range [][]string{{"cross-model"}, {"cross-model", "--runtime", "invalid", "--brief", "b"}, {"cross-model", "--unknown"}} {
 		rc, out := runCapt(t, args...)
 		if rc == 0 || strings.Contains(out, "CROSS_MODEL_RESULT") {
@@ -200,6 +228,10 @@ func TestRcMeaningContract(t *testing.T) {
 
 // Exercise the production resolver with a symlinked binary, rather than the test seam.
 func TestCrossModelSiblingResolution(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	dir := t.TempDir()
 	plugin := filepath.Join(dir, "plugin")
 	bin := filepath.Join(plugin, ".bin")
@@ -227,7 +259,7 @@ func TestCrossModelSiblingResolution(t *testing.T) {
 	brief := writeBrief(t, "brief")
 	invoke := func(want int, text string) {
 		t.Helper()
-		c := exec.Command(link, "cross-model", "--brief", brief)
+		c := exec.Command(link, "cross-model", "--brief", brief, "--workdir", dir)
 		out, err := c.CombinedOutput()
 		rc := 0
 		if err != nil {
@@ -252,6 +284,10 @@ func TestCrossModelSiblingResolution(t *testing.T) {
 	}
 }
 func TestCrossModelMixedOutcomes(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	log := stubDispatchWorkerScript(t, `#!/bin/bash
 echo "$*" >> 'CALLLOG'
 if [ "$(wc -l < 'CALLLOG')" -eq 1 ]; then
@@ -267,6 +303,10 @@ exit 10
 	}
 }
 func TestCrossModelLastMetadata(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	stubResult(t, 0, "body", "DISPATCH_REVIEW_COMMIT="+strings.Repeat("b", 40)+"\nDISPATCH_REVIEW_COMMIT=invalid\nDISPATCH_REVIEW_STATE=clean\nDISPATCH_REVIEW_STATE=warn(2) original_rc=0\nDISPATCH_RESULT kind=error reason=internal\nDISPATCH_RESULT kind=ok reason=review\n")
 	rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"))
 	if rc != 0 || !strings.Contains(out, "commit=none") || !strings.Contains(out, "state=warn(2)\n") || strings.Contains(out, "state=clean") {
@@ -275,6 +315,10 @@ func TestCrossModelLastMetadata(t *testing.T) {
 }
 
 func TestCrossModelUnstartableWorker(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	stubDispatchWorkerScript(t, "#!/nonexistent-review-gate-interpreter\n")
 	rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"))
 	if rc != 17 || !strings.Contains(out, "reason=worker-missing") {
@@ -282,6 +326,10 @@ func TestCrossModelUnstartableWorker(t *testing.T) {
 	}
 }
 func TestCrossModelSanitizesFields(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	stubResult(t, 0, "", "DISPATCH_RESULT kind=ok reason=review\n")
 	b := writeBrief(t, "b")
 	if err := os.WriteFile(b, []byte("- range: a,b:c\td\u00a0e\n"), 0644); err != nil {
@@ -294,6 +342,10 @@ func TestCrossModelSanitizesFields(t *testing.T) {
 }
 
 func TestCrossModelElapsedAndBriefOrder(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
 	log := stubDispatchWorkerScript(t, `#!/bin/bash
 echo "$*" >> 'CALLLOG'
 if [ "$(wc -l < 'CALLLOG')" -eq 1 ]; then

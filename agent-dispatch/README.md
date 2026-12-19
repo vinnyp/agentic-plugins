@@ -465,3 +465,8 @@ lines with nonce and digest redacted. Markdown-wrapped digests pass; agy's nonce
 output must be a regular, non-symlink file of at most 4 KiB. The timeout marker is
 private to the dispatcher, outside the directory named in the prompt. A failed
 agy probe still checks source drift. Setup refusals report `skipped(not-launched)`.
+
+`review-gate cross-model` supports ordered agy/codex handover with per-brief visibility
+checks and a path scan before codex egress. Codex backup defaults to disabled; see
+[the command contract](docs/commands.md#review-gate) for approval, visibility caps,
+runtime ordering and shared probe caches.

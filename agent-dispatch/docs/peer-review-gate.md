@@ -78,7 +78,8 @@ this overview intentionally points there instead of duplicating them.
 
 `cross-model` defaults to a 15m timeout and resolves `bin/dispatch-worker` beside the plugin's
 `.bin/review-gate` executable after resolving symlinks; it never searches PATH. Each brief runs
-once on the selected runtime. The worker exit determines the result class; only its last valid,
+at most once per runtime in `REVIEW_GATE_RUNTIME_ORDER` (default `agy,codex`); explicit
+`--runtime` moves a runtime first. Invalid orders exit 2 before any brief runs. The worker exit determines the result class; only its last valid,
 exit-compatible `DISPATCH_RESULT` stderr line supplies a reason. Missing/invalid results cannot
 turn exit 0 into a completed review. Build briefs pin range endpoints to full commit SHAs.
 
@@ -88,3 +89,38 @@ commit=... range=... attempts=kind:reason:elapsed_s:bytes:model` records and a f
 Aggregate `ran` exits 0, `not-run` exits 16, and `error` exits 17 (error takes precedence).
 Usage/setup errors retain exits 1/2 without outcome records. See [commands.md](commands.md)
 for the exit-specific trust rules, including source drift, missing workers and hung reviews.
+
+Before any worker starts, every brief's checkout (declared `repo root:` or `--workdir` override)
+has its HEAD and visibility resolved and its visibility logged to stderr. Push-remote precedence
+is branch pushRemote, remote.pushDefault, branch remote, origin. GitHub HTTPS, SCP-style SSH
+and ssh:// URLs yield owner/name. `--pr-target owner/name` must match case-insensitively;
+a mismatch is unknown. Each repo is looked up once through `gh repo view` (30s timeout, kill
+on expiry, null stdin, no `GH_REPO`). Only trimmed `PUBLIC` is public; `PRIVATE` is private;
+INTERNAL, errors and timeouts are unknown. `--visibility auto|private|unknown` defaults to auto
+and can only narrow, never declare a repo public.
+
+Codex requires public visibility or operator `--codex-approved` for this run, plus a cleared
+brief scan. Without approval, private yields `codex-not-approved`, unknown yields
+`visibility-unknown`. A codex backup also requires `REVIEW_GATE_CODEX_BACKUP=enabled`;
+it defaults to disabled (all other values also disable it). Withholding precedence is
+`codex-backup-disabled`, then visibility/approval, then `brief-cites-outside`. If codex first
+is withheld, agy can still run. If a backup is withheld, the brief is `not-run` with the
+withheld reason and its first attempt preserved. A running backup supplies the final
+outcome, runtime and reason, with both attempts retained.
+
+Handover from agy is allowed for 14, 7, 9, 3 with trusted runtime-missing, 8, 124, 15, 1,
+and unlisted exits. From codex it is allowed for 14, 3 with trusted runtime-missing, 5, 6,
+8, 124, 15, 1, and unlisted exits. Never hand over on 0, 2, 10, error-class 3, 130 or 143.
+
+The R22 scan skips the dispatch preamble from its Never-touch clause to the first blank line,
+repo-root lines and the closing template from `<!-- Review-brief closing` to EOF. Persona
+bodies remain subject to scanning. Backtick spans and bare whitespace tokens containing `/`
+are trimmed of surrounding quotes/brackets and trailing punctuation; line-number suffixes are
+removed and URLs ignored. Existing paths outside the symlink-resolved root and in-repo paths
+not tracked at the preflight HEAD (including directories) withhold codex. Nonexistent paths
+and system prefixes `/dev/`, `/tmp/`, `/private/tmp/`, `/var/folders/`, `/proc/`, `/etc/` and
+`$TMPDIR` are ignored. Operator approval does not bypass this scan.
+
+The gate passes a single mode-0600 private probe-cache file to all workers and removes its
+temporary directory on exit. `--probe-cache <file>` supplies a caller-managed alternative.
+See [the command reference](commands.md#review-gate) for the full flags and result contract.

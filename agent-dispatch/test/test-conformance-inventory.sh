@@ -21,6 +21,8 @@ grep -q 'flag.*--fake-inventory-flag' "$tmp/changed" || fail 'fake flag row miss
 coverage() {
   local checked_bin=$1
 for command in $(awk -F '\t' 'NR>1 {print $1}' "$tmp/actual" | LC_ALL=C sort -u); do
+  # Go declarations and help are checked by the review-gate Go suite.
+  [ "$command" != review-gate ] || continue
   perl -ne '
     while (/(?:^\s*|\bin\s+|;;\s*)((?:--[a-zA-Z0-9-]+|-[a-zA-Z])(?:\|(?:--[a-zA-Z0-9-]+|-[a-zA-Z]))*)\)/g) {
       my $arms=$1; while ($arms =~ /(--[a-zA-Z0-9-]+)/g) {print "flag\t$1\n";}

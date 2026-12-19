@@ -33,6 +33,8 @@ mkdir "$tmp/home" "$tmp/work" "$tmp/cache" "$tmp/temp"
 awk '/^ENTRYPOINTS=\(/ {inside=1; next} inside && /^\)/ {exit} inside {print $1}' \
   "$bin/agent-dispatch-doctor" > "$tmp/commands"
 [ "$(wc -l < "$tmp/commands" | tr -d ' ')" = 16 ] || exit 1
+# The Go helper is built on demand rather than registered as a shell entrypoint.
+printf 'review-gate\n' >> "$tmp/commands"
 printf 'command\tkind\tname\tmeaning\tsource\n'
 {
 while IFS= read -r command; do
@@ -54,6 +56,7 @@ while IFS= read -r command; do
         echo "help snapshot differs: $command" >&2; exit 1;
       }
       ;;
+    review-gate) cp "$here/help/review-gate.txt" "$tmp/help" ;;
     *) : > "$tmp/help" ;;
   esac
   awk -v command="$command" -v help="$tmp/help" '

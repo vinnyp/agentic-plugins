@@ -1,0 +1,536 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func fixtureGit(t *testing.T, root string, args ...string) string {
+	t.Helper()
+	c := exec.Command("git", append([]string{"-C", root}, args...)...)
+	c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.invalid", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.invalid")
+	b, e := c.CombinedOutput()
+	if e != nil {
+		t.Fatalf("git %v: %v %s", args, e, b)
+	}
+	return strings.TrimSpace(string(b))
+}
+func safetyFixture(t *testing.T, visibility string, lookupErr error, firstRC int, firstLine string) (string, string, *int) {
+	t.Helper()
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy,codex")
+	t.Setenv("REVIEW_GATE_CODEX_BACKUP", "enabled")
+	root := gitRepoWithCommits(t)
+	fixtureGit(t, root, "remote", "add", "origin", "https://github.com/example/project.git")
+	calls := 0
+	old := visibilityLookup
+	visibilityLookup = func(repo string) (string, error) {
+		calls++
+		if repo != "example/project" {
+			t.Errorf("lookup repo=%s", repo)
+		}
+		return visibility, lookupErr
+	}
+	t.Cleanup(func() { visibilityLookup = old })
+	log := stubDispatchWorkerScript(t, fmt.Sprintf(`#!/bin/bash
+printf '%%s\n' "$*" >> 'CALLLOG'
+if [ "$2" = agy ]; then
+ echo 'DISPATCH_RESULT kind=%s' >&2
+ exit %d
+fi
+echo 'DISPATCH_RESULT kind=ok reason=review' >&2
+`, firstLine, firstRC))
+	return root, log, &calls
+}
+func safetyBrief(t *testing.T, root string) string {
+	t.Helper()
+	b := writeBrief(t, "brief")
+	if e := os.WriteFile(b, []byte("repo root: "+root+"\nRead `one.txt` and two.txt:1-2.\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	return b
+}
+func TestHandoverAndVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		name, v     string
+		err         error
+		rc          int
+		line        string
+		flags       []string
+		want        string
+		exit, calls int
+	}{
+		{"AE1", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", nil, "outcome=ran runtime=codex reason=review", 0, 2},
+		{"AE2", "PUBLIC", nil, 124, "hung reason=bound", nil, "outcome=ran runtime=codex reason=review", 0, 2},
+		{"AE13", "PUBLIC", nil, 15, "unavailable reason=runtime-exit", nil, "outcome=ran runtime=codex reason=review", 0, 2},
+		{"AE4", "", fmt.Errorf("offline"), 124, "hung reason=bound", nil, "outcome=not-run runtime=codex reason=visibility-unknown", 16, 1},
+		{"AE5", "PRIVATE", nil, 124, "hung reason=bound", nil, "reason=codex-not-approved", 16, 1},
+		{"approved", "PRIVATE", nil, 124, "hung reason=bound", []string{"--codex-approved"}, "outcome=ran runtime=codex", 0, 2},
+		{"AE11", "PUBLIC", nil, 10, "rejected reason=source-drift", nil, "outcome=error runtime=agy reason=source-drift", 17, 1},
+		{"AE12-target", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--pr-target", "other/repo"}, "reason=visibility-unknown", 16, 1},
+		{"AE12-private-cap", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--visibility", "private"}, "reason=codex-not-approved", 16, 1},
+		{"AE12-unknown-cap", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--visibility", "unknown"}, "reason=visibility-unknown", 16, 1},
+		{"unknown-auto", "", fmt.Errorf("offline"), 14, "unavailable reason=smoke-probe-failed", []string{"--visibility", "auto"}, "reason=visibility-unknown", 16, 1},
+		{"INTERNAL", "INTERNAL", nil, 14, "unavailable reason=smoke-probe-failed", nil, "reason=visibility-unknown", 16, 1},
+		{"not-exact-public", "public", nil, 14, "unavailable reason=smoke-probe-failed", nil, "reason=visibility-unknown", 16, 1},
+		{"case-target", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--pr-target", "EXAMPLE/PROJECT"}, "outcome=ran runtime=codex", 0, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, log, _ := safetyFixture(t, tc.v, tc.err, tc.rc, tc.line)
+			args := append([]string{"cross-model", "--brief", safetyBrief(t, root)}, tc.flags...)
+			rc, out := runCapt(t, args...)
+			calls := readFile(t, log)
+			if rc != tc.exit || !strings.Contains(out, tc.want) || strings.Count(calls, "\n") != tc.calls {
+				t.Fatalf("handover: rc=%d calls=%s output=%s", rc, calls, out)
+			}
+			if tc.calls == 2 {
+				if !strings.Contains(calls, "--runtime agy") || !strings.Contains(calls, "--runtime codex") {
+					t.Fatal("both runtimes required")
+				}
+				result := out[strings.LastIndex(out, "CROSS_MODEL_RESULT outcome="):]
+				if !strings.Contains(result, ",ok:review:") {
+					t.Fatalf("two attempts required: %s", result)
+				}
+			}
+		})
+	}
+}
+func TestBackupPrecedenceAndDefault(t *testing.T) {
+	for _, value := range []string{"", "disabled", "ENABLED", "other"} {
+		t.Run(value, func(t *testing.T) {
+			root, log, _ := safetyFixture(t, "PRIVATE", nil, 124, "hung reason=bound")
+			t.Setenv("REVIEW_GATE_CODEX_BACKUP", value)
+			b := safetyBrief(t, root)
+			f, _ := os.OpenFile(b, os.O_APPEND|os.O_WRONLY, 0600)
+			fmt.Fprintln(f, "`two-untracked.txt`")
+			f.Close()
+			os.WriteFile(filepath.Join(root, "two-untracked.txt"), []byte("x"), 0600)
+			rc, out := runCapt(t, "cross-model", "--brief", b)
+			if rc != 16 || !strings.Contains(out, "reason=codex-backup-disabled") || strings.Count(readFile(t, log), "\n") != 1 || !strings.Contains(out, "attempts=hung:bound:") {
+				t.Fatalf("precedence/default: %d %s", rc, out)
+			}
+		})
+	}
+}
+func TestRuntimeOrderAndCodexFirst(t *testing.T) {
+	for _, value := range []string{"agy,agy", "codex,codex", "agy,other", "agy,", " agy", "other", "agy,codex,agy"} {
+		t.Run(value, func(t *testing.T) {
+			root, log, calls := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
+			t.Setenv("REVIEW_GATE_RUNTIME_ORDER", value)
+			rc, out := runCapt(t, "cross-model", "--brief", safetyBrief(t, root))
+			if rc != 2 || strings.Contains(out, "CROSS_MODEL_RESULT") || *calls != 0 {
+				t.Fatalf("invalid order: %d %s", rc, out)
+			}
+			if _, e := os.Stat(log); !os.IsNotExist(e) {
+				t.Fatal("worker ran")
+			}
+		})
+	}
+	for _, tc := range []struct {
+		order, v string
+		flags    []string
+		want     string
+	}{
+		{"codex,agy", "PUBLIC", nil, "runtime=codex"},
+		{"codex,agy", "PRIVATE", nil, "runtime=agy"},
+		{"agy,codex", "PUBLIC", []string{"--runtime", "codex"}, "runtime=codex"},
+		{"codex,agy", "PUBLIC", []string{"--runtime", "agy"}, "runtime=agy"},
+		{"agy,codex", "PUBLIC", nil, "runtime=agy"},
+	} {
+		t.Run(tc.order+tc.v+strings.Join(tc.flags, ""), func(t *testing.T) {
+			root, log, _ := safetyFixture(t, tc.v, nil, 0, "ok reason=review")
+			t.Setenv("REVIEW_GATE_RUNTIME_ORDER", tc.order)
+			rc, out := runCapt(t, append([]string{"cross-model", "--brief", safetyBrief(t, root)}, tc.flags...)...)
+			if rc != 0 || !strings.Contains(out, tc.want) || strings.Count(readFile(t, log), "\n") != 1 {
+				t.Fatalf("runtime order: %d %s", rc, out)
+			}
+		})
+	}
+	t.Run("codex-only-withheld", func(t *testing.T) {
+		root, log, _ := safetyFixture(t, "PRIVATE", nil, 0, "ok reason=review")
+		t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "codex")
+		rc, out := runCapt(t, "cross-model", "--brief", safetyBrief(t, root))
+		if rc != 16 || !strings.Contains(out, "reason=codex-not-approved") || !strings.Contains(out, "attempts=none") {
+			t.Fatalf("%d %s", rc, out)
+		}
+		if _, e := os.Stat(log); !os.IsNotExist(e) {
+			t.Fatal("withheld codex ran")
+		}
+	})
+}
+func TestHandoverRows(t *testing.T) {
+	for _, runtime := range []string{"agy", "codex"} {
+		for _, rc := range []int{0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 14, 15, 42, 124, 130, 143} {
+			for _, missing := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%d/%v", runtime, rc, missing), func(t *testing.T) {
+					root, _, _ := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
+					order := runtime + ",agy"
+					if runtime == "agy" {
+						order = "agy,codex"
+					}
+					t.Setenv("REVIEW_GATE_RUNTIME_ORDER", order)
+					line := "error reason=environment"
+					if missing {
+						line = "unavailable reason=runtime-missing"
+					}
+					log := stubDispatchWorkerScript(t, fmt.Sprintf(`#!/bin/bash
+echo "$*" >> 'CALLLOG'
+if [ "$(wc -l < 'CALLLOG')" -eq 1 ]; then
+ echo 'DISPATCH_RESULT kind=%s' >&2
+ exit %d
+fi
+echo 'DISPATCH_RESULT kind=ok reason=review' >&2
+`, line, rc))
+					_, out := runCapt(t, "cross-model", "--brief", safetyBrief(t, root))
+					want := 2
+					if rc == 0 || rc == 2 || rc == 10 || rc == 130 || rc == 143 || (rc == 3 && !missing) {
+						want = 1
+					}
+					if got := strings.Count(readFile(t, log), "\n"); got != want {
+						t.Fatalf("handover row rc=%d calls=%d want=%d: %s", rc, got, want, out)
+					}
+				})
+			}
+		}
+	}
+}
+func TestVisibilityPreflightAndCache(t *testing.T) {
+	root, _, calls := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
+	// Forwarded stderr gives a single ordered stream with visibility diagnostics.
+	stubDispatchWorkerScript(t, "#!/bin/bash\necho WORKER_STARTED >&2\necho 'DISPATCH_RESULT kind=ok reason=review' >&2\n")
+	rc, _, stderr := runCaptAll(t, "cross-model", "--brief", safetyBrief(t, root), "--brief", safetyBrief(t, root))
+	if rc != 0 || *calls != 1 || strings.Index(stderr, "brief 2 visibility=public repo=example/project") > strings.Index(stderr, "WORKER_STARTED") || !strings.Contains(stderr, "brief 1 visibility=public") {
+		t.Fatalf("preflight/cache: lookups=%d stderr=%s", *calls, stderr)
+	}
+}
+func TestProbeCacheLifecycle(t *testing.T) {
+	for _, override := range []bool{false, true} {
+		t.Run(fmt.Sprint(override), func(t *testing.T) {
+			root, _, _ := safetyFixture(t, "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed")
+			log := stubDispatchWorkerScript(t, `#!/bin/bash
+echo "$*" >> 'CALLLOG'
+while [ "$#" -gt 0 ]; do
+ if [ "$1" = --probe-cache ]; then cache=$2; fi
+ shift
+done
+[ -f "$cache" ] || exit 2
+printf '%s\n' "$cache" >> 'CALLLOG.paths'
+if [ "$(wc -l < 'CALLLOG.paths')" -eq 1 ]; then
+ echo 'DISPATCH_RESULT kind=unavailable reason=smoke-probe-failed' >&2
+ exit 14
+fi
+echo 'DISPATCH_RESULT kind=ok reason=review' >&2
+`)
+			args := []string{"cross-model", "--brief", safetyBrief(t, root), "--brief", safetyBrief(t, root)}
+			path := ""
+			if override {
+				path = filepath.Join(t.TempDir(), "cache")
+				os.WriteFile(path, nil, 0600)
+				args = append(args, "--probe-cache", path)
+			}
+			tempBase := t.TempDir()
+			t.Setenv("TMPDIR", tempBase)
+			resolve := workerPath
+			workerPath = func() (string, error) {
+				if !override {
+					dirs, e := os.ReadDir(tempBase)
+					if e != nil || len(dirs) != 1 {
+						t.Fatalf("private cache directory: %v %v", dirs, e)
+					}
+					dir := filepath.Join(tempBase, dirs[0].Name())
+					info, e := os.Stat(dir)
+					if e != nil || info.Mode().Perm() != 0700 {
+						t.Fatalf("cache directory mode: %v %v", info, e)
+					}
+					info, e = os.Stat(filepath.Join(dir, "cache"))
+					if e != nil || info.Mode().Perm() != 0600 {
+						t.Fatalf("cache file mode: %v %v", info, e)
+					}
+				}
+				return resolve()
+			}
+			rc, out := runCapt(t, args...)
+			if rc != 0 {
+				t.Fatalf("cache: %d %s", rc, out)
+			}
+			paths := strings.Fields(readFile(t, log+".paths"))
+			if len(paths) != 3 || paths[0] != paths[1] || paths[1] != paths[2] {
+				t.Fatalf("shared cache: %v", paths)
+			}
+			if override {
+				if paths[0] != path {
+					t.Fatal("override ignored")
+				}
+				if _, e := os.Stat(path); e != nil {
+					t.Fatal("override removed")
+				}
+			} else {
+				if _, e := os.Stat(filepath.Dir(paths[0])); !os.IsNotExist(e) {
+					t.Fatal("private cache dir retained")
+				}
+			}
+		})
+	}
+}
+
+func TestBriefScanRealAssemblyAE14(t *testing.T) {
+	root, log, _ := safetyFixture(t, "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed")
+	personaDir, _ := briefFixture(t)
+	// Use the published closing, and the actual dispatch block, not a paraphrase.
+	closing, err := filepath.Abs("../../templates/review-brief-closing.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, body := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "build", "--for", "cross-model", "--range", "HEAD~1..HEAD", "--repo-root", root, "--source", "one.txt", "--closing-template", closing)
+	if rc != 0 {
+		t.Fatalf("assemble: %d %s", rc, body)
+	}
+	preamble := readFile(t, "../../docs/dispatch-preamble.md")
+	_, preamble, _ = strings.Cut(preamble, "<!-- PREAMBLE:START -->\n")
+	preamble, _, _ = strings.Cut(preamble, "<!-- PREAMBLE:END -->")
+	preamble = strings.ReplaceAll(preamble, "{{DIRTY_PATHS}}", "none")
+	base := preamble + "\n" + body
+	// Outside path lives outside system temp prefixes; use only a test-owned file.
+	outside, err := os.CreateTemp(".", "scan-outside-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside.Close()
+	t.Cleanup(func() { os.Remove(outside.Name()) })
+	outsidePath, err := filepath.Abs(outside.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(root, "untracked.txt"), []byte("x"), 0600)
+	os.Symlink(outsidePath, filepath.Join(root, "escape"))
+	os.Mkdir(filepath.Join(root, "untracked-dir"), 0700)
+	head := gitOutput(root, "rev-parse", "HEAD")
+	// Introduce citations BEFORE closing; the closing tail is deliberately exempt.
+	before, tail, ok := strings.Cut(base, "<!-- Review-brief closing")
+	if !ok {
+		t.Fatal("missing real closing marker")
+	}
+	for _, tc := range []struct {
+		name, extra string
+		clear       bool
+	}{
+		{"real-brief", "", true},
+		{"outside", "`" + outsidePath + "`", false},
+		{"untracked", "`untracked.txt`", false},
+		{"untracked-dir", "`untracked-dir`", false},
+		{"symlink-escape", "`escape`", false},
+		{"bare-outside", outsidePath + ":12-14.,", false},
+		{"quoted-outside", "[\"" + outsidePath + ":12-14\"].", false},
+		{"tracked-absolute", filepath.Join(root, "one.txt"), true},
+		{"tracked-directory", "`./`", true},
+		{"line-suffix", "`one.txt:1-3`", true},
+		{"unknown-file", "`missing.txt`", true},
+		{"url", "https://example.invalid/path", true},
+		{"system-temp", "/tmp/review-gate-nonexistent", true},
+		{"relative-path", "`./one.txt`", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := writeBrief(t, "assembled")
+			os.WriteFile(b, []byte(before+tc.extra+"\n<!-- Review-brief closing"+tail), 0600)
+			if got := briefCleared(b, root, head); got != tc.clear {
+				t.Fatalf("brief scan %s: clear=%v want=%v", tc.name, got, tc.clear)
+			}
+			rc, out := runCapt(t, "cross-model", "--brief", b)
+			if tc.clear {
+				if rc != 0 || !strings.Contains(out, "runtime=codex reason=review") {
+					t.Fatalf("cleared brief withheld: %d %s", rc, out)
+				}
+			} else if rc != 16 || !strings.Contains(out, "reason=brief-cites-outside") {
+				t.Fatalf("outside citation not withheld: %d %s", rc, out)
+			}
+		})
+	}
+	_ = log
+	// Persona citations must be scanned, while closing and preamble paths are exempt.
+	writePersona(t, personaDir, "peer-code-reviewer", "Read `"+outsidePath+"`")
+	rc, personaBody := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "build", "--for", "cross-model", "--range", "HEAD~1..HEAD", "--repo-root", root, "--closing-template", closing)
+	b := writeBrief(t, "persona")
+	os.WriteFile(b, []byte(preamble+"\n"+personaBody), 0600)
+	if rc != 0 || briefCleared(b, root, head) {
+		t.Fatal("persona body was exempt")
+	}
+	b = writeBrief(t, "exempt")
+	os.WriteFile(b, []byte(strings.Replace(base, "not yours:** none", "not yours:** "+outsidePath, 1)+"\n`"+outsidePath+"`"), 0600)
+	if !briefCleared(b, root, head) {
+		t.Fatal("closing tail was scanned")
+	}
+}
+
+func TestBriefScanExistingSystemPathsAndCommitPin(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	head := gitOutput(root, "rev-parse", "HEAD")
+	f, err := os.CreateTemp("/tmp", "review-gate-scan-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	t.Cleanup(func() { os.Remove(f.Name()) })
+	b := writeBrief(t, "system")
+	os.WriteFile(b, []byte("`"+f.Name()+"` /dev/null /etc/hosts\n"), 0600)
+	if !briefCleared(b, root, head) {
+		t.Fatal("existing system path withheld")
+	}
+	os.WriteFile(filepath.Join(root, "later.txt"), []byte("later"), 0600)
+	fixtureGit(t, root, "add", "later.txt")
+	fixtureGit(t, root, "commit", "-qm", "later")
+	os.WriteFile(b, []byte("`later.txt`"), 0600)
+	if briefCleared(b, root, head) {
+		t.Fatal("scan used current HEAD instead of pinned commit")
+	}
+	if !briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+		t.Fatal("tracked file withheld")
+	}
+}
+
+func TestRemoteResolution(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://github.com/Owner/Repo.git":   "Owner/Repo",
+		"git@github.com:Owner/Repo.git":       "Owner/Repo",
+		"ssh://git@github.com/Owner/Repo.git": "Owner/Repo",
+		"ssh://git@github.com:22/Owner/Repo":  "Owner/Repo",
+		"https://example.invalid/Owner/Repo":  "",
+		"/local/repo":                         "", "https://github.com/owner/repo/more": "", "https://github.com/owner/repo?query": "",
+	} {
+		if got := remoteRepo(raw); got != want {
+			t.Errorf("remote %s: %q want %q", raw, got, want)
+		}
+	}
+	root := gitRepoWithCommits(t)
+	fixtureGit(t, root, "remote", "add", "origin", "https://github.com/o/origin")
+	fixtureGit(t, root, "remote", "add", "branch-remote", "git@github.com:o/branch.git")
+	fixtureGit(t, root, "remote", "add", "default-remote", "ssh://git@github.com/o/default")
+	fixtureGit(t, root, "remote", "add", "push-remote", "https://github.com/o/push")
+	branch := gitOutput(root, "symbolic-ref", "--short", "HEAD")
+	if got := pushRepo(root); got != "o/origin" {
+		t.Fatal(got)
+	}
+	fixtureGit(t, root, "config", "branch."+branch+".remote", "branch-remote")
+	if got := pushRepo(root); got != "o/branch" {
+		t.Fatal(got)
+	}
+	fixtureGit(t, root, "config", "remote.pushDefault", "default-remote")
+	if got := pushRepo(root); got != "o/default" {
+		t.Fatal(got)
+	}
+	fixtureGit(t, root, "config", "branch."+branch+".pushRemote", "push-remote")
+	if got := pushRepo(root); got != "o/push" {
+		t.Fatal(got)
+	}
+	fixtureGit(t, root, "config", "remote.push-remote.pushurl", "git@github.com:o/destination.git")
+	if got := pushRepo(root); got != "o/destination" {
+		t.Fatal(got)
+	}
+}
+
+func TestLookupCommandIsolationAndBound(t *testing.T) {
+	dir := t.TempDir()
+	gh := filepath.Join(dir, "gh")
+	script := `#!/bin/bash
+[ -z "${GH_REPO+x}" ] || exit 31
+[ "$*" = "repo view example/project --json visibility --jq .visibility" ] || exit 32
+if read -r unexpected; then exit 33; fi
+printf '  PUBLIC\n'
+`
+	if e := os.WriteFile(gh, []byte(script), 0755); e != nil {
+		t.Fatal(e)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("GH_REPO", "misleading/repo")
+	got, err := lookupVisibility("example/project")
+	if err != nil || got != "PUBLIC" {
+		t.Fatalf("lookup isolation: %q %v", got, err)
+	}
+	// exec avoids leaving a child process after CommandContext kills the stub.
+	os.WriteFile(gh, []byte("#!/bin/bash\nexec sleep 20\n"), 0755)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = lookupVisibilityContext(ctx, "example/project")
+	if err == nil || ctx.Err() != context.DeadlineExceeded || time.Since(start) > 2*time.Second {
+		t.Fatalf("lookup not bounded: %v %v", err, time.Since(start))
+	}
+}
+
+func TestCrossModelHelpSnapshot(t *testing.T) {
+	rc, _, stderr := runCaptAll(t, "cross-model", "--help")
+	if rc != 2 || stderr != readFile(t, "../../test/conformance/contract/help/review-gate.txt") {
+		t.Fatalf("help snapshot differs: rc=%d\n%s", rc, stderr)
+	}
+}
+
+func TestVisibilityCheckoutAndInvalidCaps(t *testing.T) {
+	root, log, calls := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "codex")
+	b := safetyBrief(t, root)
+	for _, flags := range [][]string{{"--visibility", "public"}, {"--visibility", "invalid"}, {"--pr-target", "not-a-repo"}} {
+		rc, out := runCapt(t, append([]string{"cross-model", "--brief", b}, flags...)...)
+		if rc != 2 || *calls != 0 || strings.Contains(out, "CROSS_MODEL_RESULT") {
+			t.Fatalf("invalid cap: %v rc=%d %s", flags, rc, out)
+		}
+	}
+	// An override must govern both the lookup/scan and the worker checkout.
+	unknown := gitRepoWithCommits(t)
+	fixtureGit(t, unknown, "remote", "add", "origin", "file:///unknown/repo")
+	b = safetyBrief(t, unknown)
+	rc, out := runCapt(t, "cross-model", "--brief", b)
+	if rc != 16 || *calls != 0 || !strings.Contains(out, "reason=visibility-unknown") {
+		t.Fatalf("unknown remote: %d %s", rc, out)
+	}
+	if _, e := os.Stat(log); !os.IsNotExist(e) {
+		t.Fatal("codex ran for unknown remote")
+	}
+	rc, out = runCapt(t, "cross-model", "--brief", b, "--workdir", root)
+	if rc != 0 || *calls != 1 || !strings.Contains(readFile(t, log), "--workdir "+root) {
+		t.Fatalf("override checkout: %d %s", rc, out)
+	}
+	order, e := runtimeOrder("", "agy", false)
+	if e != nil || strings.Join(order, ",") != "agy,codex" {
+		t.Fatalf("default order: %v %v", order, e)
+	}
+}
+
+func TestCodexWithholdingPrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		v                string
+		approved, backup bool
+		enabled, reason  string
+	}{
+		{"private", false, true, "disabled", "codex-backup-disabled"},
+		{"private", false, true, "enabled", "codex-not-approved"},
+		{"unknown", false, true, "enabled", "visibility-unknown"},
+		{"private", true, true, "enabled", "brief-cites-outside"},
+		{"public", false, true, "enabled", "brief-cites-outside"},
+		{"private", false, false, "disabled", "codex-not-approved"},
+	} {
+		t.Setenv("REVIEW_GATE_CODEX_BACKUP", tc.enabled)
+		if got := codexWithheld(briefSafety{visibility: tc.v, clear: false}, tc.approved, tc.backup); got != tc.reason {
+			t.Errorf("precedence %v: got %s", tc, got)
+		}
+	}
+}
+func TestCodexFirstScanFallsToAgy(t *testing.T) {
+	root, log, _ := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "codex,agy")
+	os.WriteFile(filepath.Join(root, "untracked.txt"), nil, 0600)
+	b := safetyBrief(t, root)
+	f, e := os.OpenFile(b, os.O_WRONLY|os.O_APPEND, 0600)
+	if e != nil {
+		t.Fatal(e)
+	}
+	fmt.Fprintln(f, "`untracked.txt`")
+	f.Close()
+	rc, out := runCapt(t, "cross-model", "--brief", b, "--codex-approved")
+	if rc != 0 || !strings.Contains(out, "outcome=ran runtime=agy") || strings.Contains(readFile(t, log), "--runtime codex") {
+		t.Fatalf("codex first scan: %d %s", rc, out)
+	}
+}

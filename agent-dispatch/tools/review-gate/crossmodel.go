@@ -188,13 +188,20 @@ func cmdCrossModel(args []string) int {
 	model := fs.String("model", "", "model override passed to dispatch-worker")
 	timeout := fs.String("timeout", "15m", "per-brief external timeout")
 	workdir := fs.String("workdir", "", "checkout directory dispatch-worker reviews (default: each brief's declared repo root, else current working directory)")
+	prTarget := fs.String("pr-target", "", "expected GitHub owner/name (narrows visibility)")
+	visibility := fs.String("visibility", "auto", "auto|private|unknown (visibility cap)")
+	approved := fs.Bool("codex-approved", false, "approve codex egress for this run")
+	probeCache := fs.String("probe-cache", "", "shared worker probe-cache file (default private temporary file)")
 	var briefs repeated
 	fs.Var(&briefs, "brief", "brief file (repeatable; runs serialized)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	explicitWorkdir := false
+	explicitWorkdir, explicitRuntime := false, false
 	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "runtime" {
+			explicitRuntime = true
+		}
 		if f.Name == "workdir" {
 			explicitWorkdir = true
 		}
@@ -209,9 +216,33 @@ func cmdCrossModel(args []string) int {
 		fmt.Fprintln(os.Stderr, "cross-model: --runtime must be agy|codex")
 		return 1
 	}
+	order, orderErr := runtimeOrder(os.Getenv("REVIEW_GATE_RUNTIME_ORDER"), *runtime, explicitRuntime)
+	if orderErr != nil {
+		fmt.Fprintln(os.Stderr, "cross-model:", orderErr)
+		return 2
+	}
+	if (*visibility != "auto" && *visibility != "private" && *visibility != "unknown") || (*prTarget != "" && !repoName.MatchString(*prTarget)) {
+		fmt.Fprintln(os.Stderr, "cross-model: invalid visibility or pr-target")
+		return 2
+	}
 	if len(briefs) == 0 {
 		fmt.Fprintln(os.Stderr, "cross-model: at least one --brief required")
 		return 1
+	}
+	if *probeCache == "" {
+		dir, err := os.MkdirTemp("", "review-gate-probes-")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		defer os.RemoveAll(dir)
+		f, err := os.OpenFile(filepath.Join(dir, "cache"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+		f.Close()
+		*probeCache = f.Name()
 	}
 	cwd, err := os.Getwd()
 	if err != nil {
@@ -222,7 +253,9 @@ func cmdCrossModel(args []string) int {
 	var summary strings.Builder
 	var results []string
 	summary.WriteString("# cross-model run summary\n\n")
-	for i, b := range briefs {
+	safety := make([]briefSafety, 0, len(briefs))
+	visibilityCache := map[string]string{}
+	for _, b := range briefs {
 		briefWorkdir := reviewWorkdir
 		if !explicitWorkdir {
 			briefWorkdir = cwd
@@ -230,54 +263,88 @@ func cmdCrossModel(args []string) int {
 				briefWorkdir = root
 			}
 		}
-		var stdout, stderr strings.Builder
-		start := time.Now()
-		path, launchErr := workerPath()
-		rc := -1
-		if launchErr == nil {
-			cmd := exec.Command(path, "--runtime", *runtime, "--review", "--brief", b, "--timeout", *timeout, "--workdir", briefWorkdir)
-			if *model != "" {
-				cmd.Args = append(cmd.Args, "--model", *model)
-			}
-			cmd.Stdout, cmd.Stderr = &stdout, &stderr
-			err := cmd.Run()
-			rc = 0
-			if ee, ok := err.(*exec.ExitError); ok {
-				rc = ee.ExitCode()
-			} else if err != nil {
-				launchErr = err
-			}
+		safety = append(safety, inspectBrief(b, briefWorkdir, *prTarget, *visibility, visibilityCache))
+	}
+	for i, s := range safety {
+		repo := s.repo
+		if repo == "" {
+			repo = "none"
 		}
-		elapsed := int64(time.Since(start).Seconds())
-		kind, reason, outcome := trustedResult(rc, stderr.String())
-		if launchErr != nil {
-			kind, reason, outcome = "error", "worker-missing", "error"
-		}
-		fmt.Fprint(os.Stderr, protectOutcomes(stderr.String()))
-		body := stdout.String()
-		fmt.Fprintf(os.Stdout, "===== review: brief %d (%s) rc=%d =====\n%s\n", i+1, b, rc, protectOutcomes(body))
-		state, commit := "", "none"
-		for _, line := range strings.Split(stderr.String(), "\n") {
-			if value, ok := strings.CutPrefix(line, "DISPATCH_REVIEW_STATE="); ok {
-				state, _, _ = strings.Cut(value, " ")
-			}
-			if value, ok := strings.CutPrefix(line, "DISPATCH_REVIEW_COMMIT="); ok {
-				commit = "none"
-				if commitSHA.MatchString(value) {
-					commit = value
+		fmt.Fprintf(os.Stderr, "review-gate: brief %d visibility=%s repo=%s (%s)\n", i+1, s.visibility, repo, s.why)
+	}
+	for i, b := range briefs {
+		briefWorkdir := safety[i].root
+		attempts := []string{}
+		outcome, reason, kind, usedRuntime, commit := "not-run", "no-result", "", "none", "none"
+		for index, r := range order {
+			usedRuntime = r
+			if r == "codex" {
+				if withheld := codexWithheld(safety[i], *approved, len(attempts) > 0); withheld != "" {
+					outcome, reason = "not-run", withheld
+					if index == 0 && len(order) > 1 {
+						continue
+					}
+					break
 				}
 			}
+			var stdout, stderr strings.Builder
+			start := time.Now()
+			path, launchErr := workerPath()
+			rc := -1
+			if launchErr == nil {
+				cmd := exec.Command(path, "--runtime", r, "--review", "--brief", b, "--timeout", *timeout, "--workdir", briefWorkdir, "--probe-cache", *probeCache)
+				if *model != "" {
+					cmd.Args = append(cmd.Args, "--model", *model)
+				}
+				cmd.Stdout, cmd.Stderr = &stdout, &stderr
+				err := cmd.Run()
+				rc = 0
+				if ee, ok := err.(*exec.ExitError); ok {
+					rc = ee.ExitCode()
+				} else if err != nil {
+					launchErr = err
+				}
+			}
+			elapsed := int64(time.Since(start).Seconds())
+			kind, reason, outcome = trustedResult(rc, stderr.String())
+			if launchErr != nil {
+				kind, reason, outcome = "error", "worker-missing", "error"
+			}
+			fmt.Fprint(os.Stderr, protectOutcomes(stderr.String()))
+			body := stdout.String()
+			fmt.Fprintf(os.Stdout, "===== review: brief %d (%s) rc=%d =====\n%s\n", i+1, b, rc, protectOutcomes(body))
+			state := ""
+			commit = "none"
+			for _, line := range strings.Split(stderr.String(), "\n") {
+				if value, ok := strings.CutPrefix(line, "DISPATCH_REVIEW_STATE="); ok {
+					state, _, _ = strings.Cut(value, " ")
+				}
+				if value, ok := strings.CutPrefix(line, "DISPATCH_REVIEW_COMMIT="); ok {
+					commit = "none"
+					if commitSHA.MatchString(value) {
+						commit = value
+					}
+				}
+			}
+			fmt.Fprintf(&summary, "- brief %d (%s): rc %d - %s (body_bytes=%d) runtime=%s", i+1, b, rc, rcMeaning(rc), len(body), field(r))
+			if state != "" {
+				fmt.Fprintf(&summary, " state=%s", field(state))
+			}
+			summary.WriteByte('\n')
+			modelName := *model
+			if modelName == "" {
+				modelName = "default"
+			}
+			attempts = append(attempts, fmt.Sprintf("%s:%s:%d:%d:%s", kind, reason, elapsed, len(body), field(modelName)))
+			if launchErr != nil || !handover(rc, kind) {
+				break
+			}
 		}
-		fmt.Fprintf(&summary, "- brief %d (%s): rc %d - %s (body_bytes=%d) runtime=%s", i+1, b, rc, rcMeaning(rc), len(body), field(*runtime))
-		if state != "" {
-			fmt.Fprintf(&summary, " state=%s", field(state))
+		attemptList := strings.Join(attempts, ",")
+		if attemptList == "" {
+			attemptList = "none"
 		}
-		summary.WriteByte('\n')
-		modelName := *model
-		if modelName == "" {
-			modelName = "default"
-		}
-		results = append(results, fmt.Sprintf("CROSS_MODEL_RESULT outcome=%s runtime=%s reason=%s commit=%s range=%s attempts=%s:%s:%d:%d:%s", outcome, field(*runtime), reason, commit, briefRange(b), kind, reason, elapsed, len(body), field(modelName)))
+		results = append(results, fmt.Sprintf("CROSS_MODEL_RESULT outcome=%s runtime=%s reason=%s commit=%s range=%s attempts=%s", outcome, usedRuntime, reason, commit, briefRange(b), attemptList))
 		if outcome == "error" || (outcome == "not-run" && aggregate == "ran") {
 			aggregate = outcome
 		}

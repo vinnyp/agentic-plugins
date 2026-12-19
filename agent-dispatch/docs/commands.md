@@ -1530,7 +1530,9 @@ missing sources, or a failed build.
 review-gate brief       --persona <peer-X-reviewer> --mode <design|build|requirements> --for <claude|cross-model>
                         (--range <A..B> | --spec <path>...) [--source <path>]... [--what <text>]
                         [--repo-root <dir>] [--closing-template <path>]
-review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>] --brief <path>...
+review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>]
+                        [--pr-target <owner/name>] [--visibility <auto|private|unknown>]
+                        [--codex-approved] [--probe-cache <file>] --brief <path>...
 review-gate log-new     --topic <slug> [--mode <design|build|requirements>] [--persona <name>]...
                         [--project <slug>] [--design-round <label|none>] [--stdout] [--force]
 ```
@@ -1560,11 +1562,60 @@ the full persona body (another runtime cannot auto-load it); `--for claude` omit
 and the file:line requirement — one source for both routes.
 
 **`cross-model`** runs each `--brief` through `dispatch-worker --runtime <agy|codex> --review`,
-serialized, exactly once with the selected runtime (default `agy`). The default `--timeout` is
+serialized, at most once per runtime. `REVIEW_GATE_RUNTIME_ORDER` is a comma list (default
+`agy,codex`) of distinct `agy` / `codex` entries; invalid lists exit 2 before any brief runs.
+An explicit `--runtime` moves that runtime to the front; the flag default does not override
+the environment order. The default `--timeout` is
 `15m`. The worker is resolved relative to the symlink-resolved gate executable:
 `<plugin>/.bin/review-gate` uses `<plugin>/bin/dispatch-worker`, never `PATH`.
 Pass `--workdir <dir>` to override every brief's checkout; otherwise each brief's `repo root:`
 is used, falling back to the current directory.
+
+Before **any** brief runs, the gate resolves each checkout's HEAD and visibility. Its push
+remote is `branch.<current>.pushRemote`, then `remote.pushDefault`, then
+`branch.<current>.remote`, then `origin`. GitHub HTTPS, `git@github.com:owner/name.git`
+and `ssh://git@github.com/owner/name.git` URLs resolve to `owner/name`; other URLs are unknown.
+`--pr-target owner/name` requires a case-insensitive match and can only narrow visibility.
+The gate looks up each distinct repo once using `gh repo view owner/name --json visibility
+--jq .visibility`, with a 30s context timeout, kill on expiry, null stdin and `GH_REPO` removed.
+Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,
+timeouts and all other answers are unknown. `--visibility auto|private|unknown` defaults to
+`auto`; the other values cap the answer and cannot assert public visibility. Before any worker
+call, stderr reports `review-gate: brief N visibility=public|private|unknown repo=owner/name|none (why)`.
+
+Codex, whether first or backup, requires public visibility or `--codex-approved` (operator
+approval for this run), and a cleared brief scan. Private without approval is withheld as
+`codex-not-approved`; unknown without approval is `visibility-unknown`. Approval does not
+bypass the scan. If first-choice codex is withheld, the next runtime may run without a codex
+attempt. A codex backup additionally requires `REVIEW_GATE_CODEX_BACKUP=enabled`; the default
+is `disabled`, and every other value also disables it. Withholding precedence is
+`codex-backup-disabled`, then `codex-not-approved` / `visibility-unknown`, then
+`brief-cites-outside`. A withheld backup yields `not-run` with that reason and retains the
+first attempt; a backup that runs supplies the final outcome, runtime, reason and commit.
+
+Handover rows (only to the second runtime, never a retry):
+
+| First runtime | Worker exits eligible for handover |
+|---|---|
+| agy | 14, 7, 9, 3 only with trusted `runtime-missing`, 8, 124, 15, 1, and unlisted exits |
+| codex | 14, 3 only with trusted `runtime-missing`, 5, 6, 8, 124, 15, 1, and unlisted exits |
+
+Never hand over on 0, 2, 10, error-class 3, 130 or 143. The worker's trusted result remains
+authoritative for these exits; a missing worker is an error rather than a handover.
+
+The brief scan (R22) exempts the dispatch preamble from its `Never touch` clause through the
+first blank line, `repo root:` lines, and everything from the first `<!-- Review-brief closing`
+line onward. Persona bodies are scanned. It examines every backtick span and whitespace token
+containing `/`, trims surrounding quotes/brackets and trailing `.,;:)`, strips `:line` / `:line-line`,
+and skips URLs containing `://`. System prefixes `/dev/`, `/tmp/`, `/private/tmp/`, `/var/folders/`,
+`/proc/`, `/etc/` and `$TMPDIR` are exempt. Relative paths resolve against the checkout root;
+nonexistent paths are ignored. An existing path outside the symlink-resolved root, or an existing
+in-repo path absent from the preflight HEAD (`git cat-file -e SHA:relative-path`, including trees),
+withholds codex as `brief-cites-outside`.
+
+Every worker receives the same `--probe-cache` file, so each runtime probes once per run.
+By default it is mode 0600 in a private temporary directory removed on exit.
+`--probe-cache <file>` overrides this cache; the caller owns the supplied file's lifecycle.
 
 Reviews retain the `===== review: brief N =====` framing and a run summary with each worker's
 rc and body byte count. The last stdout lines are one result per brief in input order, then an
@@ -1575,6 +1626,7 @@ CROSS_MODEL_RESULT outcome=ran runtime=agy reason=review commit=<sha|none> range
 CROSS_MODEL_RESULT aggregate=ran
 ```
 
+Attempts are comma-separated in runtime order, or `none` if no worker ran.
 Each attempt records trusted kind, reason, whole elapsed seconds, stdout body bytes and model
 (`--model` or `default`); commas, colons and whitespace within fields become `-`. Commit metadata
 is accepted only as a 40-hex `DISPATCH_REVIEW_COMMIT` value; range comes from the brief's
@@ -1591,7 +1643,7 @@ A missing, non-executable or unstartable sibling yields `error/worker-missing`.
 
 Aggregate precedence is `error`, then `not-run`, then `ran`. Gate exits are **0** (`ran`),
 **16** (`not-run`) and **17** (`error`). Usage/setup exits 1 and 2 emit no outcome lines.
-There is no runtime handover or retry in this command. Review body evidence checks belong to
+Review body evidence checks belong to
 `dispatch-worker`; the gate trusts its exit and validated result rather than reclassifying bodies.
 
 `log-new --design-round <label|none>` records the design review round in the log header; `none` records a deviation for a measurement-shaped change.
