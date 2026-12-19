@@ -369,9 +369,9 @@ capped at `max(2x listed, 60s)`. Each timed-out attempt reports its ID and budge
 to stderr; see [the conformance harness](test/conformance/README.md).
 
 Worker exit normalization applies only to `--review`; other runs preserve the runtime's
-exit status. Review state reports the native runtime exit in `original_rc`. When normalization
-changes that exit, a stderr diagnostic names the native exit, reported exit, and reason before
-`DISPATCH_RESULT`.
+exit status. Review state reports the would-be exit before a source-drift override in
+`original_rc`. When normalization changes the runtime exit, a stderr diagnostic names
+the native exit, reported exit, and reason before `DISPATCH_RESULT`.
 
 The coding dispatch and build-phase tools share their result-kind exit codes through
 `bin/lib/result-kinds.sh`. Keep the whole `bin/lib/` directory beside the tools when copying an installation.

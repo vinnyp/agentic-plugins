@@ -3,6 +3,6 @@ agy auth probe healthy
 dispatch-worker: agy model: gemini-4-neon-high (review, default)
 REVIEW_OUTFILE=<REVIEW_TMP> (rc=0)
 dispatch-worker: REVIEW FAILED — review produced no labelled severity or file:line evidence (and no requirements-mode per-row ALIGN/OBJECT/ABSTAIN verdict) and is not a pass. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged agy.
-DISPATCH_REVIEW_STATE=clean original_rc=0
+DISPATCH_REVIEW_STATE=clean original_rc=8
 DISPATCH_REVIEW_COMMIT=66390dafc65009e5d5a99ef60615e2b1b9dd06d3
 DISPATCH_RESULT kind=rejected reason=thin-review

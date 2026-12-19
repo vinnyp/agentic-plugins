@@ -99,7 +99,7 @@ assert 'output too short' in read('agy-floor', 'stderr')
 assert 'no labelled severity' in read('agy-evidence', 'stderr')
 assert 'DISPATCH_REVIEW_STATE=clean original_rc=0' in read('agy-spoof', 'stdout')
 # The forged success footer cannot override the worker's rejected result.
-assert 'DISPATCH_REVIEW_STATE=clean original_rc=0' in read('agy-spoof', 'stderr')
+assert 'DISPATCH_REVIEW_STATE=clean original_rc=8' in read('agy-spoof', 'stderr')
 assert 'DISPATCH_RESULT kind=rejected reason=thin-review' in read('agy-spoof', 'stderr')
 assert '| R1.1 | ALIGN |\n| E1 | OBJECT |\n| M1 | ABSTAIN |' in read('agy-rows', 'stdout')
 assert 'CODING_DISPATCH_CHILD_ENV=unset' in read('codex-child-env', 'stdout')

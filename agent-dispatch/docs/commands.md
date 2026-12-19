@@ -819,8 +819,9 @@ Changing a branch remote to `.` together with its merge target is critical. stde
 `DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n>`:
 clean means no drift; `<n>` in both `warn(<n>)` and `critical(<n>)` counts all change lines.
 The closed skipped-reason set is `not-launched`, `not-a-git-repo`, `snapshot-failed`,
-and `not-checked`. `original_rc` is the runtime
-result before state classification. Runtime exits are normalized at launch: 124 or 137
+and `not-checked`. `original_rc` is the exit the run would otherwise have produced before a
+source-drift override. The native runtime exit is shown on the `runtime exited`
+diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 or 137
 becomes 124; timer failures 125, 126 or 127 become 3 (environment); every other
 nonzero runtime exit becomes 15 (runtime-exit). Direct callers now receive 15
 for a runtime's native 10, rather than a pass-through status. Worker setup and

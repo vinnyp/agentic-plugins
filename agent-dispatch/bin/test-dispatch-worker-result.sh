@@ -85,7 +85,7 @@ def check(case, expected_rc, kind, reason, runtime='codex', extra=(), commit=Tru
         diagnostic = f'dispatch-worker: runtime exited {case}; reported as 15 (runtime-exit)'
         assert diagnostic in p.stderr.splitlines(), (case, p.stderr)
         assert p.stderr.index(diagnostic) < p.stderr.index(expected), (case, p.stderr)
-        assert f' original_rc={case}\n' in p.stderr, (case, p.stderr)
+        assert ' original_rc=15\n' in p.stderr, (case, p.stderr)
     if case == 'cleanup':
         assert 'synthetic cleanup failure' in p.stderr
     lines = p.stderr.splitlines()

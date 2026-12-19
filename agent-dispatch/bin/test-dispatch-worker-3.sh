@@ -225,7 +225,7 @@ cp "$TMP/state-config.before" "$SRC/.git/config"
 grep -qF 'DISPATCH_REVIEW_STATE=critical(1) original_rc=0' "$TMP/cfg.err" || fail 'claude drift state absent'
 cp "$TMP/state-config.before" "$SRC/.git/config"
 CODEX_STATE_RC=10 run_state_runtime codex 15
-grep -qF 'DISPATCH_REVIEW_STATE=clean original_rc=10' "$TMP/cfg.err" || fail 'native 10 state absent'
+grep -qF 'DISPATCH_REVIEW_STATE=clean original_rc=15' "$TMP/cfg.err" || fail 'native 10 state absent'
 [ "$(tail -n 1 "$TMP/cfg.err")" = 'DISPATCH_RESULT kind=unavailable reason=runtime-exit' ] || fail 'native 10 result absent'
 git -C "$SRC" config filter.x.clean cat
 # shellcheck disable=SC2016 # Expanded by the generated action script.

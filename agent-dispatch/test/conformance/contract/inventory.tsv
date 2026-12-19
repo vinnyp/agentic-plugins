@@ -982,8 +982,8 @@ dispatch-worker	exit	124	    124 hung/bound; 15 unavailable/runtime-exit; 1 erro
 dispatch-worker	exit	124	    Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;	help/dispatch-worker.txt
 dispatch-worker	exit	124	  124 blocked (timeout; after one internal retry for agy --review).	help/dispatch-worker.txt
 dispatch-worker	exit	124	  exit 8 — **not** a pass. A single timeout is retried once internally; a second timeout is exit 124.	docs/commands.md
+dispatch-worker	exit	124	diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 or 137	docs/commands.md
 dispatch-worker	exit	124	literal exit 124	bin/dispatch-worker
-dispatch-worker	exit	124	result before state classification. Runtime exits are normalized at launch: 124 or 137	docs/commands.md
 dispatch-worker	exit	124	| 124 | hung | bound |	docs/commands.md
 dispatch-worker	exit	124	| `124` | blocked (timeout; after one internal retry for agy `--review`) |	docs/commands.md
 dispatch-worker	exit	125	    Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;	help/dispatch-worker.txt
@@ -991,7 +991,7 @@ dispatch-worker	exit	126	    Runtime exits: 124/137 become 124; timer failures 1
 dispatch-worker	exit	127	    Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;	help/dispatch-worker.txt
 dispatch-worker	exit	130	literal exit 130	bin/dispatch-worker
 dispatch-worker	exit	137	    Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;	help/dispatch-worker.txt
-dispatch-worker	exit	137	result before state classification. Runtime exits are normalized at launch: 124 or 137	docs/commands.md
+dispatch-worker	exit	137	diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 or 137	docs/commands.md
 dispatch-worker	exit	14	    other exits error/exit-<n>. Exit 14 is reserved for unavailable/	help/dispatch-worker.txt
 dispatch-worker	exit	14	reserved smoke-probe failure or timeout	bin/dispatch-worker
 dispatch-worker	exit	14	| 14 | unavailable | smoke-probe-failed / smoke-probe-timeout (reserved; never emitted yet) |	docs/commands.md
@@ -1327,7 +1327,7 @@ dispatch-worker	line	text	`timeout -k`, `gtimeout -k`, or the bundled `perl` hel
 dispatch-worker	line	text	agy-only: `--runtime codex` (the default) and `--runtime claude` return the binary's own exit code,	docs/commands.md
 dispatch-worker	line	text	also retain a watchdog fallback. Agent runs are unbounded only if no timer is usable.	docs/commands.md
 dispatch-worker	line	text	an empty or one-line review comes back as the binary's own exit code, usually `0`. **codex is the	docs/commands.md
-dispatch-worker	line	text	and `not-checked`. `original_rc` is the runtime	docs/commands.md
+dispatch-worker	line	text	and `not-checked`. `original_rc` is the exit the run would otherwise have produced before a	docs/commands.md
 dispatch-worker	line	text	are exempt.	docs/commands.md
 dispatch-worker	line	text	authoritative text.	docs/commands.md
 dispatch-worker	line	text	becomes 124; timer failures 125, 126 or 127 become 3 (environment); every other	docs/commands.md
@@ -1338,6 +1338,7 @@ dispatch-worker	line	text	codex and claude review paths write no such file. Capt
 dispatch-worker	line	text	config via `GIT_CONFIG_GLOBAL`. Unsuitable repos (partial clones, filters, LFS or an invalid	docs/commands.md
 dispatch-worker	line	text	default runtime**, so a bare `dispatch-worker --review` is the ungated path; pass `--runtime agy`	docs/commands.md
 dispatch-worker	line	text	deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,	docs/commands.md
+dispatch-worker	line	text	diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 or 137	docs/commands.md
 dispatch-worker	line	text	differ sharply by runtime — this is not a general `--review` contract:	docs/commands.md
 dispatch-worker	line	text	dispatch-worker --brief <path> [--runtime codex|agy|claude|workflow|a2a-endpoint]	docs/commands.md
 dispatch-worker	line	text	dispatch-worker --runtime agy --review \	docs/commands.md
@@ -1365,7 +1366,6 @@ dispatch-worker	line	text	or inability to complete; `DISPATCH_REVIEW_STATE=skipp
 dispatch-worker	line	text	passing `--dangerously-skip-permissions`. Allocation refusal remains exit 3.	docs/commands.md
 dispatch-worker	line	text	refs and branches are private, and the reviewer gets a mode-0600 flattened copy of global Git	docs/commands.md
 dispatch-worker	line	text	reports `skipped`.	docs/commands.md
-dispatch-worker	line	text	result before state classification. Runtime exits are normalized at launch: 124 or 137	docs/commands.md
 dispatch-worker	line	text	review checks retain their own exit meanings.	docs/commands.md
 dispatch-worker	line	text	review fails closed with exit 8 rather than passing as a clean bill of health. That gating is	docs/commands.md
 dispatch-worker	line	text	review from the byte floor for either runtime; one separator is enough, and other text may intervene.	docs/commands.md
@@ -1374,6 +1374,7 @@ dispatch-worker	line	text	same 1-86400 validation). Clone timeout never falls ba
 dispatch-worker	line	text	seconds; anything else uses the default with a warning). The default is 120 seconds	docs/commands.md
 dispatch-worker	line	text	separate user, or a container that does not mount the source repository or the operator's	docs/commands.md
 dispatch-worker	line	text	so judge those reviews yourself. For a whole round of lenses, see	docs/commands.md
+dispatch-worker	line	text	source-drift override. The native runtime exit is shown on the `runtime exited`	docs/commands.md
 dispatch-worker	line	text	stderr as `REVIEW_OUTFILE=<path> (rc=<n>)`. If **you** set `REVIEW_OUTFILE`, that file is yours and	docs/commands.md
 dispatch-worker	line	text	the brief is dispatched. The selected persona is retained on the one permitted review-timeout retry.	docs/commands.md
 dispatch-worker	line	text	to `info/exclude`, `info/attributes`, and `objects/info/alternates`.	docs/commands.md

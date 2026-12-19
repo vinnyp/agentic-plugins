@@ -500,7 +500,6 @@ verify_required_deps() {
 # subshells and later auth, output, or source-drift policy decisions.
 normalize_runtime_exit() {
   [ "$REVIEW" = 1 ] || return "$1"
-  REVIEW_ORIGINAL_RC=$1
   local reported_rc=0 reason=''
   case "$1" in
     0) return 0 ;;
@@ -1273,6 +1272,7 @@ dispatch_agy() {
   fi
   exec 40>&-
   rm -f "$agy_brief"
+  if [ "$REVIEW" = 1 ]; then REVIEW_ORIGINAL_RC=$agy_rc; fi
   return "$agy_rc"
 }
 
