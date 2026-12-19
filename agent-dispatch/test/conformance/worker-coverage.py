@@ -55,6 +55,7 @@ for name, expected in rows('worker-expectations.tsv'):
     if not any(line.startswith('DISPATCH_REVIEW_STATE=') for line in lines):
         continue
     kind, reason = result_rows[expected]
+    if name == 'worker-agy-dirty': reason = 'dirty-path'
     assert lines[-1] == f'DISPATCH_RESULT kind={kind} reason={reason}', name
     assert lines[-2].startswith('DISPATCH_REVIEW_COMMIT='), name
     assert lines[-3].startswith('DISPATCH_REVIEW_STATE='), name
@@ -95,6 +96,7 @@ for name in ('agy-no-retry', 'agy-bound-once', 'agy-timeout'):
     assert len(read(name, 'argv').splitlines()) == 3, name
     assert 'retrying ONCE' not in read(name, 'stderr')
     assert 'DISPATCH_RESULT kind=hung reason=bound' in read(name, 'stderr')
+assert read('agy-bound-once', 'stdout') != read('agy-no-retry', 'stdout')
 assert 'output too short' in read('agy-floor', 'stderr')
 assert 'no labelled severity' in read('agy-evidence', 'stderr')
 assert 'DISPATCH_REVIEW_STATE=clean original_rc=0' in read('agy-spoof', 'stdout')

@@ -302,9 +302,10 @@ Edit dispatch and build phases refuse when review pin status returns exit 3
 (the bounded check timed out or could not complete). Other nonzero statuses,
 including a missing or non-executable review-pin helper, allow edits to proceed.
 
-After an agent timeout or interruption, dispatch kills remaining descendants in
-the timer's process group before waiting for output readers. Normal exits preserve
-background children. Descendants that escape the group can still hold streams open.
+For coding runs, timeout or interruption kills remaining descendants in the
+timer’s process group; normal exits preserve background children. Review runs
+clean up their anchored runtime group on normal exit too, and abandon output
+readers after the grace even when escaped descendants hold streams open.
 The stock gate streams its output while retaining a copy for the skip audit.
 `run-stock-gate.sh --shard I/N` runs and audits one shard; CI requires all three
 shards to pass. The audit checks executed suites and rejects manifest owners
@@ -386,12 +387,19 @@ Agents, gates, setup, worktree creation, build-phase Git, probes and worker runt
 Every `dispatch-worker --review` run ends stderr with
 `DISPATCH_RESULT kind=<kind> reason=<reason>`. Read only that final line and the
 exit code; the adjacent `DISPATCH_REVIEW_COMMIT` identifies the reviewed commit.
-Runtime failures are normalized at launch: timeout/kill to 124, timer failures to
-3, other nonzero statuses to 15. See the [worker exit contract](docs/commands.md#dispatch-worker).
+Review kinds are the portable field; review exits do not follow coding-dispatch’s
+result-kinds table. Stdout is the review body. Runtime 124 stays 124; supervisor
+125 and exec failures 126/127 become 3; other nonzero statuses, including 137, become 15. See the [worker exit contract](docs/commands.md#dispatch-worker).
 
 Review dispatch makes one runtime attempt and requires an enforceable timeout
-(default 15m). Unbounded review requests return 2; unavailable timers return 3.
+(default 15m). Empty `TIMEOUT` or `--timeout ''` means the default. Durations use
+`^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$`; zero or malformed `TIMEOUT` and
+`KILL_AFTER` return 2. Reviews support agy, codex and claude only. Missing readable
+`lib/review-runtime`, resolved Perl with POSIX/Time::HiRes, or `tee` returns 3
+before launch. `--review --help` is help only and emits no review footer.
 
-Review runtime bounds apply to the entire runtime process group: TERM at the
+An anchor reserves the review runtime group until the final signal. Bounds apply to the entire group: TERM at the
 bound, then KILL after `KILL_AFTER` (default 30s). Output readers are abandoned
 after the grace so inherited pipes cannot keep a completed review open.
+
+A worker INT or TERM sends TERM to the supervisor, which TERMs the runtime group.

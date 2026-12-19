@@ -9,6 +9,7 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/worker-result.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 python3 - "$here" "$scratch" <<'PY'
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -50,7 +51,8 @@ case "$CASE" in
  auth) echo 'all models are rejected' >&2; exit 1 ;;
  limit) echo 'usage limit reached' >&2 ;;
  drift) printf '\\n[fixture]\\n drift = true\\n' >> "$SOURCE/.git/config" ;;
- signal) : > "$READY"; exec sleep 2 ;;
+ killed) kill -9 $$ ;;
+ signal) : > "$READY"; exec sleep 600 ;;
  *) exit "$CASE" ;;
 esac''')
 # Real command names: these timer stubs distinguish runtime launch from setup.
@@ -61,12 +63,6 @@ for name in ('timeout', 'gtimeout'):
 shift
 case "${1:-}" in codex|agy|claude) [ "$CASE" != timer ] || exit 125 ;; esac
 exec "'''+real_timer+'''" "${args[@]}"''')
-# Reviews now use a dedicated Perl supervisor instead of the timeout process.
-real_perl = shutil.which('perl')
-executable('perl', '''case "${1:-}" in
-*/review-runtime) [ "$CASE" != timer ] || exit 125 ;;
-esac
-exec "'''+real_perl+'''" "$@"''')
 real_mktemp = shutil.which('mktemp')
 executable('mktemp', '''case "$*" in *dispatch-review-wt*) [ "$CASE" != clone ] || exit 1 ;; esac
 case "$*" in *dispatch-codex-out*) [ "$CASE" != internal ] || exit 1 ;; esac
@@ -85,6 +81,7 @@ def check(case, expected_rc, kind, reason, runtime='codex', extra=(), commit=Tru
     args = [worker, '--review', '--runtime', runtime, '--brief', str(root/'brief'),
             '--workdir', str(repo), '--model', 'fixture', '--timeout', '4s', *extra]
     p = subprocess.run(args, cwd=repo, env=runenv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120)
+    p.stderr = re.sub(r'^.*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted\n', '', p.stderr, flags=re.M)
     expected = f'DISPATCH_RESULT kind={kind} reason={reason}'
     assert p.returncode == expected_rc, (case, p.returncode, p.stderr)
     if case in ('2', '10'):
@@ -94,12 +91,52 @@ def check(case, expected_rc, kind, reason, runtime='codex', extra=(), commit=Tru
         assert ' original_rc=15\n' in p.stderr, (case, p.stderr)
     if case == 'cleanup':
         assert 'synthetic cleanup failure' in p.stderr
+    if case == 'auth':
+        diagnostics = [x for x in p.stderr.splitlines() if 'runtime exited' in x]
+        assert diagnostics == ['dispatch-worker: runtime exited 1; reported as 5 (codex-auth)'], diagnostics
     lines = p.stderr.splitlines()
     assert lines[-1] == expected, (case, p.stderr)
     assert sum(x.startswith('DISPATCH_RESULT ') for x in lines) == 1, (case, p.stderr)
     assert lines[-3].startswith('DISPATCH_REVIEW_STATE='), (case, p.stderr)
     assert lines[-2] == 'DISPATCH_REVIEW_COMMIT='+ (sha if commit else ''), (case, p.stderr)
+    assert not list(root.glob('dispatch-codex-*')), ('capture files leaked', case)
     print('PASS:', case, runtime, expected_rc, expected)
+# Invalid durations and missing values fail before the stub can launch.
+for source, value in [('--timeout', x) for x in ('0s', '0.0', '15min', '15x', '1h30m', '1e2', '-5', '15 m', 'none', '00')] + [('TIMEOUT', '15min'), ('KILL_AFTER', '1min'), ('KILL_AFTER', '0'), ('KILL_AFTER', '')]:
+    args = [worker, '--review', '--brief', str(root/'brief')]
+    runenv = dict(env)
+    if source == '--timeout': args += ['--timeout', value]
+    else: runenv[source] = value
+    p = subprocess.run(args, cwd=repo, env=runenv, capture_output=True, text=True, timeout=15)
+    assert p.returncode == 2 and source in p.stderr, (source, value, p.stderr)
+    assert p.stderr.splitlines()[-1] == 'DISPATCH_RESULT kind=error reason=usage', p.stderr
+    assert 'DISPATCH_ENV' not in p.stderr, p.stderr
+for runtime in ('workflow', 'a2a-endpoint'):
+    check('ok', 2, 'error', 'usage', runtime, commit=False)
+check('ok', 2, 'error', 'usage', 'claude', extra=('--timeout',), commit=False)
+p = subprocess.run([worker, '--review', '--help'], env=env, capture_output=True, text=True)
+assert p.returncode == 0 and 'DISPATCH_RESULT' not in p.stderr and 'DISPATCH_REVIEW_' not in p.stderr, p.stderr
+for extraenv, extraargs in [({'TIMEOUT': ''}, []), ({}, ['--timeout', '']), ({'REVIEW_TEE_ERR': str(root/'foreign')}, [])]:
+    p = subprocess.run([worker, '--review', '--runtime', 'claude', '--brief', str(root/'brief'), *extraargs], cwd=repo, env=dict(env, **extraenv), capture_output=True, text=True, timeout=20)
+    assert p.returncode == 0, p.stderr
+assert not (root/'foreign').exists()
+# No launched runtime can earn a successful review footer.
+no_launch = root/'no-launch'
+shutil.copytree(bin_dir, no_launch)
+copy_worker = no_launch/'dispatch-worker'
+copy_worker.write_text(copy_worker.read_text().replace('codex)         dispatch_codex || rc=$? ;;', 'codex)         : ;;'))
+p = subprocess.run([str(copy_worker), '--review', '--brief', str(root/'brief')], cwd=repo, env=env, capture_output=True, text=True, timeout=20)
+assert p.returncode == 1 and p.stderr.splitlines()[-1] == 'DISPATCH_RESULT kind=error reason=internal', p.stderr
+# Claude reviews cwd even when --workdir points to a different commit.
+other = root/'other'
+subprocess.run(['git', '-C', str(root), 'clone', '-q', str(repo), str(other)], env=env, check=True)
+(other/'tracked').write_text('different HEAD\n')
+subprocess.run(['git', '-C', str(other), 'add', 'tracked'], env=env, check=True)
+subprocess.run(['git', '-C', str(other), '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'other'], env=env, check=True)
+p = subprocess.run([worker, '--review', '--runtime', 'claude', '--brief', str(root/'brief'), '--workdir', str(other)], cwd=repo, env=env, capture_output=True, text=True, timeout=20)
+assert p.returncode == 0 and 'DISPATCH_REVIEW_COMMIT='+sha in p.stderr, p.stderr
+p = subprocess.run([worker, '--review', '--runtime', 'claude', '--brief', str(root/'brief'), '--workdir', str(repo)], cwd=root, env=dict(env, REVIEW_SOURCE_HEAD='foreign'), capture_output=True, text=True, timeout=20)
+assert p.returncode == 0 and 'DISPATCH_REVIEW_COMMIT=\n' in p.stderr, p.stderr
 # Broken-install bootstrap paths still end with the public result footer.
 bootstrap = root/'bootstrap'
 (bootstrap/'lib').mkdir(parents=True)
@@ -139,13 +176,23 @@ env['PATH'] = str(missing)
 check('ok', 3, 'unavailable', 'runtime-missing')
 env['PATH'] = saved_path
 (stubs/'codex.saved').rename(stubs/'codex')
-check('timer', 3, 'error', 'environment')
+p = subprocess.run([shutil.which('perl'), str(bin_dir/'lib/review-runtime'), '15min', '1', '-', '-', 'true'], capture_output=True)
+assert p.returncode == 125, p
+broken = root/'broken'
+shutil.copytree(bin_dir, broken)
+(broken/'lib/review-runtime').unlink()
+worker = str(broken/'dispatch-worker')
+check('ok', 3, 'error', 'environment', commit=False)
+worker = original_worker
 check('clone', 3, 'error', 'no-isolated-clone', 'agy')
+check('killed', 15, 'unavailable', 'runtime-exit')
 check('auth', 5, 'unavailable', 'codex-auth')
 check('limit', 6, 'unavailable', 'codex-limit')
 check('thin', 8, 'rejected', 'thin-review', 'agy')
-for status in ('124', '137'):
-    check(status, 124, 'hung', 'bound')
+check('124', 124, 'hung', 'bound')
+for status in ('125', '126', '127'):
+    check(status, 3, 'error', 'environment')
+check('137', 15, 'unavailable', 'runtime-exit')
 for status in ('1', '2', '10', '14', '15', '42'):
     check(status, 15, 'unavailable', 'runtime-exit')
 for runtime in ('agy', 'claude'):
@@ -170,7 +217,7 @@ check('drift', 10, 'rejected', 'source-drift')
 ready = root/'ready'
 with (root/'signal.out').open('w') as out, (root/'signal.err').open('w') as err:
     p = subprocess.Popen([worker, '--review', '--runtime', 'claude', '--brief', str(root/'brief'),
-                          '--workdir', str(repo), '--timeout', '4s'], cwd=repo,
+                          '--workdir', str(repo), '--timeout', '60'], cwd=repo,
                          env=dict(env, CASE='signal'), stdout=out, stderr=err)
     try:
         deadline = time.monotonic()+15
@@ -178,7 +225,7 @@ with (root/'signal.out').open('w') as out, (root/'signal.err').open('w') as err:
             time.sleep(.02)
         assert ready.exists(), 'worker never reached runtime phase'
         p.send_signal(signal.SIGTERM)
-        assert p.wait(timeout=60) == 143
+        assert p.wait(timeout=10) == 143
     finally:
         if p.poll() is None:
             p.kill()

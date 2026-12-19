@@ -28,6 +28,9 @@ case "$WORKER_CASE" in
   *-orphan) printf '{"status":"complete","files_written":[]}' > "$WORKER_SOURCE/_coding-result.json" ;;
   *-child-env) printf 'CODING_DISPATCH_CHILD_ENV=%s\n' "${CODING_DISPATCH_CHILD_ENV-unset}" ;;
 esac
+case "$WORKER_CASE" in
+  worker-agy-bound-once) printf 'R1 ALIGN: partial review body before bound\n' ;;
+esac
 rc=0
 bash "$WORKER_REPLAY/$runtime" "$@" || rc=$?
 case "$WORKER_CASE" in *-timeout) sleep 3 ;; esac

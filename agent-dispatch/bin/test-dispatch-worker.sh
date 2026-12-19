@@ -960,7 +960,7 @@ chmod +x "$TMP/no-timer-case/perl"
 PATH="$TMP/no-timer-case" TIMEOUT=1 "$DW" --runtime codex --brief "$BRIEF" > "$TMP/unbounded.out" 2> "$TMP/unbounded.err"
 grep -q UNBOUNDED "$TMP/unbounded.err" || { echo 'FAIL: unbounded warning missing'; exit 1; }
 echo 'unusable helper warning PASS'
-for bound in 0 none ''; do
+for bound in 0 none; do
   : > "$CODEX_ARGS_FILE"
   TIMEOUT=60 "$DW" --review --runtime codex --timeout "$bound" --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
   rc=$?
@@ -971,13 +971,9 @@ for bound in 0 none ''; do
 done
 : > "$CODEX_ARGS_FILE"
 TIMEOUT='' "$DW" --review --runtime codex --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
-[ "$?" = 2 ] || fail 'empty TIMEOUT accepted'
-grep -qF 'DISPATCH_RESULT kind=error reason=usage' "$TMP/refused.err" || fail 'empty TIMEOUT result'
-[ ! -s "$CODEX_ARGS_FILE" ] || fail 'empty TIMEOUT launched runtime'
-PATH="$TMP/no-timer-case" TIMEOUT=60 "$DW" --review --runtime codex --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
-[ "$?" = 3 ] || fail 'missing timer review accepted'
-grep -qF 'DISPATCH_RESULT kind=error reason=environment' "$TMP/refused.err" || fail 'missing environment result'
-[ ! -s "$CODEX_ARGS_FILE" ] || fail 'missing timer launched runtime'
+[ "$?" = 0 ] || fail 'empty TIMEOUT did not use default'
+grep -qF 'DISPATCH_RESULT kind=ok reason=review' "$TMP/refused.err" || fail 'empty TIMEOUT result'
+[ -s "$CODEX_ARGS_FILE" ] || fail 'empty TIMEOUT did not launch runtime'
 TIMEOUT=60 "$DW" --runtime codex --timeout 0 --brief "$BRIEF" > "$TMP/unlimited.out" 2> "$TMP/unlimited.err"
 [ "$?" = 0 ] && [ -s "$CODEX_ARGS_FILE" ] || fail 'non-review timeout 0 did not run runtime'
 echo 'review bound refusals and non-review unlimited PASS'

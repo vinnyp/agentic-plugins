@@ -4,9 +4,9 @@ worker-agy-review	0
 worker-agy-edit	0
 worker-claude-review	0
 worker-claude-edit	0
-worker-workflow-review	0
+worker-workflow-review	2
 worker-workflow-edit	0
-worker-a2a-endpoint-review	3
+worker-a2a-endpoint-review	2
 worker-a2a-endpoint-edit	3
 worker-agy-floor	8
 worker-agy-evidence	8

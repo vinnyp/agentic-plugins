@@ -14,7 +14,7 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      preamble (do not edit, no marker, stdout IS the deliverable) — the edit
                      preamble otherwise corrupts a review by telling it its output doesn't
                      count. For codex it keeps the read-only sandbox and skips the dep gate.
-                     Env-var: REVIEW=1. Use with --runtime agy|codex.
+                     Env-var: REVIEW=1. Use with --runtime agy|codex|claude.
                      For the agy runtime, a dirty real tree whose brief names an
                      uncommitted/untracked path REFUSES (exit 2, path listed) before any
                      review clone is created or the worker is launched, instead of only
@@ -64,33 +64,37 @@ from a real build failure and NOT retry it as a build):
       or pass --model (MODEL). No dispatch was started.
   10  --review: the source repo's config, hooks, commit identity, an unreadable after-snapshot, or a compare that could not complete triggered a review failure (see DISPATCH_REVIEW_STATE)
   DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n> is emitted on stderr for every --review run.
-  Review read rule: trust only the last stderr line,
+  Review kinds are portable; review exits do not follow coding-dispatch result-kinds.
+  Review stdout is the body. Read only the last stderr line,
     DISPATCH_RESULT kind=<kind> reason=<reason>, and the exit code.
     0 ok/review; 7 unavailable/agy-auth; 9 unavailable/model-not-offered;
-    3 unavailable/runtime-missing or error/environment, no-isolated-clone;
+    3 unavailable/runtime-missing, error/environment or error/no-isolated-clone;
     5 unavailable/codex-auth; 6 unavailable/codex-limit; 8 rejected/thin-review;
     124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;
-    130,143 interrupted/signal; 2 error/usage; 10 rejected/source-drift;
+    130,143 interrupted/signal; 2 error/usage or error/dirty-path; 10 rejected/source-drift;
     other exits error/exit-<n>. Exit 14 is reserved for unavailable/
     smoke-probe-failed or smoke-probe-timeout (not emitted yet).
-    Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;
-    every other nonzero runtime status becomes 15 (including native 2 and 10).
+    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
+    every other nonzero runtime status becomes 15 (including 137, native 2 and 10).
     DISPATCH_REVIEW_COMMIT=<sha> accompanies DISPATCH_REVIEW_STATE.
   124 blocked (review timeout; one runtime attempt).
-      Other runtimes/modes surface 124 on the first timeout.
   --module-dir D     Directory containing the go.mod to verify with --require-dep
                      (default: $MODULE_DIR or the current dir).
   --workdir D        Repo root the worker edits (absolute). For the agy runtime this
                      pins the success-marker path in the injected autonomous preamble to
                      $D/_coding-result.json so agy doesn't write it to a sandbox cwd the
                      orchestrator can't find. Env-var: WORKDIR. Default: the current dir.
-  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy),
+  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy/claude),
                      passed to the external timer (e.g. 15m, 600s). A peer agent's
                      OWN --print-timeout is NOT a trustworthy bound (agy 2026-05-31:
                      hung 6.5h past a 15m setting, retry hung past 8m), so the
                      dispatch path imposes an EXTERNAL one. A timeout kill surfaces
                      as a blocked phase (exit 124), not a silent success.
-                     Env-var: TIMEOUT=15m (default). Review requires a finite bound.
+                     Env-var: TIMEOUT=15m (default); empty also means default.
+                     Review duration grammar: ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$
+                     Reviews refuse zero/malformed TIMEOUT or KILL_AFTER (exit 2).
+                     Review needs readable review-runtime, perl POSIX/Time::HiRes,
+                     and tee; unavailable dependencies exit 3 before launch.
                      Set to `0` or `none` to disable for non-review runs.
                      Grace before SIGKILL: $KILL_AFTER (default 30s).
   --recall-project P Deprecated no-op. Accepted for compatibility; emits a

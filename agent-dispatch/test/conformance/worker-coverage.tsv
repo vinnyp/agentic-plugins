@@ -27,6 +27,7 @@ dispatch-worker	exit	0	literal exit 0	bin/dispatch-worker	worker-codex-edit	rc=0
 dispatch-worker	exit	0	| 0 | ok | review |	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	exit	0	| `0` | the runtime returned success |	docs/commands.md	worker-codex-edit	rc=0
 dispatch-worker	exit	0	| `6` | codex hit a usage/rate limit. It can exit 0 on a zero-edit no-op, so this is detected from the limit signature *plus* an absence of substantive output. Treat as blocked. |	docs/commands.md	worker-codex-usage	rc=6
+dispatch-worker	exit	1	    124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;	help/dispatch-worker.txt	worker-help	stdout:    124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;
 dispatch-worker	exit	1	literal exit 1	bin/dispatch-worker	worker-native-ten	rc=15
 dispatch-worker	exit	10	  10  --review: the source repo's config, hooks, commit identity, an unreadable after-snapshot, or a compare that could not complete triggered a review failure (see DISPATCH_REVIEW_STATE)	help/dispatch-worker.txt	worker-codex-drift	rc=10
 dispatch-worker	exit	10	After launch, snapshot timeouts are unreadable state and critical (exit 10).	docs/commands.md	worker-codex-drift	rc=10
@@ -35,26 +36,30 @@ dispatch-worker	exit	10	| 10 | rejected | source-drift |	docs/commands.md	worker
 dispatch-worker	exit	10	| `10` | source repo changed during the review window or compare could not complete; inspect and restore named changes before committing, discard the body unless every change is known concurrent work, then re-run. Known residual: a review run can still execute a planted `filter.*.clean` during the after-snapshot's `git status`. |	docs/commands.md	worker-codex-drift	rc=10
 dispatch-worker	exit	124	                     as a blocked phase (exit 124), not a silent success.	help/dispatch-worker.txt	worker-agy-timeout	rc=124
 dispatch-worker	exit	124	    124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;	help/dispatch-worker.txt	worker-agy-timeout	rc=124
-dispatch-worker	exit	124	    Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-agy-timeout	rc=124
+dispatch-worker	exit	124	    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-help	stdout:    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
 dispatch-worker	exit	124	  124 blocked (review timeout; one runtime attempt).	help/dispatch-worker.txt	worker-agy-timeout	rc=124
-dispatch-worker	exit	124	  exit 8 — **not** a pass. A timeout returns exit 124 (`hung bound`) without an internal retry.	docs/commands.md	worker-agy-timeout	rc=124
-dispatch-worker	exit	124	literal exit 124	bin/dispatch-worker	worker-agy-timeout	rc=124
+dispatch-worker	exit	124	review bound expired (runtime 124)	bin/dispatch-worker	worker-agy-bound-once	rc=124
 dispatch-worker	exit	124	| 124 | hung | bound |	docs/commands.md	worker-agy-timeout	rc=124
 dispatch-worker	exit	124	| `124` | blocked (review timeout; one runtime attempt) |	docs/commands.md	worker-agy-timeout	rc=124
+dispatch-worker	exit	125	    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-help	stdout:    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
+dispatch-worker	exit	126	    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-help	stdout:    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
+dispatch-worker	exit	127	    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-help	stdout:    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
+dispatch-worker	exit	14	    other exits error/exit-<n>. Exit 14 is reserved for unavailable/	help/dispatch-worker.txt	worker-help	stdout:    other exits error/exit-<n>. Exit 14 is reserved for unavailable/
 dispatch-worker	exit	15	    124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;	help/dispatch-worker.txt	worker-native-ten	rc=15
 dispatch-worker	exit	15	nonzero runtime exit becomes 15 (runtime-exit). Direct callers now receive 15	docs/commands.md	worker-native-ten	rc=15
-dispatch-worker	exit	15	normalized runtime failure	bin/dispatch-worker	worker-native-ten	rc=15
+dispatch-worker	exit	15	normalized runtime failure including 137	bin/dispatch-worker	worker-native-ten	rc=15
 dispatch-worker	exit	15	| 15 | unavailable | runtime-exit |	docs/commands.md	worker-native-ten	rc=15
 dispatch-worker	exit	15	| `15` | runtime failure; native nonzero exits are normalized at launch |	docs/commands.md	worker-native-ten	rc=15
+dispatch-worker	exit	2	                     Reviews refuse zero/malformed TIMEOUT or KILL_AFTER (exit 2).	help/dispatch-worker.txt	worker-help	stdout:                     Reviews refuse zero/malformed TIMEOUT or KILL_AFTER (exit 2).
 dispatch-worker	exit	2	                     uncommitted/untracked path REFUSES (exit 2, path listed) before any	help/dispatch-worker.txt	worker-agy-dirty	rc=2
 dispatch-worker	exit	2	  one of the uncommitted paths, it refuses (exit 2) before launching, because a review of a tree	docs/commands.md	worker-agy-dirty	rc=2
 dispatch-worker	exit	2	`--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before	docs/commands.md	worker-agent-missing	rc=2
 dispatch-worker	exit	2	literal exit 2	bin/dispatch-worker	worker-agy-dirty	rc=2
-dispatch-worker	exit	2	| 2 | error | usage |	docs/commands.md	worker-agy-dirty	rc=2
 dispatch-worker	exit	2	| `2` | usage error, unreadable brief, unknown runtime, or the dirty-tree review refusal |	docs/commands.md	worker-agy-dirty	rc=2
-dispatch-worker	exit	3	    3 unavailable/runtime-missing or error/environment, no-isolated-clone;	help/dispatch-worker.txt	worker-pin-fail	rc=3
-dispatch-worker	exit	3	    Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-pin-fail	rc=3
-dispatch-worker	exit	3	literal exit 3	bin/dispatch-worker	worker-a2a-endpoint-edit	rc=3
+dispatch-worker	exit	3	                     and tee; unavailable dependencies exit 3 before launch.	help/dispatch-worker.txt	worker-help	stdout:                     and tee; unavailable dependencies exit 3 before launch.
+dispatch-worker	exit	3	    3 unavailable/runtime-missing, error/environment or error/no-isolated-clone;	help/dispatch-worker.txt	worker-help	stdout:    3 unavailable/runtime-missing, error/environment or error/no-isolated-clone;
+dispatch-worker	exit	3	    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-help	stdout:    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
+dispatch-worker	exit	3	environment, including supervisor/exec 125/126/127	bin/dispatch-worker	worker-pin-fail	rc=3
 dispatch-worker	exit	3	| 3 | error | environment / no-isolated-clone / other or missing reason |	docs/commands.md	worker-pin-fail	rc=3
 dispatch-worker	exit	3	| 3 | unavailable | runtime-missing |	docs/commands.md	worker-pin-fail	rc=3
 dispatch-worker	exit	3	| `3` | runtime binary unavailable, isolated workspace allocation failed, or launch-time git setup timed out/could not complete (including a bound’s `mktemp` failure); no reviewer launched for setup failures. Fix the environment; do not fall back on the same repo. |	docs/commands.md	worker-a2a-endpoint-edit	rc=3
@@ -76,7 +81,6 @@ dispatch-worker	exit	7	| 7 | unavailable | agy-auth |	docs/commands.md	worker-ag
 dispatch-worker	exit	7	| `7` | agy is not authenticated (`agy` and sign in). Do not retry as a build. |	docs/commands.md	worker-agy-auth	rc=7
 dispatch-worker	exit	8	    5 unavailable/codex-auth; 6 unavailable/codex-limit; 8 rejected/thin-review;	help/dispatch-worker.txt	worker-agy-floor	rc=8
 dispatch-worker	exit	8	  8   review ran but output is below the byte floor or lacks review evidence	help/dispatch-worker.txt	worker-agy-floor	rc=8
-dispatch-worker	exit	8	  exit 8 — **not** a pass. A timeout returns exit 124 (`hung bound`) without an internal retry.	docs/commands.md	worker-agy-floor	rc=8
 dispatch-worker	exit	8	review fails closed with exit 8 rather than passing as a clean bill of health. That gating is	docs/commands.md	worker-agy-floor	rc=8
 dispatch-worker	exit	8	| 8 | rejected | thin-review |	docs/commands.md	worker-agy-floor	rc=8
 dispatch-worker	exit	8	| `8` | review ran but output is below the byte floor or lacks evidence |	docs/commands.md	worker-agy-floor	rc=8
@@ -125,6 +129,7 @@ dispatch-worker	flag	--pass-env	  --pass-env NAME    Pass an environment variabl
 dispatch-worker	flag	--pass-env	`--pass-env NAME` (or `--pass-env=NAME`) passes an additional environment variable by name to the runtime and its probes; repeat it for multiple names.	docs/commands.md	worker-help	stdout:--pass-env NAME
 dispatch-worker	flag	--permission-mode	* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). Same story: the review's	docs/commands.md	worker-claude-review	argv:--permission-mode plan
 dispatch-worker	flag	--permission-mode	| `claude` | `claude -p [--model M] < brief` | brief on stdin. `--ceremony` → `--dangerously-skip-permissions`; `--review` → `--permission-mode plan` (read-only, and it ignores `--ceremony`). |	docs/commands.md	worker-claude-review	argv:--permission-mode plan
+dispatch-worker	flag	--print-timeout	                     OWN --print-timeout is NOT a trustworthy bound (agy 2026-05-31:	help/dispatch-worker.txt	worker-help	stdout:                     OWN --print-timeout is NOT a trustworthy bound (agy 2026-05-31:
 dispatch-worker	flag	--recall-project	  --recall-project P Deprecated no-op. Accepted for compatibility; emits a	help/dispatch-worker.txt	worker-recall	stderr:recall is retired
 dispatch-worker	flag	--require-dep	                [--require-dep M]... [--module-dir D] [--allow-dirty] [--shape S]	docs/commands.md	worker-codex-dep	rc=4
 dispatch-worker	flag	--require-dep	  --module-dir D     Directory containing the go.mod to verify with --require-dep	help/dispatch-worker.txt	worker-codex-dep	rc=4
@@ -147,7 +152,7 @@ dispatch-worker	flag	--review	differ sharply by runtime — this is not a genera
 dispatch-worker	flag	--review	dispatch-worker --runtime agy --review \	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	| `agy` | `agy [--model M] [--agent=NAME] < brief` (bare stdin — never `agy exec -`, `agy -`, or `agy --print "…"`) | auth-preflighted; `--agent NAME` is checked against `agy agent` before dispatch; an autonomous-execution preamble for edits, a read-only preamble for `--review` |	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	| `claude` | `claude -p [--model M] < brief` | brief on stdin. `--ceremony` → `--dangerously-skip-permissions`; `--review` → `--permission-mode plan` (read-only, and it ignores `--ceremony`). |	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
-dispatch-worker	flag	--runtime	                     Env-var: REVIEW=1. Use with --runtime agy|codex.	help/dispatch-worker.txt	worker-claude-review	argv:claude -p
+dispatch-worker	flag	--runtime	                     Env-var: REVIEW=1. Use with --runtime agy|codex|claude.	help/dispatch-worker.txt	worker-help	stdout:                     Env-var: REVIEW=1. Use with --runtime agy|codex|claude.
 dispatch-worker	flag	--runtime	  --runtime R        codex (default, token-frugal) | agy | claude | workflow | a2a-endpoint	help/dispatch-worker.txt	worker-claude-review	argv:claude -p
 dispatch-worker	flag	--runtime	agy-only: `--runtime codex` (the default) and `--runtime claude` return the binary's own exit code,	docs/commands.md	worker-claude-review	argv:claude -p
 dispatch-worker	flag	--runtime	default runtime**, so a bare `dispatch-worker --review` is the ungated path; pass `--runtime agy`	docs/commands.md	worker-claude-review	argv:claude -p
@@ -162,7 +167,7 @@ dispatch-worker	flag	--skip-git-repo-check	| `codex` (default) | `codex exec [-m
 dispatch-worker	flag	--timeout	                     unattended tool-using task; bounded by the same external --timeout.	help/dispatch-worker.txt	worker-agy-timeout	rc=124
 dispatch-worker	flag	--timeout	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-agy-timeout	rc=124
 dispatch-worker	flag	--timeout	  --timeout 20m > review.md	docs/commands.md	worker-agy-timeout	rc=124
-dispatch-worker	flag	--timeout	  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy),	help/dispatch-worker.txt	worker-agy-timeout	rc=124
+dispatch-worker	flag	--timeout	  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy/claude),	help/dispatch-worker.txt	worker-help	stdout:  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy/claude),
 dispatch-worker	flag	--workdir	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md	worker-codex-edit	argv:-C
 dispatch-worker	flag	--workdir	  --workdir D        Repo root the worker edits (absolute). For the agy runtime this	help/dispatch-worker.txt	worker-codex-edit	argv:-C
 dispatch-worker	flag	--workdir	  --workdir ~/code/myrepo \	docs/commands.md	worker-codex-edit	argv:-C
@@ -174,17 +179,22 @@ dispatch-worker	line	text	                     An explicit --model always overri
 dispatch-worker	line	text	                     CODING_DISPATCH_PASS_ENV also works; gate-only names are ignored.	help/dispatch-worker.txt	worker-help	stdout:--pass-env NAME
 dispatch-worker	line	text	                     DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 disables the evidence gate;	help/dispatch-worker.txt	worker-help	stdout:                     DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 disables the evidence gate;
 dispatch-worker	line	text	                     Env-var: DISPATCH_ALLOW_DIRTY=1.	help/dispatch-worker.txt	worker-help	stdout:                     Env-var: DISPATCH_ALLOW_DIRTY=1.
-dispatch-worker	line	text	                     Env-var: REVIEW=1. Use with --runtime agy|codex.	help/dispatch-worker.txt	worker-help	stdout:                     Env-var: REVIEW=1. Use with --runtime agy|codex.
+dispatch-worker	line	text	                     Env-var: REVIEW=1. Use with --runtime agy|codex|claude.	help/dispatch-worker.txt	worker-help	stdout:                     Env-var: REVIEW=1. Use with --runtime agy|codex|claude.
 dispatch-worker	line	text	                     Env-var: RUNTIME=codex (or agy|claude|workflow|a2a-endpoint). Explicit flag wins.	help/dispatch-worker.txt	worker-help	stdout:                     Env-var: RUNTIME=codex (or agy|claude|workflow|a2a-endpoint). Explicit flag wins.
-dispatch-worker	line	text	                     Env-var: TIMEOUT=15m (default). Review requires a finite bound.	help/dispatch-worker.txt	worker-help	stdout:                     Env-var: TIMEOUT=15m (default). Review requires a finite bound.
+dispatch-worker	line	text	                     Env-var: TIMEOUT=15m (default); empty also means default.	help/dispatch-worker.txt	worker-help	stdout:                     Env-var: TIMEOUT=15m (default); empty also means default.
 dispatch-worker	line	text	                     For agy this swaps the autonomous-EDIT preamble (implement + write	help/dispatch-worker.txt	worker-help	stdout:                     For agy this swaps the autonomous-EDIT preamble (implement + write
 dispatch-worker	line	text	                     For the agy runtime, a dirty real tree whose brief names an	help/dispatch-worker.txt	worker-help	stdout:                     For the agy runtime, a dirty real tree whose brief names an
 dispatch-worker	line	text	                     Grace before SIGKILL: $KILL_AFTER (default 30s).	help/dispatch-worker.txt	worker-help	stdout:                     Grace before SIGKILL: $KILL_AFTER (default 30s).
 dispatch-worker	line	text	                     OWN --print-timeout is NOT a trustworthy bound (agy 2026-05-31:	help/dispatch-worker.txt	worker-help	stdout:                     OWN --print-timeout is NOT a trustworthy bound (agy 2026-05-31:
 dispatch-worker	line	text	                     Repeatable. Catches codex's silent dep-substitution: a green	help/dispatch-worker.txt	worker-help	stdout:                     Repeatable. Catches codex's silent dep-substitution: a green
+dispatch-worker	line	text	                     Review duration grammar: ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$	help/dispatch-worker.txt	worker-help	stdout:                     Review duration grammar: ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$
+dispatch-worker	line	text	                     Review needs readable review-runtime, perl POSIX/Time::HiRes,	help/dispatch-worker.txt	worker-help	stdout:                     Review needs readable review-runtime, perl POSIX/Time::HiRes,
+dispatch-worker	line	text	                     Reviews refuse zero/malformed TIMEOUT or KILL_AFTER (exit 2).	help/dispatch-worker.txt	worker-help	stdout:                     Reviews refuse zero/malformed TIMEOUT or KILL_AFTER (exit 2).
+dispatch-worker	line	text	                     Set to `0` or `none` to disable for non-review runs.	help/dispatch-worker.txt	worker-help	stdout:                     Set to `0` or `none` to disable for non-review runs.
 dispatch-worker	line	text	                     Use ONLY for briefs that legitimately need git/gh network ceremony.	help/dispatch-worker.txt	worker-help	stdout:                     Use ONLY for briefs that legitimately need git/gh network ceremony.
 dispatch-worker	line	text	                     _coding-result.json marker, "narration ignored") for a read-only REVIEW	help/dispatch-worker.txt	worker-help	stdout:                     _coding-result.json marker, "narration ignored") for a read-only REVIEW
 dispatch-worker	line	text	                     alternative FAILS this gate (exit 4) instead of being narrated	help/dispatch-worker.txt	worker-help	stdout:                     alternative FAILS this gate (exit 4) instead of being narrated
+dispatch-worker	line	text	                     and tee; unavailable dependencies exit 3 before launch.	help/dispatch-worker.txt	worker-help	stdout:                     and tee; unavailable dependencies exit 3 before launch.
 dispatch-worker	line	text	                     are kept intact as a single argument. Role defaults are defined in	help/dispatch-worker.txt	worker-help	stdout:                     are kept intact as a single argument. Role defaults are defined in
 dispatch-worker	line	text	                     as 'codex exec -m M'; unset lets codex pick its config model.	help/dispatch-worker.txt	worker-help	stdout:                     as 'codex exec -m M'; unset lets codex pick its config model.
 dispatch-worker	line	text	                     as a blocked phase (exit 124), not a silent success.	help/dispatch-worker.txt	worker-help	stdout:                     as a blocked phase (exit 124), not a silent success.
@@ -219,7 +229,6 @@ dispatch-worker	line	text	                     warning — a stderr warning alon
 dispatch-worker	line	text	                [--require-dep M]... [--module-dir D] [--allow-dirty] [--shape S]	docs/commands.md	worker-agy-dirty	rc=2
 dispatch-worker	line	text	      (a requirements-mode per-row ALIGN/OBJECT/ABSTAIN table counts as evidence).	help/dispatch-worker.txt	worker-help	stdout:      (a requirements-mode per-row ALIGN/OBJECT/ABSTAIN table counts as evidence).
 dispatch-worker	line	text	      Fall back to a LOCAL reviewer.	help/dispatch-worker.txt	worker-help	stdout:      Fall back to a LOCAL reviewer.
-dispatch-worker	line	text	      Other runtimes/modes surface 124 on the first timeout.	help/dispatch-worker.txt	worker-help	stdout:      Other runtimes/modes surface 124 on the first timeout.
 dispatch-worker	line	text	      fix ~/.codex/config.toml — do NOT retry as a build).	help/dispatch-worker.txt	worker-help	stdout:      fix ~/.codex/config.toml — do NOT retry as a build).
 dispatch-worker	line	text	      or pass --model (MODEL). No dispatch was started.	help/dispatch-worker.txt	worker-help	stdout:      or pass --model (MODEL). No dispatch was started.
 dispatch-worker	line	text	      the reset shown in the output, then re-dispatch; treat as BLOCKED).	help/dispatch-worker.txt	worker-help	stdout:      the reset shown in the output, then re-dispatch; treat as BLOCKED).
@@ -227,13 +236,13 @@ dispatch-worker	line	text	     main session, token-frugal). default: codex	help/
 dispatch-worker	line	text	     reasoning AND user confirms the substantial token cost.	help/dispatch-worker.txt	worker-help	stdout:     reasoning AND user confirms the substantial token cost.
 dispatch-worker	line	text	    0 ok/review; 7 unavailable/agy-auth; 9 unavailable/model-not-offered;	help/dispatch-worker.txt	worker-agy-review	rc=0
 dispatch-worker	line	text	    124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;	help/dispatch-worker.txt	worker-native-ten	rc=15
-dispatch-worker	line	text	    130,143 interrupted/signal; 2 error/usage; 10 rejected/source-drift;	help/dispatch-worker.txt	worker-agy-review	rc=0
-dispatch-worker	line	text	    3 unavailable/runtime-missing or error/environment, no-isolated-clone;	help/dispatch-worker.txt	worker-agy-review	rc=0
+dispatch-worker	line	text	    130,143 interrupted/signal; 2 error/usage or error/dirty-path; 10 rejected/source-drift;	help/dispatch-worker.txt	worker-help	stdout:    130,143 interrupted/signal; 2 error/usage or error/dirty-path; 10 rejected/source-drift;
+dispatch-worker	line	text	    3 unavailable/runtime-missing, error/environment or error/no-isolated-clone;	help/dispatch-worker.txt	worker-help	stdout:    3 unavailable/runtime-missing, error/environment or error/no-isolated-clone;
 dispatch-worker	line	text	    5 unavailable/codex-auth; 6 unavailable/codex-limit; 8 rejected/thin-review;	help/dispatch-worker.txt	worker-agy-review	rc=0
 dispatch-worker	line	text	    DISPATCH_RESULT kind=<kind> reason=<reason>, and the exit code.	help/dispatch-worker.txt	worker-agy-review	rc=0
 dispatch-worker	line	text	    DISPATCH_REVIEW_COMMIT=<sha> accompanies DISPATCH_REVIEW_STATE.	help/dispatch-worker.txt	worker-agy-review	rc=0
-dispatch-worker	line	text	    Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-agy-review	rc=0
-dispatch-worker	line	text	    every other nonzero runtime status becomes 15 (including native 2 and 10).	help/dispatch-worker.txt	worker-native-ten	rc=15
+dispatch-worker	line	text	    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-help	stdout:    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
+dispatch-worker	line	text	    every other nonzero runtime status becomes 15 (including 137, native 2 and 10).	help/dispatch-worker.txt	worker-help	stdout:    every other nonzero runtime status becomes 15 (including 137, native 2 and 10).
 dispatch-worker	line	text	    other exits error/exit-<n>. Exit 14 is reserved for unavailable/	help/dispatch-worker.txt	worker-agy-review	rc=0
 dispatch-worker	line	text	    smoke-probe-failed or smoke-probe-timeout (not emitted yet).	help/dispatch-worker.txt	worker-agy-review	rc=0
 dispatch-worker	line	text	  --agent NAME       Installed agy persona to dispatch as. agy-only; the name is	help/dispatch-worker.txt	worker-help	stdout:  --agent NAME       Installed agy persona to dispatch as. agy-only; the name is
@@ -250,7 +259,7 @@ dispatch-worker	line	text	  --require-dep M    Assert module M is present in go.
 dispatch-worker	line	text	  --review           Read-only PEER-REVIEW mode. The brief is a reviewer persona, not an	help/dispatch-worker.txt	worker-help	stdout:  --review           Read-only PEER-REVIEW mode. The brief is a reviewer persona, not an
 dispatch-worker	line	text	  --runtime R        codex (default, token-frugal) | agy | claude | workflow | a2a-endpoint	help/dispatch-worker.txt	worker-help	stdout:  --runtime R        codex (default, token-frugal) | agy | claude | workflow | a2a-endpoint
 dispatch-worker	line	text	  --shape S          mechanical (default — codex sweet spot) | parallel-with-claude-reasoning (suggests workflow)	help/dispatch-worker.txt	worker-help	stdout:  --shape S          mechanical (default — codex sweet spot) | parallel-with-claude-reasoning (suggests workflow)
-dispatch-worker	line	text	  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy),	help/dispatch-worker.txt	worker-help	stdout:  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy),
+dispatch-worker	line	text	  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy/claude),	help/dispatch-worker.txt	worker-help	stdout:  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy/claude),
 dispatch-worker	line	text	  --workdir D        Repo root the worker edits (absolute). For the agy runtime this	help/dispatch-worker.txt	worker-help	stdout:  --workdir D        Repo root the worker edits (absolute). For the agy runtime this
 dispatch-worker	line	text	  1. Direct execution by the calling session — bounded sequential ceremony work.	help/dispatch-worker.txt	worker-help	stdout:  1. Direct execution by the calling session — bounded sequential ceremony work.
 dispatch-worker	line	text	  10  --review: the source repo's config, hooks, commit identity, an unreadable after-snapshot, or a compare that could not complete triggered a review failure (see DISPATCH_REVIEW_STATE)	help/dispatch-worker.txt	worker-help	stdout:  10  --review: the source repo's config, hooks, commit identity, an unreadable after-snapshot, or a compare that could not complete triggered a review failure (see DISPATCH_REVIEW_STATE)
@@ -267,9 +276,9 @@ dispatch-worker	line	text	  9   agy effective model missing from live models; up
 dispatch-worker	line	text	  And if the real tree is dirty *and* the brief names	docs/commands.md	worker-agy-dirty	rc=2
 dispatch-worker	line	text	  DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n> is emitted on stderr for every --review run.	help/dispatch-worker.txt	worker-help	stdout:  DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n> is emitted on stderr for every --review run.
 dispatch-worker	line	text	  Review gate env:   DISPATCH_MIN_REVIEW_BYTES sets the byte backstop (default 1200).	help/dispatch-worker.txt	worker-help	stdout:  Review gate env:   DISPATCH_MIN_REVIEW_BYTES sets the byte backstop (default 1200).
-dispatch-worker	line	text	  Review read rule: trust only the last stderr line,	help/dispatch-worker.txt	worker-agy-review	rc=0
+dispatch-worker	line	text	  Review kinds are portable; review exits do not follow coding-dispatch result-kinds.	help/dispatch-worker.txt	worker-help	stdout:  Review kinds are portable; review exits do not follow coding-dispatch result-kinds.
+dispatch-worker	line	text	  Review stdout is the body. Read only the last stderr line,	help/dispatch-worker.txt	worker-help	stdout:  Review stdout is the body. Read only the last stderr line,
 dispatch-worker	line	text	  evidence gate, **no** isolated clone and **no** `REVIEW_OUTFILE`.	docs/commands.md	worker-agy-evidence	rc=8
-dispatch-worker	line	text	  exit 8 — **not** a pass. A timeout returns exit 124 (`hung bound`) without an internal retry.	docs/commands.md	worker-agy-floor	rc=8
 dispatch-worker	line	text	  gates decide whether the review counts: a byte backstop (`DISPATCH_MIN_REVIEW_BYTES`, default	docs/commands.md	worker-agy-floor	rc=8
 dispatch-worker	line	text	  missing the file it was briefed on is worse than no review — a dirty tree whose dirty files are	docs/commands.md	worker-agy-dirty	rc=2
 dispatch-worker	line	text	  not named in the brief only warns, and `--allow-dirty` (`DISPATCH_ALLOW_DIRTY=1`) opts out.	docs/commands.md	worker-agy-dirty	rc=2
@@ -289,17 +298,14 @@ dispatch-worker	line	text	In plain terms: outside agy, `--review` gets you sandb
 dispatch-worker	line	text	The remedy for all of these is OS-level containment: a sandbox profile, a	docs/commands.md	worker-codex-review	argv:--sandbox read-only
 dispatch-worker	line	text	The review is on **stdout** — that is the deliverable; capture it. (`REVIEW_OUTFILE=…` on stderr	docs/commands.md	worker-agy-review	stdout:Minor: tracked.txt:1
 dispatch-worker	line	text	`--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before	docs/commands.md	worker-agy-review	argv:--agent=fixture-reviewer
-dispatch-worker	line	text	`DISPATCH_RESULT kind=<kind> reason=<reason>`, and the exit code. The trap writes	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	line	text	`DISPATCH_REVIEW_COMMIT=<sha>` beside the state line: the private clone commit	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	line	text	`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and	docs/commands.md	worker-agy-rows	stdout:| R1.1 | ALIGN |
-dispatch-worker	line	text	becomes 124; timer failures 125, 126 or 127 become 3 (environment); every other	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	line	text	by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a complete short	docs/commands.md	worker-agy-rows	stdout:| R1.1 | ALIGN |
 dispatch-worker	line	text	codex and claude review paths write no such file. Capture stdout, not the path.	docs/commands.md	worker-agy-review	stdout:Minor: tracked.txt:1
 dispatch-worker	line	text	deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,	docs/commands.md	worker-agy-review	stdout:Minor: tracked.txt:1
 dispatch-worker	line	text	dispatch-worker --brief <path> [--runtime codex|agy|claude|workflow|a2a-endpoint]	docs/commands.md	worker-workflow-edit	stdout:request_claude_workflow
 dispatch-worker	line	text	dispatch-worker — dispatch a worker brief to a runtime.	help/dispatch-worker.txt	worker-help	stdout:dispatch-worker — dispatch a worker brief to a runtime.
 dispatch-worker	line	text	for a runtime's native 10, rather than a pass-through status. Worker setup and	docs/commands.md	worker-native-ten	rc=15
-dispatch-worker	line	text	for hermetic agy reviews, otherwise the launch probe HEAD (empty if unavailable).	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	line	text	from a real build failure and NOT retry it as a build):	help/dispatch-worker.txt	worker-help	stdout:from a real build failure and NOT retry it as a build):
 dispatch-worker	line	text	is a convenience path for a human.) On **this** runtime — agy — an empty, short, or evidence-free	docs/commands.md	worker-agy-floor	rc=8
 dispatch-worker	line	text	nonzero runtime exit becomes 15 (runtime-exit). Direct callers now receive 15	docs/commands.md	worker-native-ten	rc=15
@@ -316,7 +322,6 @@ dispatch-worker	line	text	| 124 | hung | bound |	docs/commands.md	worker-agy-rev
 dispatch-worker	line	text	| 130, 143 | interrupted | signal |	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	line	text	| 14 | unavailable | smoke-probe-failed / smoke-probe-timeout (reserved; never emitted yet) |	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	line	text	| 15 | unavailable | runtime-exit |	docs/commands.md	worker-native-ten	rc=15
-dispatch-worker	line	text	| 2 | error | usage |	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	line	text	| 3 | error | environment / no-isolated-clone / other or missing reason |	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	line	text	| 3 | unavailable | runtime-missing |	docs/commands.md	worker-agy-review	rc=0
 dispatch-worker	line	text	| 5 | unavailable | codex-auth |	docs/commands.md	worker-agy-review	rc=0
@@ -343,4 +348,3 @@ dispatch-worker	line	text	| `claude` | `claude -p [--model M] < brief` | brief o
 dispatch-worker	line	text	| `codex` (default) | `codex exec [-m M] [-C D] --sandbox <mode> -` , brief on stdin | `--sandbox read-only` (no network, no writes). `--workdir` is passed as `-C` when it names an existing directory. `--ceremony` → `--sandbox danger-full-access` + `--skip-git-repo-check`. |	docs/commands.md	worker-codex-review	argv:--sandbox read-only
 dispatch-worker	line	text	| `workflow` | emits a JSON hand-off marker on stdout | for a workflow the calling session launches itself |	docs/commands.md	worker-agy-review	stdout:Minor: tracked.txt:1
 dispatch-worker	line	text	| other | error | exit-<n> |	docs/commands.md	worker-agy-review	rc=0
-dispatch-worker	line	text	                     Set to `0` or `none` to disable for non-review runs.	help/dispatch-worker.txt	worker-help	stdout:                     Set to `0` or `none` to disable for non-review runs.

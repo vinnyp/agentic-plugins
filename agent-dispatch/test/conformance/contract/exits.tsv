@@ -22,11 +22,11 @@ coding-preflight.sh	exit	143	literal exit 143	bin/coding-preflight.sh
 coding-preflight.sh	exit	2	literal exit 2	bin/coding-preflight.sh
 dispatch-worker	exit	0	literal exit 0	bin/dispatch-worker
 dispatch-worker	exit	1	literal exit 1	bin/dispatch-worker
-dispatch-worker	exit	124	literal exit 124	bin/dispatch-worker
+dispatch-worker	exit	124	review bound expired (runtime 124)	bin/dispatch-worker
 dispatch-worker	exit	130	literal exit 130	bin/dispatch-worker
 dispatch-worker	exit	143	literal exit 143	bin/dispatch-worker
 dispatch-worker	exit	2	literal exit 2	bin/dispatch-worker
-dispatch-worker	exit	3	literal exit 3	bin/dispatch-worker
+dispatch-worker	exit	3	environment, including supervisor/exec 125/126/127	bin/dispatch-worker
 dispatch-worker	exit	4	literal exit 4	bin/dispatch-worker
 drive-cmux-session.sh	exit	2	literal exit 2	bin/drive-cmux-session.sh
 drive-cold-session.sh	exit	1	literal exit 1	bin/drive-cold-session.sh
@@ -73,4 +73,4 @@ run-long-gate.sh	exit	4	literal exit 4	bin/run-long-gate.sh
 wrap-merge-body.sh	exit	1	literal exit 1	bin/wrap-merge-body.sh
 wrap-merge-body.sh	exit	2	literal exit 2	bin/wrap-merge-body.sh
 dispatch-worker	exit	14	reserved smoke-probe failure or timeout	bin/dispatch-worker
-dispatch-worker	exit	15	normalized runtime failure	bin/dispatch-worker
+dispatch-worker	exit	15	normalized runtime failure including 137	bin/dispatch-worker

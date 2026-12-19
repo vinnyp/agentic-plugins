@@ -562,14 +562,14 @@ else
 fi
 
 # A partial installation must diagnose every required review helper.
-for missing_helper in worker-env.sh scrub-env.pl perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
+for missing_helper in worker-env.sh scrub-env.pl perl-bin.sh repo-state.sh review-runtime review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
   fake_install="$TMP/missing-$missing_helper"
   mkdir -p "$fake_install/lib"
   fake_install="$(cd "$fake_install" && pwd -P)"
   cp "$DOCTOR_BIN" "$fake_install/agent-dispatch-doctor"
   cp "$(dirname "$DOCTOR_BIN")/lib/portable-timeout" "$(dirname "$DOCTOR_BIN")/lib/portable-stat.sh" "$fake_install/lib/"
   cp "$(dirname "$DOCTOR_BIN")/lib/agy-models.sh" "$fake_install/lib/agy-models.sh"
-  for helper in worker-env.sh scrub-env.pl perl-bin.sh repo-state.sh review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
+  for helper in worker-env.sh scrub-env.pl perl-bin.sh repo-state.sh review-runtime review-clone.sh timeout-bin.sh result-kinds.sh hash.sh snapshot.sh agent-unavailable.sh guards.sh bounded-run.sh; do
     if [ "$helper" != "$missing_helper" ]; then
       cp "$(dirname "$DOCTOR_BIN")/lib/$helper" "$fake_install/lib/$helper"
     fi

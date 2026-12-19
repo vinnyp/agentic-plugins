@@ -763,9 +763,12 @@ with names only. Review bodies remain on stdout.
 `--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before
 the brief is dispatched. A review makes exactly one runtime attempt.
 
-Reviews default to a 15m bound. `--timeout 0`, `--timeout none`, and an empty
-`TIMEOUT` are usage errors (exit 2) for reviews. Without a usable timer, reviews
-exit 3 before runtime launch. Non-review runs retain unbounded operation with
+Reviews (agy, codex and claude only) default to a 15m bound. Empty `TIMEOUT` or
+`--timeout ''` means the default. Both `TIMEOUT` and `KILL_AFTER` use
+`^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$`; zero and malformed durations are usage
+errors (exit 2), naming `--timeout`, `TIMEOUT` or `KILL_AFTER` as appropriate.
+Reviews require readable `lib/review-runtime`, resolved Perl loading POSIX and
+Time::HiRes, and `tee`; missing dependencies exit 3 before launch. Non-review runs retain unbounded operation with
 0/none or a warning when no timer is usable.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
@@ -782,7 +785,7 @@ differ sharply by runtime — this is not a general `--review` contract:
   numbered/list, bold or bracket prefixes, and end with `:`, `]`, `**`, `|`, `)`, or a spaced
   dash (` — ` / ` - `). Explicit `Severity:` fields (including `**Severity:**`) may also end
   at the line boundary; prose such as “Low risk overall” does not count. Failing either is
-  exit 8 — **not** a pass. A timeout returns exit 124 (`hung bound`) without an internal retry.
+  exit 8 — **not** a pass. A timeout returns exit 124 (`hung/bound`) without an internal retry.
   And if the real tree is dirty *and* the brief names
   one of the uncommitted paths, it refuses (exit 2) before launching, because a review of a tree
   missing the file it was briefed on is worse than no review — a dirty tree whose dirty files are
@@ -826,8 +829,8 @@ clean means no drift; `<n>` in both `warn(<n>)` and `critical(<n>)` counts all c
 The closed skipped-reason set is `not-launched`, `not-a-git-repo`, `snapshot-failed`,
 and `not-checked`. `original_rc` is the exit the run would otherwise have produced before a
 source-drift override. The native runtime exit is shown on the `runtime exited`
-diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 or 137
-becomes 124; timer failures 125, 126 or 127 become 3 (environment); every other
+diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 stays 124; supervisor failure 125
+and exec failures 126 or 127 become 3 (environment); 137 and every other
 nonzero runtime exit becomes 15 (runtime-exit). Direct callers now receive 15
 for a runtime's native 10, rather than a pass-through status. Worker setup and
 review checks retain their own exit meanings.
@@ -876,9 +879,13 @@ is kept; otherwise the file is an `$TMPDIR` temp and is deleted when `dispatch-w
 codex and claude review paths write no such file. Capture stdout, not the path.
 
 For every review, trust only the last stderr line,
-`DISPATCH_RESULT kind=<kind> reason=<reason>`, and the exit code. The trap writes
+`DISPATCH_RESULT kind=<kind> reason=<reason>`, and the exit code. Kinds are the
+portable field: review exit numbers do not follow coding-dispatch’s result-kinds
+table. The result line is on stderr; stdout is the review body. Help emits no
+review metadata or result line. The trap writes
 `DISPATCH_REVIEW_COMMIT=<sha>` beside the state line: the private clone commit
-for hermetic agy reviews, otherwise the launch probe HEAD (empty if unavailable).
+for hermetic agy reviews, the starting directory HEAD for claude, otherwise the
+workdir launch probe HEAD (empty if unavailable).
 
 | Exit | kind | reason |
 |---|---|---|
@@ -895,7 +902,7 @@ for hermetic agy reviews, otherwise the launch probe HEAD (empty if unavailable)
 | 15 | unavailable | runtime-exit |
 | 1 | error | internal |
 | 130, 143 | interrupted | signal |
-| 2 | error | usage |
+| 2 | error | usage / dirty-path |
 | 10 | rejected | source-drift |
 | other | error | exit-<n> |
 
@@ -930,11 +937,11 @@ wall-clock bound, overridden with `DISPATCH_SNAPSHOT_TIMEOUT_SECS` (1-86400 deci
 seconds; anything else uses the default with a warning). The default is 120 seconds
 for the dispatcher and 60 for `repo-state-check`. The dispatcher uses
 `timeout -k`, `gtimeout -k`, or the bundled `perl` helper; bounded state operations
-also retain a watchdog fallback. Reviews refuse launch if no timer is usable.
+also retain a watchdog fallback. Review runtime launches use the dedicated Perl supervisor.
 Group signals, including Ctrl-C, reach the agent on every path within `KILL_AFTER`.
-Review runtimes run as their own process-group leaders. At the bound the whole
+Review runtimes join an anchor process group whose pgid stays reserved through final cleanup. At the bound the whole
 group receives TERM, then KILL after `KILL_AFTER` (default 30s). A worker INT or
-TERM forwards TERM only to its runtime group and reports 130 or 143. Output
+TERM sends TERM to its supervisor, which TERMs the runtime group; the worker reports 130 or 143. Output
 readers run as background processes; after the runtime exits they may drain
 until the kill grace expires, then are abandoned (killed if still running).
 This also bounds output held open by descendants that escape the runtime group.
