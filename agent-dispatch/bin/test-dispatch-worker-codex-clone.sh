@@ -102,7 +102,7 @@ grep -F "DISPATCH_REVIEW_COMMIT=$(cat "$CAPTURE/head")" "$scratch/err" >/dev/nul
 echo 'PASS codex clone argv, contents, brief rewrite and commit'
 # Root replacement requires a path boundary and preserves the supplied spelling.
 for work in "$scratch/logical/sub" "$scratch//logical"; do
-  printf 'Review %s/tracked.txt and %s/sub/x and %s-old/tracked.txt\n' "${work%/sub}" "$physical" "${work%/sub}" > "$scratch/brief"
+  printf 'Review %s/tracked.txt and %s/sub/x and %s-old/tracked.txt and %s/normal.txt\n' "${work%/sub}" "$physical" "${work%/sub}" "$logical_normal" > "$scratch/brief"
   run 0 codex --workdir "$work"
   clone=$(cat "$CAPTURE/clone")
   grep -F "$clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL logical root rewrite'; exit 1; }
@@ -110,6 +110,7 @@ for work in "$scratch/logical/sub" "$scratch//logical"; do
   grep -F "${work%/sub}-old/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL root boundary'; exit 1; }
   ! grep -F "${work%/sub}/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL live logical form'; exit 1; }
   ! grep -F "$physical/sub/x" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL live physical form'; exit 1; }
+  ! grep -F "$logical_normal/normal.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL live normalised form'; exit 1; }
 done
 for range in "$main_branch..HEAD" "$main_branch...HEAD"; do
   printf '%s\n' "- range: $range" > "$scratch/brief"
