@@ -1,5 +1,24 @@
 # Changelog
 
+## [3.0.0](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v2.0.0...agent-dispatch-v3.0.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **agent-dispatch:** a gate or setup command that read a variable from the caller's environment now finds it unset unless its name is passed with --pass-env-gate. CODING_DISPATCH_INHERIT_ENV=1 restores the old behaviour for now and warns when used.
+
+### Features
+
+* **agent-dispatch:** confirm codex limits and show the worker's last message ([#113](https://github.com/vinnyp/agentic-plugins/issues/113)) ([8b9d121](https://github.com/vinnyp/agentic-plugins/commit/8b9d12196a8874df0d45386030ce237c118dc0b0))
+* **agent-dispatch:** limit gates and reject changed shared git settings ([#115](https://github.com/vinnyp/agentic-plugins/issues/115)) ([c53fc33](https://github.com/vinnyp/agentic-plugins/commit/c53fc33298ceb1946bdc9eec5037e284c333191c))
+* **agent-dispatch:** retry a phase task once after a silent stop ([#116](https://github.com/vinnyp/agentic-plugins/issues/116)) ([924208e](https://github.com/vinnyp/agentic-plugins/commit/924208e6d725db3cfbda1a1b53bb234b7c8352ed))
+* **agent-dispatch:** run workers in an allowlisted environment ([#117](https://github.com/vinnyp/agentic-plugins/issues/117)) ([f6408ea](https://github.com/vinnyp/agentic-plugins/commit/f6408eab8186cabdaf1de2fc1f1dbc6bc8275c45))
+
+
+### Bug Fixes
+
+* **agent-dispatch:** stop treating sockets as critical repo-state drift ([#118](https://github.com/vinnyp/agentic-plugins/issues/118)) ([3bd7a97](https://github.com/vinnyp/agentic-plugins/commit/3bd7a97c5acbfcea33b42c2e16bb1253639f2192))
+
 ## [2.0.0](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.7...agent-dispatch-v2.0.0) (2026-12-16)
 
 
