@@ -42,7 +42,7 @@ printf '%s\n' "$BRIEF_DIR"
   --what "add a --json flag without changing the text output" > "$BRIEF_DIR"/brief-code-xm.md
 
 # optionally run the same lens on a different model, serialized
-"$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 14m
+"$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 15m
 
 # scaffold the review log (a working record), then fill in findings + dispositions
 "$RG" log-new --topic json-flag --mode build \
@@ -75,3 +75,16 @@ this overview intentionally points there instead of duplicating them.
   The CLI only scaffolds an empty file — it never sees the findings, so it cannot scan or strip
   anything. **On a public repo, redact any personal data a reviewer quoted before committing the
   log.** That is authoring judgment, not a guarantee the tool provides.
+
+`cross-model` defaults to a 15m timeout and resolves `bin/dispatch-worker` beside the plugin's
+`.bin/review-gate` executable after resolving symlinks; it never searches PATH. Each brief runs
+once on the selected runtime. The worker exit determines the result class; only its last valid,
+exit-compatible `DISPATCH_RESULT` stderr line supplies a reason. Missing/invalid results cannot
+turn exit 0 into a completed review. Build briefs pin range endpoints to full commit SHAs.
+
+The last stdout lines are per-brief `CROSS_MODEL_RESULT outcome=... runtime=... reason=...
+commit=... range=... attempts=kind:reason:elapsed_s:bytes:model` records and a final
+`CROSS_MODEL_RESULT aggregate=...`. Worker output impersonating these lines is prefixed `| `.
+Aggregate `ran` exits 0, `not-run` exits 16, and `error` exits 17 (error takes precedence).
+Usage/setup errors retain exits 1/2 without outcome records. See [commands.md](commands.md)
+for the exit-specific trust rules, including source drift, missing workers and hung reviews.

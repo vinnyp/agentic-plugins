@@ -399,14 +399,25 @@ func TestBriefFailsOnUnresolvableRange(t *testing.T) {
 func TestBriefAcceptsResolvableRange(t *testing.T) {
 	_, tmpl := briefFixture(t)
 	root := gitRepoWithCommits(t)
-	rc, out := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "build",
-		"--for", "claude", "--range", "HEAD~1..HEAD", "--repo-root", root,
-		"--closing-template", tmpl)
-	if rc != 0 {
-		t.Fatalf("resolvable --range rc=%d want 0: %s", rc, out)
+	sha := func(ref string) string {
+		out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", ref+"^{commit}").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
 	}
-	if !strings.Contains(out, "HEAD~1..HEAD") {
-		t.Fatalf("brief missing the range:\n%s", out)
+	for _, sep := range []string{"..", "..."} {
+		rc, out := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "build", "--for", "claude", "--range", "HEAD~1"+sep+"HEAD", "--repo-root", root, "--closing-template", tmpl)
+		want := "- range: " + sha("HEAD~1") + sep + sha("HEAD") + "\n"
+		if rc != 0 || !strings.Contains(out, want) || strings.Contains(out, "HEAD~1") {
+			t.Fatalf("brief must pin SHA range %s: rc=%d\n%s", sep, rc, out)
+		}
+	}
+	for _, value := range []string{"missing..HEAD", "HEAD...missing"} {
+		rc, out := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "build", "--for", "claude", "--range", value, "--repo-root", root, "--closing-template", tmpl)
+		if rc != 1 || out != "" {
+			t.Fatalf("unresolved endpoint must fail: %d %s", rc, out)
+		}
 	}
 }
 

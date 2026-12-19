@@ -119,6 +119,29 @@ func validateTargets(root string, specs, sources []string, rng string) error {
 	return nil
 }
 
+// resolveRange pins both endpoints before the brief leaves the live repository.
+func resolveRange(root, value string) (string, error) {
+	if value == "" || !isGitRepo(root) {
+		return value, nil
+	}
+	sep := ".."
+	if strings.Contains(value, "...") {
+		sep = "..."
+	}
+	ends := strings.Split(value, sep)
+	if len(ends) != 2 {
+		return "", fmt.Errorf("--range %q requires two endpoints", value)
+	}
+	for i, end := range ends {
+		out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--end-of-options", end+"^{commit}").Output()
+		if err != nil {
+			return "", fmt.Errorf("--range %q does not resolve in %s", value, root)
+		}
+		ends[i] = strings.TrimSpace(string(out))
+	}
+	return strings.Join(ends, sep), nil
+}
+
 func cmdBrief(args []string) int {
 	fs := flag.NewFlagSet("brief", flag.ContinueOnError)
 	persona := fs.String("persona", "", "peer-X-reviewer slug")
@@ -178,6 +201,12 @@ func cmdBrief(args []string) int {
 		return 1
 	}
 
+	resolvedRange, err := resolveRange(root, *rng)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "brief:", err)
+		return 1
+	}
+
 	var b strings.Builder
 	if *forRoute == "cross-model" {
 		body, err := readPersonaBody(dir, *persona)
@@ -210,7 +239,7 @@ func cmdBrief(args []string) int {
 			"with exactly three values: ALIGN, OBJECT (finding-id), ABSTAIN (out of lens).\n" +
 			"A review with no findings and no disposition table has not run.\n")
 	default:
-		fmt.Fprintf(&b, "Verify the following DIFF against the real contracts:\n- range: %s\n", *rng)
+		fmt.Fprintf(&b, "Verify the following DIFF against the real contracts:\n- range: %s\n", resolvedRange)
 		b.WriteString(mutationCheckRule)
 	}
 	if len(sources) > 0 {

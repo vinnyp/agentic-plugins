@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,680 +11,316 @@ import (
 	"testing"
 )
 
-func TestCrossModelBackstopDoesNotExceedDispatchWorkerDefault(t *testing.T) {
-	// dispatch-worker ships in agent-dispatch@agentic-plugins, not this repo, so the
-	// subject of this cross-repo invariant is the dispatch-worker that crossmodel.go
-	// actually execs: the one on PATH. When it is absent the invariant is NOT checked —
-	// say so loudly rather than reporting a green that evaluated nothing.
-	dispatchWorker, err := exec.LookPath("dispatch-worker")
-	if err != nil {
-		t.Skipf("NOT EVALUATED: dispatch-worker is not on PATH (%v) — the Go backstop (%d) was "+
-			"never compared against DISPATCH_MIN_REVIEW_BYTES. Install agent-dispatch@agentic-plugins.",
-			err, shortReviewBodyByteThreshold)
-	}
-	b, err := os.ReadFile(dispatchWorker)
-	if err != nil {
-		t.Fatalf("read dispatch-worker at %s: %v", dispatchWorker, err)
-	}
-	re := regexp.MustCompile(`MIN_REVIEW_BYTES="\$\{DISPATCH_MIN_REVIEW_BYTES:-([0-9]+)\}"`)
-	m := re.FindSubmatch(b)
-	if m == nil {
-		t.Fatalf("could not read DISPATCH_MIN_REVIEW_BYTES default from %s", dispatchWorker)
-	}
-	bashDefault, err := strconv.Atoi(string(m[1]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if shortReviewBodyByteThreshold > bashDefault {
-		t.Fatalf("Go sanity backstop %d exceeds dispatch-worker default %d", shortReviewBodyByteThreshold, bashDefault)
-	}
-}
-
-// stubDispatchWorker writes a fake dispatch-worker that echoes a review to stdout,
-// the REVIEW_OUTFILE line to stderr, appends to a call-log, and exits rc.
-func stubDispatchWorker(t *testing.T, reviewBody string, rc int) (callLog string) {
+func readFile(t *testing.T, path string) string {
 	t.Helper()
-	dir := t.TempDir()
-	callLog = filepath.Join(dir, "calls.log")
-	script := "#!/usr/bin/env bash\n" +
-		"echo \"$@\" >> " + callLog + "\n" +
-		"echo '" + reviewBody + "'\n" +
-		"echo 'REVIEW_OUTFILE=/tmp/x (rc=" + strconv.Itoa(rc) + ")' >&2\n" +
-		"exit " + strconv.Itoa(rc) + "\n"
-	p := filepath.Join(dir, "dispatch-worker")
-	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return callLog
-}
-
-func stubDispatchWorkerScript(t *testing.T, script string) (callLog string) {
-	t.Helper()
-	dir := t.TempDir()
-	callLog = filepath.Join(dir, "calls.log")
-	p := filepath.Join(dir, "dispatch-worker")
-	if err := os.WriteFile(p, []byte(strings.ReplaceAll(script, "CALLLOG", callLog)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return callLog
-}
-
-func writeBrief(t *testing.T, name string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(p, []byte("BRIEF BODY long enough to be a real review brief for the stub.\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-func writeBriefCleanPath(t *testing.T, name string) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "reviewgate-brief-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte("BRIEF BODY long enough to be a real review brief for the stub.\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-func TestCrossModelCapturesStdoutReview(t *testing.T) {
-	stubDispatchWorker(t, "AGY REVIEW FINDINGS HERE "+strings.Repeat("details ", 300), 0)
-	b := writeBrief(t, "b1.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b, "--timeout", "1m")
-	if rc != 0 {
-		t.Fatalf("rc=%d", rc)
-	}
-	if !strings.Contains(out, "AGY REVIEW FINDINGS HERE") {
-		t.Fatalf("did not capture stdout review: %q", out)
-	}
-}
-
-func TestCrossModelRc8NoRetryFallback(t *testing.T) {
-	callLog := stubDispatchWorker(t, "short", 8)
-	b := writeBrief(t, "b1.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b, "--timeout", "1m")
-	if rc == 0 {
-		t.Fatalf("rc8 should surface non-zero")
-	}
-	if !strings.Contains(strings.ToLower(out), "fall back") && !strings.Contains(strings.ToLower(out), "local reviewer") {
-		t.Fatalf("rc8 must surface the fall-back-to-local guidance: %q", out)
-	}
-	calls := readFile(t, callLog)
-	if strings.Count(calls, "\n") != 1 {
-		t.Fatalf("rc8 must NOT retry; got %d dispatch calls", strings.Count(calls, "\n"))
-	}
-}
-
-func TestCrossModelRc1EmptyBodyFallbackDisposition(t *testing.T) {
-	stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-echo 'REVIEW_OUTFILE=/tmp/x (rc=1)' >&2
-exit 1
-`)
-	b := writeBriefCleanPath(t, "plain.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-	if rc != 8 {
-		t.Fatalf("rc=%d want 8", rc)
-	}
-	if !strings.Contains(out, "rc 8 - empty/short review") {
-		t.Fatalf("empty rc1 body must use fallback disposition: %q", out)
-	}
-	if !strings.Contains(out, "body_bytes=0") {
-		t.Fatalf("summary must report measured length 0: %q", out)
-	}
-}
-
-func TestCrossModelRc0EmptyBodyFallbackDisposition(t *testing.T) {
-	stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-echo 'REVIEW_OUTFILE=/tmp/x (rc=0)' >&2
-exit 0
-`)
-	b := writeBriefCleanPath(t, "plain.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-	if rc != 8 {
-		t.Fatalf("rc=%d want 8", rc)
-	}
-	if !strings.Contains(out, "rc 8 - empty/short review") || !strings.Contains(out, "body_bytes=0") {
-		t.Fatalf("empty rc0 body must use fallback disposition and report length: %q", out)
-	}
-}
-
-func TestReviewDispositionShortBodyPreservesUnknownAndSignalRCs(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		rc   int
-		want int
-	}{
-		{name: "successful_rc0", rc: 0, want: 8},
-		{name: "successful_rc1", rc: 1, want: 8},
-		{name: "unknown_rc9", rc: 9, want: 9},
-		{name: "signal_rc137", rc: 137, want: 137},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			got := reviewDispositionRC(tc.rc, shortReviewBodyByteThreshold-1)
-			if got != tc.want {
-				t.Fatalf("reviewDispositionRC(%d, short body)=%d want %d", tc.rc, got, tc.want)
-			}
-		})
-	}
-}
-
-// rc 3 is dispatch-worker's "the review could not physically run" (runtime binary
-// not on PATH, or no isolated review worktree could be allocated). It must pass
-// through as 3 with its own diagnosis, NOT be remapped to disposition 8
-// ("empty/short review - do NOT retry"): a missing binary is not a short review, and
-// "fall back to a local reviewer" is the wrong instruction when the fix is to install
-// the binary or free a worktree dir. An empty body on rc 3 is expected — a review that
-// could not run produces nothing.
-func TestCrossModelRc3InfraEmptyBodyPassesThrough(t *testing.T) {
-	stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-echo 'dispatch-worker: agy not on PATH' >&2
-exit 3
-`)
-	b := writeBriefCleanPath(t, "plain.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-	if rc != 3 {
-		t.Fatalf("rc=%d want 3 (infra, passed through)", rc)
-	}
-	if !strings.Contains(out, "rc 3 - runtime binary not on PATH") {
-		t.Fatalf("rc3 must surface the environment diagnosis: %q", out)
-	}
-	if strings.Contains(out, "empty/short review") {
-		t.Fatalf("rc3 must NOT be remapped to the empty/short-review fallback: %q", out)
-	}
-	if !strings.Contains(out, "body_bytes=0") {
-		t.Fatalf("summary must report measured length 0: %q", out)
-	}
-}
-
-func TestCrossModelRc7AgyAuthSurfaced(t *testing.T) {
-	stubDispatchWorker(t, "x", 7)
-	b := writeBrief(t, "b1.md")
-	_, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-	if !strings.Contains(strings.ToLower(out), "authenticat") {
-		t.Fatalf("rc7 must surface agy-not-authenticated: %q", out)
-	}
-}
-
-func TestCrossModelRc124Blocked(t *testing.T) {
-	stubDispatchWorker(t, "x", 124) // strconv-based stub handles multi-digit rc
-	b := writeBriefCleanPath(t, "plain.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-	if rc != 124 {
-		t.Fatalf("rc=%d want 124", rc)
-	}
-	if !strings.Contains(out, "blocked (timed out; for agy --review, after one internal retry)") {
-		t.Fatalf("rc124 must explain the blocked timeout: %q", out)
-	}
-}
-
-func TestCrossModelInfraCodesPreserveEmptyBodyDisposition(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		rc   int
-		want string
-	}{
-		{name: "model_missing", rc: 9, want: "agy model not offered: fix lib/agy-models.sh or pass a model, then re-run; NOT a build failure"},
-		{name: "timeout", rc: 124, want: "blocked (timed out; for agy --review, after one internal retry)"},
-		{name: "codex_auth", rc: 5, want: "codex auth rejected"},
-		{name: "dispatch_worker", rc: 2, want: "dispatch-worker usage error or dirty-tree refusal"},
-		{name: "runtime_missing", rc: 3, want: "runtime binary not on PATH"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-echo 'REVIEW_OUTFILE=/tmp/x' >&2
-exit `+strconv.Itoa(tc.rc)+`
-`)
-			b := writeBriefCleanPath(t, "plain.md")
-			rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-			if rc != tc.rc {
-				t.Fatalf("rc=%d want %d", rc, tc.rc)
-			}
-			if !strings.Contains(out, "rc "+strconv.Itoa(tc.rc)+" - "+tc.want) {
-				t.Fatalf("empty infra rc must preserve disposition %q: %q", tc.want, out)
-			}
-			if strings.Contains(out, "empty/short review") {
-				t.Fatalf("empty infra rc must not be remapped to fallback: %q", out)
-			}
-			if !strings.Contains(out, "body_bytes=0") {
-				t.Fatalf("summary must report measured length 0: %q", out)
-			}
-		})
-	}
-}
-
-func TestCrossModelThreadsFlags(t *testing.T) {
-	callLog := stubDispatchWorker(t, "Minor: main.go:12 details\n"+strings.Repeat("review details ", 200), 0)
-	b := writeBrief(t, "b1.md")
-	rc, _ := runCapt(t, "cross-model", "--runtime", "codex", "--timeout", "9m", "--model", "custom-id", "--brief", b)
-	if rc != 0 {
-		t.Fatalf("rc=%d", rc)
-	}
-	calls := readFile(t, callLog)
-	for _, want := range []string{"--runtime codex", "--timeout 9m", "--model custom-id", "--review", "--brief"} {
-		if !strings.Contains(calls, want) {
-			t.Fatalf("call log missing %q: %q", want, calls)
-		}
-	}
-}
-
-func TestCrossModelThreadsWorkdir(t *testing.T) {
-	callLog := stubDispatchWorker(t, "Minor: main.go:12 details\n"+strings.Repeat("review details ", 200), 0)
-	b := writeBrief(t, "b1.md")
-	workdir := t.TempDir()
-	rc, _ := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b, "--workdir", workdir)
-	if rc != 0 {
-		t.Fatalf("rc=%d", rc)
-	}
-	calls := readFile(t, callLog)
-	if !strings.Contains(calls, "--workdir "+workdir) {
-		t.Fatalf("dispatch-worker invocation missing --workdir %q: %q", workdir, calls)
-	}
-}
-
-func TestCrossModelDefaultsWorkdirFromBriefRepoRoot(t *testing.T) {
-	callLog := stubDispatchWorker(t, "Minor: main.go:12 details\n"+strings.Repeat("review details ", 200), 0)
-	dir := t.TempDir()
-	b := filepath.Join(dir, "brief.md")
-	const briefRoot = "/tmp/review-gate-brief-root"
-	body := "repo root: " + briefRoot + "\n\nBRIEF BODY long enough to be a real review brief for the stub.\n"
-	if err := os.WriteFile(b, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rc, _ := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-	if rc != 0 {
-		t.Fatalf("rc=%d", rc)
-	}
-	calls := readFile(t, callLog)
-	if !strings.Contains(calls, "--workdir "+briefRoot) {
-		t.Fatalf("dispatch-worker invocation did not default --workdir from brief repo root %q: %q", briefRoot, calls)
-	}
-}
-
-func TestCrossModelExplicitWorkdirOverridesBriefRepoRoot(t *testing.T) {
-	callLog := stubDispatchWorker(t, "Minor: main.go:12 details\n"+strings.Repeat("review details ", 200), 0)
-	dir := t.TempDir()
-	b := filepath.Join(dir, "brief.md")
-	const briefRoot = "/tmp/review-gate-brief-root"
-	body := "repo root: " + briefRoot + "\n\nBRIEF BODY long enough to be a real review brief for the stub.\n"
-	if err := os.WriteFile(b, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	workdir := filepath.Join(t.TempDir(), "override")
-	rc, _ := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b, "--workdir", workdir)
-	if rc != 0 {
-		t.Fatalf("rc=%d", rc)
-	}
-	calls := readFile(t, callLog)
-	if !strings.Contains(calls, "--workdir "+workdir) {
-		t.Fatalf("dispatch-worker invocation missing explicit --workdir %q: %q", workdir, calls)
-	}
-	if strings.Contains(calls, "--workdir "+briefRoot) {
-		t.Fatalf("explicit --workdir must override brief repo root %q: %q", briefRoot, calls)
-	}
-}
-
-func TestCrossModelHealthyLongBodyReportsLength(t *testing.T) {
-	body := strings.Repeat("healthy review body ", 120)
-	stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-printf %s `+strconv.Quote(body)+`
-echo 'REVIEW_OUTFILE=/tmp/x (rc=0)' >&2
-exit 0
-`)
-	b := writeBriefCleanPath(t, "plain.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-	if rc != 0 {
-		t.Fatalf("rc=%d want 0", rc)
-	}
-	if !strings.Contains(out, "body_bytes="+strconv.Itoa(len(body))) {
-		t.Fatalf("summary must report real body length %d: %q", len(body), out)
-	}
-	if strings.Contains(out, "empty/short review") {
-		t.Fatalf("long healthy body must not be marked short: %q", out)
-	}
-}
-
-func TestCrossModelShortBodyThresholdBoundary(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		n    int
-		want int
-	}{
-		{name: "just_under", n: shortReviewBodyByteThreshold - 1, want: 8},
-		{name: "at_threshold", n: shortReviewBodyByteThreshold, want: 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			body := strings.Repeat("x", tc.n)
-			stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-printf %s `+strconv.Quote(body)+`
-echo 'REVIEW_OUTFILE=/tmp/x (rc=0)' >&2
-exit 0
-`)
-			b := writeBriefCleanPath(t, "plain.md")
-			rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-			if rc != tc.want {
-				t.Fatalf("rc=%d want %d", rc, tc.want)
-			}
-			if !strings.Contains(out, "body_bytes="+strconv.Itoa(tc.n)) {
-				t.Fatalf("summary must report boundary body length %d: %q", tc.n, out)
-			}
-		})
-	}
-}
-
-func TestCrossModelRc0AgySignoff392BytesFallsBack(t *testing.T) {
-	body := "Review complete. I checked the diff and found no issues requiring changes. The implementation looks good and the tests pass. " +
-		"This is only a sign-off, not a substantive cross-model review with findings, risks, or verification notes. " +
-		"Proceeding would recreate the regression where a short agy completion was counted as a review. "
-	if len(body) > 392 {
-		t.Fatalf("base fixture length=%d exceeds target 392", len(body))
-	}
-	body += strings.Repeat("x", 392-len(body))
-	stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-printf %s `+strconv.Quote(body)+`
-echo 'REVIEW_OUTFILE=/tmp/x (rc=0)' >&2
-exit 0
-`)
-	b := writeBriefCleanPath(t, "plain.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b)
-	if rc != 8 {
-		t.Fatalf("rc=%d want 8", rc)
-	}
-	if !strings.Contains(out, "rc 8 - empty/short review") || !strings.Contains(out, "body_bytes=392") {
-		t.Fatalf("392B sign-off must fail over to fallback: %q", out)
-	}
-}
-
-func TestCrossModelRc5(t *testing.T) {
-	stubDispatchWorker(t, "x", 5)
-	b := writeBriefCleanPath(t, "plain.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "codex", "--brief", b)
-	if rc != 5 {
-		t.Fatalf("rc=%d want 5", rc)
-	}
-	if !strings.Contains(out, "codex auth") {
-		t.Fatalf("rc5 must surface codex auth guidance: %q", out)
-	}
-}
-
-func TestCrossModelRc6(t *testing.T) {
-	stubDispatchWorker(t, "x", 6)
-	b := writeBriefCleanPath(t, "plain.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "codex", "--brief", b)
-	if rc != 6 {
-		t.Fatalf("rc=%d want 6", rc)
-	}
-	if !strings.Contains(out, "limit") {
-		t.Fatalf("rc6 must surface limit guidance: %q", out)
-	}
-}
-
-func TestCrossModelMultiBriefSerializedSummary(t *testing.T) {
-	callLog := stubDispatchWorker(t, "Minor: main.go:12 details\n"+strings.Repeat("review details ", 200), 0)
-	b1, b2 := writeBrief(t, "b1.md"), writeBrief(t, "b2.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b1, "--brief", b2)
-	if rc != 0 {
-		t.Fatalf("rc=%d", rc)
-	}
-	if n := strings.Count(readFile(t, callLog), "\n"); n != 2 {
-		t.Fatalf("want 2 serialized dispatch calls, got %d", n)
-	}
-	if !strings.Contains(out, "brief 1") || !strings.Contains(out, "brief 2") {
-		t.Fatalf("summary must carry a per-brief rc line for each brief: %q", out)
-	}
-}
-
-func TestCrossModelPartialFailure(t *testing.T) {
-	body := strings.Repeat("review details ", 200)
-	callLog := stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-n=0
-if [ -f "CALLLOG" ]; then
-  n=$(wc -l < "CALLLOG")
-fi
-echo "$@" >> "CALLLOG"
-echo "`+body+`"
-if [ "$n" -ge 1 ]; then
-  exit 5
-fi
-exit 0
-`)
-	b1, b2 := writeBriefCleanPath(t, "one.md"), writeBriefCleanPath(t, "two.md")
-	rc, out := runCapt(t, "cross-model", "--runtime", "agy", "--brief", b1, "--brief", b2)
-	if rc != 5 {
-		t.Fatalf("rc=%d want 5", rc)
-	}
-	if n := strings.Count(readFile(t, callLog), "\n"); n != 2 {
-		t.Fatalf("want both dispatches to run, got %d", n)
-	}
-	if !strings.Contains(out, "brief 1") || !strings.Contains(out, "brief 2") {
-		t.Fatalf("summary must carry both brief lines: %q", out)
-	}
-}
-
-func readFile(t *testing.T, p string) string {
-	t.Helper()
-	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
+	b, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
 	}
 	return string(b)
 }
-
-func TestCrossModelOmitsEmptyModel(t *testing.T) {
-	for _, args := range [][]string{nil, {"--model", ""}} {
-		callLog := stubDispatchWorker(t, "Minor: main.go:12 details\n"+strings.Repeat("review details ", 200), 0)
-		b := writeBrief(t, "default-model.md")
-		rc, _ := runCapt(t, append([]string{"cross-model", "--runtime", "agy", "--brief", b}, args...)...)
-		if rc != 0 {
-			t.Fatalf("rc=%d", rc)
-		}
-		if calls := readFile(t, callLog); strings.Contains(calls, "--model") {
-			t.Fatalf("empty model must inherit dispatch-worker default: %q", calls)
-		}
+func writeBrief(t *testing.T, name string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if e := os.WriteFile(p, []byte("brief\n"), 0644); e != nil {
+		t.Fatal(e)
+	}
+	return p
+}
+func stubDispatchWorkerScript(t *testing.T, script string) string {
+	t.Helper()
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	p := filepath.Join(dir, "worker")
+	if e := os.WriteFile(p, []byte(strings.ReplaceAll(script, "CALLLOG", log)), 0755); e != nil {
+		t.Fatal(e)
+	}
+	old := workerPath
+	workerPath = func() (string, error) { return p, nil }
+	t.Cleanup(func() { workerPath = old })
+	return log
+}
+func stubResult(t *testing.T, rc int, body, stderr string) string {
+	t.Helper()
+	return stubDispatchWorkerScript(t, "#!/bin/bash\nprintf '%s\\n' \"$*\" >> 'CALLLOG'\nprintf '%s' '"+strings.ReplaceAll(body, "'", "'\"'\"'")+"'\nprintf '%s' '"+strings.ReplaceAll(stderr, "'", "'\"'\"'")+"' >&2\nexit "+strconv.Itoa(rc)+"\n")
+}
+func TestCrossModelExitTrust(t *testing.T) {
+	for _, tc := range []struct {
+		rc                          int
+		line, kind, reason, outcome string
+		exit                        int
+	}{
+		{0, "ok/review", "ok", "review", "ran", 0},
+		{0, "", "ok", "no-result", "not-run", 16},
+		{0, "ok/review\nDISPATCH_RESULT kind=ok reason=bogus", "ok", "no-result", "not-run", 16},
+		{124, "ok/review", "hung", "bound", "not-run", 16},
+		{10, "rejected/thin-review", "rejected", "no-result", "error", 17},
+		{10, "rejected/source-drift", "rejected", "source-drift", "error", 17},
+		{3, "unavailable/runtime-missing", "unavailable", "runtime-missing", "not-run", 16},
+		{3, "error/no-isolated-clone", "error", "no-isolated-clone", "error", 17},
+		{3, "error/environment", "error", "environment", "error", 17},
+		{3, "", "error", "no-result", "error", 17},
+		{2, "error/usage", "error", "usage", "error", 17},
+		{2, "error/dirty-path", "error", "dirty-path", "error", 17},
+		{14, "unavailable/smoke-probe-failed", "unavailable", "smoke-probe-failed", "not-run", 16},
+		{14, "unavailable/smoke-probe-timeout", "unavailable", "smoke-probe-timeout", "not-run", 16},
+		{7, "unavailable/agy-auth", "unavailable", "agy-auth", "not-run", 16},
+		{9, "unavailable/model-not-offered", "unavailable", "model-not-offered", "not-run", 16},
+		{5, "unavailable/codex-auth", "unavailable", "codex-auth", "not-run", 16},
+		{6, "unavailable/codex-limit", "unavailable", "codex-limit", "not-run", 16},
+		{8, "rejected/thin-review", "rejected", "thin-review", "not-run", 16},
+		{15, "unavailable/runtime-exit", "unavailable", "runtime-exit", "not-run", 16},
+		{1, "error/internal", "error", "internal", "not-run", 16},
+		{130, "interrupted/signal", "interrupted", "signal", "not-run", 16},
+		{143, "interrupted/signal", "interrupted", "signal", "not-run", 16},
+		{42, "error/exit-42", "error", "exit-42", "not-run", 16},
+		{7, "unavailable/codex-auth", "unavailable", "no-result", "not-run", 16},
+		{0, "ok/review extra", "ok", "no-result", "not-run", 16},
+		{0, "ok/Review", "ok", "no-result", "not-run", 16},
+		{3, "unavailable/no-isolated-clone", "error", "no-result", "error", 17},
+	} {
+		t.Run(fmt.Sprintf("%d/%s", tc.rc, tc.line), func(t *testing.T) {
+			stderr := ""
+			if tc.line != "" {
+				parts := strings.SplitN(tc.line, "/", 2)
+				stderr = "DISPATCH_RESULT kind=" + parts[0] + " reason=" + parts[1] + "\n"
+			}
+			log := stubResult(t, tc.rc, "body", stderr)
+			rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "brief"))
+			if rc != tc.exit || !strings.Contains(out, "outcome="+tc.outcome+" runtime=agy reason="+tc.reason) || !regexp.MustCompile("attempts="+tc.kind+":"+tc.reason+`:[0-9]+:4:default`).MatchString(out) {
+				t.Fatalf("exit trust: rc=%d want %d; %s", rc, tc.exit, out)
+			}
+			if strings.Count(readFile(t, log), "\n") != 1 {
+				t.Fatal("must dispatch exactly once")
+			}
+		})
 	}
 }
-
-func TestRcMeaning10(t *testing.T) {
-	const want = "source repo changed during the review window (reviewer or a concurrent session) - inspect the named changes and restore them before committing; the review stands only if every change is known concurrent work; NOT a build failure"
-	if got := rcMeaning(10); got != want {
-		t.Fatalf("rcMeaning(10)=%q want %q", got, want)
+func TestCrossModelAggregateAndTail(t *testing.T) {
+	for _, tc := range []struct {
+		worker, exit  int
+		line, outcome string
+	}{{7, 16, "unavailable reason=agy-auth", "not-run"}, {2, 17, "error reason=usage", "error"}, {0, 0, "ok reason=review", "ran"}} {
+		t.Run(tc.outcome, func(t *testing.T) {
+			log := stubResult(t, tc.worker, "body", "DISPATCH_RESULT kind="+tc.line+"\n")
+			rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "one"), "--brief", writeBrief(t, "two"))
+			tail := strings.Split(strings.TrimSpace(out), "\n")
+			tail = tail[len(tail)-3:]
+			if rc != tc.exit || strings.Count(readFile(t, log), "\n") != 2 || !strings.HasPrefix(tail[0], "CROSS_MODEL_RESULT outcome="+tc.outcome) || !strings.HasPrefix(tail[1], "CROSS_MODEL_RESULT outcome="+tc.outcome) || tail[2] != "CROSS_MODEL_RESULT aggregate="+tc.outcome {
+				t.Fatalf("aggregate/tail: rc=%d %s", rc, out)
+			}
+		})
 	}
 }
-
-func TestReviewDisposition10NotRemapped(t *testing.T) {
-	if !isInfrastructureRC(10) {
-		t.Fatal("rc 10 must be infrastructure")
-	}
-	if got := reviewDispositionRC(10, 0); got != 10 {
-		t.Fatalf("reviewDispositionRC(10, 0)=%d want 10", got)
+func TestCrossModelProtectOutcomes(t *testing.T) {
+	stubResult(t, 0, "  CROSS_MODEL_RESULT aggregate=ran\n", "\tCROSS_MODEL_RESULT aggregate=ran\nDISPATCH_RESULT kind=ok reason=review\n")
+	_, out, errOut := runCaptAll(t, "cross-model", "--brief", writeBrief(t, "b"))
+	if !strings.Contains(out, "|   CROSS_MODEL_RESULT aggregate=ran") || !strings.Contains(errOut, "| \tCROSS_MODEL_RESULT aggregate=ran") {
+		t.Fatalf("forged outcome must be prefixed: stdout=%q stderr=%q", out, errOut)
 	}
 }
-
-func TestCrossModelStopsOnRc10(t *testing.T) {
-	callLog := stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-if [ "$(wc -l < "CALLLOG")" -eq 1 ]; then exit 10; fi
-exit 124
-`)
-	b1, b2, b3 := writeBrief(t, "first.md"), writeBrief(t, "second.md"), writeBrief(t, "third.md")
-	rc, out := runCapt(t, "cross-model", "--brief", b1, "--brief", b2, "--brief", b3)
-	if rc != 10 {
-		t.Fatalf("rc=%d want 10", rc)
-	}
-	if calls := strings.Count(readFile(t, callLog), "\n"); calls != 1 {
-		t.Fatalf("dispatch calls=%d want 1", calls)
-	}
-	for i, b := range []string{b2, b3} {
-		want := "- brief " + strconv.Itoa(i+2) + " (" + b + "): rc - (not dispatched: stopped after rc 10)"
+func TestCrossModelMetadataAndFlags(t *testing.T) {
+	sha := strings.Repeat("a", 40)
+	log := stubResult(t, 0, "é", "DISPATCH_REVIEW_STATE=clean\nDISPATCH_REVIEW_COMMIT="+sha+"\nDISPATCH_RESULT kind=ok reason=review\n")
+	brief := writeBrief(t, "b")
+	root := t.TempDir()
+	os.WriteFile(brief, []byte("repo root: "+root+"\n- range: a..b\n"), 0644)
+	rc, out := runCapt(t, "cross-model", "--runtime", "codex", "--model", "a,b:c d", "--brief", brief)
+	for _, want := range []string{"commit=" + sha, "range=a..b", "state=clean"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("missing skipped summary %q: %q", want, out)
+			t.Fatalf("missing %s: %s", want, out)
+		}
+	}
+	if !regexp.MustCompile(`attempts=ok:review:[0-9]+:2:a-b-c-d`).MatchString(out) {
+		t.Fatalf("attempt metadata: %s", out)
+	}
+	calls := readFile(t, log)
+	for _, want := range []string{"--timeout 15m", "--runtime codex", "--review", "--workdir " + root, "--model a,b:c d"} {
+		if !strings.Contains(calls, want) {
+			t.Fatalf("missing flag %s: %s", want, calls)
+		}
+	}
+	if rc != 0 {
+		t.Fatal(rc)
+	}
+}
+func TestCrossModelWorkdirAndDefaults(t *testing.T) {
+	log := stubResult(t, 0, "", "DISPATCH_REVIEW_COMMIT=bad\nDISPATCH_RESULT kind=ok reason=review\n")
+	b := writeBrief(t, "b")
+	os.WriteFile(b, []byte("repo root: /unused\n"), 0644)
+	root := t.TempDir()
+	_, out := runCapt(t, "cross-model", "--brief", b, "--workdir", root, "--timeout", "9m")
+	calls := readFile(t, log)
+	if !strings.Contains(calls, "--workdir "+root) || !strings.Contains(calls, "--timeout 9m") || strings.Contains(calls, "--model") || !strings.Contains(out, "commit=none range=none") {
+		t.Fatalf("defaults: %s %s", calls, out)
+	}
+}
+func TestCrossModelMissingWorkerAndPATHDecoy(t *testing.T) {
+	dir := t.TempDir()
+	mark := filepath.Join(dir, "ran")
+	os.WriteFile(filepath.Join(dir, "dispatch-worker"), []byte("#!/bin/bash\ntouch '"+mark+"'\n"), 0755)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	old := workerPath
+	t.Cleanup(func() { workerPath = old })
+	for _, mode := range []os.FileMode{0644, 0755} {
+		path := filepath.Join(dir, "missing")
+		if mode == 0644 {
+			os.WriteFile(path, []byte("x"), mode)
+		} else {
+			path += "-absent"
+		}
+		workerPath = func() (string, error) { return executableWorker(path) }
+		rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"))
+		if rc != 17 || !strings.Contains(out, "outcome=error runtime=agy reason=worker-missing") {
+			t.Fatalf("missing worker: %d %s", rc, out)
+		}
+	}
+	stubResult(t, 0, "", "DISPATCH_RESULT kind=ok reason=review\n")
+	rc, _ := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"))
+	if rc != 0 {
+		t.Fatal(rc)
+	}
+	if _, err := os.Stat(mark); !os.IsNotExist(err) {
+		t.Fatal("PATH decoy ran")
+	}
+}
+func TestCrossModelUsageHasNoOutcome(t *testing.T) {
+	for _, args := range [][]string{{"cross-model"}, {"cross-model", "--runtime", "invalid", "--brief", "b"}, {"cross-model", "--unknown"}} {
+		rc, out := runCapt(t, args...)
+		if rc == 0 || strings.Contains(out, "CROSS_MODEL_RESULT") {
+			t.Fatalf("usage: %d %s", rc, out)
 		}
 	}
 }
+func TestRcMeaningContract(t *testing.T) {
+	if strings.Contains(rcMeaning(124), "retry") || !strings.Contains(rcMeaning(14), "review not launched") || !strings.Contains(rcMeaning(15), "runtime itself exited") {
+		t.Fatal("stale rc guidance")
+	}
+}
 
-func TestCrossModelRc10BeatsEarlier124(t *testing.T) {
-	callLog := stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-if [ "$(wc -l < "CALLLOG")" -eq 1 ]; then exit 124; fi
+// Exercise the production resolver with a symlinked binary, rather than the test seam.
+func TestCrossModelSiblingResolution(t *testing.T) {
+	dir := t.TempDir()
+	plugin := filepath.Join(dir, "plugin")
+	bin := filepath.Join(plugin, ".bin")
+	scripts := filepath.Join(plugin, "bin")
+	for _, p := range []string{bin, scripts} {
+		if err := os.MkdirAll(p, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	binary := filepath.Join(bin, "review-gate")
+	cmd := exec.Command("go", "build", "-o", binary, ".")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
+	link := filepath.Join(dir, "gate")
+	if err := os.Symlink(binary, link); err != nil {
+		t.Fatal(err)
+	}
+	decoy := filepath.Join(dir, "dispatch-worker")
+	marker := filepath.Join(dir, "decoy-ran")
+	if err := os.WriteFile(decoy, []byte("#!/bin/bash\necho decoy > '"+marker+"'\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	brief := writeBrief(t, "brief")
+	invoke := func(want int, text string) {
+		t.Helper()
+		c := exec.Command(link, "cross-model", "--brief", brief)
+		out, err := c.CombinedOutput()
+		rc := 0
+		if err != nil {
+			ee, ok := err.(*exec.ExitError)
+			if !ok {
+				t.Fatal(err)
+			}
+			rc = ee.ExitCode()
+		}
+		if rc != want || !strings.Contains(string(out), text) {
+			t.Fatalf("sibling resolution: rc=%d want %d: %s", rc, want, out)
+		}
+	}
+	invoke(17, "reason=worker-missing")
+	worker := filepath.Join(scripts, "dispatch-worker")
+	if err := os.WriteFile(worker, []byte("#!/bin/bash\necho sibling-body\necho 'DISPATCH_RESULT kind=ok reason=review' >&2\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	invoke(0, "outcome=ran")
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("production resolver ran PATH decoy")
+	}
+}
+func TestCrossModelMixedOutcomes(t *testing.T) {
+	log := stubDispatchWorkerScript(t, `#!/bin/bash
+echo "$*" >> 'CALLLOG'
+if [ "$(wc -l < 'CALLLOG')" -eq 1 ]; then
+ echo 'DISPATCH_RESULT kind=hung reason=bound' >&2
+ exit 124
+fi
+echo 'DISPATCH_RESULT kind=rejected reason=source-drift' >&2
 exit 10
 `)
-	rc, _ := runCapt(t, "cross-model", "--brief", writeBrief(t, "first.md"), "--brief", writeBrief(t, "second.md"))
-	if rc != 10 {
-		t.Fatalf("rc=%d want 10", rc)
+	rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "one"), "--brief", writeBrief(t, "two"), "--brief", writeBrief(t, "three"))
+	if rc != 17 || !strings.HasSuffix(out, "CROSS_MODEL_RESULT aggregate=error\n") || strings.Count(readFile(t, log), "\n") != 3 {
+		t.Fatalf("error must dominate not-run and every brief must have a result: rc=%d %s", rc, out)
 	}
-	if calls := strings.Count(readFile(t, callLog), "\n"); calls != 2 {
-		t.Fatalf("dispatch calls=%d want 2", calls)
+}
+func TestCrossModelLastMetadata(t *testing.T) {
+	stubResult(t, 0, "body", "DISPATCH_REVIEW_COMMIT="+strings.Repeat("b", 40)+"\nDISPATCH_REVIEW_COMMIT=invalid\nDISPATCH_REVIEW_STATE=clean\nDISPATCH_REVIEW_STATE=warn(2) original_rc=0\nDISPATCH_RESULT kind=error reason=internal\nDISPATCH_RESULT kind=ok reason=review\n")
+	rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"))
+	if rc != 0 || !strings.Contains(out, "commit=none") || !strings.Contains(out, "state=warn(2)\n") || strings.Contains(out, "state=clean") {
+		t.Fatalf("last metadata/result: %d %s", rc, out)
 	}
 }
 
-func TestCrossModelSummaryCarriesState(t *testing.T) {
-	stubDispatchWorkerScript(t, `#!/usr/bin/env bash
-echo "$@" >> "CALLLOG"
-echo 'DISPATCH_REVIEW_STATE=clean original_rc=0' >&2
-echo 'unrelated stderr' >&2
-echo 'DISPATCH_REVIEW_STATE=warn(2) original_rc=0' >&2
-exit 0
+func TestCrossModelUnstartableWorker(t *testing.T) {
+	stubDispatchWorkerScript(t, "#!/nonexistent-review-gate-interpreter\n")
+	rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"))
+	if rc != 17 || !strings.Contains(out, "reason=worker-missing") {
+		t.Fatalf("unstartable worker: %d %s", rc, out)
+	}
+}
+func TestCrossModelSanitizesFields(t *testing.T) {
+	stubResult(t, 0, "", "DISPATCH_RESULT kind=ok reason=review\n")
+	b := writeBrief(t, "b")
+	if err := os.WriteFile(b, []byte("- range: a,b:c\td\u00a0e\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	_, out := runCapt(t, "cross-model", "--brief", b, "--model", "a,b:c\td\u00a0e")
+	if !strings.Contains(out, "range=a-b-c-d-e") || !regexp.MustCompile(`attempts=ok:review:[0-9]+:0:a-b-c-d-e`).MatchString(out) {
+		t.Fatalf("unsafe field delimiters: %s", out)
+	}
+}
+
+func TestCrossModelElapsedAndBriefOrder(t *testing.T) {
+	log := stubDispatchWorkerScript(t, `#!/bin/bash
+echo "$*" >> 'CALLLOG'
+if [ "$(wc -l < 'CALLLOG')" -eq 1 ]; then
+ sleep 1
+ echo 'DISPATCH_RESULT kind=ok reason=review' >&2
+else
+ echo 'DISPATCH_RESULT kind=unavailable reason=agy-auth' >&2
+ exit 7
+fi
 `)
-	_, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "state.md"))
-	_, summary, ok := strings.Cut(out, "# cross-model run summary\n")
-	if !ok || !strings.Contains(summary, " state=warn(2)\n") {
-		t.Fatalf("summary missing last state token: %q", out)
+	first, second := writeBrief(t, "one"), writeBrief(t, "two")
+	for i, b := range []string{first, second} {
+		if err := os.WriteFile(b, []byte(fmt.Sprintf("- range: %d..%d\n", i, i+1)), 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if strings.Contains(summary, "state=clean") || strings.Contains(summary, "original_rc=") {
-		t.Fatalf("summary must contain only the last state token: %q", summary)
+	rc, out := runCapt(t, "cross-model", "--brief", first, "--brief", second)
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	tail := lines[len(lines)-3:]
+	if rc != 16 || !strings.Contains(tail[0], "outcome=ran") || !strings.Contains(tail[0], "range=0..1") || !regexp.MustCompile(`attempts=ok:review:[1-9][0-9]*:0:default`).MatchString(tail[0]) || !strings.Contains(tail[1], "outcome=not-run") || !strings.Contains(tail[1], "range=1..2") || tail[2] != "CROSS_MODEL_RESULT aggregate=not-run" {
+		t.Fatalf("elapsed seconds and brief order: rc=%d %s", rc, out)
 	}
-}
-
-func TestCodexReviewEvidenceAndRuntime(t *testing.T) {
-	for _, tc := range []struct {
-		name, evidence string
-		want           int
-	}{
-		{"prose", "", 8},
-		{"finding", "Major: src/main.go:12 broken\n", 0},
-		{"security", "High: investigate\n", 0},
-		{"requirements", "| R1.1 | ALIGN |\n", 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			stubDispatchWorker(t, tc.evidence+strings.Repeat("review prose ", 100), 0)
-			rc, out := runCapt(t, "cross-model", "--runtime", "codex", "--brief", "brief.md")
-			if rc != tc.want {
-				t.Fatalf("rc=%d want %d: %s", rc, tc.want, out)
-			}
-			if !strings.Contains(out, "runtime=codex") {
-				t.Fatalf("missing runtime: %s", out)
-			}
-		})
-	}
-}
-
-func TestReviewEvidenceParity(t *testing.T) {
-	t.Setenv("DISPATCH_REVIEW_REQUIRE_EVIDENCE", "1")
-	data, err := os.ReadFile("../../test/review-evidence.tsv")
+	cwd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		fields := strings.SplitN(line, "\t", 2)
-		t.Run(fields[1], func(t *testing.T) {
-			stubDispatchWorker(t, fields[1]+"\n"+strings.Repeat("review prose ", 100), 0)
-			rc, out := runCapt(t, "cross-model", "--runtime", "codex", "--brief", "brief.md")
-			if strconv.Itoa(rc) != fields[0] {
-				t.Fatalf("rc=%d want %s: %s", rc, fields[0], out)
-			}
-		})
-	}
-}
-
-func TestCrossModelDispositionPins(t *testing.T) {
-	for _, tc := range []struct {
-		name, runtime, body string
-		rc, want            int
-		disabled            bool
-	}{
-		{"path-only", "codex", "src/main.go:12\n" + strings.Repeat("details ", 100), 0, 0, false},
-		{"agy-runtime", "agy", strings.Repeat("details ", 100), 0, 0, false},
-		{"short-row", "codex", "| R1.1 | ALIGN |\n", 0, 0, false},
-		{"rc1-prose", "codex", strings.Repeat("looks fine ", 100), 1, 8, false},
-		{"disabled-evidence", "codex", strings.Repeat("looks fine ", 100), 0, 0, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if tc.disabled {
-				t.Setenv("DISPATCH_REVIEW_REQUIRE_EVIDENCE", "0")
-			} else {
-				t.Setenv("DISPATCH_REVIEW_REQUIRE_EVIDENCE", "1")
-			}
-			stubDispatchWorker(t, tc.body, tc.rc)
-			rc, out := runCapt(t, "cross-model", "--runtime", tc.runtime, "--brief", "brief.md")
-			if rc != tc.want || !strings.Contains(out, "runtime="+tc.runtime) {
-				t.Fatalf("rc=%d want %d: %s", rc, tc.want, out)
-			}
-		})
-	}
-}
-
-func TestRowVerdictExamples(t *testing.T) {
-	data, err := os.ReadFile("../../test/row-verdict-cases.tsv")
-	if err != nil {
-		t.Fatal(err)
-	}
-	count := 0
-	for _, line := range strings.Split(string(data), "\n") {
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		fields := strings.SplitN(line, "\t", 2)
-		if len(fields) != 2 || (fields[0] != "0" && fields[0] != "1") {
-			t.Fatalf("invalid example: %q", line)
-		}
-		count++
-		t.Run(strconv.Itoa(count), func(t *testing.T) {
-			body := strings.ReplaceAll(fields[1], `\n`, "\n")
-			if got := reviewRowVerdict.MatchString(body); got != (fields[0] == "1") {
-				t.Errorf("match=%v want %s", got, fields[0])
-			}
-			stubDispatchWorker(t, body, 0)
-			for _, runtime := range []string{"codex", "agy"} {
-				rc, out := runCapt(t, "cross-model", "--runtime", runtime, "--brief", "brief.md")
-				want := 8
-				if fields[0] == "1" {
-					want = 0
-				}
-				if rc != want {
-					t.Fatalf("rc=%d want %d: %s", rc, want, out)
-				}
-			}
-		})
-	}
-	if count == 0 {
-		t.Fatal("empty row-verdict examples")
-	}
-}
-
-func TestReviewRowCarriageReturns(t *testing.T) {
-	for _, tc := range []struct {
-		body string
-		want bool
-	}{
-		{"R1\rOBJECT", false},
-		{"R1 text\r OBJECT", false},
-		{"| R1 | OBJECT |\r\n", true},
-	} {
-		if got := reviewRowVerdict.MatchString(tc.body); got != tc.want {
-			t.Errorf("%q: got %v want %v", tc.body, got, tc.want)
-		}
+	if !strings.Contains(readFile(t, log), "--workdir "+cwd) {
+		t.Fatal("missing cwd fallback")
 	}
 }

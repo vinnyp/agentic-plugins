@@ -294,13 +294,14 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   *before* dispatching. When in doubt, rebase first.
 
   ```bash
-  "$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 14m
+  "$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 15m
   ```
 
   `cross-model` runs `dispatch-worker` serialized (never concurrent) and captures the review from
   STDOUT. It prints each brief's review (framed by a `===== review: brief N =====` header) followed
-  by a run summary listing **each brief's rc**, and the process **exits with the worst rc** across
-  briefs — so read the per-brief rc from the summary, not just `$?`. Each rc has a defined
+  by a run summary listing **each brief's worker rc**, then trusted `CROSS_MODEL_RESULT` lines.
+  The default timeout is 15m. The process exits **0** for aggregate `ran`, **16** for `not-run`,
+  or **17** for `error`; read worker rc values from the summary for the actions below. Each worker rc has a defined
   orchestrator action:
 
   - **10** — source repo changed during the review window: inspect and restore the named changes before committing; discard the review body unless every change is known concurrent work; re-run.

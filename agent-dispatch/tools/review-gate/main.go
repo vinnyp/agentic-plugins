@@ -15,6 +15,7 @@
 //	REVIEW_GATE_PERSONA_PLUGIN       plugin owning the personas (default peer-reviewer-agents)
 //
 // Exit codes: 0 ok, 1 validation failure, 2 I/O or system error, 3 log-new wrote but persona provenance is unresolved.
+// cross-model aggregate: 0 ran, 16 not-run, 17 error; usage/setup retains 1/2.
 package main
 
 import (

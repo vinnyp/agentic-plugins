@@ -1547,7 +1547,9 @@ worktrees, so a bare relative path can silently resolve against the wrong tree.
 
 Because the brief is a promise that its targets are real, it **fails closed on a target it cannot
 resolve**: every `--spec` and `--source` must exist (tried against `--repo-root`, then your cwd),
-and when the root is a git repo the `--range` must resolve there. A brief naming a moved spec or a
+and when the root is a git repo both `--range` endpoints must resolve there.
+The brief pins each endpoint to a full commit SHA, preserving `..` or `...`, so ref-less review
+clones can resolve the range. A brief naming a moved spec or a
 stale range otherwise renders byte-identically to a correct one, and the only thing left to catch it
 is the reviewer's own self-report. The probe is skipped when the root is not a git repo, so a brief
 authored outside one is never failed for a check that could not run. `--mode design`
@@ -1558,17 +1560,39 @@ the full persona body (another runtime cannot auto-load it); `--for claude` omit
 and the file:line requirement — one source for both routes.
 
 **`cross-model`** runs each `--brief` through `dispatch-worker --runtime <agy|codex> --review`,
-**serialized, never concurrent** (agy has a wedged-shared-session risk). Each review is printed to
-stdout under a `===== review: brief N =====` header, followed by a summary line per brief carrying
-its own rc and body length. The process **exits with the worst rc across briefs**, so read the
-per-brief rc from the summary rather than `$?`. Pass **`--workdir <dir>`** to override the checkout
-`dispatch-worker` reviews for every brief for both `agy` and `codex` runtimes; by default each
-brief uses its own declared `repo root:` line, falling back to the current directory only when that
-line is absent. Beyond
-`dispatch-worker`'s own gating it applies a
-last-resort backstop: a body under 400 bytes on an otherwise-clean rc is re-reported as `8`, because
-a short no-findings sign-off must never count as a review. It never retries — rc 8 means fall back
-to a local reviewer for that lens, not run it again.
+serialized, exactly once with the selected runtime (default `agy`). The default `--timeout` is
+`15m`. The worker is resolved relative to the symlink-resolved gate executable:
+`<plugin>/.bin/review-gate` uses `<plugin>/bin/dispatch-worker`, never `PATH`.
+Pass `--workdir <dir>` to override every brief's checkout; otherwise each brief's `repo root:`
+is used, falling back to the current directory.
+
+Reviews retain the `===== review: brief N =====` framing and a run summary with each worker's
+rc and body byte count. The last stdout lines are one result per brief in input order, then an
+aggregate result:
+
+```text
+CROSS_MODEL_RESULT outcome=ran runtime=agy reason=review commit=<sha|none> range=<a..b|none> attempts=ok:review:elapsed_s:bytes:default
+CROSS_MODEL_RESULT aggregate=ran
+```
+
+Each attempt records trusted kind, reason, whole elapsed seconds, stdout body bytes and model
+(`--model` or `default`); commas, colons and whitespace within fields become `-`. Commit metadata
+is accepted only as a 40-hex `DISPATCH_REVIEW_COMMIT` value; range comes from the brief's
+`- range:` line (design mode uses `none`). Worker stdout and forwarded stderr lines starting with
+`CROSS_MODEL_RESULT` after optional whitespace receive a `| ` prefix to prevent forged outcomes.
+
+The exit number determines kind; only the last `DISPATCH_RESULT kind=... reason=...` stderr line
+can supply a reason, and only when its kind matches the exit and its reason is in that exit's
+allowed set and matches `[a-z0-9-]+`. Otherwise the reason is `no-result`. Exit 3 is unavailable
+only for valid `unavailable/runtime-missing`, otherwise error. Exit 124 always records
+`hung/bound`, even with a forged success line. Exit 0 is `ran` only with valid `ok/review`.
+Exits 2, 10 and error-class 3 yield outcome `error`; all remaining worker exits yield `not-run`.
+A missing, non-executable or unstartable sibling yields `error/worker-missing`.
+
+Aggregate precedence is `error`, then `not-run`, then `ran`. Gate exits are **0** (`ran`),
+**16** (`not-run`) and **17** (`error`). Usage/setup exits 1 and 2 emit no outcome lines.
+There is no runtime handover or retry in this command. Review body evidence checks belong to
+`dispatch-worker`; the gate trusts its exit and validated result rather than reclassifying bodies.
 
 `log-new --design-round <label|none>` records the design review round in the log header; `none` records a deviation for a measurement-shaped change.
 
@@ -1602,12 +1626,8 @@ available without rebuilding this CLI.
 Exit codes: `0` ok, `1` a validation failure (unknown persona, wrong flags for the mode, an
 unresolvable `--spec`/`--source`/`--range`, a `--topic` that is not a bare slug, an existing log
 without `--force`), `2` an I/O or system error, `3` for `log-new` when the log was written but the
-persona provenance is `UNRESOLVED`. `cross-model` instead passes through the worst
-`dispatch-worker` rc — `5`/`6` codex auth or rate limit (not a build failure), `7` agy not
-authenticated, `8` empty/short/evidence-free review, `10` source repo changed during the
-review window, `124` timeout. On 10 it stops dispatching, lists skipped briefs, and exits 10
-regardless of other results. Inspect and restore named changes before committing and re-run;
-discard the body unless every change is known concurrent work.
+persona provenance is `UNRESOLVED`. `cross-model` uses the aggregate exits 0/16/17 described
+above; its worker exit numbers remain visible in the run summary.
 
 ## `drive-cold-session.sh`
 

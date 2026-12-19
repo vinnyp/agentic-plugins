@@ -77,3 +77,6 @@ dispatch-worker	exit	15	normalized runtime failure including 137	bin/dispatch-wo
 dispatch-worker	exit	5	codex auth/config refusal during probe or review	bin/dispatch-worker
 dispatch-worker	exit	6	codex usage-limit refusal during probe or review	bin/dispatch-worker
 dispatch-worker	exit	8	thin review: bytes waived by severity AND file:line with evidence enabled	bin/dispatch-worker
+review-gate	exit	0	cross-model aggregate ran	tools/review-gate/crossmodel.go
+review-gate	exit	16	cross-model aggregate not-run	tools/review-gate/crossmodel.go
+review-gate	exit	17	cross-model aggregate error	tools/review-gate/crossmodel.go

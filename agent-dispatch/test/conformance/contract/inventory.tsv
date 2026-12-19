@@ -2313,6 +2313,9 @@ review-clone.sh	line	text	review-clone.sh <src> <dest> [<sha>]	docs/commands.md
 review-clone.sh	line	text	source changes. Config and refs are private. On success it prints `<dest> <resolved-sha>`	docs/commands.md
 review-clone.sh	line	text	to stdout. It verifies a	docs/commands.md
 review-clone.sh	line	text	usage: review-clone.sh <source-worktree> <dest> [<sha>] | --remove <parent> <path>	help/review-clone.sh.txt
+review-gate	exit	0	cross-model aggregate ran	tools/review-gate/crossmodel.go
+review-gate	exit	16	cross-model aggregate not-run	tools/review-gate/crossmodel.go
+review-gate	exit	17	cross-model aggregate error	tools/review-gate/crossmodel.go
 review-log-status	env	PEER_REVIEW_LOG_ARCHIVE	`PEER_REVIEW_LOG_ARCHIVE`; if that variable is unset or does not name an existing directory, the	docs/commands.md
 review-log-status	env	PEER_REVIEW_LOG_ARCHIVE	| `PEER_REVIEW_LOG_ARCHIVE` | `review-log-status --archive` | existing directory outside the log repository for ignored-log snapshots; unset leaves the log local-only |	docs/commands.md
 review-log-status	exit	0	directory. Prints `committed` (exit 0) only when the path exists in HEAD and its index and working	docs/commands.md
