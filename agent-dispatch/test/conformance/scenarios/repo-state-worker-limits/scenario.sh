@@ -8,9 +8,11 @@ git -C "$SCN_REPO" init -q -b main
 git -C "$SCN_REPO" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm initial --allow-empty
 printf 'Review this fixture.\n' > "$TMP/brief"
 mkdir "$TMP/bin"
+REVIEW_FIXTURE="$(cd "$(dirname "$0")/../../.." && pwd)/fixtures/review-valid.txt"
+export REVIEW_FIXTURE
 export REAL_GIT
 REAL_GIT=$(command -v git)
-export CODING_DISPATCH_PASS_ENV="BOUND_MODE REAL_GIT SCN_REPO SCN_TMP"
+export CODING_DISPATCH_PASS_ENV="BOUND_MODE REAL_GIT SCN_REPO SCN_TMP REVIEW_FIXTURE"
 export BOUND_MODE=none
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
@@ -20,7 +22,7 @@ if [ "$BOUND_MODE" = compare ]; then
   "$REAL_GIT" -C "$SCN_REPO" -c user.name=Foreign -c user.email=foreign@example.invalid commit -qm foreign --allow-empty
 fi
 touch "$SCN_TMP/runtime-ran"
-printf 'Fixture review completed.\n'
+cat "$REVIEW_FIXTURE"
 STUB
 cat > "$TMP/bin/git" <<'GIT'
 #!/usr/bin/env bash

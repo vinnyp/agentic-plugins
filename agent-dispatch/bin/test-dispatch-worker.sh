@@ -211,7 +211,8 @@ chmod +x "$TMP/bin/codex"
 TIMEOUT=60 "$DW" --runtime codex --review --brief "$BRIEF" >"$TMP/t13b.out" 2>"$TMP/t13b.err"
 rc=$?
 [ "$rc" -ne 6 ] || fail "a review ABOUT rate limiting must not be misread as a usage limit (rc 6)"
-[ "$rc" -eq 0 ] || fail "codex review discussing rate limits should otherwise succeed, got rc $rc"
+[ "$rc" -eq 8 ] || fail "evidence-free codex review discussing rate limits should fail the shared evidence gate, got rc $rc"
+grep -q 'no labelled severity' "$TMP/t13b.err" || fail 'rate-limit prose did not reach the evidence gate'
 echo "test 13b (review prose about 429 is not a limit banner) PASS"
 
 # 13c. The generic phrasings a narrowed regex could never safely keep. Each is substantive
@@ -971,8 +972,8 @@ for bound in 0 none; do
 done
 : > "$CODEX_ARGS_FILE"
 TIMEOUT='' "$DW" --review --runtime codex --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
-[ "$?" = 0 ] || fail 'empty TIMEOUT did not use default'
-grep -qF 'DISPATCH_RESULT kind=ok reason=review' "$TMP/refused.err" || fail 'empty TIMEOUT result'
+[ "$?" = 8 ] || fail 'empty TIMEOUT did not launch the empty reviewer with the default bound'
+grep -qF 'DISPATCH_RESULT kind=rejected reason=thin-review' "$TMP/refused.err" || fail 'empty TIMEOUT result'
 [ -s "$CODEX_ARGS_FILE" ] || fail 'empty TIMEOUT did not launch runtime'
 TIMEOUT=60 "$DW" --runtime codex --timeout 0 --brief "$BRIEF" > "$TMP/unlimited.out" 2> "$TMP/unlimited.err"
 [ "$?" = 0 ] && [ -s "$CODEX_ARGS_FILE" ] || fail 'non-review timeout 0 did not run runtime'

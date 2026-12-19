@@ -52,7 +52,11 @@ case "$CASE" in
  limit) echo 'usage limit reached' >&2 ;;
  drift) printf '\\n[fixture]\\n drift = true\\n' >> "$SOURCE/.git/config" ;;
  killed) kill -9 $$ ;;
- signal) : > "$READY"; exec sleep 600 ;;
+ signal) printf 'partial signal body'; : > "$READY"; exec sleep 600 ;;
+ short|noevidence|full) cat "$BODY" ;;
+ hang) printf 'partial bounded body'; exec sleep 600 ;;
+ ordered) cat "$BODY"; : > "$READY"; while [ ! -f "$RELEASE" ]; do sleep .02; done ;;
+ driftbody) cat "$BODY"; printf '\\n[fixture]\\n drift = true\\n' >> "$SOURCE/.git/config" ;;
  *) exit "$CASE" ;;
 esac''')
 # Real command names: these timer stubs distinguish runtime launch from setup.
@@ -73,8 +77,9 @@ executable('rm', '''if [ "$CASE" = cleanup ] && [ "$#" = 2 ] && [ "$1" = -f ] &&
   exit 1
 fi
 exec "'''+real_rm+'''" "$@"''')
-env.update(PATH=str(stubs)+':'+env['PATH'], CASE='ok', SOURCE=str(repo), READY=str(root/'ready'),
-           CODING_DISPATCH_PASS_ENV='CASE SOURCE READY', KILL_AFTER='1s')
+env.update(_DW_RESULT_KIND='forged', _DW_RESULT_REASON='forged', PATH=str(stubs)+':'+env['PATH'], CASE='ok', SOURCE=str(repo), READY=str(root/'ready'),
+           BODY=str(root/'body'), RELEASE=str(root/'release'),
+           CODING_DISPATCH_PASS_ENV='CASE SOURCE READY BODY RELEASE', KILL_AFTER='1s')
 worker = str(bin_dir/'dispatch-worker')
 def check(case, expected_rc, kind, reason, runtime='codex', extra=(), commit=True):
     runenv = dict(env, CASE=case)
@@ -100,7 +105,70 @@ def check(case, expected_rc, kind, reason, runtime='codex', extra=(), commit=Tru
     assert lines[-3].startswith('DISPATCH_REVIEW_STATE='), (case, p.stderr)
     assert lines[-2] == 'DISPATCH_REVIEW_COMMIT='+ (sha if commit else ''), (case, p.stderr)
     assert not list(root.glob('dispatch-codex-*')), ('capture files leaked', case)
-    print('PASS:', case, runtime, expected_rc, expected)
+    if p.stdout and expected_rc and commit:
+        assert p.stdout.startswith(f'[TRUNCATED: {reason}]\n'), (case, 'frame header', p.stdout)
+        assert p.stdout.endswith('\n[END TRUNCATED]\n'), (case, 'frame footer', p.stdout)
+    print('PASS:', case, runtime, expected_rc, expected, flush=True)
+    return p
+
+# A runtime writes before blocking; the worker must keep stdout empty until exit.
+body = root/'body'
+expected_body = b'Major: fixture.c:12 checked\r\n' + b'x'*1300 + b'\n\nlast byte'
+body.write_bytes(expected_body)
+ready, release = root/'ready', root/'release'
+with (root/'ordered.out').open('wb') as out, (root/'ordered.err').open('wb') as err:
+    p = subprocess.Popen([worker, '--review', '--runtime', 'codex', '--brief', str(root/'brief'),
+                          '--workdir', str(repo), '--timeout', '20s'], cwd=repo,
+                         env=dict(env, CASE='ordered'), stdout=out, stderr=err)
+    try:
+        deadline = time.monotonic()+15
+        while not ready.exists() and p.poll() is None and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert ready.exists(), 'ordered runtime never ready'
+        time.sleep(.2)
+        assert (root/'ordered.out').read_bytes() == b'', 'body printed live before runtime exit'
+        release.touch()
+        assert p.wait(timeout=15) == 0
+    finally:
+        release.touch()
+        if p.poll() is None:
+            p.terminate(); p.wait(timeout=10)
+assert (root/'ordered.out').read_bytes() == expected_body, 'ordered body changed'
+ready.unlink()
+print('PASS: body buffered until runtime exits', flush=True)
+for runtime in ('codex', 'claude'):
+    p = check('full', 0, 'ok', 'review', runtime)
+    # subprocess text mode translates CRLF, so compare raw files in the ordering
+    # case above and use a byte capture for each runtime here.
+    p = subprocess.run([worker, '--review', '--runtime', runtime, '--brief', str(root/'brief'),
+                        '--workdir', str(repo)], cwd=repo, env=dict(env, CASE='full'), capture_output=True, timeout=20)
+    assert p.returncode == 0 and p.stdout == expected_body, (runtime, 'successful body changed', p)
+with (root/'combined').open('wb') as combined:
+    p = subprocess.run([worker, '--review', '--runtime', 'claude', '--brief', str(root/'brief'),
+                        '--workdir', str(repo)], cwd=repo, env=dict(env, CASE='full'),
+                       stdout=combined, stderr=combined, timeout=20)
+assert p.returncode == 0
+combined = (root/'combined').read_bytes()
+assert combined.count(expected_body) == 1
+assert combined.index(expected_body) < combined.index(b'DISPATCH_REVIEW_STATE=')
+body.write_bytes(b'x'*300)
+for runtime in ('codex', 'agy', 'claude'):
+    p = check('short', 8, 'rejected', 'thin-review', runtime)
+    assert p.stdout == '[TRUNCATED: thin-review]\n' + 'x'*300 + '\n[END TRUNCATED]\n'
+    assert f'short {runtime} review' in p.stderr
+    assert f'do NOT retry the wedged {runtime}.' in p.stderr
+body.write_bytes(b'x'*1600)
+for runtime in ('codex', 'agy', 'claude'):
+    p = check('noevidence', 8, 'rejected', 'thin-review', runtime)
+    assert f'do NOT retry the wedged {runtime}.' in p.stderr
+p = check('thin', 8, 'rejected', 'thin-review', 'claude')
+assert p.stdout == ''
+p = check('hang', 124, 'hung', 'bound', extra=('--timeout', '1s'))
+assert p.stdout == '[TRUNCATED: bound]\npartial bounded body\n[END TRUNCATED]\n'
+body.write_bytes(expected_body)
+p = check('driftbody', 10, 'rejected', 'source-drift')
+assert 'original_rc=0' in p.stderr
+
 # Invalid durations and missing values fail before the stub can launch.
 for source, value in [('--timeout', x) for x in ('0s', '0.0', '15min', '15x', '1h30m', '1e2', '-5', '15 m', 'none', '00')] + [('TIMEOUT', '15min'), ('KILL_AFTER', '1min'), ('KILL_AFTER', '0'), ('KILL_AFTER', '')]:
     args = [worker, '--review', '--brief', str(root/'brief')]
@@ -230,8 +298,10 @@ with (root/'signal.out').open('w') as out, (root/'signal.err').open('w') as err:
         if p.poll() is None:
             p.kill()
             p.wait()
-lines = (root/'signal.err').read_text().splitlines()
+signal_stderr = re.sub(r'^.*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted\n', '', (root/'signal.err').read_text(), flags=re.M)
+lines = signal_stderr.splitlines()
 assert lines[-1] == 'DISPATCH_RESULT kind=interrupted reason=signal', lines
 assert sum(x.startswith('DISPATCH_RESULT ') for x in lines) == 1
+assert (root/'signal.out').read_text() == '[TRUNCATED: signal]\npartial signal body\n[END TRUNCATED]\n'
 print('PASS: runtime-phase SIGTERM -> 143 interrupted/signal')
 PY

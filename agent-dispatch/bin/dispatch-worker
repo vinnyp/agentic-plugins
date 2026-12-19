@@ -28,6 +28,7 @@ set -euo pipefail
 
 # Install the result contract before bootstrap can fail. Recognize --review even
 # when an earlier argument or a missing helper prevents normal option parsing.
+_DW_RESULT_KIND='' _DW_RESULT_REASON=''
 _DW_START_DIR=$PWD
 REVIEW_TEE_OUT='' REVIEW_TEE_ERR=''
 REVIEW="${REVIEW:-0}"
@@ -35,7 +36,7 @@ for _dispatch_arg in "$@"; do
   [ "$_dispatch_arg" != --review ] || REVIEW=1
 done
 DISPATCH_REASON=""
-emit_dispatch_result() {
+classify_dispatch_result() {
   local result_rc="$1" kind=error reason="exit-$1"
   case "$result_rc" in
     0) kind=ok; reason=review ;;
@@ -56,7 +57,31 @@ emit_dispatch_result() {
     2) reason="${DISPATCH_REASON:-usage}" ;;
     10) kind=rejected; reason=source-drift ;;
   esac
-  printf 'DISPATCH_RESULT kind=%s reason=%s\n' "$kind" "$reason" >&2
+  _DW_RESULT_KIND=$kind
+  _DW_RESULT_REASON=$reason
+}
+emit_dispatch_result() {
+  classify_dispatch_result "$1"
+  printf 'DISPATCH_RESULT kind=%s reason=%s\n' "$_DW_RESULT_KIND" "$_DW_RESULT_REASON" >&2
+}
+
+# Read completely before emitting: unreadable captures must print nothing.
+print_review_body() {
+  [ -n "$REVIEW_BODY_FILE" ] || return 0
+  classify_dispatch_result "$1"
+  # shellcheck disable=SC2016
+  "$DISPATCH_PERL" -e '
+    my ($file, $rc, $reason) = @ARGV;
+    -f $file && !-l $file or exit 0;
+    open my $fh, "<", $file or exit 0;
+    binmode $fh; binmode STDOUT;
+    local $! = 0; local $/;
+    my $body = <$fh>;
+    exit 0 if $! || !defined($body) || !length($body);
+    if ($rc) { print "[TRUNCATED: $reason]\n"; }
+    print $body;
+    if ($rc) { print "\n" unless $body =~ /\n\z/; print "[END TRUNCATED]\n"; }
+  ' "$REVIEW_BODY_FILE" "$1" "$_DW_RESULT_REASON" || :
 }
 bootstrap_dispatch_cleanup() {
   local exit_rc=$?
@@ -139,6 +164,7 @@ REPO_STATE_SALT=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
 export -n REPO_STATE_SALT
 REVIEW_ORIGINAL_RC=""
 REVIEW_STATE_STATUS="skipped(not-launched)"
+REVIEW_BODY_FILE=""
 REVIEW_OUTFILE_TMP=""   # set only when WE mktemp'd the review file, so only that one is removed
 
 # Reap stale clones safely; legacy worktrees may belong to a sibling repository.
@@ -182,6 +208,11 @@ cleanup_dispatch_worker() {
   # Cleanup failures must not suppress the final result or replace the exit code.
   set +e
   repo_state_cancel_bound
+  if [ "$REVIEW" = 1 ]; then
+    print_review_body "$exit_rc"
+    [ -z "$REVIEW_BODY_FILE" ] || rm -f "$REVIEW_BODY_FILE"
+    REVIEW_BODY_FILE=""
+  fi
   rm -f "$ENRICHED_BRIEF_FILE"
   # The review itself is on STDOUT — that is the deliverable, and the documented consumer
   # contract is to capture stdout, never this path. The REVIEW_OUTFILE= line on stderr is a
@@ -251,6 +282,11 @@ dispatch-worker — dispatch a worker brief to a runtime.
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
                      uncommitted/untracked path in a dirty tree (--review, agy runtime).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.
+  Review output:     All review runtimes use the byte floor and evidence gate.
+                     The body is buffered, never streamed; printed once after classification.
+                     Success is byte-identical; non-zero bodies use [TRUNCATED: <reason>]
+                     and [END TRUNCATED], with the final DISPATCH_RESULT reason.
+                     Behaviour change: direct callers cannot read review stdout live.
   Review gate env:   DISPATCH_MIN_REVIEW_BYTES sets the byte backstop (default 1200).
                      DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 disables the evidence gate;
                      only the exact value 0 disables it. DISPATCH_REVIEW_WT_DIR sets
@@ -579,7 +615,9 @@ run_with_timeout() {
   trap 'caught=143; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' TERM
   trap 'caught=143; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' HUP
   if [ "${REVIEW:-0}" = 1 ]; then
-    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-runtime" "$t" "$KILL_AFTER" "${REVIEW_TEE_OUT:--}" "${REVIEW_TEE_ERR:--}" "$@" <&0 &
+    # The stdout reader writes only to this private file, never caller stdout.
+    REVIEW_BODY_FILE=$(mktemp -t dispatch-review-body.XXXXXX) || return 3
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-runtime" "$t" "$KILL_AFTER" "${REVIEW_TEE_OUT:--}" "${REVIEW_TEE_ERR:--}" "$@" <&0 > "$REVIEW_BODY_FILE" &
   else
     ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$tcmd" -k "$KILL_AFTER" "$t" "$@" <&0 &
   fi
@@ -728,6 +766,33 @@ review_read_output() {
   fi
 }
 
+# Shared review acceptance gate; runtime failures and codex auth/limits bypass it.
+review_body_floor() {
+  local review_text review_bytes
+  review_read_output "$REVIEW_BODY_FILE"; review_text=$REPO_STATE_BOUND_OUT
+  review_bytes="$(printf '%s' "$review_text" | wc -c | tr -d ' ')"
+  review_bytes="${review_bytes:-0}"
+  # Keep aligned with reviewRowVerdict in tools/review-gate/crossmodel.go;
+  # shared examples: test/row-verdict-cases.tsv. Same-line row verdicts
+  # supply evidence and exempt complete short reviews from the byte floor.
+  local _rowverdict='(^|[^[:alnum:]_])(R|AE|E|M)[0-9]+(\.[0-9]+)?[^[:alnum:]_](.*[^[:alnum:]_])?(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)'
+  local has_rowverdict=0
+  if grep -Eq "$_rowverdict" <<< "$review_text"; then has_rowverdict=1; fi
+  if [ "$review_bytes" -lt "$MIN_REVIEW_BYTES" ] && [ "$has_rowverdict" -eq 0 ]; then
+    echo "dispatch-worker: REVIEW FAILED — output too short (${review_bytes}B < ${MIN_REVIEW_BYTES}B min). A rc=0-but-empty/short ${RUNTIME} review is NOT a pass; do NOT accept it. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged ${RUNTIME}." >&2
+    return 8
+  elif [ "$REVIEW_REQUIRE_EVIDENCE" != "0" ]; then
+    local _sev='(^|\|)[[:blank:]]*((#{1,6}|[0-9]+[.)]|[-*])[[:blank:]]+)*(\*\*|\[)*((Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|Severity:[[:blank:]]*(\*\*)?[[:blank:]]*(Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)(([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|[[:blank:]]*$))'
+    local _pathslash='(^|[^[:alnum:]_./-])[[:alnum:]_.-]+/[[:alnum:]_./-]*[[:alnum:]_-]:[0-9]+'
+    local _pathext='(^|[^[:alnum:]_./-])[[:alnum:]_-]+\.[[:alpha:]][[:alnum:]]*:[0-9]+'
+    if [ "$has_rowverdict" -eq 0 ] && ! grep -Eiq "$_sev" <<< "$review_text" && ! grep -Eq "$_pathslash|$_pathext" <<< "$review_text"; then
+      echo "dispatch-worker: REVIEW FAILED — review produced no labelled severity or file:line evidence (and no requirements-mode per-row ALIGN/OBJECT/ABSTAIN verdict) and is not a pass. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged ${RUNTIME}." >&2
+      return 8
+    fi
+  fi
+  return 0
+}
+
 dispatch_codex() {
   command -v codex >/dev/null || { echo "dispatch-worker: codex not on PATH" >&2; DISPATCH_REASON=runtime-missing; return 3; }
   [ -f "$BRIEF" ] || { echo "dispatch-worker: --brief required + readable" >&2; return 2; }
@@ -741,7 +806,7 @@ dispatch_codex() {
   # account" (seen in an earlier incident) — and that failure otherwise collapses into the
   # same generic non-zero rc as a real build failure, so the orchestrator blindly retries
   # an environment/auth problem as if the brief were at fault. We tee codex output to
-  # separate temp files while both streams remain live. A distinctive rejection returns
+  # separate temp files; coding streams both, reviews buffer stdout until EXIT. A distinctive rejection returns
   # the dedicated rc 5 (distinct from the dep-gate's rc 4 and
   # the timeout's 124) with an actionable message; anything else degrades to codex's own
   # rc unchanged (no behavior change for ordinary failures).
@@ -1263,24 +1328,7 @@ dispatch_agy() {
       fi
       review_state_count
     fi
-    # Keep aligned with reviewRowVerdict in tools/review-gate/crossmodel.go;
-    # shared examples: test/row-verdict-cases.tsv. Same-line row verdicts
-    # supply evidence and exempt complete short reviews from the byte floor.
-    local _rowverdict='(^|[^[:alnum:]_])(R|AE|E|M)[0-9]+(\.[0-9]+)?[^[:alnum:]_](.*[^[:alnum:]_])?(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)'
-    local has_rowverdict=0
-    if [ "$agy_rc" -eq 0 ] && grep -Eq "$_rowverdict" <<< "$review_text"; then has_rowverdict=1; fi
-    if [ "$agy_rc" -eq 0 ] && [ "$review_bytes" -lt "$MIN_REVIEW_BYTES" ] && [ "$has_rowverdict" -eq 0 ]; then
-      echo "dispatch-worker: REVIEW FAILED — output too short (${review_bytes}B < ${MIN_REVIEW_BYTES}B min). A rc=0-but-empty/short agy review is NOT a pass; do NOT accept it. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged agy." >&2
-      agy_rc=8
-    elif [ "$agy_rc" -eq 0 ] && [ "$REVIEW_REQUIRE_EVIDENCE" != "0" ]; then
-      local _sev='(^|\|)[[:blank:]]*((#{1,6}|[0-9]+[.)]|[-*])[[:blank:]]+)*(\*\*|\[)*((Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|Severity:[[:blank:]]*(\*\*)?[[:blank:]]*(Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)(([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|[[:blank:]]*$))'
-      local _pathslash='(^|[^[:alnum:]_./-])[[:alnum:]_.-]+/[[:alnum:]_./-]*[[:alnum:]_-]:[0-9]+'
-      local _pathext='(^|[^[:alnum:]_./-])[[:alnum:]_-]+\.[[:alpha:]][[:alnum:]]*:[0-9]+'
-      if [ "$has_rowverdict" -eq 0 ] && ! grep -Eiq "$_sev" <<< "$review_text" && ! grep -Eq "$_pathslash|$_pathext" <<< "$review_text"; then
-        echo "dispatch-worker: REVIEW FAILED — review produced no labelled severity or file:line evidence (and no requirements-mode per-row ALIGN/OBJECT/ABSTAIN verdict) and is not a pass. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged agy." >&2
-        agy_rc=8
-      fi
-    elif [ "$agy_rc" -eq 124 ]; then
+    if [ "$agy_rc" -eq 124 ]; then
       echo "dispatch-worker: REVIEW FAILED — agy timed out (rc=$agy_rc, ${review_bytes}B written) (returning rc 124 BLOCKED). A timed-out review is TRUNCATED and NOT a pass regardless of byte count; do NOT accept it. Re-run an agy lens once on codex if codex egress is approved, else use a Claude reviewer; a primary codex lens at rc 124 goes to Claude." >&2
       agy_rc=124
     fi
@@ -1368,7 +1416,10 @@ case "$RUNTIME" in
 esac
 
 if [ "$REVIEW" = 1 ]; then
-  REVIEW_ORIGINAL_RC=${REVIEW_ORIGINAL_RC:-$rc}
+  if [ "$rc" = 0 ] && [ "$REVIEW_RUNTIME_LAUNCHED" = 1 ]; then
+    review_body_floor || rc=$?
+  fi
+  REVIEW_ORIGINAL_RC=$rc
   if [ "$REVIEW_OUTPUT_FAILED" = 1 ]; then
     REVIEW_STATE_CLASS=2
     case "$REVIEW_CHANGES" in

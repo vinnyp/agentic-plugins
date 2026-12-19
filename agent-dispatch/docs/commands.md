@@ -773,7 +773,7 @@ Time::HiRes, and `tee`; missing dependencies exit 3 before launch. Non-review ru
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
 deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,
-differ sharply by runtime — this is not a general `--review` contract:
+differ by runtime. The byte floor and evidence gate apply to agy, codex and claude:
 
 * **agy** — the full treatment. The review runs in a disposable private clone, detached at the pinned HEAD, at
   `<repo>/../.worktrees/dispatch-review-wt.XXXXXX` (falling back to
@@ -791,15 +791,19 @@ differ sharply by runtime — this is not a general `--review` contract:
   missing the file it was briefed on is worse than no review — a dirty tree whose dirty files are
   not named in the brief only warns, and `--allow-dirty` (`DISPATCH_ALLOW_DIRTY=1`) opts out.
 * **codex** — `--sandbox read-only` is forced (an explicit `--ceremony` is overridden, and it says
-  so) and the post-dispatch dep gate is skipped. There is **no** byte floor, **no**
-  evidence gate, **no** isolated clone and **no** `REVIEW_OUTFILE`.
-* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). Same story: the review's
-  *content* is not gated at all.
+  so) and the post-dispatch dep gate is skipped. The same byte floor and evidence gate apply
+  after auth/limit checks. There is no isolated clone or `REVIEW_OUTFILE`.
+* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). The same byte floor
+  and evidence gate apply when the runtime otherwise succeeds.
 
-In plain terms: outside agy, `--review` gets you sandbox/permission restriction and the source-state check —
-an empty or one-line review comes back as the binary's own exit code, usually `0`. **codex is the
-default runtime**, so a bare `dispatch-worker --review` is the ungated path; pass `--runtime agy`
-if you want the review judged, or judge it yourself.
+All review runtimes buffer stdout privately during execution; stderr continues streaming.
+The EXIT path prints the body once after final classification, before the state, commit and result
+lines on stderr. Exit 0 prints the exact original bytes. A non-zero exit with a non-empty body prints
+`[TRUNCATED: <reason>]` on the first line, the unchanged body, a newline if needed, then
+`[END TRUNCATED]` on the last line. The reason matches the final `DISPATCH_RESULT`, including
+`bound`, `thin-review`, `runtime-exit`, `source-drift` and `signal`. Empty or unreadable buffers print
+nothing; printing preserves the exit code. This changes behaviour for direct callers that read
+stdout live: review body bytes are available only after classification. Coding runs keep streaming.
 
 The clone mirrors the source's local branches, remote-tracking refs and tags at dispatch time.
 Origin's fetch and push URLs point at a disabled path; fetch or rebase in the source before dispatching.
@@ -848,15 +852,13 @@ dispatch-worker --runtime agy --review \
 ```
 
 The review is on **stdout** — that is the deliverable; capture it. (`REVIEW_OUTFILE=…` on stderr
-is a convenience path for a human.) On **this** runtime — agy — an empty, short, or evidence-free
-review fails closed with exit 8 rather than passing as a clean bill of health. That gating is
-agy-only: `--runtime codex` (the default) and `--runtime claude` return the binary's own exit code,
-so judge those reviews yourself. For a whole round of lenses, see
-[the peer-review gate](peer-review-gate.md).
+is a convenience path for a human.) An empty, short, or evidence-free review fails closed
+with exit 8 for every review runtime when it would otherwise succeed. Codex auth/limit exits
+remain 5/6. For a whole round of lenses, see [the peer-review gate](peer-review-gate.md).
 
 A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line
 by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a complete short
-review from the byte floor for either runtime; one separator is enough, and other text may intervene.
+review from the byte floor for every review runtime; one separator is enough, and other text may intervene.
 
 | Exit | Meaning |
 |---|---|

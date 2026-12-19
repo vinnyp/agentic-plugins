@@ -291,6 +291,13 @@ Review launch-time git setup fails closed with exit 3 before launching a reviewe
 
 Review launch refuses when bounded setup fails or the agy dirty-status probe fails
 inside a Git work tree. Non-Git agy targets continue to run non-hermetically.
+Every review runtime (agy, codex and claude) applies the same byte floor and evidence gate
+before accepting success. Floor rejection messages name the selected runtime. Review stdout is buffered privately and printed once after final
+classification; stderr streams during execution. Successful bodies retain their exact bytes.
+Non-zero bodies are framed with `[TRUNCATED: <reason>]` and `[END TRUNCATED]`, using the
+final `DISPATCH_RESULT` reason, including timeout, signal and source drift. Empty bodies print
+nothing. This changes behaviour for direct callers that read review stdout live.
+
 Agy review output replaces existing caller output and timeout attempts; capture
 descriptors are closed in reviewer children. Snapshot failures retain their diagnostic reason.
 Agy authentication refusals retain exit 7 before the dirty-status refusal.

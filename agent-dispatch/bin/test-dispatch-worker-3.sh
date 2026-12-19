@@ -15,7 +15,13 @@ r44="$TMP/repo44"; make_config_fixture "$r44"
 : > "$AGY_STUB_ACTIONS"
 
 # Source-state contract: actions deliberately target only test-owned repos.
-for i in $(seq 1 100); do printf 'Minor: REVIEW LINE %s src/x.go:1 ok\n' "$i"; done > "$TMP/expected-body"
+export TMP  # Runtime stubs read the shared review body through the allowlist.
+cp "$SELF_DIR/../test/fixtures/review-valid.txt" "$TMP/expected-body"
+{
+  printf '[TRUNCATED: source-drift]\n'
+  cat "$TMP/expected-body"
+  printf '[END TRUNCATED]\n'
+} > "$TMP/expected-drift-body"
 export SRC="$TMP/state-source"
 make_git_repo "$SRC"
 git -C "$SRC" remote add origin https://example.invalid/source
@@ -130,7 +136,7 @@ for key in user.name core.hooksPath; do
   check_state_run 10
   grep -qi "config $key" "$TMP/cfg.err" || fail "missing $key change"
   grep -qF 'DISPATCH_REVIEW_STATE=critical(1) original_rc=0' "$TMP/cfg.err" || fail 'critical state count/rc'
-  cmp -s "$TMP/expected-body" "$TMP/cfg.out" || fail 'state check changed stdout'
+  cmp -s "$TMP/expected-drift-body" "$TMP/cfg.out" || fail 'state check changed stdout'
   cp "$TMP/state-config.before" "$SRC/.git/config"
 done
 # shellcheck disable=SC2016 # Expanded by the generated action script.
@@ -194,6 +200,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 cat >/dev/null
+cat "$TMP/expected-body"
 if [ "${CODEX_STATE_DRIFT:-0}" = 1 ]; then
   [ -n "$repo" ] || exit 98
   git -C "$repo" config user.email x@x.invalid || exit 99
@@ -203,6 +210,7 @@ STUB
 cat > "$TMP/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
+cat "$TMP/expected-body"
 git -C "$SRC" config user.name changed || exit 99
 STUB
 run_state_runtime() {
@@ -245,6 +253,7 @@ echo 'test 46 (codex, claude, native 10, fallback and help) PASS'
 cat > "$TMP/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
+cat "$TMP/expected-body"
 git -C "$PWD" config user.name changed || exit 99
 STUB
 claude_cwd_repo="$TMP/claude-cwd-repo"
@@ -298,6 +307,7 @@ cp "$TMP/state-config.before" "$SRC/.git/config"
 cat > "$TMP/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
+cat "$TMP/expected-body"
 for state in "$TMPDIR"/dispatch-review-state.*; do
   [ ! -d "$state" ] || { printf forged > "$state/before"; mkfifo "$state/after" "$state/changes"; }
 done

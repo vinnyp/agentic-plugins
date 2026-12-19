@@ -25,6 +25,11 @@ dispatch-worker — dispatch a worker brief to a runtime.
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
                      uncommitted/untracked path in a dirty tree (--review, agy runtime).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.
+  Review output:     All review runtimes use the byte floor and evidence gate.
+                     The body is buffered, never streamed; printed once after classification.
+                     Success is byte-identical; non-zero bodies use [TRUNCATED: <reason>]
+                     and [END TRUNCATED], with the final DISPATCH_RESULT reason.
+                     Behaviour change: direct callers cannot read review stdout live.
   Review gate env:   DISPATCH_MIN_REVIEW_BYTES sets the byte backstop (default 1200).
                      DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 disables the evidence gate;
                      only the exact value 0 disables it. DISPATCH_REVIEW_WT_DIR sets

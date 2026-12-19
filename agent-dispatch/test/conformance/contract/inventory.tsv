@@ -936,6 +936,7 @@ dispatch-worker	env	DISPATCH_CLONE_TIMEOUT_SECS	`DISPATCH_CLONE_TIMEOUT_SECS` bo
 dispatch-worker	env	DISPATCH_LIMIT_NOOP_BYTES	| `DISPATCH_LIMIT_NOOP_BYTES` | `dispatch-worker` | `200` — stdout below this, plus a rate-limit signature, is read as a limit no-op (exit 6) |	docs/commands.md
 dispatch-worker	env	DISPATCH_MIN_REVIEW_BYTES	  gates decide whether the review counts: a byte backstop (`DISPATCH_MIN_REVIEW_BYTES`, default	docs/commands.md
 dispatch-worker	env	DISPATCH_MIN_REVIEW_BYTES	| `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |	docs/commands.md
+dispatch-worker	env	DISPATCH_RESULT	`[END TRUNCATED]` on the last line. The reason matches the final `DISPATCH_RESULT`, including	docs/commands.md
 dispatch-worker	env	DISPATCH_REVIEW_REQUIRE_EVIDENCE	| `DISPATCH_REVIEW_REQUIRE_EVIDENCE` | `dispatch-worker` | exactly `0` disables the labelled-severity / `file:line` evidence gate |	docs/commands.md
 dispatch-worker	env	DISPATCH_REVIEW_WT_DIR	| `DISPATCH_REVIEW_WT_DIR` | `dispatch-worker` | preferred parent directory for private review clones; stale clones older than six hours may be reaped across sibling repos |	docs/commands.md
 dispatch-worker	env	DISPATCH_SNAPSHOT_TIMEOUT_SECS	wall-clock bound, overridden with `DISPATCH_SNAPSHOT_TIMEOUT_SECS` (1-86400 decimal	docs/commands.md
@@ -956,7 +957,7 @@ dispatch-worker	env	MODEL	`--model`/`MODEL` (dispatch-worker) or `AGY_MODEL` (co
 dispatch-worker	env	MODEL	| `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |	docs/commands.md
 dispatch-worker	env	MODULE_DIR	| `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |	docs/commands.md
 dispatch-worker	env	REVIEW	| `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |	docs/commands.md
-dispatch-worker	env	REVIEW_OUTFILE	  evidence gate, **no** isolated clone and **no** `REVIEW_OUTFILE`.	docs/commands.md
+dispatch-worker	env	REVIEW_OUTFILE	  after auth/limit checks. There is no isolated clone or `REVIEW_OUTFILE`.	docs/commands.md
 dispatch-worker	env	REVIEW_OUTFILE	stderr as `REVIEW_OUTFILE=<path> (rc=<n>)`. If **you** set `REVIEW_OUTFILE`, that file is yours and	docs/commands.md
 dispatch-worker	env	REVIEW_OUTFILE	| `REVIEW_OUTFILE` | `dispatch-worker` | where to tee the review. Supplying it means **you** own the file and it is retained. |	docs/commands.md
 dispatch-worker	env	RUNTIME	| `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |	docs/commands.md
@@ -969,7 +970,7 @@ dispatch-worker	env	TMPDIR	`TMPDIR`; these also share the same-user boundary.	do
 dispatch-worker	env	WORKDIR	| `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |	docs/commands.md
 dispatch-worker	exit	0	    0 ok/review; 7 unavailable/agy-auth; 9 unavailable/model-not-offered;	help/dispatch-worker.txt
 dispatch-worker	exit	0	  6   codex hit a usage/rate limit (it can EXIT 0 on a zero-edit no-op — wait for	help/dispatch-worker.txt
-dispatch-worker	exit	0	an empty or one-line review comes back as the binary's own exit code, usually `0`. **codex is the	docs/commands.md
+dispatch-worker	exit	0	lines on stderr. Exit 0 prints the exact original bytes. A non-zero exit with a non-empty body prints	docs/commands.md
 dispatch-worker	exit	0	literal exit 0	bin/dispatch-worker
 dispatch-worker	exit	0	| 0 | ok | review |	docs/commands.md
 dispatch-worker	exit	0	| `0` | the runtime returned success |	docs/commands.md
@@ -1043,7 +1044,7 @@ dispatch-worker	exit	7	| `7` | agy is not authenticated (`agy` and sign in). Do 
 dispatch-worker	exit	8	    5 unavailable/codex-auth; 6 unavailable/codex-limit; 8 rejected/thin-review;	help/dispatch-worker.txt
 dispatch-worker	exit	8	  8   review ran but output is below the byte floor or lacks review evidence	help/dispatch-worker.txt
 dispatch-worker	exit	8	  exit 8 — **not** a pass. A timeout returns exit 124 (`hung/bound`) without an internal retry.	docs/commands.md
-dispatch-worker	exit	8	review fails closed with exit 8 rather than passing as a clean bill of health. That gating is	docs/commands.md
+dispatch-worker	exit	8	with exit 8 for every review runtime when it would otherwise succeed. Codex auth/limit exits	docs/commands.md
 dispatch-worker	exit	8	| 8 | rejected | thin-review |	docs/commands.md
 dispatch-worker	exit	8	| `8` | review ran but output is below the byte floor or lacks evidence |	docs/commands.md
 dispatch-worker	exit	9	    0 ok/review; 7 unavailable/agy-auth; 9 unavailable/model-not-offered;	help/dispatch-worker.txt
@@ -1065,7 +1066,7 @@ dispatch-worker	flag	--brief	dispatch-worker --brief <path> [--runtime codex|agy
 dispatch-worker	flag	--ceremony	                     --ceremony auto-approves tools (--dangerously-skip-permissions) for an	help/dispatch-worker.txt
 dispatch-worker	flag	--ceremony	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md
 dispatch-worker	flag	--ceremony	  --ceremony         Allow the worker network + out-of-cwd writes (codex: --sandbox	help/dispatch-worker.txt
-dispatch-worker	flag	--ceremony	* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). Same story: the review's	docs/commands.md
+dispatch-worker	flag	--ceremony	* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). The same byte floor	docs/commands.md
 dispatch-worker	flag	--ceremony	* **codex** — `--sandbox read-only` is forced (an explicit `--ceremony` is overridden, and it says	docs/commands.md
 dispatch-worker	flag	--ceremony	| `claude` | `claude -p [--model M] < brief` | brief on stdin. `--ceremony` → `--dangerously-skip-permissions`; `--review` → `--permission-mode plan` (read-only, and it ignores `--ceremony`). |	docs/commands.md
 dispatch-worker	flag	--ceremony	| `codex` (default) | `codex exec [-m M] [-C D] --sandbox <mode> -` , brief on stdin | `--sandbox read-only` (no network, no writes). `--workdir` is passed as `-C` when it names an existing directory. `--ceremony` → `--sandbox danger-full-access` + `--skip-git-repo-check`. |	docs/commands.md
@@ -1090,7 +1091,7 @@ dispatch-worker	flag	--no-recall	  --no-recall        Deprecated no-op. Accepted
 dispatch-worker	flag	--pass-env	                [--review] [--ceremony] [--model M] [--agent NAME] [--pass-env NAME] [--workdir D] [--timeout T]	docs/commands.md
 dispatch-worker	flag	--pass-env	  --pass-env NAME    Pass an environment variable by name (also --pass-env=NAME; repeatable; agent scope).	help/dispatch-worker.txt
 dispatch-worker	flag	--pass-env	`--pass-env NAME` (or `--pass-env=NAME`) passes an additional environment variable by name to the runtime and its probes; repeat it for multiple names.	docs/commands.md
-dispatch-worker	flag	--permission-mode	* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). Same story: the review's	docs/commands.md
+dispatch-worker	flag	--permission-mode	* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). The same byte floor	docs/commands.md
 dispatch-worker	flag	--permission-mode	| `claude` | `claude -p [--model M] < brief` | brief on stdin. `--ceremony` → `--dangerously-skip-permissions`; `--review` → `--permission-mode plan` (read-only, and it ignores `--ceremony`). |	docs/commands.md
 dispatch-worker	flag	--print	| `agy` | `agy [--model M] [--agent=NAME] < brief` (bare stdin — never `agy exec -`, `agy -`, or `agy --print "…"`) | auth-preflighted; `--agent NAME` is checked against `agy agent` before dispatch; an autonomous-execution preamble for edits, a read-only preamble for `--review` |	docs/commands.md
 dispatch-worker	flag	--print-timeout	                     OWN --print-timeout is NOT a trustworthy bound (agy 2026-05-31:	help/dispatch-worker.txt
@@ -1110,16 +1111,11 @@ dispatch-worker	flag	--review	A review pin is taken on the workdir for every `--
 dispatch-worker	flag	--review	Artifacts (agy `--review` only): the review is also tee'd to a file whose path is printed on	docs/commands.md
 dispatch-worker	flag	--review	Default agy models are defined by role in `bin/lib/agy-models.sh`: review under `--review`, coding for	docs/commands.md
 dispatch-worker	flag	--review	Every runtime's `--review`, including fallback, snapshots source state before and after.	docs/commands.md
-dispatch-worker	flag	--review	In plain terms: outside agy, `--review` gets you sandbox/permission restriction and the source-state check —	docs/commands.md
-dispatch-worker	flag	--review	default runtime**, so a bare `dispatch-worker --review` is the ungated path; pass `--runtime agy`	docs/commands.md
-dispatch-worker	flag	--review	differ sharply by runtime — this is not a general `--review` contract:	docs/commands.md
 dispatch-worker	flag	--review	dispatch-worker --runtime agy --review \	docs/commands.md
 dispatch-worker	flag	--review	| `agy` | `agy [--model M] [--agent=NAME] < brief` (bare stdin — never `agy exec -`, `agy -`, or `agy --print "…"`) | auth-preflighted; `--agent NAME` is checked against `agy agent` before dispatch; an autonomous-execution preamble for edits, a read-only preamble for `--review` |	docs/commands.md
 dispatch-worker	flag	--review	| `claude` | `claude -p [--model M] < brief` | brief on stdin. `--ceremony` → `--dangerously-skip-permissions`; `--review` → `--permission-mode plan` (read-only, and it ignores `--ceremony`). |	docs/commands.md
 dispatch-worker	flag	--runtime	                     Env-var: REVIEW=1. Use with --runtime agy|codex|claude.	help/dispatch-worker.txt
 dispatch-worker	flag	--runtime	  --runtime R        codex (default, token-frugal) | agy | claude | workflow | a2a-endpoint	help/dispatch-worker.txt
-dispatch-worker	flag	--runtime	agy-only: `--runtime codex` (the default) and `--runtime claude` return the binary's own exit code,	docs/commands.md
-dispatch-worker	flag	--runtime	default runtime**, so a bare `dispatch-worker --review` is the ungated path; pass `--runtime agy`	docs/commands.md
 dispatch-worker	flag	--runtime	dispatch-worker --brief <path> [--runtime codex|agy|claude|workflow|a2a-endpoint]	docs/commands.md
 dispatch-worker	flag	--runtime	dispatch-worker --runtime agy --review \	docs/commands.md
 dispatch-worker	flag	--sandbox	  --ceremony         Allow the worker network + out-of-cwd writes (codex: --sandbox	help/dispatch-worker.txt
@@ -1142,6 +1138,7 @@ dispatch-worker	line	text	                     $D/_coding-result.json so agy doe
 dispatch-worker	line	text	                     (default: $MODULE_DIR or the current dir).	help/dispatch-worker.txt
 dispatch-worker	line	text	                     --ceremony auto-approves tools (--dangerously-skip-permissions) for an	help/dispatch-worker.txt
 dispatch-worker	line	text	                     An explicit --model always overrides the default. For codex, threaded	help/dispatch-worker.txt
+dispatch-worker	line	text	                     Behaviour change: direct callers cannot read review stdout live.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     CODING_DISPATCH_PASS_ENV also works; gate-only names are ignored.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 disables the evidence gate;	help/dispatch-worker.txt
 dispatch-worker	line	text	                     Env-var: DISPATCH_ALLOW_DIRTY=1.	help/dispatch-worker.txt
@@ -1157,9 +1154,12 @@ dispatch-worker	line	text	                     Review duration grammar: ^([0-9]+
 dispatch-worker	line	text	                     Review needs readable review-runtime, perl POSIX/Time::HiRes,	help/dispatch-worker.txt
 dispatch-worker	line	text	                     Reviews refuse zero/malformed TIMEOUT or KILL_AFTER (exit 2).	help/dispatch-worker.txt
 dispatch-worker	line	text	                     Set to `0` or `none` to disable for non-review runs.	help/dispatch-worker.txt
+dispatch-worker	line	text	                     Success is byte-identical; non-zero bodies use [TRUNCATED: <reason>]	help/dispatch-worker.txt
+dispatch-worker	line	text	                     The body is buffered, never streamed; printed once after classification.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     Use ONLY for briefs that legitimately need git/gh network ceremony.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     _coding-result.json marker, "narration ignored") for a read-only REVIEW	help/dispatch-worker.txt
 dispatch-worker	line	text	                     alternative FAILS this gate (exit 4) instead of being narrated	help/dispatch-worker.txt
+dispatch-worker	line	text	                     and [END TRUNCATED], with the final DISPATCH_RESULT reason.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     and tee; unavailable dependencies exit 3 before launch.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     are kept intact as a single argument. Role defaults are defined in	help/dispatch-worker.txt
 dispatch-worker	line	text	                     as 'codex exec -m M'; unset lets codex pick its config model.	help/dispatch-worker.txt
@@ -1214,7 +1214,6 @@ dispatch-worker	line	text	    other exits error/exit-<n>. Exit 14 is reserved fo
 dispatch-worker	line	text	    smoke-probe-failed or smoke-probe-timeout (not emitted yet).	help/dispatch-worker.txt
 dispatch-worker	line	text	  (Blocker/Major/Minor/Nit/Critical/High/Medium/Low/Info) or a `file:line` citation. Severity labels	docs/commands.md
 dispatch-worker	line	text	  (`<snapshot dir>/.repo-state-private/salt`).	docs/commands.md
-dispatch-worker	line	text	  *content* is not gated at all.	docs/commands.md
 dispatch-worker	line	text	  --agent NAME       Installed agy persona to dispatch as. agy-only; the name is	help/dispatch-worker.txt
 dispatch-worker	line	text	  --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an	help/dispatch-worker.txt
 dispatch-worker	line	text	  --brief <path>     Path to the brief (markdown). Required for actual dispatch.	help/dispatch-worker.txt
@@ -1250,12 +1249,14 @@ dispatch-worker	line	text	  And if the real tree is dirty *and* the brief names	
 dispatch-worker	line	text	  DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n> is emitted on stderr for every --review run.	help/dispatch-worker.txt
 dispatch-worker	line	text	  Review gate env:   DISPATCH_MIN_REVIEW_BYTES sets the byte backstop (default 1200).	help/dispatch-worker.txt
 dispatch-worker	line	text	  Review kinds are portable; review exits do not follow coding-dispatch result-kinds.	help/dispatch-worker.txt
+dispatch-worker	line	text	  Review output:     All review runtimes use the byte floor and evidence gate.	help/dispatch-worker.txt
 dispatch-worker	line	text	  Review stdout is the body. Read only the last stderr line,	help/dispatch-worker.txt
 dispatch-worker	line	text	  `${XDG_CACHE_HOME:-~/.cache}/dispatch-review-worktrees/`, then `$TMPDIR`), removed on exit. Two	docs/commands.md
 dispatch-worker	line	text	  `<repo>/../.worktrees/dispatch-review-wt.XXXXXX` (falling back to	docs/commands.md
+dispatch-worker	line	text	  after auth/limit checks. There is no isolated clone or `REVIEW_OUTFILE`.	docs/commands.md
+dispatch-worker	line	text	  and evidence gate apply when the runtime otherwise succeeds.	docs/commands.md
 dispatch-worker	line	text	  at the line boundary; prose such as “Low risk overall” does not count. Failing either is	docs/commands.md
 dispatch-worker	line	text	  dash (` — ` / ` - `). Explicit `Severity:` fields (including `**Severity:**`) may also end	docs/commands.md
-dispatch-worker	line	text	  evidence gate, **no** isolated clone and **no** `REVIEW_OUTFILE`.	docs/commands.md
 dispatch-worker	line	text	  exit 8 — **not** a pass. A timeout returns exit 124 (`hung/bound`) without an internal retry.	docs/commands.md
 dispatch-worker	line	text	  gates decide whether the review counts: a byte backstop (`DISPATCH_MIN_REVIEW_BYTES`, default	docs/commands.md
 dispatch-worker	line	text	  missing the file it was briefed on is worse than no review — a dirty tree whose dirty files are	docs/commands.md
@@ -1263,11 +1264,11 @@ dispatch-worker	line	text	  must start a line or table cell, optionally after he
 dispatch-worker	line	text	  not named in the brief only warns, and `--allow-dirty` (`DISPATCH_ALLOW_DIRTY=1`) opts out.	docs/commands.md
 dispatch-worker	line	text	  numbered/list, bold or bracket prefixes, and end with `:`, `]`, `**`, `|`, `)`, or a spaced	docs/commands.md
 dispatch-worker	line	text	  one of the uncommitted paths, it refuses (exit 2) before launching, because a review of a tree	docs/commands.md
-dispatch-worker	line	text	  so) and the post-dispatch dep gate is skipped. There is **no** byte floor, **no**	docs/commands.md
+dispatch-worker	line	text	  so) and the post-dispatch dep gate is skipped. The same byte floor and evidence gate apply	docs/commands.md
 dispatch-worker	line	text	## `dispatch-worker`	docs/commands.md
 dispatch-worker	line	text	### Limits	docs/commands.md
 dispatch-worker	line	text	* **agy** — the full treatment. The review runs in a disposable private clone, detached at the pinned HEAD, at	docs/commands.md
-dispatch-worker	line	text	* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). Same story: the review's	docs/commands.md
+dispatch-worker	line	text	* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). The same byte floor	docs/commands.md
 dispatch-worker	line	text	* **codex** — `--sandbox read-only` is forced (an explicit `--ceremony` is overridden, and it says	docs/commands.md
 dispatch-worker	line	text	**`--review`** is read-only peer review: the brief is a reviewer persona and the review is the	docs/commands.md
 dispatch-worker	line	text	- a commit exempted by a forged `refs/remotes/*` ref (warning, because concurrent pulls must not exit 10);	docs/commands.md
@@ -1287,6 +1288,7 @@ dispatch-worker	line	text	A row ID (R, AE, E, or M plus a number and optional .n
 dispatch-worker	line	text	A single briefed review looks like this:	docs/commands.md
 dispatch-worker	line	text	After launch, snapshot timeouts are unreadable state and critical (exit 10).	docs/commands.md
 dispatch-worker	line	text	Agy preflight emits `AGY_MODEL_CHECK=ok` or `AGY_MODEL_CHECK=skipped:<reason>`;	docs/commands.md
+dispatch-worker	line	text	All review runtimes buffer stdout privately during execution; stderr continues streaming.	docs/commands.md
 dispatch-worker	line	text	Artifacts (agy `--review` only): the review is also tee'd to a file whose path is printed on	docs/commands.md
 dispatch-worker	line	text	Bash may back here-strings with short-lived, randomly named temp files under	docs/commands.md
 dispatch-worker	line	text	Before runtime launch, stderr prints `DISPATCH_ENV env=<allowlist|inherit> pass_env=<field>`	docs/commands.md
@@ -1301,7 +1303,6 @@ dispatch-worker	line	text	Group signals, including Ctrl-C, reach the agent on ev
 dispatch-worker	line	text	HEAD) fall back to the live workspace, naming the reason and enforcing permissions instead of	docs/commands.md
 dispatch-worker	line	text	IDs warn that agy chooses a tier. Missing-model remedies name the absolute pin file.	docs/commands.md
 dispatch-worker	line	text	If any gate reports drift, run `agy models` and edit `bin/lib/agy-models.sh`, or use	docs/commands.md
-dispatch-worker	line	text	In plain terms: outside agy, `--review` gets you sandbox/permission restriction and the source-state check —	docs/commands.md
 dispatch-worker	line	text	Inconclusive auth probes and unparseable lists skip model validation with a warning.	docs/commands.md
 dispatch-worker	line	text	Launch-time setup, including the before snapshot, fails closed with exit 3 on timeout	docs/commands.md
 dispatch-worker	line	text	Metadata that Git can read without blocking, such as a `FETCH_HEAD` FIFO, still	docs/commands.md
@@ -1314,6 +1315,7 @@ dispatch-worker	line	text	Reviews (agy, codex and claude only) default to a 15m 
 dispatch-worker	line	text	Reviews require readable `lib/review-runtime`, resolved Perl loading POSIX and	docs/commands.md
 dispatch-worker	line	text	Snapshots and change lists stay in dispatcher shell memory and reach the parent through an unlinked result channel. The drift check also detects changes	docs/commands.md
 dispatch-worker	line	text	TERM sends TERM to its supervisor, which TERMs the runtime group; the worker reports 130 or 143. Output	docs/commands.md
+dispatch-worker	line	text	The EXIT path prints the body once after final classification, before the state, commit and result	docs/commands.md
 dispatch-worker	line	text	The clone mirrors the source's local branches, remote-tracking refs and tags at dispatch time.	docs/commands.md
 dispatch-worker	line	text	The closed skipped-reason set is `not-launched`, `not-a-git-repo`, `snapshot-failed`,	docs/commands.md
 dispatch-worker	line	text	The compare runs under the same bound; a compare timeout is critical. While an	docs/commands.md
@@ -1327,7 +1329,6 @@ dispatch-worker	line	text	This also bounds output held open by descendants that 
 dispatch-worker	line	text	This boundary is not provided. Do not rely on the gate to block concurrent	docs/commands.md
 dispatch-worker	line	text	Time::HiRes, and `tee`; missing dependencies exit 3 before launch. Non-review runs retain unbounded operation with	docs/commands.md
 dispatch-worker	line	text	Unexpected config changes, hook changes, foreign committers on new local commits, or an	docs/commands.md
-dispatch-worker	line	text	[the peer-review gate](peer-review-gate.md).	docs/commands.md
 dispatch-worker	line	text	`--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before	docs/commands.md
 dispatch-worker	line	text	`--model`/`MODEL` (dispatch-worker) or `AGY_MODEL` (coding) for a one-off override.	docs/commands.md
 dispatch-worker	line	text	`--pass-env NAME` (or `--pass-env=NAME`) passes an additional environment variable by name to the runtime and its probes; repeat it for multiple names.	docs/commands.md
@@ -1341,13 +1342,14 @@ dispatch-worker	line	text	`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_IND
 dispatch-worker	line	text	`GIT_PREFIX` are cleared for repository operations and the review child.	docs/commands.md
 dispatch-worker	line	text	`TMPDIR` writable.	docs/commands.md
 dispatch-worker	line	text	`TMPDIR`; these also share the same-user boundary.	docs/commands.md
+dispatch-worker	line	text	`[END TRUNCATED]` on the last line. The reason matches the final `DISPATCH_RESULT`, including	docs/commands.md
+dispatch-worker	line	text	`[TRUNCATED: <reason>]` on the first line, the unchanged body, a newline if needed, then	docs/commands.md
 dispatch-worker	line	text	`^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$`; zero and malformed durations are usage	docs/commands.md
 dispatch-worker	line	text	```	docs/commands.md
 dispatch-worker	line	text	```bash	docs/commands.md
+dispatch-worker	line	text	`bound`, `thin-review`, `runtime-exit`, `source-drift` and `signal`. Empty or unreadable buffers print	docs/commands.md
 dispatch-worker	line	text	`timeout -k`, `gtimeout -k`, or the bundled `perl` helper; bounded state operations	docs/commands.md
-dispatch-worker	line	text	agy-only: `--runtime codex` (the default) and `--runtime claude` return the binary's own exit code,	docs/commands.md
 dispatch-worker	line	text	also retain a watchdog fallback. Review runtime launches use the dedicated Perl supervisor.	docs/commands.md
-dispatch-worker	line	text	an empty or one-line review comes back as the binary's own exit code, usually `0`. **codex is the	docs/commands.md
 dispatch-worker	line	text	and `not-checked`. `original_rc` is the exit the run would otherwise have produced before a	docs/commands.md
 dispatch-worker	line	text	and exec failures 126 or 127 become 3 (environment); 137 and every other	docs/commands.md
 dispatch-worker	line	text	are exempt.	docs/commands.md
@@ -1357,10 +1359,9 @@ dispatch-worker	line	text	cannot complete is also critical (rc 10). Exclude and 
 dispatch-worker	line	text	clean means no drift; `<n>` in both `warn(<n>)` and `critical(<n>)` counts all change lines.	docs/commands.md
 dispatch-worker	line	text	codex and claude review paths write no such file. Capture stdout, not the path.	docs/commands.md
 dispatch-worker	line	text	config via `GIT_CONFIG_GLOBAL`. Unsuitable repos (partial clones, filters, LFS or an invalid	docs/commands.md
-dispatch-worker	line	text	default runtime**, so a bare `dispatch-worker --review` is the ungated path; pass `--runtime agy`	docs/commands.md
 dispatch-worker	line	text	deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,	docs/commands.md
 dispatch-worker	line	text	diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 stays 124; supervisor failure 125	docs/commands.md
-dispatch-worker	line	text	differ sharply by runtime — this is not a general `--review` contract:	docs/commands.md
+dispatch-worker	line	text	differ by runtime. The byte floor and evidence gate apply to agy, codex and claude:	docs/commands.md
 dispatch-worker	line	text	dispatch-worker --brief <path> [--runtime codex|agy|claude|workflow|a2a-endpoint]	docs/commands.md
 dispatch-worker	line	text	dispatch-worker --runtime agy --review \	docs/commands.md
 dispatch-worker	line	text	dispatch-worker — dispatch a worker brief to a runtime.	help/dispatch-worker.txt
@@ -1374,40 +1375,42 @@ dispatch-worker	line	text	for the dispatcher and 60 for `repo-state-check`. The 
 dispatch-worker	line	text	from a real build failure and NOT retry it as a build):	help/dispatch-worker.txt
 dispatch-worker	line	text	group receives TERM, then KILL after `KILL_AFTER` (default 30s). A worker INT or	docs/commands.md
 dispatch-worker	line	text	have a foreign identity. Commits reachable from baseline refs or the after snapshot's `refs/remotes/*`	docs/commands.md
-dispatch-worker	line	text	if you want the review judged, or judge it yourself.	docs/commands.md
 dispatch-worker	line	text	integration; a concurrent pull or rebase during a review is reported as a warning.	docs/commands.md
 dispatch-worker	line	text	interim or after snapshot or the compare is running, the exit status line reads	docs/commands.md
-dispatch-worker	line	text	is a convenience path for a human.) On **this** runtime — agy — an empty, short, or evidence-free	docs/commands.md
+dispatch-worker	line	text	is a convenience path for a human.) An empty, short, or evidence-free review fails closed	docs/commands.md
 dispatch-worker	line	text	is kept; otherwise the file is an `$TMPDIR` temp and is deleted when `dispatch-worker` exits. The	docs/commands.md
 dispatch-worker	line	text	isn't the in-repo edit cycle `coding-dispatch.sh` owns. Run `dispatch-worker --help` for the	docs/commands.md
 dispatch-worker	line	text	its `CODING_INVOKE` includes the effective `--model`. Matching ignores case; tierless	docs/commands.md
 dispatch-worker	line	text	launches and is reported as critical after review. Cancellation is best-effort;	docs/commands.md
+dispatch-worker	line	text	lines on stderr. Exit 0 prints the exact original bytes. A non-zero exit with a non-empty body prints	docs/commands.md
 dispatch-worker	line	text	nonzero runtime exit becomes 15 (runtime-exit). Direct callers now receive 15	docs/commands.md
 dispatch-worker	line	text	not detected as critical:	docs/commands.md
 dispatch-worker	line	text	not the clone, detects source changes. Git config,	docs/commands.md
+dispatch-worker	line	text	nothing; printing preserves the exit code. This changes behaviour for direct callers that read	docs/commands.md
 dispatch-worker	line	text	or inability to complete; `DISPATCH_REVIEW_STATE=skipped(not-launched)` is emitted.	docs/commands.md
 dispatch-worker	line	text	passing `--dangerously-skip-permissions`. Allocation refusal remains exit 3.	docs/commands.md
 dispatch-worker	line	text	portable field: review exit numbers do not follow coding-dispatch’s result-kinds	docs/commands.md
 dispatch-worker	line	text	readers run as background processes; after the runtime exits they may drain	docs/commands.md
 dispatch-worker	line	text	refs and branches are private, and the reviewer gets a mode-0600 flattened copy of global Git	docs/commands.md
+dispatch-worker	line	text	remain 5/6. For a whole round of lenses, see [the peer-review gate](peer-review-gate.md).	docs/commands.md
 dispatch-worker	line	text	reports `skipped`.	docs/commands.md
 dispatch-worker	line	text	review checks retain their own exit meanings.	docs/commands.md
-dispatch-worker	line	text	review fails closed with exit 8 rather than passing as a clean bill of health. That gating is	docs/commands.md
-dispatch-worker	line	text	review from the byte floor for either runtime; one separator is enough, and other text may intervene.	docs/commands.md
+dispatch-worker	line	text	review from the byte floor for every review runtime; one separator is enough, and other text may intervene.	docs/commands.md
 dispatch-worker	line	text	review metadata or result line. The trap writes	docs/commands.md
 dispatch-worker	line	text	role model (exit 9 if missing); the doctor fails if either pinned default is missing.	docs/commands.md
 dispatch-worker	line	text	same 1-86400 validation). Clone timeout never falls back to a non-hermetic review.	docs/commands.md
 dispatch-worker	line	text	seconds; anything else uses the default with a warning). The default is 120 seconds	docs/commands.md
 dispatch-worker	line	text	separate user, or a container that does not mount the source repository or the operator's	docs/commands.md
-dispatch-worker	line	text	so judge those reviews yourself. For a whole round of lenses, see	docs/commands.md
 dispatch-worker	line	text	source-drift override. The native runtime exit is shown on the `runtime exited`	docs/commands.md
 dispatch-worker	line	text	stderr as `REVIEW_OUTFILE=<path> (rc=<n>)`. If **you** set `REVIEW_OUTFILE`, that file is yours and	docs/commands.md
+dispatch-worker	line	text	stdout live: review body bytes are available only after classification. Coding runs keep streaming.	docs/commands.md
 dispatch-worker	line	text	table. The result line is on stderr; stdout is the review body. Help emits no	docs/commands.md
 dispatch-worker	line	text	the brief is dispatched. A review makes exactly one runtime attempt.	docs/commands.md
 dispatch-worker	line	text	to `info/exclude`, `info/attributes`, and `objects/info/alternates`.	docs/commands.md
 dispatch-worker	line	text	unreadable after-snapshot exit 10, overriding every post-launch result. A compare that	docs/commands.md
 dispatch-worker	line	text	until the kill grace expires, then are abandoned (killed if still running).	docs/commands.md
 dispatch-worker	line	text	wall-clock bound, overridden with `DISPATCH_SNAPSHOT_TIMEOUT_SECS` (1-86400 decimal	docs/commands.md
+dispatch-worker	line	text	with exit 8 for every review runtime when it would otherwise succeed. Codex auth/limit exits	docs/commands.md
 dispatch-worker	line	text	with names only. Review bodies remain on stdout.	docs/commands.md
 dispatch-worker	line	text	workdir launch probe HEAD (empty if unavailable).	docs/commands.md
 dispatch-worker	line	text	| 0 | ok | review |	docs/commands.md

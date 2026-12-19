@@ -1,8 +1,8 @@
-worker-codex-review	0
+worker-codex-review	8
 worker-codex-edit	0
 worker-agy-review	0
 worker-agy-edit	0
-worker-claude-review	0
+worker-claude-review	8
 worker-claude-edit	0
 worker-workflow-review	2
 worker-workflow-edit	0

@@ -5,7 +5,7 @@ SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=lib/test-env-reset.sh
 . "$SELF_DIR/lib/test-env-reset.sh"
 reset_dispatch_env
-export CODING_DISPATCH_PASS_ENV="SOURCE_REPO REAL_MEMORY_GIT TEST_MODE"
+export CODING_DISPATCH_PASS_ENV="SOURCE_REPO REAL_MEMORY_GIT TEST_MODE REVIEW_FIXTURE"
 TASK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/review-memory-data.XXXXXX")
 [ -n "$TASK_TMP" ] || exit 1
 trap 'rm -rf "$TASK_TMP"' EXIT
@@ -14,6 +14,7 @@ git -C "$TASK_TMP/repo" init -q
 git -C "$TASK_TMP/repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m initial
 printf review > "$TASK_TMP/brief"
 TIMER=$(dispatch_timeout_bin) || { echo "FAIL: no usable timer" >&2; exit 1; }
+export REVIEW_FIXTURE="$SELF_DIR/../test/fixtures/review-valid.txt"
 export SOURCE_REPO="$TASK_TMP/repo" REAL_MEMORY_GIT
 REAL_MEMORY_GIT=$(command -v git)
 cat > "$TASK_TMP/bin/git" <<'STUB'
@@ -27,6 +28,7 @@ chmod +x "$TASK_TMP/bin/git"
 cat > "$TASK_TMP/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
+cat "$REVIEW_FIXTURE"
 for state in "$TMPDIR"/dispatch-review-state.*; do
   [ -d "$state" ] || continue
   printf forged > "$state/before"

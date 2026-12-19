@@ -71,8 +71,9 @@ for runtime in ('codex', 'claude'):
     assert '--permission-mode plan' in read('claude-review', 'argv')
     assert '--dangerously-skip-permissions' in read('claude-edit', 'argv')
     assert '--sandbox danger-full-access' in read('codex-edit', 'argv')
-    # These runtimes intentionally do not enforce agy's body gates.
-    assert 'DISPATCH_REVIEW_STATE=clean original_rc=0' in read(runtime+'-review', 'stderr')
+    # The recorded short sign-off fails the shared byte floor.
+    assert 'DISPATCH_REVIEW_STATE=clean original_rc=8' in read(runtime+'-review', 'stderr')
+    assert read(runtime+'-review', 'stdout').startswith('[TRUNCATED: thin-review]\n')
 assert read('agy-review', 'argv').splitlines()[0:2] == ['agy models', 'agy agent']
 assert '--agent=fixture-reviewer --dangerously-skip-permissions' in read('agy-review', 'argv')
 assert '--dangerously-skip-permissions' not in read('agy-edit', 'argv')
