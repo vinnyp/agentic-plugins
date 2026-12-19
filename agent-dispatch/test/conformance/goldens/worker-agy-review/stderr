@@ -3,3 +3,5 @@ agy auth probe healthy
 dispatch-worker: agy model: fixture model (review, --model/MODEL)
 REVIEW_OUTFILE=<REVIEW_TMP> (rc=0)
 DISPATCH_REVIEW_STATE=clean original_rc=0
+DISPATCH_REVIEW_COMMIT=66390dafc65009e5d5a99ef60615e2b1b9dd06d3
+DISPATCH_RESULT kind=ok reason=review

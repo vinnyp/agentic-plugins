@@ -3,3 +3,5 @@ agy auth probe healthy
 dispatch-worker: agy model: gemini-4-neon-high (review, default)
 dispatch-worker: unknown agy persona: fixture-reviewer
 DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=2
+DISPATCH_REVIEW_COMMIT=66390dafc65009e5d5a99ef60615e2b1b9dd06d3
+DISPATCH_RESULT kind=error reason=usage

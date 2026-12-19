@@ -820,7 +820,11 @@ Changing a branch remote to `.` together with its merge target is critical. stde
 clean means no drift; `<n>` in both `warn(<n>)` and `critical(<n>)` counts all change lines.
 The closed skipped-reason set is `not-launched`, `not-a-git-repo`, `snapshot-failed`,
 and `not-checked`. `original_rc` is the runtime
-result before state classification; a runtime's native 10 is remapped to 1.
+result before state classification. Runtime exits are normalized at launch: 124 or 137
+becomes 124; timer failures 125, 126 or 127 become 3 (environment); every other
+nonzero runtime exit becomes 15 (runtime-exit). Direct callers now receive 15
+for a runtime's native 10, rather than a pass-through status. Worker setup and
+review checks retain their own exit meanings.
 
 A review pin is taken on the workdir for every `--review` regardless of runtime, and released on
 exit (see [`review-pin.sh`](#review-pinsh)).
@@ -858,12 +862,36 @@ review from the byte floor for either runtime; one separator is enough, and othe
 | `9` | effective agy model missing from live `agy models`; update `bin/lib/agy-models.sh` or the override |
 | `10` | source repo changed during the review window or compare could not complete; inspect and restore named changes before committing, discard the body unless every change is known concurrent work, then re-run. Known residual: a review run can still execute a planted `filter.*.clean` during the after-snapshot's `git status`. |
 | `124` | blocked (timeout; after one internal retry for agy `--review`) |
-| other | the runtime's own exit code; native 10 is remapped to 1 during review |
+| `15` | runtime failure; native nonzero exits are normalized at launch |
 
 Artifacts (agy `--review` only): the review is also tee'd to a file whose path is printed on
 stderr as `REVIEW_OUTFILE=<path> (rc=<n>)`. If **you** set `REVIEW_OUTFILE`, that file is yours and
 is kept; otherwise the file is an `$TMPDIR` temp and is deleted when `dispatch-worker` exits. The
 codex and claude review paths write no such file. Capture stdout, not the path.
+
+For every review, trust only the last stderr line,
+`DISPATCH_RESULT kind=<kind> reason=<reason>`, and the exit code. The trap writes
+`DISPATCH_REVIEW_COMMIT=<sha>` beside the state line: the private clone commit
+for hermetic agy reviews, otherwise the launch probe HEAD (empty if unavailable).
+
+| Exit | kind | reason |
+|---|---|---|
+| 0 | ok | review |
+| 14 | unavailable | smoke-probe-failed / smoke-probe-timeout (reserved; never emitted yet) |
+| 7 | unavailable | agy-auth |
+| 9 | unavailable | model-not-offered |
+| 3 | unavailable | runtime-missing |
+| 3 | error | environment / no-isolated-clone / other or missing reason |
+| 5 | unavailable | codex-auth |
+| 6 | unavailable | codex-limit |
+| 8 | rejected | thin-review |
+| 124 | hung | bound |
+| 15 | unavailable | runtime-exit |
+| 1 | error | internal |
+| 130, 143 | interrupted | signal |
+| 2 | error | usage |
+| 10 | rejected | source-drift |
+| other | error | exit-<n> |
 
 ### Limits
 

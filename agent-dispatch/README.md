@@ -377,3 +377,9 @@ not a sandbox. New submodule URL and active keys are notes; changing existing
 keys or replace refs rejects the run.
 
 Agents, gates, setup, worktree creation, build-phase Git, probes and worker runtimes start with an allowlisted environment. Use `--pass-env NAME` (or `--pass-env=NAME`) for all scopes or `--pass-env-gate NAME` (or `--pass-env-gate=NAME`) for gate scope. Pass names, never values: invalid entries are reported by source and position without echoing the token. Dispatch also clears repository-local Git redirects before its own Git operations. Gate credentials are readable by code the agent writes; use low-privilege test credentials. See [Environment](docs/commands.md#environment) for the policy, runtime login names, evidence and migration escape hatch.
+
+Every `dispatch-worker --review` run ends stderr with
+`DISPATCH_RESULT kind=<kind> reason=<reason>`. Read only that final line and the
+exit code; the adjacent `DISPATCH_REVIEW_COMMIT` identifies the reviewed commit.
+Runtime failures are normalized at launch: timeout/kill to 124, timer failures to
+3, other nonzero statuses to 15. See the [worker exit contract](docs/commands.md#dispatch-worker).

@@ -3,5 +3,7 @@ agy auth probe healthy
 dispatch-worker: agy model: fixture-model (review, --model/MODEL)
 dispatch-worker: review output must be a regular file
 DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=3
+DISPATCH_REVIEW_COMMIT=22d655def6c92ac5944765a9910bf86566ea8d86
+DISPATCH_RESULT kind=error reason=environment
 observed_rc=3
 predictable output symlink and target retained; failure status=3

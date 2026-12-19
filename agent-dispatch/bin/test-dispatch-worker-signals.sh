@@ -127,7 +127,7 @@ for timer_mode in GNU helper; do
     grep -q 'roster\|persona' "$TMP/err" || fail 'roster refusal missing'
   fi
 done
-# Normal returns preserve status and the caller's signal handlers.
+# Normal returns normalize runtime status and preserve the caller's signal handlers.
 mkdir "$TMP/normal-runtime"
 printf '#!/usr/bin/env bash\nexec bash "$@"\n' > "$TMP/normal-runtime/codex"
 chmod +x "$TMP/normal-runtime/codex"
@@ -138,6 +138,7 @@ for normal_path in "$base_path" "$TMP/helper-path"; do
   . "$SELF_DIR/lib/timeout-bin.sh"
   . "$SELF_DIR/lib/worker-env.sh"
   worker_env_init
+  eval "$(sed -n '/^normalize_runtime_exit() {$/,/^}$/p' "$DW")"
   eval "$(sed -n '/^run_with_timeout() {$/,/^}$/p' "$DW")"
   export TIMEOUT=3 KILL_AFTER=1
   trap 'exit 130' INT
@@ -145,7 +146,7 @@ for normal_path in "$base_path" "$TMP/helper-path"; do
   before=$(trap -p INT TERM HUP)
   rc=0
   run_with_timeout codex -c 'exit 7' || rc=$?
-  [ "$rc" = 7 ]
+  [ "$rc" = 15 ]
   [ "$(trap -p INT TERM HUP)" = "$before" ]
   run_with_timeout codex -c true
 ) || exit 1

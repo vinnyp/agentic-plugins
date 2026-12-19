@@ -2,3 +2,5 @@ DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_RE
 agy authentication required — re-authenticate agy: run `agy` and sign in
 dispatch-worker: agy not authenticated — re-authenticate agy: run 'agy' and sign in.
 DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=7
+DISPATCH_REVIEW_COMMIT=66390dafc65009e5d5a99ef60615e2b1b9dd06d3
+DISPATCH_RESULT kind=unavailable reason=agy-auth

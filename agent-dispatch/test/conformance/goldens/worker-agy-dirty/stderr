@@ -4,3 +4,5 @@ dispatch-worker: agy model: gemini-4-neon-high (review, default)
 dispatch-worker: review runs against committed HEAD in an isolated workspace; the real tree has uncommitted changes that are NOT included — commit them first or include the diff in the brief.
 dispatch-worker: brief names uncommitted files: tracked.txt — commit them or pass --allow-dirty
 DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=2
+DISPATCH_REVIEW_COMMIT=66390dafc65009e5d5a99ef60615e2b1b9dd06d3
+DISPATCH_RESULT kind=error reason=usage

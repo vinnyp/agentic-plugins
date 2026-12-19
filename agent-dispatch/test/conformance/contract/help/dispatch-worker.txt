@@ -64,6 +64,18 @@ from a real build failure and NOT retry it as a build):
       or pass --model (MODEL). No dispatch was started.
   10  --review: the source repo's config, hooks, commit identity, an unreadable after-snapshot, or a compare that could not complete triggered a review failure (see DISPATCH_REVIEW_STATE)
   DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n> is emitted on stderr for every --review run.
+  Review read rule: trust only the last stderr line,
+    DISPATCH_RESULT kind=<kind> reason=<reason>, and the exit code.
+    0 ok/review; 7 unavailable/agy-auth; 9 unavailable/model-not-offered;
+    3 unavailable/runtime-missing or error/environment, no-isolated-clone;
+    5 unavailable/codex-auth; 6 unavailable/codex-limit; 8 rejected/thin-review;
+    124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;
+    130,143 interrupted/signal; 2 error/usage; 10 rejected/source-drift;
+    other exits error/exit-<n>. Exit 14 is reserved for unavailable/
+    smoke-probe-failed or smoke-probe-timeout (not emitted yet).
+    Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;
+    every other nonzero runtime status becomes 15 (including native 2 and 10).
+    DISPATCH_REVIEW_COMMIT=<sha> accompanies DISPATCH_REVIEW_STATE.
   124 blocked (timeout; after one internal retry for agy --review).
       Other runtimes/modes surface 124 on the first timeout.
   --module-dir D     Directory containing the go.mod to verify with --require-dep

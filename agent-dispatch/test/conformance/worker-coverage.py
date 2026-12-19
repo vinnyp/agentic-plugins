@@ -42,6 +42,25 @@ for name, expected in rows('worker-expectations.tsv'):
     assert 'missing recording' not in (actual / name / 'stderr').read_text(), name
 
 
+result_rows = {
+    '0': ('ok', 'review'), '1': ('error', 'internal'), '2': ('error', 'usage'),
+    '3': ('error', 'environment'), '5': ('unavailable', 'codex-auth'),
+    '6': ('unavailable', 'codex-limit'), '7': ('unavailable', 'agy-auth'),
+    '8': ('rejected', 'thin-review'), '9': ('unavailable', 'model-not-offered'),
+    '10': ('rejected', 'source-drift'), '15': ('unavailable', 'runtime-exit'),
+    '124': ('hung', 'bound'),
+}
+for name, expected in rows('worker-expectations.tsv'):
+    lines = (actual / name / 'stderr').read_text().splitlines()
+    if not any(line.startswith('DISPATCH_REVIEW_STATE=') for line in lines):
+        continue
+    kind, reason = result_rows[expected]
+    assert lines[-1] == f'DISPATCH_RESULT kind={kind} reason={reason}', name
+    assert lines[-2].startswith('DISPATCH_REVIEW_COMMIT='), name
+    assert lines[-3].startswith('DISPATCH_REVIEW_STATE='), name
+    assert sum(line.startswith('DISPATCH_RESULT ') for line in lines) == 1, name
+
+
 def read(name, file):
     return (actual / ('worker-' + name) / file).read_text()
 

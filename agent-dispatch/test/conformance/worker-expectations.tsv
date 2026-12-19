@@ -32,7 +32,7 @@ worker-codex-usage	6
 worker-codex-dep	4
 worker-codex-child-env	0
 worker-codex-orphan	0
-worker-native-ten	1
+worker-native-ten	15
 worker-unknown	2
 worker-agent-missing	2
 worker-env	0
