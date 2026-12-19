@@ -188,7 +188,7 @@ symlinked entrypoints and refuses to run when its required stat helper is missin
 - **[Command reference](docs/commands.md)** — every entrypoint (`coding-dispatch.sh`,
   `coding-build-phase.sh`, `coding-preflight.sh`, `dispatch-worker`, `drive-cold-session.sh`,
   `drive-cmux-session.sh`, `agent-dispatch-doctor`, `run-long-gate.sh`, `gate-run.sh`,
-  `mutation-verify.sh`, `mutation-sweep.sh`, `review-pin.sh`, `review-log-status`, `ensure-review-gate.sh`, `review-gate`): synopsis, flags,
+  `mutation-verify.sh`, `mutation-sweep.sh`, `review-pin.sh`, `review-log-status`, `review-build-commit.sh`, `ensure-review-gate.sh`, `review-gate`): synopsis, flags,
   exit codes, environment variables, artifact paths, plus the full requirements table.
   Copy-mode sweeps bound each mutant with `--timeout` and report errors separately
   from inconclusive exits 1/3; exit 0 means every mutant was measured without errors.
@@ -478,3 +478,9 @@ See [the review gate guide](docs/peer-review-gate.md) for bounds, handover and r
 Cross-model review snapshots briefs before scanning, records per-checkout outcomes, and cleans
 worker process groups on deadlines or signals. See [the command contract](docs/commands.md#review-gate)
 for path clearance, runtime handover, result persistence and validation exits.
+
+BUILD mode can commit only its declared changes with `review-build-commit.sh`, launch
+`review-gate cross-model --expect-head <sha>`, and render the validated outcome with
+`review-gate pr-body`. Include that block in the PR body and confirm its presence with
+`review-gate pr-check --repo owner/name --pr <n>`. The presence check validates shape,
+not authenticity; a PR author can paste a block. See [commands](docs/commands.md).

@@ -27,7 +27,7 @@ func main() { os.Exit(run(os.Args[1:])) }
 
 func run(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: review-gate <brief|log-new|cross-model> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: review-gate <brief|log-new|cross-model|pr-body|pr-check> [flags]")
 		return 2
 	}
 	cmd, rest := args[0], args[1:]
@@ -36,6 +36,10 @@ func run(args []string) int {
 		return cmdBrief(rest)
 	case "log-new":
 		return cmdLogNew(rest)
+	case "pr-body":
+		return cmdPRBody(rest)
+	case "pr-check":
+		return cmdPRCheck(rest)
 	case "cross-model":
 		return cmdCrossModel(rest)
 	default:

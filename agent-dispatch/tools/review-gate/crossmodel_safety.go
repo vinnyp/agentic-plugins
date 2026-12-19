@@ -23,16 +23,21 @@ func lookupVisibility(repo string) (string, error) {
 
 func lookupVisibilityContext(ctx context.Context, repo string) (string, error) {
 	cmd := exec.CommandContext(ctx, "gh", "repo", "view", "github.com/"+repo, "--json", "visibility", "--jq", ".visibility")
-	cmd.Env = []string{}
-	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "GH_REPO=") && !strings.HasPrefix(e, "GH_HOST=") && !strings.HasPrefix(e, "GH_ENTERPRISE_TOKEN=") {
-			cmd.Env = append(cmd.Env, e)
-		}
-	}
+	cmd.Env = githubLookupEnv()
 	// A nil Stdin is /dev/null. Bound pipe collection too, if gh leaves descendants.
 	cmd.WaitDelay = time.Second
 	b, err := cmd.Output()
 	return strings.TrimSpace(string(b)), err
+}
+
+func githubLookupEnv() []string {
+	env := []string{}
+	for _, e := range os.Environ() {
+		if !strings.HasPrefix(e, "GH_REPO=") && !strings.HasPrefix(e, "GH_HOST=") && !strings.HasPrefix(e, "GH_ENTERPRISE_TOKEN=") {
+			env = append(env, e)
+		}
+	}
+	return env
 }
 
 var preflightGitTimeout = 10 * time.Second

@@ -1532,7 +1532,9 @@ review-gate brief       --persona <peer-X-reviewer> --mode <design|build|require
                         [--repo-root <dir>] [--closing-template <path>]
 review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>] [--log <path>]
                         [--pr-target <owner/name>] [--visibility <auto|private|unknown>]
-                        [--codex-approved] [--probe-cache <file>] --brief <path>...
+                        [--codex-approved] [--probe-cache <file>] [--expect-head <sha>] --brief <path>...
+review-gate pr-body     [--outcome <file>]
+review-gate pr-check    --repo <owner/name> --pr <n>
 review-gate log-new     --topic <slug> [--mode <design|build|requirements>] [--persona <name>]...
                         [--project <slug>] [--design-round <label|none>] [--stdout] [--force]
 ```
@@ -1743,6 +1745,79 @@ unresolvable `--spec`/`--source`/`--range`, a `--topic` that is not a bare slug,
 without `--force`), `2` an I/O or system error, `3` for `log-new` when the log was written but the
 persona provenance is `UNRESOLVED`. `cross-model` uses the aggregate exits 0/16/17 described
 above; its worker exit numbers remain visible in the run summary.
+
+**`cross-model --expect-head <sha>`** accepts a full or abbreviated hexadecimal
+commit name. It invalidates the previous outcome first, then requires every brief's
+checkout HEAD to equal the resolved commit before launching a worker. Invalid names or
+a preflight mismatch exit 1. A worker reporting a different commit records
+`error/head-moved`, holds the PR, prevents runtime handover, and skips later briefs as
+`error/skipped-after-head-moved`. Without the flag, the existing behavior is unchanged.
+
+**`pr-body`** renders only validated outcome fields for the current checkout and branch.
+The default address is the same `outcomePath` state file written by `cross-model`.
+`--outcome <file>` selects an explicit file; checkout/branch mismatches, unknown keys,
+duplicate keys, malformed lines or invalid values exit 1. Review prose and stderr are
+never copied. Output is:
+
+```text
+<!-- cross-model-outcome -->
+**Different-model review:** RAN (different model, agy)
+- brief 1: RAN (different model, agy) on `<12-hex commit>` — 1 commit beyond it
+```
+
+Verdicts are `RAN (different model, <runtime>)`, `NOT RUN — <reason>`, or
+`ERROR — <reason> (holds the PR)`. Every brief reports the reviewed commit and the
+number of commits the PR head carries beyond it (`git rev-list --count <commit>..HEAD`).
+A `none` commit prints `no reviewed commit`; a commit outside HEAD's ancestry prints
+`reviewed commit is not an ancestor of HEAD`. A missing default file renders the block
+with `NOT RUN — no-outcome` and exits 16: a required trigger without a recorded outcome
+has not run. Exits: 0 rendered (including ERROR or NOT RUN), 1 validation, 2 I/O,
+16 missing default outcome. An ERROR verdict holds the PR even though rendering exits 0.
+
+**`pr-check`** confirms the published PR body carries the outcome block. It validates
+`--repo` as GitHub owner/name (neither component may start with `-` or `.`) and `--pr`
+as a positive integer (exit 1 on invalid input). It runs
+`gh pr view <n> --repo github.com/<owner>/<name> --json body -q .body`, bounded to 30s,
+with stdin from /dev/null and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.
+An exact marker line followed immediately by a parsable verdict prints
+`PR_OUTCOME_CHECK result=present verdict=<ran|not-run|error> runtime=<agy|codex|none> reason=<token>`
+and exits 0. Absent or malformed blocks print `PR_OUTCOME_CHECK result=no-outcome`
+and exit 16. A failure or timeout prints `PR_OUTCOME_CHECK result=error reason=gh-failed`
+or `reason=gh-timeout`, exit 17. This checks presence and shape, **not authenticity**:
+a PR author can paste a block. A present NOT RUN or ERROR block remains that verdict.
+
+For an uncommitted BUILD change, keep the task path list and generated brief outside
+the checkout. Populate the list with only the task's declared paths before running:
+
+```sh
+set -eu
+plugin_root=${CLAUDE_PLUGIN_ROOT:?set to the agent-dispatch plugin directory}
+"$plugin_root/bin/ensure-review-gate.sh"
+review_gate=$plugin_root/.bin/review-gate
+build_result=$(mktemp "${TMPDIR:-/tmp}/review-build-result.XXXXXX")
+brief=$(mktemp "${TMPDIR:-/tmp}/review-build-brief.XXXXXX")
+"$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" --message 'feat: describe the change' \
+  --preexisting-file "$PREEXISTING_PATHS_FILE" --base origin/main > "$build_result"
+review_head=$(sed -n 's/^REVIEW_HEAD=//p' "$build_result")
+review_range=$(sed -n 's/^REVIEW_RANGE=//p' "$build_result")
+"$review_gate" brief --persona peer-code-reviewer --mode build --for cross-model \
+  --range "$review_range" --repo-root "$PWD" > "$brief"
+review_rc=0
+"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" || review_rc=$?
+case "$review_rc" in 0|16) ;; *) exit "$review_rc" ;; esac
+# Add any verified fix commits, then render the final count beyond the review.
+pr_body=$(mktemp "${TMPDIR:-/tmp}/review-pr-body.XXXXXX")
+body_rc=0
+"$review_gate" pr-body > "$pr_body" || body_rc=$?
+case "$body_rc" in 0|16) ;; *) exit "$body_rc" ;; esac
+# Use this file as --body-file when creating or updating the PR.
+# After publication, confirm the block is actually present:
+"$review_gate" pr-check --repo "$PR_REPO" --pr "$PR_NUMBER"
+```
+
+The external runtime still needs to be available and authenticated. Keep any additional
+PR narrative in the body file alongside the generated block. Resolve an ERROR verdict
+before publishing; re-render after fix commits so the count reflects the PR head.
 
 ## `drive-cold-session.sh`
 
@@ -2280,3 +2355,38 @@ command also reports `FAIL`.
 Conformance tests accept `DISPATCH_CONFORMANCE_BUDGET_SCALE` (integer 1–99, default 1).
 Each scenario budget is `min(listed * scale, max(2 * listed, 60))` seconds.
 Each timed-out attempt reports its scenario ID, effective budget, listed budget, and scale to stderr.
+
+## `review-build-commit.sh`
+
+Commit a BUILD task's declared paths from the current Git work tree without pushing:
+
+```sh
+review-build-commit.sh --paths-file task-paths.txt --message 'feat: describe the change' \
+  --preexisting-file preexisting-paths.txt --base origin/main
+```
+
+`--paths-file` is required: repo-relative paths, one per line, ignoring blank lines and
+lines starting `#`. A trailing `/` covers a directory subtree; other entries match
+exact paths. Absolute paths, `..` components, tabs, and an empty list are usage errors.
+`--message` is required. Optional `--preexisting-file` uses the same format and identifies
+changes owned by someone else; those paths are reported and left uncommitted and unstaged.
+An overlap with changed declared paths refuses. Any other dirty path refuses before
+staging, as does any already-staged entry outside the declared set. Detached HEAD,
+`main`, `master`, and the configured default branch refuse.
+
+Only changed declared paths are staged explicitly, including deletions. Commit hooks
+run. A failed commit restores the prior index and leaves working files untouched,
+showing the hook output tail. `--log <path>` uses `review-log-status`: changed or
+untracked logs are included, committed logs need no action, ignored logs stay local
+and produce `REVIEW_LOG=local-only`, and missing logs refuse.
+
+`--base <rev>` selects the range base. Otherwise the helper finds the merge-base of
+HEAD and the origin default branch (or its local branch). The default is origin/HEAD,
+falling back to init.defaultBranch. If no base resolves, pass `--base` explicitly.
+`--help` prints usage and exits 0.
+
+Success prints `REVIEW_HEAD=<full sha>`, `REVIEW_RANGE=<base>..<head>`, optional
+`REVIEW_LOG=local-only`, then `REVIEW_BUILD_COMMIT kind=ok reason=committed` (or
+`reason=no-change`). A no-change result still includes the current HEAD and range.
+Errors end stdout with `REVIEW_BUILD_COMMIT kind=error reason=<token>`.
+Exits: 0 success, 2 usage, 17 refusal or commit failure.

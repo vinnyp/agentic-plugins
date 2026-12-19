@@ -69,6 +69,7 @@ ENTRYPOINTS=(
   review-pin.sh
   review-clone.sh
   review-log-status
+  review-build-commit.sh
   wrap-merge-body.sh
   agent-dispatch-doctor
 )

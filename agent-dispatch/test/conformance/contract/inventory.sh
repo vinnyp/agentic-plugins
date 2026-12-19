@@ -32,14 +32,14 @@ mkdir "$tmp/home" "$tmp/work" "$tmp/cache" "$tmp/temp"
 # Read the public entrypoint list without executing the doctor.
 awk '/^ENTRYPOINTS=\(/ {inside=1; next} inside && /^\)/ {exit} inside {print $1}' \
   "$bin/agent-dispatch-doctor" > "$tmp/commands"
-[ "$(wc -l < "$tmp/commands" | tr -d ' ')" = 16 ] || exit 1
+[ "$(wc -l < "$tmp/commands" | tr -d ' ')" = 17 ] || exit 1
 # The Go helper is built on demand rather than registered as a shell entrypoint.
 printf 'review-gate\n' >> "$tmp/commands"
 printf 'command\tkind\tname\tmeaning\tsource\n'
 {
 while IFS= read -r command; do
   case "$command" in
-    repo-state-check|dispatch-worker|review-clone.sh|agent-dispatch-doctor|wrap-merge-body.sh)
+    repo-state-check|dispatch-worker|review-clone.sh|agent-dispatch-doctor|wrap-merge-body.sh|review-build-commit.sh)
       rc=0
       (cd "$tmp/work"; HOME="$tmp/home" TMPDIR="$tmp/temp" XDG_CACHE_HOME="$tmp/cache" \
         bash "$bin/$command" --help) > "$tmp/raw" 2>&1 || rc=$?

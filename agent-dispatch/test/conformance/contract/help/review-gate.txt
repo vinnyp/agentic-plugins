@@ -3,6 +3,8 @@ Usage of cross-model:
     	brief file (repeatable; runs serialized)
   -codex-approved
     	approve codex egress for this run
+  -expect-head string
+    	require this commit at preflight and in every worker report
   -log string
     	append validated outcomes to an existing git work-tree log
   -model string

@@ -188,6 +188,7 @@ func declaredBriefRepoRoot(brief string) (string, bool) {
 
 func cmdCrossModel(args []string) int {
 	fs := flag.NewFlagSet("cross-model", flag.ContinueOnError)
+	expectHead := fs.String("expect-head", "", "require this commit at preflight and in every worker report")
 	runtime := fs.String("runtime", "agy", "move this runtime to the front of REVIEW_GATE_RUNTIME_ORDER")
 	model := fs.String("model", "", "model override for the first runtime only")
 	timeout := fs.String("timeout", "15m", "per-brief external timeout")
@@ -216,8 +217,11 @@ func cmdCrossModel(args []string) int {
 		}
 		defer outcomeLog.Close()
 	}
-	explicitWorkdir, explicitRuntime := false, false
+	explicitWorkdir, explicitRuntime, explicitExpectHead := false, false, false
 	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "expect-head" {
+			explicitExpectHead = true
+		}
 		if f.Name == "runtime" {
 			explicitRuntime = true
 		}
@@ -323,9 +327,28 @@ func cmdCrossModel(args []string) int {
 		fmt.Fprintln(os.Stderr, "review-gate: no-outcome:", err)
 		return 2
 	}
+	if explicitExpectHead {
+		if !regexp.MustCompile(`^[a-fA-F0-9]{4,40}$`).MatchString(*expectHead) {
+			fmt.Fprintln(os.Stderr, "review-gate: --expect-head: invalid commit")
+			return 1
+		}
+		expected := gitOutput(checkout, "rev-parse", "--verify", *expectHead+"^{commit}")
+		if expected == "" {
+			fmt.Fprintln(os.Stderr, "review-gate: --expect-head: invalid commit")
+			return 1
+		}
+		*expectHead = expected
+		for _, s := range safety {
+			if s.head != expected {
+				fmt.Fprintf(os.Stderr, "review-gate: --expect-head: %s is at %s, expected %s\n", s.root, s.head, expected)
+				return 1
+			}
+		}
+	}
 	signalCtx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer stopSignals()
 	drift := false
+	headMoved := false
 	wedged := map[string]bool{}
 	for i, s := range safety {
 		repo := s.repo
@@ -340,6 +363,9 @@ func cmdCrossModel(args []string) int {
 		outcome, reason, kind, usedRuntime, commit := "not-run", "no-result", "", "none", "none"
 		if drift {
 			outcome, reason = "error", "skipped-after-drift"
+			if headMoved {
+				reason = "skipped-after-head-moved"
+			}
 		}
 		if signalCtx.Err() != nil {
 			outcome, reason = "not-run", "signal"
@@ -429,6 +455,7 @@ func cmdCrossModel(args []string) int {
 			body := stdout.String()
 			fmt.Fprintf(os.Stdout, "===== review: brief %d (%s) rc=%d =====\n%s\n", i+1, b, rc, protectOutcomes(body))
 			state := ""
+			reportedHeadMismatch := false
 			commit = "none"
 			for _, line := range strings.Split(stderr.String(), "\n") {
 				if deadlineHit {
@@ -438,11 +465,18 @@ func cmdCrossModel(args []string) int {
 					state, _, _ = strings.Cut(value, " ")
 				}
 				if value, ok := strings.CutPrefix(line, "DISPATCH_REVIEW_COMMIT="); ok {
+					if *expectHead != "" && !strings.EqualFold(value, *expectHead) {
+						reportedHeadMismatch = true
+					}
 					commit = "none"
 					if commitSHA.MatchString(value) {
 						commit = value
 					}
 				}
+			}
+			if reportedHeadMismatch {
+				kind, reason, outcome = "error", "head-moved", "error"
+				drift, headMoved = true, true
 			}
 			meaning := rcMeaning(rc)
 			if deadlineHit {
@@ -457,7 +491,7 @@ func cmdCrossModel(args []string) int {
 			if rc == 10 {
 				drift = true
 			}
-			if launchErr != nil || interrupted || !handover(rc, kind) {
+			if headMoved || launchErr != nil || interrupted || !handover(rc, kind) {
 				break
 			}
 		}
