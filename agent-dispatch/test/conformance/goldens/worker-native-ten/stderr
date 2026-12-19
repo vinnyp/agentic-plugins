@@ -1,4 +1,5 @@
 DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING,WORKER_CASE,WORKER_REPLAY,WORKER_SOURCE
-DISPATCH_REVIEW_STATE=clean original_rc=15
+dispatch-worker: runtime exited 10; reported as 15 (runtime-exit)
+DISPATCH_REVIEW_STATE=clean original_rc=10
 DISPATCH_REVIEW_COMMIT=66390dafc65009e5d5a99ef60615e2b1b9dd06d3
 DISPATCH_RESULT kind=unavailable reason=runtime-exit

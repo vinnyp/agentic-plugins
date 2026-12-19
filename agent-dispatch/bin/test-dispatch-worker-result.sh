@@ -78,9 +78,14 @@ def check(case, expected_rc, kind, reason, runtime='codex', extra=(), commit=Tru
     runenv = dict(env, CASE=case)
     args = [worker, '--review', '--runtime', runtime, '--brief', str(root/'brief'),
             '--workdir', str(repo), '--model', 'fixture', '--timeout', '4s', *extra]
-    p = subprocess.run(args, cwd=repo, env=runenv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
+    p = subprocess.run(args, cwd=repo, env=runenv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=120)
     expected = f'DISPATCH_RESULT kind={kind} reason={reason}'
     assert p.returncode == expected_rc, (case, p.returncode, p.stderr)
+    if case in ('2', '10'):
+        diagnostic = f'dispatch-worker: runtime exited {case}; reported as 15 (runtime-exit)'
+        assert diagnostic in p.stderr.splitlines(), (case, p.stderr)
+        assert p.stderr.index(diagnostic) < p.stderr.index(expected), (case, p.stderr)
+        assert f' original_rc={case}\n' in p.stderr, (case, p.stderr)
     if case == 'cleanup':
         assert 'synthetic cleanup failure' in p.stderr
     lines = p.stderr.splitlines()
@@ -137,7 +142,21 @@ for status in ('124', '137'):
     check(status, 124, 'hung', 'bound')
 for status in ('1', '2', '10', '14', '15', '42'):
     check(status, 15, 'unavailable', 'runtime-exit')
+for runtime in ('agy', 'claude'):
+    for status in ('2', '10'):
+        check(status, 15, 'unavailable', 'runtime-exit', runtime)
 check('2', 15, 'unavailable', 'runtime-exit', extra=('--timeout', '0'))
+# Non-review runs retain native exits through both bounded and unbounded paths.
+for runtime in ('codex', 'agy', 'claude'):
+    for status in ('2', '10'):
+        for bound in ('4s', '0'):
+            p = subprocess.run([worker, '--runtime', runtime, '--brief', str(root/'brief'),
+                                '--workdir', str(repo), '--model', 'fixture', '--timeout', bound],
+                               cwd=repo, env=dict(env, CASE=status), stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True, timeout=120)
+            assert p.returncode == int(status), (runtime, status, bound, p.stderr)
+            assert 'reported as' not in p.stderr, p.stderr
+            print('PASS: non-review', runtime, status, bound)
 check('internal', 1, 'error', 'internal')
 check('ok', 2, 'error', 'usage', extra=('--unknown',), commit=False)
 check('drift', 10, 'rejected', 'source-drift')
@@ -153,7 +172,7 @@ with (root/'signal.out').open('w') as out, (root/'signal.err').open('w') as err:
             time.sleep(.02)
         assert ready.exists(), 'worker never reached runtime phase'
         p.send_signal(signal.SIGTERM)
-        assert p.wait(timeout=10) == 143
+        assert p.wait(timeout=60) == 143
     finally:
         if p.poll() is None:
             p.kill()

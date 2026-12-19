@@ -415,17 +415,16 @@ for runtime in codex agy claude; do
     grep -qx 'DISPATCH_ENV env=inherit pass_env=none' "$scratch/worker.err" || fail 'worker inherit evidence'
   done
 done
-# Normalize runtime timeout/kill and timer failure statuses at launch.
+# Preserve native timeout exit classifications, including exec failure codes.
 runtime=claude
 cat > "$scratch/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 exit "${WORKER_TEST_RC:-0}"
 STUB
-for native_rc in 124 125 126 127 137; do
-  case "$native_rc" in 124|137) expected=124 ;; *) expected=3 ;; esac
+for expected in 124 125 126 127 137; do
   rc=0
-  WORKER_TEST_RC=$native_rc CODING_DISPATCH_PASS_ENV=WORKER_TEST_RC "$BIN_DIR/dispatch-worker" --runtime claude --brief "$scratch/brief" --timeout 5s > "$scratch/worker.out" 2> "$scratch/worker.err" || rc=$?
-  [ "$rc" = "$expected" ] || fail "worker classification $native_rc expected $expected, returned $rc"
+  WORKER_TEST_RC=$expected CODING_DISPATCH_PASS_ENV=WORKER_TEST_RC "$BIN_DIR/dispatch-worker" --runtime claude --brief "$scratch/brief" --timeout 5s > "$scratch/worker.out" 2> "$scratch/worker.err" || rc=$?
+  [ "$rc" = "$expected" ] || fail "worker classification $expected returned $rc"
 done
 mv "$scratch/bin/claude" "$scratch/bin/claude-hidden"
 # Hide any installed runtime as well by checking lookup in a controlled PATH.

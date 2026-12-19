@@ -337,12 +337,12 @@ STUB
 chmod +x "$TMP/bin/codex"
 TIMEOUT=0 "$DW" --runtime codex --brief "$BRIEF" >"$TMP/t13j.out" 2>"$TMP/t13j.err"
 rc=$?
-[ "$rc" -eq 15 ] || fail "codex exit 3 should normalize to rc 15, got $rc"
+[ "$rc" -eq 3 ] || fail "non-review codex exit 3 should stay rc 3, got $rc"
 grep -qFx 'OUT-MARK' "$TMP/t13j.out" || fail "codex stdout marker was lost"
 grep -qFx 'ERR-MARK' "$TMP/t13j.err" || fail "codex stderr marker was lost"
 grep -qFx 'ERR-MARK' "$TMP/t13j.out" && fail "codex stderr marker leaked to stdout"
 grep -qFx 'OUT-MARK' "$TMP/t13j.err" && fail "codex stdout marker leaked to stderr"
-echo "test 13j (stream separation and codex rc normalized) PASS"
+echo "test 13j (stream separation and native codex rc) PASS"
 
 # 13k. An echoed brief can make stderr large without providing any stdout deliverable.
 cat > "$TMP/bin/codex" <<'STUB'
