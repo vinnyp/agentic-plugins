@@ -18,6 +18,8 @@ mutations = [
     ('pin top level', 'review-pin.sh', lambda s: s+'\ngit -C "$x" rev-parse HEAD\n'),
     ('worker conditional', 'dispatch-worker', lambda s: s.replace('review_launch_probe() {', 'if git -C "$x" rev-parse HEAD; then :; fi\nreview_launch_probe() {')),
     ('private ceiling', 'dispatch-worker', lambda s: s.replace('GIT_CEILING_DIRECTORIES=$(dirname "$REVIEW_STATE_DIR") ', '')),
+    ('probe repository read', 'dispatch-worker', lambda s: s.replace('probe_stdout=$(cat "$REVIEW_BODY_FILE")', 'probe_stdout=$(cat "$REVIEW_SRC_TOP/.git/config")')),
+    ('probe extra command', 'dispatch-worker', lambda s: s.replace('probe_stderr=$(cat "$PROBE_DIR/stderr") || return 3', 'probe_stderr=$(cat "$PROBE_DIR/stderr") || return 3; git -C "$x" rev-parse HEAD')),
 ]
 for label, name, mutate in mutations:
     for file, text in original.items(): (dest/file).write_text(text)

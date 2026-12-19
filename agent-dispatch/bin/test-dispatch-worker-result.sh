@@ -157,7 +157,7 @@ for runtime in ('codex', 'agy', 'claude'):
     p = check('short', 8, 'rejected', 'thin-review', runtime)
     assert p.stdout == '[TRUNCATED: thin-review]\n' + 'x'*300 + '\n[END TRUNCATED]\n'
     assert f'short {runtime} review' in p.stderr
-    assert f'do NOT retry the wedged {runtime}.' in p.stderr
+    assert 'labelled severity AND file:line citation' in p.stderr
 body.write_bytes(b'x'*1600)
 for runtime in ('codex', 'agy', 'claude'):
     p = check('noevidence', 8, 'rejected', 'thin-review', runtime)

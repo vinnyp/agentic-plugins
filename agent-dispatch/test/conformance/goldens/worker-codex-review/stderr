@@ -1,7 +1,7 @@
 DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING,WORKER_CASE,WORKER_REPLAY,WORKER_SOURCE
 dispatch-worker: --review forces a read-only sandbox; ignoring --ceremony for this review.
 dispatch-worker: smoke-probe-passed (probe exit code 0)
-dispatch-worker: REVIEW FAILED — output too short (17B < 1200B min). A rc=0-but-empty/short codex review is NOT a pass; do NOT accept it. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged codex.
+dispatch-worker: REVIEW FAILED — output too short (17B < 1200B min). A short codex review needs both a labelled severity AND file:line citation to waive the minimum when the evidence gate is enabled.
 DISPATCH_REVIEW_STATE=clean original_rc=8
 DISPATCH_REVIEW_COMMIT=66390dafc65009e5d5a99ef60615e2b1b9dd06d3
 DISPATCH_RESULT kind=rejected reason=thin-review

@@ -31,10 +31,15 @@ critical drift exits 10 and stops the review gate. Inspect and restore the named
 committing, then re-run. See [the command reference](docs/commands.md#dispatch-worker).
 
 Codex reviews run read-only in a minimal clone containing only the reviewed commit's
-history. They never see the live working tree, unrelated refs, remotes, ignored
-files, or submodules. If an isolated clone cannot be built (including a non-Git
-target or LFS), they exit 3 with `no-isolated-clone`, without launching codex.
-The brief's logical and physical repository roots are rewritten to the clone.
+history, without unrelated refs, remotes, ignored files or submodule checkouts.
+Codex is given only the clone through its cwd, `-C` and rewritten brief, and is told
+to stay inside it. This removes the live tree from what codex is pointed at;
+`--sandbox read-only` limits writes and is not a filesystem read boundary.
+If an isolated clone cannot be built (including a non-Git target or LFS), they exit 3 with `no-isolated-clone`, without launching codex.
+The brief's logical and physical repository roots are rewritten at path boundaries.
+A `repo root:` line must identify the source top-level; range endpoints must resolve
+to ancestors of HEAD. Violations exit 2 before cloning. Symbolic ranges are rewritten
+to full SHAs because the clone contains only HEAD history and no symbolic refs.
 
 Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
 an uncommitted or untracked path. Commit the build first (the peer-review gate's
@@ -217,6 +222,17 @@ bash bin/run-tests.sh
 # Stock macOS contract: bash bin/run-stock-gate.sh (see command reference)
 ```
 
+Review output readers get a bounded EOF drain interval after runtime descendants
+are killed. Readers still held open by escaped writers are stopped after that
+interval. A nonzero reader exit still fails capture; EOF or a reader explicitly
+stopped by the supervisor preserves the runtime result. A codex review refused
+before launch reports
+`DISPATCH_REVIEW_STATE=skipped(not-launched)`.
+
+Repository-state conformance fixtures use an explicit minimal Git template. Hook
+cases install their own payloads and sample hooks, so repeated snapshots avoid
+hashing unrelated platform template files.
+
 Each top-level runner checks `ps` availability against its own PATH, including
 nested runs. Internal suite wrappers inherit that invocation’s cached result.
 
@@ -305,8 +321,13 @@ Review launch-time git setup fails closed with exit 3 before launching a reviewe
 Review launch refuses when bounded setup fails or the agy/codex dirty-status probe fails
 inside a Git work tree. Non-Git agy targets continue to run non-hermetically.
 Every review runtime (agy, codex and claude) applies the same byte floor and evidence gate
-before accepting success. Floor rejection messages name the selected runtime. Review stdout is buffered privately and printed once after final
-classification; stderr streams during execution. Successful bodies retain their exact bytes.
+before accepting success. With the evidence gate enabled, a body containing both a
+labelled severity and a file:line citation waives the byte minimum. With evidence
+checking disabled the byte minimum still applies. Review stdout is buffered privately
+and printed once after final
+classification, after removing the clone and heavy state; stderr streams during execution.
+Body and probe files live under the reaped private state directory. Output-reader
+failures exit 3 `environment` rather than accepting a truncated capture. Successful bodies retain their exact bytes.
 Non-zero bodies are framed with `[TRUNCATED: <reason>]` and `[END TRUNCATED]`, using the
 final `DISPATCH_RESULT` reason, including timeout, signal and source drift. Empty bodies print
 nothing. This changes behaviour for direct callers that read review stdout live.
@@ -429,6 +450,18 @@ the same runtime command, model, agent, environment and permissions as the revie
 also applies to non-hermetic agy; claude reviews are not probed. Set
 `DISPATCH_PROBE_TIMEOUT_SECS` (positive integer, default 90) to bound the probe. Exit 14
 reports `unavailable/smoke-probe-failed` or `unavailable/smoke-probe-timeout` and leaves the
-review not launched. `--probe-cache <file>` caches results by runtime, model and agent;
-only owned regular files are accepted, with mode-600 creation and atomic updates. See
+review not launched. `--probe-cache <file>` caches passes and ordinary failures by full probe argv and clone/non-clone cwd kind;
+the generated clone path is normalized in the key. Timeouts and codex auth/limit failures
+are never cached.
+Only owned regular files are accepted, with mode-600 creation and atomic updates. See
 [the probe contract](docs/commands.md#dispatch-worker) for prompts and stub steps.
+
+Probe options apply only to agy/codex reviews; coding runs and claude reviews ignore
+both the cache and probe timeout setting. Cache files must be owned regular files
+without group/world write permission. Unsafe files exit 2; cache read failures exit
+3 `environment`, and write failures warn and continue. Codex probe auth/config and
+usage-limit banners retain exits 5 and 6. Failed probes print at most five stderr
+lines with nonce and digest redacted. Markdown-wrapped digests pass; agy's nonce
+output must be a regular, non-symlink file of at most 4 KiB. The timeout marker is
+private to the dispatcher, outside the directory named in the prompt. A failed
+agy probe still checks source drift. Setup refusals report `skipped(not-launched)`.

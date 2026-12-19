@@ -11,7 +11,8 @@ mkdir "$scratch/bin" "$scratch/repo" "$scratch/capture" "$scratch/temp" "$scratc
 export TMPDIR="$scratch/temp"
 export PROBE_TEST_CAPTURE="$scratch/capture" PROBE_TEST_MODE=hash
 export PROBE_TEST_BODY="$SELF_DIR/../test/fixtures/review-valid.txt"
-export CODING_DISPATCH_PASS_ENV='PROBE_TEST_CAPTURE PROBE_TEST_MODE PROBE_TEST_BODY'
+export PROBE_TEST_SOURCE="$scratch/repo"
+export CODING_DISPATCH_PASS_ENV='PROBE_TEST_CAPTURE PROBE_TEST_MODE PROBE_TEST_BODY PROBE_TEST_SOURCE'
 export GIT_CONFIG_GLOBAL="$scratch/global" GIT_CONFIG_NOSYSTEM=1
 : > "$GIT_CONFIG_GLOBAL"
 git -C "$scratch/repo" init -q
@@ -47,8 +48,30 @@ if [ "$kind" = probe ]; then
     leak) cat "$path"; cat "$path" >&2; exit 1 ;;
     nonzero) exit 19 ;;
     native-timeout) exit 124 ;;
-    sleep) trap '' TERM; sleep 60 & wait ;;
+    drift) printf '\n[probe]\n\tdrift = true\n' >> "$PROBE_TEST_SOURCE/.git/config"; exit 1 ;;
+    auth) echo 'not supported when using Codex with a ChatGPT account' >&2; exit 1 ;;
+    limit) echo 'usage limit; try again later' >&2; exit 0 ;;
+    fifo-output) mkfifo "${path%/*}/nonce.out"; exit 0 ;;
+    directory-output) mkdir "${path%/*}/nonce.out"; exit 0 ;;
+    symlink-output) ln -s "$path" "${path%/*}/nonce.out"; exit 0 ;;
+    oversized-output) shasum -a 256 "$path" > "${path%/*}/nonce.out"; dd if=/dev/zero bs=4096 count=2 >> "${path%/*}/nonce.out" 2>/dev/null; exit 0 ;;
+    marker-fifo|marker-directory|marker-file)
+      case "$PROBE_TEST_MODE" in
+        marker-fifo) mkfifo "${path%/*}/timed-out" ;;
+        marker-directory) mkdir "${path%/*}/timed-out" ;;
+        marker-file) echo timeout > "${path%/*}/timed-out" ;;
+      esac
+      trap '' TERM; sleep 60 & wait ;;
+    sleep) cat "$path"; shasum -a 256 "$path"; trap '' TERM; sleep 60 & wait ;;
   esac
+  if [ "$PROBE_TEST_MODE" = markdown ]; then
+    digest=$(shasum -a 256 "$path"); digest=${digest%% *}
+    case "${0##*/}" in
+      agy) printf 'SHA-256: **%s**\n' "$digest" > "${path%/*}/nonce.out" ;;
+      *) printf 'SHA-256: `%s`\n' "$digest" ;;
+    esac
+    exit 0
+  fi
   case "${0##*/}" in
     agy) shasum -a 256 "$path" > "${path%/*}/nonce.out" ;;
     *) shasum -a 256 "$path" ;;
@@ -66,6 +89,8 @@ run() {
   rc=0
   "$SELF_DIR/dispatch-worker" --review --runtime "$runtime" --model fixture --brief "$scratch/brief" --workdir "$scratch/repo" "$@" > "$scratch/out" 2> "$scratch/err.raw" || rc=$?
   sed -E '/^.*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted$/d' "$scratch/err.raw" > "$scratch/err"
+  residue=$(find "$TMPDIR" \( -name 'dispatch-review-body.*' -o -name 'dispatch-smoke-probe.*' -o -name 'dispatch-review-state.*' -o -name 'dispatch-review-wt.*' \) -print)
+  [ -z "$residue" ] || fail "review residue: $residue"
   [ "$rc" = "$expected" ] || { cat "$scratch/err" >&2; fail "$runtime: expected $expected got $rc"; }
 }
 assert_reason() { grep -qx "DISPATCH_RESULT kind=unavailable reason=$1" "$scratch/err" || fail "result $1"; }
@@ -105,20 +130,33 @@ for runtime in codex agy; do
   started=$SECONDS
   DISPATCH_PROBE_TIMEOUT_SECS=2 run 14 "$runtime"
   [ "$((SECONDS-started))" -lt 12 ] || fail 'probe timeout exceeded bounded slack'
+  [ ! -s "$scratch/out" ] || fail 'probe timeout disclosed stdout'
   assert_reason smoke-probe-timeout; assert_no_review; assert_private; assert_group_gone
   grep -q 'smoke-probe-timeout (probe exit code 124)' "$scratch/err" || fail 'timeout diagnostic'
   echo "PASS $runtime timeout maps to 14, terminates process group and cleans nonce"
-  clean_capture
-  "$SELF_DIR/dispatch-worker" --review --runtime "$runtime" --model fixture --brief "$scratch/brief" --workdir "$scratch/repo" > "$scratch/out" 2> "$scratch/err" &
-  worker=$!
-  n=0
-  while [ ! -f "$scratch/capture/ready" ] && [ "$n" -lt 400 ]; do sleep .05; n=$((n+1)); done
-  [ -f "$scratch/capture/ready" ] || fail 'signal probe did not start'
-  kill -TERM "$worker"
-  rc=0; wait "$worker" || rc=$?
-  [ "$rc" = 143 ] || fail "signal exit $rc"
-  assert_no_review; assert_private; assert_group_gone
-  echo "PASS $runtime worker SIGTERM exits 143 and cleans probe"
+  for signal in TERM INT; do
+    clean_capture
+    rc=0
+    perl -MPOSIX=:sys_wait_h,setsid -MTime::HiRes=time,sleep -e '
+      my ($ready,$signal,@command)=@ARGV;
+      my $pid=fork(); die $! unless defined $pid;
+      if (!$pid) { setsid(); $SIG{INT}=$SIG{TERM}="DEFAULT"; exec @command; exit 125; }
+      my $end=time()+30; my $sent=0;
+      while (1) {
+        if (waitpid($pid,WNOHANG)==$pid) { exit(WIFEXITED($?) ? WEXITSTATUS($?) : 128+WTERMSIG($?)); }
+        if (!$sent && -f $ready) { kill $signal,$pid; $sent=1; $end=time()+8; }
+        if (time()>$end) { kill "KILL",$pid; waitpid($pid,0); exit 125; }
+        sleep .02;
+      }
+    ' "$scratch/capture/ready" "$signal" "$SELF_DIR/dispatch-worker" --review --runtime "$runtime" --model fixture --brief "$scratch/brief" --workdir "$scratch/repo" > "$scratch/out" 2> "$scratch/err.raw" || rc=$?
+    sed -E '/^.*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted$/d' "$scratch/err.raw" > "$scratch/err"
+    expected=143; [ "$signal" != INT ] || expected=130
+    [ "$rc" = "$expected" ] || fail "signal exit $rc"
+    [ "$(grep -c '^DISPATCH_RESULT kind=interrupted reason=signal$' "$scratch/err")" = 1 ] || fail 'signal result line count'
+    [ ! -s "$scratch/out" ] || fail 'probe signal disclosed stdout'
+    assert_no_review; assert_private; assert_group_gone
+    echo "PASS $runtime worker SIG$signal exits $expected, one result, empty stdout and cleans probe"
+  done
   cache="$scratch/$runtime.cache"
   clean_capture; export PROBE_TEST_MODE=hash
   run 0 "$runtime" --probe-cache "$cache"
@@ -165,3 +203,59 @@ for invalid in '' 0 00 -1 1.5 invalid; do
   grep -q DISPATCH_PROBE_TIMEOUT_SECS "$scratch/err" || fail 'invalid timeout diagnostic'
 done
 echo 'PASS unsafe cache and invalid timeout refused'
+
+for runtime in codex agy; do
+  clean_capture; export PROBE_TEST_MODE=markdown
+  run 0 "$runtime"
+  cmp "$PROBE_TEST_BODY" "$scratch/out" || fail "$runtime exit-0 body changed"
+  for mode in marker-fifo marker-directory marker-file; do
+    clean_capture; export PROBE_TEST_MODE=$mode
+    started=$SECONDS
+    DISPATCH_PROBE_TIMEOUT_SECS=2 run 14 "$runtime"
+    [ "$((SECONDS-started))" -lt 12 ] || fail "$mode exceeded bound"
+    assert_reason smoke-probe-timeout; assert_group_gone; assert_no_review
+  done
+  mkdir -p "$scratch/repo/tmp"
+  clean_capture; export PROBE_TEST_MODE=hash
+  TMPDIR="$scratch/repo/tmp" run 3 "$runtime"
+  [ ! -e "$scratch/capture/calls" ] || fail 'TMPDIR in repository launched runtime'
+done
+for mode in fifo-output directory-output symlink-output oversized-output; do
+  clean_capture; export PROBE_TEST_MODE=$mode
+  run 14 agy
+  assert_no_review
+ done
+for mode in auth limit; do
+  clean_capture; export PROBE_TEST_MODE=$mode
+  expected=5; [ "$mode" != limit ] || expected=6
+  run "$expected" codex --probe-cache "$scratch/$mode.cache"
+  [ ! -s "$scratch/$mode.cache" ] || fail 'auth/limit cached'
+  assert_no_review
+done
+chmod 0666 "$scratch/codex.cache"
+run 2 codex --probe-cache "$scratch/codex.cache"
+clean_capture; export PROBE_TEST_MODE=hash
+DISPATCH_PROBE_TIMEOUT_SECS=invalid run 0 claude --probe-cache "$scratch/symlink"
+for body in '[Minor] src/file.sh:12 - Handle the error.' '[Minor] Handle the error.' 'src/file.sh:12 - Handle the error.'; do
+  printf '%s\n' "$body" > "$scratch/short-body"
+  export PROBE_TEST_BODY="$scratch/short-body"
+  expected=8
+  case "$body" in '[Minor] src/'*) expected=0 ;; esac
+  run "$expected" claude
+done
+DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 run 8 claude
+export PROBE_TEST_BODY="$SELF_DIR/../test/fixtures/review-valid.txt"
+real_tee=$(command -v tee)
+printf '#!/usr/bin/env bash\n"%s" "$@"\n[ "$#" = 0 ] || exit 1\n' "$real_tee" > "$scratch/bin/tee"
+chmod +x "$scratch/bin/tee"
+run 3 codex
+echo 'PASS marker attacks, unsafe nonce files, auth/limit, markdown, TMPDIR, cache mode, floor and reader failures'
+
+rm -f "$scratch/bin/tee"
+cp "$scratch/repo/.git/config" "$scratch/config.before"
+clean_capture; export PROBE_TEST_MODE=drift
+run 10 agy
+grep -q 'SOURCE REPO CHANGED' "$scratch/err" || fail 'failed agy probe lost drift report'
+assert_no_review
+cp "$scratch/config.before" "$scratch/repo/.git/config"
+echo 'PASS failed agy probe checks drift'

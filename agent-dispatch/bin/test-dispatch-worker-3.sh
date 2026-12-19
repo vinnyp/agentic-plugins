@@ -243,10 +243,11 @@ for runtime in codex agy; do
     [ "$actual" -eq 3 ] || fail "codex non-git review expected 3, got $actual"
     grep -qF 'DISPATCH_RESULT kind=error reason=no-isolated-clone' "$TMP/cfg.err" || fail 'codex non-git refusal absent'
     [ ! -e "$TMP/state-codex-launched" ] || fail 'codex launched for non-git source'
+    grep -qF 'DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=3' "$TMP/cfg.err" || fail 'codex non-git state absent'
   else
     [ "$actual" -eq 0 ] || fail "$runtime non-git review failed: $actual"
+    grep -qF 'DISPATCH_REVIEW_STATE=skipped(not-a-git-repo) original_rc=0' "$TMP/cfg.err" || fail "$runtime non-git state absent"
   fi
-  grep -qF 'DISPATCH_REVIEW_STATE=skipped(not-a-git-repo)' "$TMP/cfg.err" || fail "$runtime non-git state absent"
 done
 "$DW" --help > "$TMP/help"
 grep -qF "10  --review: the source repo's config" "$TMP/help" || fail 'help missing exit 10'

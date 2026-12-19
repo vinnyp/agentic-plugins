@@ -89,7 +89,9 @@ commit = next(line.split('=', 1)[1] for line in read('codex-review', 'stderr').s
               if line.startswith('DISPATCH_REVIEW_COMMIT='))
 assert read('codex-review', 'stdin.codex.2') == (
     f'CODEX READ-ONLY REVIEW: work only inside the disposable clone {clone} at commit {commit}. '
-    'No access to any other repository is granted. Output the review on stdout.\n'
+    'Only HEAD history is present; symbolic refs do not exist. '
+    'You are given only this clone through cwd, -C and this rewritten brief; stay inside it. '
+    'The read-only sandbox limits writes, not filesystem reads. Output the review on stdout.\n'
     'Review tracked.txt.\n')
 assert source not in read('codex-review', 'stdin.codex.2')
 assert read('claude-review', 'stdin.claude.1') == 'Review tracked.txt.\n'
@@ -139,5 +141,5 @@ for runtime in ('codex', 'agy', 'claude'):
     assert 'source-review-pinned 1' in call
     assert 'review-pinned 0' in read(runtime + '-review', 'state')
 assert 'repository different-clone' in read('agy-review', 'call.agy.4')
-assert 'repository source' in read('codex-review', 'call.codex.2')
+assert 'repository different-clone' in read('codex-review', 'call.codex.2')
 assert read('env', 'state').endswith('worktree-directories\n')

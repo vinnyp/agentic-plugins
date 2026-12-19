@@ -25,8 +25,8 @@ dispatch-worker	exit	1	literal exit 1	bin/dispatch-worker
 dispatch-worker	exit	124	review bound expired (runtime 124)	bin/dispatch-worker
 dispatch-worker	exit	130	literal exit 130	bin/dispatch-worker
 dispatch-worker	exit	143	literal exit 143	bin/dispatch-worker
-dispatch-worker	exit	2	literal exit 2	bin/dispatch-worker
-dispatch-worker	exit	3	environment, including supervisor/exec 125/126/127	bin/dispatch-worker
+dispatch-worker	exit	2	usage: dirty path, root mismatch, unreachable range or unsafe cache	bin/dispatch-worker
+dispatch-worker	exit	3	environment: cache read, reader/supervisor/exec 125/126/127, clone failure or timeout	bin/dispatch-worker
 dispatch-worker	exit	4	literal exit 4	bin/dispatch-worker
 drive-cmux-session.sh	exit	2	literal exit 2	bin/drive-cmux-session.sh
 drive-cold-session.sh	exit	1	literal exit 1	bin/drive-cold-session.sh
@@ -74,3 +74,6 @@ wrap-merge-body.sh	exit	1	literal exit 1	bin/wrap-merge-body.sh
 wrap-merge-body.sh	exit	2	literal exit 2	bin/wrap-merge-body.sh
 dispatch-worker	exit	14	emitted smoke-probe-failed or smoke-probe-timeout; review not launched	bin/dispatch-worker
 dispatch-worker	exit	15	normalized runtime failure including 137	bin/dispatch-worker
+dispatch-worker	exit	5	codex auth/config refusal during probe or review	bin/dispatch-worker
+dispatch-worker	exit	6	codex usage-limit refusal during probe or review	bin/dispatch-worker
+dispatch-worker	exit	8	thin review: bytes waived by severity AND file:line with evidence enabled	bin/dispatch-worker

@@ -13,14 +13,20 @@ rc_is() {
   "$@" || rc=$?
   [ "$rc" = "$want" ] || fail "expected $want, got $rc: $*"
 }
+# Use only fixture-owned template content. Hashing the platform's many sample
+# hooks in every before/after snapshot adds unrelated work to every case. Hook
+# tests install their own payloads, including fixture.sample in hooks-history.
+fixture_template="$TMP/template"
+mkdir -p "$fixture_template/hooks" "$fixture_template/info"
+: > "$fixture_template/info/exclude"
 fixture_number=0
 # shellcheck disable=SC2120 # Optional repo name is supplied by sourced scenarios.
 fixture() {
   fixture_number=$((fixture_number + 1))
   R="$TMP/${1:-repo}.$fixture_number"
   mkdir "$R"
-  git -C "$R" init -q -b main
-  git -C "$R" init -q --bare "$R.git"
+  git -C "$R" init -q --template="$fixture_template" -b main
+  git -C "$R" init -q --template="$fixture_template" --bare "$R.git"
   git -C "$R" remote add origin "$R.git"
   git -C "$R" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm initial --allow-empty
   git -C "$R" push -q origin main

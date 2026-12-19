@@ -168,20 +168,21 @@ review_clone_build() {
   # A HEAD-only bundle never imports unrelated refs or a live object alternate.
   if [ "${4:-}" = minimal ]; then
     local bundle="$parent/review.bundle" ref refs bundle_head
-    if ! _review_clone_git -C "$src" bundle create "$bundle" HEAD 2>/dev/null ||
-       ! bundle_head=$(_review_clone_git -C "$src" bundle list-heads "$bundle" HEAD 2>/dev/null) ||
+    if ! _review_clone_git -C "$src" bundle create "$bundle" HEAD 2>>"$parent/clone.stderr" ||
+       ! bundle_head=$(_review_clone_git -C "$src" bundle list-heads "$bundle" HEAD 2>>"$parent/clone.stderr") ||
        [ "$bundle_head" != "$sha HEAD" ] ||
-       ! _review_clone_git clone --quiet --no-tags "$bundle" "$dest" 2>/dev/null ||
+       ! _review_clone_git clone --quiet --no-tags "$bundle" "$dest" 2>>"$parent/clone.stderr" ||
        ! chmod 700 "$dest" ||
-       ! _review_clone_git -C "$dest" checkout --quiet --detach "$sha" 2>/dev/null ||
-       ! _review_clone_git -C "$dest" remote remove origin 2>/dev/null; then
+       ! _review_clone_git -C "$dest" checkout --quiet --detach "$sha" 2>>"$parent/clone.stderr" ||
+       ! _review_clone_git -C "$dest" remote remove origin 2>>"$parent/clone.stderr"; then
+      rm -f "$bundle"
       _review_clone_failed 'minimal clone failed' "$parent" "$dest"; return 4
     fi
+    rm -f "$bundle"
     refs=$(_review_clone_git -C "$dest" for-each-ref --format='%(refname)') || return 3
     while IFS= read -r ref; do
       [ -z "$ref" ] || _review_clone_git -C "$dest" update-ref -d "$ref" || return 3
     done <<< "$refs"
-    rm -f "$bundle"
     REVIEW_CLONE_SHA=$sha
     return 0
   fi

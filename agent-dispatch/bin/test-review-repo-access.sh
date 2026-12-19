@@ -51,6 +51,10 @@ for name in files:
         elif name == 'dispatch-worker' and function == 'review_private_config':
             assert '-C "$REVIEW_STATE_DIR"' in line and 'GIT_CEILING_DIRECTORIES=' in line
             classification = 'private: isolated config directory (also bounded)'
+        elif name == 'dispatch-worker' and function == 'review_smoke_probe' and line.strip() in {
+                'probe_stdout=$(cat "$REVIEW_BODY_FILE") || return 3',
+                'probe_stderr=$(cat "$PROBE_DIR/stderr") || return 3'}:
+            classification = 'private: supervisor-owned probe capture'
         elif command and command[1] == 'cat' and ('$BRIEF' in line or '<<' in line):
             classification = 'input: prompt or usage, no repository metadata'
         else:

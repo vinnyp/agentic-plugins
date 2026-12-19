@@ -779,7 +779,8 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   `<repo>/../.worktrees/dispatch-review-wt.XXXXXX` (falling back to
   `${XDG_CACHE_HOME:-~/.cache}/dispatch-review-worktrees/`, then `$TMPDIR`), removed on exit. Two
   gates decide whether the review counts: a byte backstop (`DISPATCH_MIN_REVIEW_BYTES`, default
-  1200) and an evidence gate requiring a case-insensitive severity label
+  1200, waived by both a labelled severity and file:line citation when the evidence
+  gate is enabled) and an evidence gate requiring a case-insensitive severity label
   (Blocker/Major/Minor/Nit/Critical/High/Medium/Low/Info) or a `file:line` citation. Severity labels
   must start a line or table cell, optionally after heading,
   numbered/list, bold or bracket prefixes, and end with `:`, `]`, `**`, `|`, `)`, or a spaced
@@ -796,8 +797,15 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   commit's history, with detached HEAD, no branches, tags, remotes, object alternates,
   submodule checkouts or live-tree ignored files. Codex receives `-C <clone>` and
   `DISPATCH_REVIEW_COMMIT` identifies that commit. The original brief's logical and
-  physical repository roots are replaced everywhere with the clone path; its preamble
-  grants access only to that clone. If isolation cannot be built (including LFS or a
+  physical repository roots are replaced at path boundaries with the clone path.
+  Codex is given only the clone through cwd, `-C` and rewritten brief, and is told
+  to stay inside it. This removes the live tree from what codex is pointed at;
+  `--sandbox read-only` limits writes and is not a filesystem read boundary.
+  A `repo root:` line must identify the source top-level, and each range endpoint
+  must resolve to an ancestor of HEAD; violations exit 2 before cloning. Ranges
+  become full SHAs; only HEAD history exists and symbolic refs do not. Setup
+  refusals report `skipped(not-launched)`. Clone failures retain Git diagnostics;
+  clone timeouts explicitly name the bound. If isolation cannot be built (including LFS or a
   non-work-tree target), exit 3 `no-isolated-clone` occurs before codex launches.
   There is no live-tree fallback or `REVIEW_OUTFILE`.
 * **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). The same byte floor
@@ -971,15 +979,28 @@ Only the probe directory is read for agy's response.
 `DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 90;
 invalid values exit 2). The review supervisor applies TERM then KILL to the probe group.
 Timeout exits 14 with `unavailable/smoke-probe-timeout`; a wrong or missing digest or
-nonzero runtime exit gives 14 with `unavailable/smoke-probe-failed`. Stderr reports the
-reason and probe exit code, never the nonce. A failed probe leaves the review not launched;
+nonzero runtime exit gives 14 (codex auth/config and usage-limit classifiers retain
+exits 5 and 6 instead) with `unavailable/smoke-probe-failed`. Stderr reports the
+reason and probe exit code, with a tail of at most five stderr lines redacting the
+digest and nonce. The exact digest may be wrapped in Markdown and must have non-hex
+boundaries. Agy nonce output is opened without following symlinks or blocking and
+must be a regular file no larger than 4 KiB. The supervisor signals the group before
+best-effort exclusive creation of its private timeout marker outside the prompt directory.
+Failed agy probes still run the after-snapshot and compare source drift. A failed probe leaves the review not launched;
 it cannot satisfy the review floor or produce a successful review result.
 
-`--probe-cache <file>` optionally caches passes and failures by runtime, model and agent.
+`--probe-cache <file>` optionally caches passes and ordinary failures by the full
+probe argv (including runtime, model, agent, permissions and sandbox flags) plus
+clone/non-clone cwd kind. Generated clone paths are normalized. Timeouts and auth/limit
+failures are never cached. Coding runs and claude reviews ignore both probe settings.
 Stderr reports hit or miss. A hit skips the probe; a cached failure returns 14 with its
-recorded reason. The cache must be a current-user-owned regular file, never a symlink;
-Invalid paths exit 2.
-New files use mode 600 and updates use a temporary file plus atomic rename. Omit the flag or choose a fresh file to force another probe.
+recorded reason. The cache must be a current-user-owned regular file, never a symlink
+or group/world-writable file. Unsafe paths exit 2; cache read failures exit 3
+`environment`. Cache write failures warn and continue.
+Body buffers and probe directories live under the reaped private review state
+directory. EXIT removes clones and heavy state before printing the body and final
+stderr result lines. A nonzero output-reader exit is an environment failure (3).
+New cache files use mode 600 and updates use a temporary file plus atomic rename. Omit the flag or choose a fresh file to force another probe.
 
 Stubbed reviews answer the probe as one numbered runtime step. Source
 `bin/lib/test-review-probe.sh` in a shell stub to hash the supplied path; the shared helper

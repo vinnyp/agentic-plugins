@@ -96,7 +96,7 @@ assert_no_review_residue() {
   local residue
   [ ! -d "$TMP/.worktrees" ] || fail 'empty default .worktrees parent was left behind'
   residue=$(find "$TMPDIR" \( -name 'dispatch-review-wt.*' -o -name 'dispatch-review-state.*' \
-    -o -name 'dispatch-snapshots.*' -o -name 'dispatch-review.*.md' \) -print) || fail 'review residue scan failed'
+    -o -name 'dispatch-review-body.*' -o -name 'dispatch-smoke-probe.*' -o -name 'dispatch-snapshots.*' -o -name 'dispatch-review.*.md' \) -print) || fail 'review residue scan failed'
   [ -z "$residue" ] || fail "review residue leaked: $residue"
 }
 

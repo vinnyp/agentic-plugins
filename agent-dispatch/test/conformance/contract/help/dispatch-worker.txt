@@ -14,8 +14,9 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      preamble (do not edit, no marker, stdout IS the deliverable) — the edit
                      preamble otherwise corrupts a review by telling it its output doesn't
                      count. For codex it keeps the read-only sandbox and skips the dep gate.
-                     Codex reviews use a minimal clone of the reviewed commit, never
-                     the live tree; exit 3 no-isolated-clone if isolation is unavailable.
+                     Codex gets only a minimal HEAD-history clone (cwd, -C and rewritten
+                     brief), and is told to stay there; this is not a filesystem read boundary.
+                     Exit 3 no-isolated-clone if isolation is unavailable.
                      Agy/codex refuse dirty paths named in the original brief; commit
                      the build first or use --allow-dirty. Exempt: dispatch clauses
                      through their first blank line, repo root:, and the closing
@@ -28,16 +29,26 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      review running against a tree missing the file it was briefed to
                      review. A dirty tree whose dirty files are NOT
                      named in the brief still only warns. See --allow-dirty to opt out.
-  --probe-cache FILE Cache review smoke probe results by runtime, model and agent.
-                     Owned regular file only; created mode 600, atomically replaced.
+  --probe-cache FILE Cache passes/ordinary failures by full probe argv and cwd kind.
+                     Generated clone paths are normalized; never cache timeouts or auth/limits.
+                     Owned regular file, no group/world write; mode 600, atomic replacement.
+                     Unsafe files exit 2; read errors exit 3; write errors warn and continue.
                      Agy/codex reviews first hash a private nonce with their shell tool;
-                     claude reviews are not probed. DISPATCH_PROBE_TIMEOUT_SECS sets
+                     Coding runs and claude reviews ignore both probe options.
+                     DISPATCH_PROBE_TIMEOUT_SECS sets
                      the positive integer bound in seconds (default 90).
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
                      uncommitted/untracked path in a dirty tree (--review, agy or codex).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.
   Review output:     All review runtimes use the byte floor and evidence gate.
-                     The body is buffered, never streamed; printed once after classification.
+                     Severity AND file:line waive bytes with evidence checking enabled.
+                     Codex repo root must match source; ranges resolve within HEAD history
+                     to full SHAs before cloning, or exit 2 usage. Refusals are not-launched.
+                     Probe failures show at most 5 redacted stderr lines; codex auth/limits
+                     retain exits 5/6. Agy nonce output must be a regular file <= 4 KiB.
+                     Failed agy probes still check drift; probe timeout markers are private.
+                     Reader failures exit 3. Reaped state owns all body/probe captures.
+                     The body is buffered; printed once after cleanup and classification.
                      Success is byte-identical; non-zero bodies use [TRUNCATED: <reason>]
                      and [END TRUNCATED], with the final DISPATCH_RESULT reason.
                      Behaviour change: direct callers cannot read review stdout live.
