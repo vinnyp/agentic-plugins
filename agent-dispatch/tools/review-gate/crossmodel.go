@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -8,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 )
@@ -192,10 +195,25 @@ func cmdCrossModel(args []string) int {
 	visibility := fs.String("visibility", "auto", "auto|private|unknown (visibility cap)")
 	approved := fs.Bool("codex-approved", false, "approve codex egress for this run")
 	probeCache := fs.String("probe-cache", "", "shared worker probe-cache file (default private temporary file)")
+	logPath := fs.String("log", "", "append validated outcomes to an existing git work-tree log")
 	var briefs repeated
 	fs.Var(&briefs, "brief", "brief file (repeatable; runs serialized)")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	bound, grace, err := attemptBounds(*timeout)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "cross-model:", err)
+		return 2
+	}
+	var outcomeLog *os.File
+	if *logPath != "" {
+		outcomeLog, err = openOutcomeLog(*logPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "cross-model:", err)
+			return 2
+		}
+		defer outcomeLog.Close()
 	}
 	explicitWorkdir, explicitRuntime := false, false
 	fs.Visit(func(f *flag.Flag) {
@@ -291,13 +309,23 @@ func cmdCrossModel(args []string) int {
 			start := time.Now()
 			path, launchErr := workerPath()
 			rc := -1
+			deadlineHit := false
 			if launchErr == nil {
-				cmd := exec.Command(path, "--runtime", r, "--review", "--brief", b, "--timeout", *timeout, "--workdir", briefWorkdir, "--probe-cache", *probeCache)
+				ctx, cancel := context.WithTimeout(context.Background(), attemptDeadline(bound))
+				cmd := exec.CommandContext(ctx, path, "--runtime", r, "--review", "--brief", b, "--timeout", *timeout, "--workdir", briefWorkdir, "--probe-cache", *probeCache)
 				if *model != "" {
 					cmd.Args = append(cmd.Args, "--model", *model)
 				}
+				cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+				cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM) }
+				cmd.WaitDelay = grace + 10*time.Second
 				cmd.Stdout, cmd.Stderr = &stdout, &stderr
 				err := cmd.Run()
+				deadlineHit = ctx.Err() == context.DeadlineExceeded || errors.Is(err, exec.ErrWaitDelay)
+				if deadlineHit && cmd.Process != nil {
+					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				}
+				cancel()
 				rc = 0
 				if ee, ok := err.(*exec.ExitError); ok {
 					rc = ee.ExitCode()
@@ -307,12 +335,21 @@ func cmdCrossModel(args []string) int {
 			}
 			elapsed := int64(time.Since(start).Seconds())
 			kind, reason, outcome = trustedResult(rc, stderr.String())
+			if deadlineHit {
+				rc = 124
+				launchErr = nil
+				kind, reason, outcome = "hung", "gate-deadline", "not-run"
+			}
 			if launchErr != nil {
 				kind, reason, outcome = "error", "worker-missing", "error"
 			}
 			fmt.Fprint(os.Stderr, protectOutcomes(stderr.String()))
 			body := stdout.String()
-			fmt.Fprintf(os.Stdout, "===== review: brief %d (%s) rc=%d =====\n%s\n", i+1, b, rc, protectOutcomes(body))
+			label := "review"
+			if rc != 0 {
+				label = "truncated review"
+			}
+			fmt.Fprintf(os.Stdout, "===== %s: brief %d (%s) rc=%d =====\n%s\n", label, i+1, b, rc, protectOutcomes(body))
 			state := ""
 			commit = "none"
 			for _, line := range strings.Split(stderr.String(), "\n") {
@@ -347,6 +384,20 @@ func cmdCrossModel(args []string) int {
 		results = append(results, fmt.Sprintf("CROSS_MODEL_RESULT outcome=%s runtime=%s reason=%s commit=%s range=%s attempts=%s", outcome, usedRuntime, reason, commit, briefRange(b), attemptList))
 		if outcome == "error" || (outcome == "not-run" && aggregate == "ran") {
 			aggregate = outcome
+		}
+	}
+	path, recordErr := writeOutcome(safety[0], results, aggregate)
+	if recordErr != nil {
+		aggregate = "error"
+		fmt.Fprintf(os.Stderr, "review-gate: no-outcome: %v\n", recordErr)
+	} else {
+		fmt.Fprintf(os.Stderr, "review-gate: outcome file %s\n", path)
+	}
+	if outcomeLog != nil {
+		block := "<!-- review-gate cross-model outcome -->\n```text\n" + strings.Join(results, "\n") + "\nCROSS_MODEL_RESULT aggregate=" + aggregate + "\n```\n"
+		if _, err := outcomeLog.WriteString(block); err != nil {
+			aggregate = "error"
+			fmt.Fprintln(os.Stderr, "review-gate: log append:", err)
 		}
 	}
 	fmt.Fprint(os.Stdout, protectOutcomes(summary.String()))

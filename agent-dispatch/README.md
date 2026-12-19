@@ -470,3 +470,7 @@ agy probe still checks source drift. Setup refusals report `skipped(not-launched
 checks and a path scan before codex egress. Codex backup defaults to disabled; see
 [the command contract](docs/commands.md#review-gate) for approval, visibility caps,
 runtime ordering and shared probe caches.
+
+Cross-model attempts have a gate deadline and can append validated outcomes with `--log`.
+Every completed run writes a private atomic outcome record under the XDG state directory.
+See [the review gate guide](docs/peer-review-gate.md) for bounds, handover and recording failures.

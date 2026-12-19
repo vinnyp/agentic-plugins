@@ -124,3 +124,32 @@ and system prefixes `/dev/`, `/tmp/`, `/private/tmp/`, `/var/folders/`, `/proc/`
 The gate passes a single mode-0600 private probe-cache file to all workers and removes its
 temporary directory on exit. `--probe-cache <file>` supplies a caller-managed alternative.
 See [the command reference](commands.md#review-gate) for the full flags and result contract.
+
+
+Each worker attempt has an end-to-end deadline: `DISPATCH_PROBE_TIMEOUT_SECS`
+(default 90 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +
+`REVIEW_GATE_SETUP_HEADROOM_SECS` (default 1000 seconds). The seconds knobs require
+positive integers; review and kill bounds accept positive integer or decimal durations
+with optional `s`, `m`, `h`, or `d` suffix. Invalid values exit 2 before any brief runs.
+The worker starts in its own process group. On deadline the gate sends group SIGTERM,
+bounds pipe draining by kill grace + 10 seconds, then sends group SIGKILL. This produces
+`hung` / `gate-deadline`, outcome `not-run`, and allows handover under the usual codex
+gate. Partial stdout is framed as a truncated review.
+
+`--log <path>` appends one fenced `text` block headed by
+`<!-- review-gate cross-model outcome -->`, containing exactly the final validated
+`CROSS_MODEL_RESULT` lines, with no review prose or raw stderr. The log must already
+exist as a regular, non-symlink file inside a git work tree; invalid paths exit 2 before
+any brief runs. The append uses `O_APPEND`.
+
+After all briefs, the gate atomically replaces
+`${XDG_STATE_HOME:-$HOME/.local/state}/agent-dispatch/review-gate/<repo-slug>/outcome`
+and reports `review-gate: outcome file <path>` on stderr. The slug is the first brief's
+resolved push remote `owner__name`, lowercased with characters outside `[a-z0-9._-]`
+replaced by `-`; otherwise it is `local-` plus the first 12 SHA-256 hex characters of
+the symlink-resolved checkout root. Application directories are mode 0700 and the file
+is 0600; a symlinked final component is refused. The key=value record contains
+`aggregate`, UTC RFC 3339 `written_at`, `briefs`, and `brief.<i>.outcome`, `.runtime`,
+`.reason`, `.commit`, `.range`, `.attempts` for each 1-based brief. Values match the
+validated stdout fields. A write failure reports `no-outcome` on stderr, changes the
+aggregate to `error` and exits 17, while still printing all outcome lines last on stdout.

@@ -1530,7 +1530,7 @@ missing sources, or a failed build.
 review-gate brief       --persona <peer-X-reviewer> --mode <design|build|requirements> --for <claude|cross-model>
                         (--range <A..B> | --spec <path>...) [--source <path>]... [--what <text>]
                         [--repo-root <dir>] [--closing-template <path>]
-review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>]
+review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>] [--log <path>]
                         [--pr-target <owner/name>] [--visibility <auto|private|unknown>]
                         [--codex-approved] [--probe-cache <file>] --brief <path>...
 review-gate log-new     --topic <slug> [--mode <design|build|requirements>] [--persona <name>]...
@@ -1560,6 +1560,35 @@ behaves like `design` (requires `--spec`). `--for cross-model` prepends
 the full persona body (another runtime cannot auto-load it); `--for claude` omits it. Both append
 `templates/review-brief-closing.md`, which carries the "return exactly this structure" instruction
 and the file:line requirement — one source for both routes.
+
+
+Each worker attempt has an end-to-end deadline: `DISPATCH_PROBE_TIMEOUT_SECS`
+(default 90 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +
+`REVIEW_GATE_SETUP_HEADROOM_SECS` (default 1000 seconds). The seconds knobs require
+positive integers; review and kill bounds accept positive integer or decimal durations
+with optional `s`, `m`, `h`, or `d` suffix. Invalid values exit 2 before any brief runs.
+The worker starts in its own process group. On deadline the gate sends group SIGTERM,
+bounds pipe draining by kill grace + 10 seconds, then sends group SIGKILL. This produces
+`hung` / `gate-deadline`, outcome `not-run`, and allows handover under the usual codex
+gate. Partial stdout is framed as a truncated review.
+
+`--log <path>` appends one fenced `text` block headed by
+`<!-- review-gate cross-model outcome -->`, containing exactly the final validated
+`CROSS_MODEL_RESULT` lines, with no review prose or raw stderr. The log must already
+exist as a regular, non-symlink file inside a git work tree; invalid paths exit 2 before
+any brief runs. The append uses `O_APPEND`.
+
+After all briefs, the gate atomically replaces
+`${XDG_STATE_HOME:-$HOME/.local/state}/agent-dispatch/review-gate/<repo-slug>/outcome`
+and reports `review-gate: outcome file <path>` on stderr. The slug is the first brief's
+resolved push remote `owner__name`, lowercased with characters outside `[a-z0-9._-]`
+replaced by `-`; otherwise it is `local-` plus the first 12 SHA-256 hex characters of
+the symlink-resolved checkout root. Application directories are mode 0700 and the file
+is 0600; a symlinked final component is refused. The key=value record contains
+`aggregate`, UTC RFC 3339 `written_at`, `briefs`, and `brief.<i>.outcome`, `.runtime`,
+`.reason`, `.commit`, `.range`, `.attempts` for each 1-based brief. Values match the
+validated stdout fields. A write failure reports `no-outcome` on stderr, changes the
+aggregate to `error` and exits 17, while still printing all outcome lines last on stdout.
 
 **`cross-model`** runs each `--brief` through `dispatch-worker --runtime <agy|codex> --review`,
 serialized, at most once per runtime. `REVIEW_GATE_RUNTIME_ORDER` is a comma list (default

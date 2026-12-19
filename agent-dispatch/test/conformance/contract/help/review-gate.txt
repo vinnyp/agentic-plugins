@@ -3,6 +3,8 @@ Usage of cross-model:
     	brief file (repeatable; runs serialized)
   -codex-approved
     	approve codex egress for this run
+  -log string
+    	append validated outcomes to an existing git work-tree log
   -model string
     	model override passed to dispatch-worker
   -pr-target string
