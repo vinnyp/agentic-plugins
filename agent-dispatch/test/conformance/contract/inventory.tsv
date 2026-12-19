@@ -2281,56 +2281,71 @@ repo-state-check	line	text	| `3` | Snapshot failure, broken install, unreadable 
 repo-state-check	line	text	| `64` | Usage error or a non-absolute snapshot repository path; unlike the usual house exit 2, which here means critical drift |	docs/commands.md
 review-build-commit.sh	exit	0	Exits: 0 success, 2 usage, 17 refusal or commit failure.	docs/commands.md
 review-build-commit.sh	exit	0	`--help` prints usage and exits 0.	docs/commands.md
-review-build-commit.sh	exit	0	committed, no-change or help	bin/review-build-commit.sh
+review-build-commit.sh	exit	0	committed, no-change, baseline capture or help	bin/review-build-commit.sh
 review-build-commit.sh	exit	17	Exits: 0 success, 2 usage, 17 refusal or commit failure.	docs/commands.md
-review-build-commit.sh	exit	17	refused branch, undeclared/preexisting/index conflict, missing log/base or commit failure	bin/review-build-commit.sh
+review-build-commit.sh	exit	17	refused branch, undeclared/preexisting/index conflict, missing/outside log or sibling, missing base, status/baseline/staging/commit/system failure	bin/review-build-commit.sh
 review-build-commit.sh	exit	2	Exits: 0 success, 2 usage, 17 refusal or commit failure.	docs/commands.md
-review-build-commit.sh	exit	2	invalid arguments or declared path list	bin/review-build-commit.sh
-review-build-commit.sh	flag	--base	  --preexisting-file preexisting-paths.txt --base origin/main	docs/commands.md
-review-build-commit.sh	flag	--base	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>]	help/review-build-commit.sh.txt
-review-build-commit.sh	flag	--base	`--base <rev>` selects the range base. Otherwise the helper finds the merge-base of	docs/commands.md
+review-build-commit.sh	exit	2	`#` cannot be represented safely and refuse with exit 2. A reader still accepts	docs/commands.md
+review-build-commit.sh	exit	2	invalid arguments/path list or unrepresentable baseline path	bin/review-build-commit.sh
+review-build-commit.sh	flag	--base	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>] | review-build-commit.sh --baseline <file>	help/review-build-commit.sh.txt
+review-build-commit.sh	flag	--base	`--base <rev>` is reduced to `git merge-base HEAD <rev>`: the range starts at the	docs/commands.md
 review-build-commit.sh	flag	--base	falling back to init.defaultBranch. If no base resolves, pass `--base` explicitly.	docs/commands.md
+review-build-commit.sh	flag	--baseline	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>] | review-build-commit.sh --baseline <file>	help/review-build-commit.sh.txt
+review-build-commit.sh	flag	--baseline	`--baseline <file>` captures current dirty paths, including both names of renames,	docs/commands.md
 review-build-commit.sh	flag	--help	`--help` prints usage and exits 0.	docs/commands.md
-review-build-commit.sh	flag	--log	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>]	help/review-build-commit.sh.txt
+review-build-commit.sh	flag	--log	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>] | review-build-commit.sh --baseline <file>	help/review-build-commit.sh.txt
 review-build-commit.sh	flag	--log	showing the hook output tail. `--log <path>` uses `review-log-status`: changed or	docs/commands.md
-review-build-commit.sh	flag	--message	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>]	help/review-build-commit.sh.txt
+review-build-commit.sh	flag	--message	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>] | review-build-commit.sh --baseline <file>	help/review-build-commit.sh.txt
 review-build-commit.sh	flag	--message	`--message` is required. Optional `--preexisting-file` uses the same format and identifies	docs/commands.md
 review-build-commit.sh	flag	--message	review-build-commit.sh --paths-file task-paths.txt --message 'feat: describe the change' \	docs/commands.md
-review-build-commit.sh	flag	--paths-file	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>]	help/review-build-commit.sh.txt
+review-build-commit.sh	flag	--paths-file	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>] | review-build-commit.sh --baseline <file>	help/review-build-commit.sh.txt
 review-build-commit.sh	flag	--paths-file	`--paths-file` is required: repo-relative paths, one per line, ignoring blank lines and	docs/commands.md
 review-build-commit.sh	flag	--paths-file	review-build-commit.sh --paths-file task-paths.txt --message 'feat: describe the change' \	docs/commands.md
-review-build-commit.sh	flag	--preexisting-file	  --preexisting-file preexisting-paths.txt --base origin/main	docs/commands.md
-review-build-commit.sh	flag	--preexisting-file	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>]	help/review-build-commit.sh.txt
+review-build-commit.sh	flag	--preexisting-file	  --preexisting-file preexisting-paths.txt	docs/commands.md
+review-build-commit.sh	flag	--preexisting-file	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>] | review-build-commit.sh --baseline <file>	help/review-build-commit.sh.txt
 review-build-commit.sh	flag	--preexisting-file	`--message` is required. Optional `--preexisting-file` uses the same format and identifies	docs/commands.md
-review-build-commit.sh	line	text	  --preexisting-file preexisting-paths.txt --base origin/main	docs/commands.md
+review-build-commit.sh	flag	--preexisting-file	`--preexisting-file`; undeclared dirt then refuses. Never commit foreign work.	docs/commands.md
+review-build-commit.sh	line	text	  --preexisting-file preexisting-paths.txt	docs/commands.md
 review-build-commit.sh	line	text	## `review-build-commit.sh`	docs/commands.md
 review-build-commit.sh	line	text	An overlap with changed declared paths refuses. Any other dirty path refuses before	docs/commands.md
 review-build-commit.sh	line	text	Commit a BUILD task's declared paths from the current Git work tree without pushing:	docs/commands.md
-review-build-commit.sh	line	text	Errors end stdout with `REVIEW_BUILD_COMMIT kind=error reason=<token>`.	docs/commands.md
+review-build-commit.sh	line	text	Errors write `REVIEW_BUILD_COMMIT kind=error reason=<token>` to both stdout and stderr.	docs/commands.md
 review-build-commit.sh	line	text	Exits: 0 success, 2 usage, 17 refusal or commit failure.	docs/commands.md
 review-build-commit.sh	line	text	HEAD and the origin default branch (or its local branch). The default is origin/HEAD,	docs/commands.md
 review-build-commit.sh	line	text	Only changed declared paths are staged explicitly, including deletions. Commit hooks	docs/commands.md
 review-build-commit.sh	line	text	Success prints `REVIEW_HEAD=<full sha>`, `REVIEW_RANGE=<base>..<head>`, optional	docs/commands.md
-review-build-commit.sh	line	text	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>]	help/review-build-commit.sh.txt
-review-build-commit.sh	line	text	`--base <rev>` selects the range base. Otherwise the helper finds the merge-base of	docs/commands.md
+review-build-commit.sh	line	text	The full error reason set is `usage`, `not-work-tree`, `refused-branch`, `no-base`,	docs/commands.md
+review-build-commit.sh	line	text	Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>] | review-build-commit.sh --baseline <file>	help/review-build-commit.sh.txt
+review-build-commit.sh	line	text	`#` cannot be represented safely and refuse with exit 2. A reader still accepts	docs/commands.md
+review-build-commit.sh	line	text	`#autosave#` as a path. If no baseline was captured before the build, omit	docs/commands.md
+review-build-commit.sh	line	text	`--base <rev>` is reduced to `git merge-base HEAD <rev>`: the range starts at the	docs/commands.md
+review-build-commit.sh	line	text	`--baseline <file>` captures current dirty paths, including both names of renames,	docs/commands.md
 review-build-commit.sh	line	text	`--help` prints usage and exits 0.	docs/commands.md
 review-build-commit.sh	line	text	`--message` is required. Optional `--preexisting-file` uses the same format and identifies	docs/commands.md
 review-build-commit.sh	line	text	`--paths-file` is required: repo-relative paths, one per line, ignoring blank lines and	docs/commands.md
+review-build-commit.sh	line	text	`--preexisting-file`; undeclared dirt then refuses. Never commit foreign work.	docs/commands.md
 review-build-commit.sh	line	text	`REVIEW_LOG=local-only`, then `REVIEW_BUILD_COMMIT kind=ok reason=committed` (or	docs/commands.md
 review-build-commit.sh	line	text	```	docs/commands.md
 review-build-commit.sh	line	text	```sh	docs/commands.md
+review-build-commit.sh	line	text	`log-outside-repo`, `log-missing`, `index-not-clean`, `declared-path-was-dirty`,	docs/commands.md
 review-build-commit.sh	line	text	`main`, `master`, and the configured default branch refuse.	docs/commands.md
 review-build-commit.sh	line	text	`reason=no-change`). A no-change result still includes the current HEAD and range.	docs/commands.md
+review-build-commit.sh	line	text	`temporary-directory`, `status-failed`, `baseline-write-failed`, `log-status-missing`,	docs/commands.md
+review-build-commit.sh	line	text	`undeclared-change`, `stage-failed`, `commit-failed`, and `internal` (unexpected system failure).	docs/commands.md
 review-build-commit.sh	line	text	and produce `REVIEW_LOG=local-only`, and missing logs refuse.	docs/commands.md
+review-build-commit.sh	line	text	branch point even when the named upstream has advanced. Otherwise the helper finds the merge-base of	docs/commands.md
 review-build-commit.sh	line	text	changes owned by someone else; those paths are reported and left uncommitted and unstaged.	docs/commands.md
-review-build-commit.sh	line	text	exact paths. Absolute paths, `..` components, tabs, and an empty list are usage errors.	docs/commands.md
+review-build-commit.sh	line	text	exact paths. Absolute paths, `.`, `./x`, `x/./y`, `x/.`, `..` components, `//`,	docs/commands.md
 review-build-commit.sh	line	text	falling back to init.defaultBranch. If no base resolves, pass `--base` explicitly.	docs/commands.md
-review-build-commit.sh	line	text	lines starting `#`. A trailing `/` covers a directory subtree; other entries match	docs/commands.md
+review-build-commit.sh	line	text	lines starting `# ` or exactly `#`. A trailing `/` covers a directory subtree; other entries match	docs/commands.md
+review-build-commit.sh	line	text	newlines, tabs, and an empty list are usage errors.	docs/commands.md
+review-build-commit.sh	line	text	no commit flags. An empty status produces an empty file. Newlines, tabs and leading	docs/commands.md
 review-build-commit.sh	line	text	review-build-commit.sh --paths-file task-paths.txt --message 'feat: describe the change' \	docs/commands.md
 review-build-commit.sh	line	text	run. A failed commit restores the prior index and leaves working files untouched,	docs/commands.md
 review-build-commit.sh	line	text	showing the hook output tail. `--log <path>` uses `review-log-status`: changed or	docs/commands.md
 review-build-commit.sh	line	text	staging, as does any already-staged entry outside the declared set. Detached HEAD,	docs/commands.md
 review-build-commit.sh	line	text	untracked logs are included, committed logs need no action, ignored logs stay local	docs/commands.md
+review-build-commit.sh	line	text	using the same status parser as the commit path. Run it before editing; it requires	docs/commands.md
 review-clone.sh	exit	0	clean checkout and matching refs. Exit 0 means success; 3 refuses an unsuitable path or source;	docs/commands.md
 review-clone.sh	exit	0	literal exit 0	bin/review-clone.sh
 review-clone.sh	exit	3	clean checkout and matching refs. Exit 0 means success; 3 refuses an unsuitable path or source;	docs/commands.md
@@ -2395,6 +2410,7 @@ review-gate	exit	0	16 missing default outcome. An ERROR verdict holds the PR eve
 review-gate	exit	0	Aggregate precedence is `error`, then `not-run`, then `ran`. Gate exits are **0** (`ran`),	docs/commands.md
 review-gate	exit	0	Exit codes: `0` ok, `1` a validation failure (unknown persona, wrong flags for the mode, an	docs/commands.md
 review-gate	exit	0	`hung/bound` only for a valid result; a missing or invalid line records `hung/no-result`. Exit 0 is `ran` only with valid `ok/review`.	docs/commands.md
+review-gate	exit	0	`pr-body --help` and `pr-check --help` print usage with exit 0; stray arguments exit 1.	docs/commands.md
 review-gate	exit	0	allowed set and matches `[a-z0-9-]+`. Otherwise the reason is `no-result`. Exit 3 is unavailable	docs/commands.md
 review-gate	exit	0	and exits 0. Absent or malformed blocks print `PR_OUTCOME_CHECK result=no-outcome`	docs/commands.md
 review-gate	exit	0	case "$body_rc" in 0|16) ;; *) exit "$body_rc" ;; esac	docs/commands.md
@@ -2402,13 +2418,14 @@ review-gate	exit	0	case "$review_rc" in 0|16) ;; *) exit "$review_rc" ;; esac	do
 review-gate	exit	0	cross-model aggregate ran	tools/review-gate/crossmodel.go
 review-gate	exit	0	has not run. Exits: 0 rendered (including ERROR or NOT RUN), 1 validation, 2 I/O,	docs/commands.md
 review-gate	exit	0	persona provenance is `UNRESOLVED`. `cross-model` uses the aggregate exits 0/16/17 described	docs/commands.md
-review-gate	exit	0	pr-body rendered any verdict; pr-check block present with parsable verdict	tools/review-gate/proutcome.go
+review-gate	exit	0	pr-body rendered any verdict; pr-check block present with parsable verdict; verb help	tools/review-gate/proutcome.go
 review-gate	exit	0	with `skipped:runtime-wedged:0:0:<model>` and a stderr diagnostic. A worker that exits	docs/commands.md
 review-gate	exit	0600	By default it is mode 0600 in a private temporary directory removed on exit.	docs/commands.md
 review-gate	exit	1	**16** (`not-run`) and **17** (`error`). Usage/setup exits 1 and 2 emit no outcome lines.	docs/commands.md
 review-gate	exit	1	All briefs must resolve to one checkout; mixed checkouts are a validation error (exit 1). The key=value record contains	docs/commands.md
 review-gate	exit	1	Exit codes: `0` ok, `1` a validation failure (unknown persona, wrong flags for the mode, an	docs/commands.md
 review-gate	exit	1	`agy,codex`) of distinct `agy` / `codex` entries; invalid lists exit 1 before any brief runs.	docs/commands.md
+review-gate	exit	1	`pr-body --help` and `pr-check --help` print usage with exit 0; stray arguments exit 1.	docs/commands.md
 review-gate	exit	1	a preflight mismatch exit 1. A worker reporting a different commit records	docs/commands.md
 review-gate	exit	1	as a positive integer (exit 1 on invalid input). It runs	docs/commands.md
 review-gate	exit	1	cross-model invalid flag/env value or mixed checkouts; no worker runs	tools/review-gate/crossmodel.go
@@ -2444,7 +2461,8 @@ review-gate	exit	17	cross-model aggregate error, including no-outcome write fail
 review-gate	exit	17	failure makes the stdout and persisted aggregate `error` (exit 17).	docs/commands.md
 review-gate	exit	17	or `reason=gh-timeout`, exit 17. This checks presence and shape, **not authenticity**:	docs/commands.md
 review-gate	exit	17	persona provenance is `UNRESOLVED`. `cross-model` uses the aggregate exits 0/16/17 described	docs/commands.md
-review-gate	exit	17	pr-check gh failure or timeout; cross-model head-moved or skipped-after-head-moved	tools/review-gate/proutcome.go
+review-gate	exit	17	pr-check gh failure or timeout; cross-model head-moved, no-reviewed-commit or skipped-after-head-moved	tools/review-gate/proutcome.go
+review-gate	exit	2	  || { rc=$?; printf '%s\n' "$BUILD_RESULT" >&2; exit "$rc"; }	docs/commands.md
 review-gate	exit	2	**16** (`not-run`) and **17** (`error`). Usage/setup exits 1 and 2 emit no outcome lines.	docs/commands.md
 review-gate	exit	2	Exits 2 and 10 yield outcome `error`; all remaining worker exits yield `not-run`.	docs/commands.md
 review-gate	exit	2	cross-model invalid log path or preflight I/O/system failure; no worker runs	tools/review-gate/crossmodel.go
@@ -2461,7 +2479,6 @@ review-gate	exit	8	| agy | 14, 7, 9, 3 only with trusted `runtime-missing`, 8, 1
 review-gate	exit	8	| codex | 14, 3 only with trusted `runtime-missing`, 5, 6, 8, 124, 15, 1, and unlisted exits |	docs/commands.md
 review-gate	exit	9	allowed set and matches `[a-z0-9-]+`. Otherwise the reason is `no-result`. Exit 3 is unavailable	docs/commands.md
 review-gate	exit	9	| agy | 14, 7, 9, 3 only with trusted `runtime-missing`, 8, 124, 15, 1, and unlisted exits |	docs/commands.md
-review-gate	flag	--base	  --preexisting-file "$PREEXISTING_PATHS_FILE" --base origin/main > "$build_result"	docs/commands.md
 review-gate	flag	--body-file	# Use this file as --body-file when creating or updating the PR.	docs/commands.md
 review-gate	flag	--brief	                        [--codex-approved] [--probe-cache <file>] [--expect-head <sha>] --brief <path>...	docs/commands.md
 review-gate	flag	--brief	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" \	docs/commands.md
@@ -2482,13 +2499,14 @@ review-gate	flag	--for	the full persona body (another runtime cannot auto-load i
 review-gate	flag	--force	                        [--project <slug>] [--design-round <label|none>] [--stdout] [--force]	docs/commands.md
 review-gate	flag	--force	relative only, and refuses to overwrite an existing dated log without `--force` — prefer a new	docs/commands.md
 review-gate	flag	--force	without `--force`), `2` an I/O or system error, `3` for `log-new` when the log was written but the	docs/commands.md
+review-gate	flag	--help	`pr-body --help` and `pr-check --help` print usage with exit 0; stray arguments exit 1.	docs/commands.md
 review-gate	flag	--jq	`gh repo view github.com/owner/name --json visibility --jq .visibility`, with a 30s context	docs/commands.md
 review-gate	flag	--json	`gh pr view <n> --repo github.com/<owner>/<name> --json body -q .body`, bounded to 30s,	docs/commands.md
 review-gate	flag	--json	`gh repo view github.com/owner/name --json visibility --jq .visibility`, with a 30s context	docs/commands.md
 review-gate	flag	--log	  --log "$REVIEW_LOG" || review_rc=$?	docs/commands.md
 review-gate	flag	--log	`--log <path>` appends one fenced `text` block headed by	docs/commands.md
 review-gate	flag	--log	review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>] [--log <path>]	docs/commands.md
-review-gate	flag	--message	"$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" --message 'feat: describe the change' \	docs/commands.md
+review-gate	flag	--message	  --message 'feat: describe the change' --preexisting-file "$PREEXISTING_PATHS_FILE") \	docs/commands.md
 review-gate	flag	--mode	"$review_gate" brief --persona peer-code-reviewer --mode build --for cross-model \	docs/commands.md
 review-gate	flag	--mode	authored outside one is never failed for a check that could not run. `--mode design`	docs/commands.md
 review-gate	flag	--mode	requires `--spec` and forbids `--range`; `--mode build` is the reverse; `--mode requirements`	docs/commands.md
@@ -2497,7 +2515,7 @@ review-gate	flag	--mode	review-gate log-new     --topic <slug> [--mode <design|b
 review-gate	flag	--model	(`--model` for the first runtime only; backups use and record `default`); commas, colons and whitespace within fields become `-`. Commit metadata	docs/commands.md
 review-gate	flag	--outcome	`--outcome <file>` selects an explicit file; checkout/branch mismatches, unknown keys,	docs/commands.md
 review-gate	flag	--outcome	review-gate pr-body     [--outcome <file>]	docs/commands.md
-review-gate	flag	--paths-file	"$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" --message 'feat: describe the change' \	docs/commands.md
+review-gate	flag	--paths-file	BUILD_RESULT=$("$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" \	docs/commands.md
 review-gate	flag	--persona	"$review_gate" brief --persona peer-code-reviewer --mode build --for cross-model \	docs/commands.md
 review-gate	flag	--persona	in: a header stamped with the resolved persona version, a section per `--persona`, and the empty	docs/commands.md
 review-gate	flag	--persona	review-gate brief       --persona <peer-X-reviewer> --mode <design|build|requirements> --for <claude|cross-model>	docs/commands.md
@@ -2507,7 +2525,7 @@ review-gate	flag	--pr	`--repo` as GitHub owner/name (neither component may start
 review-gate	flag	--pr	review-gate pr-check    --repo <owner/name> --pr <n>	docs/commands.md
 review-gate	flag	--pr-target	                        [--pr-target <owner/name>] [--visibility <auto|private|unknown>]	docs/commands.md
 review-gate	flag	--pr-target	`--pr-target owner/name` requires a case-insensitive match and can only narrow visibility.	docs/commands.md
-review-gate	flag	--preexisting-file	  --preexisting-file "$PREEXISTING_PATHS_FILE" --base origin/main > "$build_result"	docs/commands.md
+review-gate	flag	--preexisting-file	  --message 'feat: describe the change' --preexisting-file "$PREEXISTING_PATHS_FILE") \	docs/commands.md
 review-gate	flag	--probe-cache	                        [--codex-approved] [--probe-cache <file>] [--expect-head <sha>] --brief <path>...	docs/commands.md
 review-gate	flag	--probe-cache	Every worker receives the same `--probe-cache` file, so each runtime probes once per run.	docs/commands.md
 review-gate	flag	--probe-cache	`--probe-cache <file>` overrides this cache; the caller owns the supplied file's lifecycle.	docs/commands.md
@@ -2569,10 +2587,10 @@ review-gate	line	text	     expected GitHub owner/name (narrows visibility)	help/
 review-gate	line	text	     model override for the first runtime only	help/review-gate.txt
 review-gate	line	text	     move this runtime to the front of REVIEW_GATE_RUNTIME_ORDER (default "agy")	help/review-gate.txt
 review-gate	line	text	     per-brief external timeout (default "15m")	help/review-gate.txt
-review-gate	line	text	     require this commit at preflight and in every worker report	help/review-gate.txt
+review-gate	line	text	     pin preflight HEAD and require the last worker commit on successful reviews	help/review-gate.txt
 review-gate	line	text	     shared worker probe-cache file (default private temporary file)	help/review-gate.txt
 review-gate	line	text	  --log "$REVIEW_LOG" || review_rc=$?	docs/commands.md
-review-gate	line	text	  --preexisting-file "$PREEXISTING_PATHS_FILE" --base origin/main > "$build_result"	docs/commands.md
+review-gate	line	text	  --message 'feat: describe the change' --preexisting-file "$PREEXISTING_PATHS_FILE") \	docs/commands.md
 review-gate	line	text	  --range "$review_range" --repo-root "$PWD" > "$brief"	docs/commands.md
 review-gate	line	text	  -brief value	help/review-gate.txt
 review-gate	line	text	  -codex-approved	help/review-gate.txt
@@ -2585,8 +2603,8 @@ review-gate	line	text	  -runtime string	help/review-gate.txt
 review-gate	line	text	  -timeout string	help/review-gate.txt
 review-gate	line	text	  -visibility string	help/review-gate.txt
 review-gate	line	text	  -workdir string	help/review-gate.txt
+review-gate	line	text	  || { rc=$?; printf '%s\n' "$BUILD_RESULT" >&2; exit "$rc"; }	docs/commands.md
 review-gate	line	text	"$plugin_root/bin/ensure-review-gate.sh"	docs/commands.md
-review-gate	line	text	"$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" --message 'feat: describe the change' \	docs/commands.md
 review-gate	line	text	"$review_gate" brief --persona peer-code-reviewer --mode build --for cross-model \	docs/commands.md
 review-gate	line	text	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" \	docs/commands.md
 review-gate	line	text	"$review_gate" pr-body > "$pr_body" || body_rc=$?	docs/commands.md
@@ -2613,6 +2631,7 @@ review-gate	line	text	16 missing default outcome. An ERROR verdict holds the PR 
 review-gate	line	text	<!-- cross-model-outcome -->	docs/commands.md
 review-gate	line	text	A `none` commit prints `no reviewed commit`; a commit outside HEAD's ancestry prints	docs/commands.md
 review-gate	line	text	A missing, non-executable or unstartable sibling yields `error/worker-missing`, rc `-1`,	docs/commands.md
+review-gate	line	text	A non-ancestor reviewed commit sets the headline to	docs/commands.md
 review-gate	line	text	Absolute or home-anchored paths outside the root withhold codex even when nonexistent.	docs/commands.md
 review-gate	line	text	After all briefs, the gate atomically replaces	docs/commands.md
 review-gate	line	text	Aggregate precedence is `error`, then `not-run`, then `ran`. Gate exits are **0** (`ran`),	docs/commands.md
@@ -2621,6 +2640,7 @@ review-gate	line	text	All preflight Git calls have a 10s context bound and bound
 review-gate	line	text	An exact marker line followed immediately by a parsable verdict prints	docs/commands.md
 review-gate	line	text	An explicit `--runtime` moves that runtime to the front; the flag default does not override	docs/commands.md
 review-gate	line	text	Attempts are comma-separated in runtime order, or `none` if no worker ran.	docs/commands.md
+review-gate	line	text	BUILD_RESULT=$("$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" \	docs/commands.md
 review-gate	line	text	Because the brief is a promise that its targets are real, it **fails closed on a target it cannot	docs/commands.md
 review-gate	line	text	Before **any** brief runs, the gate snapshots brief bytes to private 0600 files, scans those	docs/commands.md
 review-gate	line	text	Before reporting a public PR done, run `pr-check`; exit 16 means	docs/commands.md
@@ -2638,6 +2658,7 @@ review-gate	line	text	Exits 2 and 10 yield outcome `error`; all remaining worker
 review-gate	line	text	For an uncommitted BUILD change, keep the task path list and generated brief outside	docs/commands.md
 review-gate	line	text	Handover rows (only to the second runtime, never a retry):	docs/commands.md
 review-gate	line	text	It strips `file://`, skips other `scheme://` URLs, expands `~`, `~/`, `$HOME` and `${HOME}`,	docs/commands.md
+review-gate	line	text	Multiple successful runtimes are all named, for example `RAN (different model, agy, codex)`.	docs/commands.md
 review-gate	line	text	Never hand over on 0, 2, 10, error-class 3, 130 or 143. The worker's trusted result remains	docs/commands.md
 review-gate	line	text	Obsidian vault (a `.obsidian/` directory at its root) the scaffold grows a YAML frontmatter block so	docs/commands.md
 review-gate	line	text	Only `/dev/`, `/tmp/` (including resolved `/private/tmp/`), `/proc/` and absolute cleaned	docs/commands.md
@@ -2648,18 +2669,19 @@ review-gate	line	text	Pass `--repo-root` when the review targets a worktree othe
 review-gate	line	text	Pass `--workdir <dir>` to override every brief's checkout; otherwise each brief's `repo root:`	docs/commands.md
 review-gate	line	text	Persona bodies are resolved from the installed `peer-reviewer-agents` plugin, in this order:	docs/commands.md
 review-gate	line	text	Persona bodies are scanned. Tokens include backtick spans, Markdown link targets `](…)`,	docs/commands.md
+review-gate	line	text	Record-level log append/close errors carry `aggregate_reason` and render	docs/commands.md
 review-gate	line	text	Relative `XDG_STATE_HOME` is ignored. Missing directories are created 0700; existing shared	docs/commands.md
 review-gate	line	text	Relative paths resolve against the workdir; nonexistent relative paths are ignored. Existing	docs/commands.md
 review-gate	line	text	Review body evidence checks belong to	docs/commands.md
 review-gate	line	text	Reviews retain the `===== review: brief N =====` framing and a run summary with each worker's	docs/commands.md
 review-gate	line	text	SIGINT, SIGTERM and SIGHUP follow the same group cleanup path, record	docs/commands.md
 review-gate	line	text	Stderr reports `review-gate: gate deadline <seconds>s reached for brief <n> on <runtime>;	docs/commands.md
-review-gate	line	text	The brief scan (R22) exempts the preamble only when its Never-touch clause opens the brief	docs/commands.md
 review-gate	line	text	The deadline summary distinguishes the gate deadline from a worker bound (exit 124).	docs/commands.md
 review-gate	line	text	The default address is the same `outcomePath` state file written by `cross-model`.	docs/commands.md
 review-gate	line	text	The exit number determines kind; only the last `DISPATCH_RESULT kind=... reason=...` stderr line	docs/commands.md
 review-gate	line	text	The external runtime still needs to be available and authenticated. Keep any additional	docs/commands.md
 review-gate	line	text	The gate looks up each distinct repo once using	docs/commands.md
+review-gate	line	text	The gate's brief path scan exempts the preamble only when its Never-touch clause opens the brief	docs/commands.md
 review-gate	line	text	The log append precedes the final aggregate and the single outcome-file write; append or close	docs/commands.md
 review-gate	line	text	The mechanical half of the [peer-review gate](peer-review-gate.md). Built by	docs/commands.md
 review-gate	line	text	The persona *set* is read by glob, never from a hardcoded list, so a lens added to the plugin is	docs/commands.md
@@ -2681,11 +2703,13 @@ review-gate	line	text	`<!-- review-gate cross-model outcome -->`, containing exa
 review-gate	line	text	`<plugin>/.bin/review-gate` uses `<plugin>/bin/dispatch-worker`, never `PATH`.	docs/commands.md
 review-gate	line	text	`CROSS_MODEL_RESULT` after optional whitespace receive a `| ` prefix to prevent forged outcomes.	docs/commands.md
 review-gate	line	text	`CROSS_MODEL_RESULT` lines, with no review prose or raw stderr. The log must already	docs/commands.md
+review-gate	line	text	`ERROR — <aggregate_reason> (holds the PR)`, even when every brief ran.	docs/commands.md
 review-gate	line	text	`ERROR — <reason> (holds the PR)`. Every brief reports the reviewed commit and the	docs/commands.md
 review-gate	line	text	`NOT RUN (no-outcome)` and the PR is not done. Keep the public review log local	docs/commands.md
-review-gate	line	text	`PR_OUTCOME_CHECK result=present verdict=<ran|not-run|error> runtime=<agy|codex|none> reason=<token>`	docs/commands.md
+review-gate	line	text	`PR_OUTCOME_CHECK result=present verdict=<ran|not-run|error|stale> runtime=<agy|codex|agy,codex|codex,agy|none> reason=<token> stale=<yes|no>`	docs/commands.md
 review-gate	line	text	`REVIEW_GATE_PERSONA_DIR` if set, then relative to `CLAUDE_PLUGIN_ROOT` (which covers the	docs/commands.md
 review-gate	line	text	`REVIEW_GATE_SETUP_HEADROOM_SECS` (default 1000 seconds). The seconds knobs require	docs/commands.md
+review-gate	line	text	`STALE — reviewed commit is not an ancestor of HEAD`; `pr-check` prints `stale=yes`.	docs/commands.md
 review-gate	line	text	`[A-Za-z0-9._-]+`: the output path is built from it, and this command is driven by agents on slugs	docs/commands.md
 review-gate	line	text	```	docs/commands.md
 review-gate	line	text	```sh	docs/commands.md
@@ -2708,6 +2732,7 @@ review-gate	line	text	`hung/bound` only for a valid result; a missing or invalid
 review-gate	line	text	`hung` / `gate-deadline`, outcome `not-run`, and allows handover under the usual codex	docs/commands.md
 review-gate	line	text	`interrupted/signal`, skip remaining work, persist results and remove private temporary files.	docs/commands.md
 review-gate	line	text	`log-new --design-round <label|none>` records the design review round in the log header; `none` records a deviation for a measurement-shaped change.	docs/commands.md
+review-gate	line	text	`pr-body --help` and `pr-check --help` print usage with exit 0; stray arguments exit 1.	docs/commands.md
 review-gate	line	text	`range must be A..B or A...B`. The brief pins each endpoint to a full commit SHA, preserving `..` or `...`, so ref-less review	docs/commands.md
 review-gate	line	text	`reviewed commit is not an ancestor of HEAD`. A missing default file renders the block	docs/commands.md
 review-gate	line	text	`templates/review-brief-closing.md`, which carries the "return exactly this structure" instruction	docs/commands.md
@@ -2739,7 +2764,6 @@ review-gate	line	text	behaves like `design` (requires `--spec`). `--for cross-mo
 review-gate	line	text	body_rc=0	docs/commands.md
 review-gate	line	text	bounds pipe draining by kill grace + 10 seconds, then sends group SIGKILL. This produces	docs/commands.md
 review-gate	line	text	brief=$(mktemp "${TMPDIR:-/tmp}/review-build-brief.XXXXXX")	docs/commands.md
-review-gate	line	text	build_result=$(mktemp "${TMPDIR:-/tmp}/review-build-result.XXXXXX")	docs/commands.md
 review-gate	line	text	bypass the scan. If first-choice codex is withheld, the next runtime may run without a codex	docs/commands.md
 review-gate	line	text	cache/1.0.0` — so a skew between the same-model and different-model routes is visible in the record.	docs/commands.md
 review-gate	line	text	call, stderr reports `review-gate: brief N visibility=public|private|unknown repo=owner/name|none why=<cause>`.	docs/commands.md
@@ -2793,8 +2817,8 @@ review-gate	line	text	review-gate log-new     --topic <slug> [--mode <design|bui
 review-gate	line	text	review-gate pr-body     [--outcome <file>]	docs/commands.md
 review-gate	line	text	review-gate pr-check    --repo <owner/name> --pr <n>	docs/commands.md
 review-gate	line	text	review_gate=$plugin_root/.bin/review-gate	docs/commands.md
-review-gate	line	text	review_head=$(sed -n 's/^REVIEW_HEAD=//p' "$build_result")	docs/commands.md
-review-gate	line	text	review_range=$(sed -n 's/^REVIEW_RANGE=//p' "$build_result")	docs/commands.md
+review-gate	line	text	review_head=$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_HEAD=//p')	docs/commands.md
+review-gate	line	text	review_range=$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_RANGE=//p')	docs/commands.md
 review-gate	line	text	review_rc=0	docs/commands.md
 review-gate	line	text	reviewer to open them. That is the point: a brief built from pasted excerpts cannot contain what the	docs/commands.md
 review-gate	line	text	root, `-`, and the current branch sanitised to `[a-z0-9._-]` (`detached` without a branch).	docs/commands.md

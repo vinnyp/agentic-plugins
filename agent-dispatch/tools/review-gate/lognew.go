@@ -195,7 +195,7 @@ func renderLogSkeleton(date, topic, mode, designRound string, personas []string)
 	}
 	b.WriteString("**Per-lens runtime:**\n\n")
 	for _, p := range personas {
-		fmt.Fprintf(&b, "- %s: runtime=__ (agy | codex | claude; if substituted: from <runtime>, rc <N>, reason)\n", p)
+		fmt.Fprintf(&b, "- %s: runtime=__ outcome=ran|not-run|error reason=__ attempts=__ (agy | codex | claude)\n", p)
 	}
 	b.WriteString("\n## Findings\n\n")
 	for _, p := range personas {

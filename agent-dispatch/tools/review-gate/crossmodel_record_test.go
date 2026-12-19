@@ -71,7 +71,7 @@ func TestGateDeadline(t *testing.T) {
 	for _, parentExits := range []bool{false} {
 		t.Run(fmt.Sprint(parentExits), func(t *testing.T) {
 			t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
-			root := recordRepo(t)
+			root, head := outcomeFixture(t)
 			pidFile := filepath.Join(root, "pgid")
 			t.Cleanup(func() {
 				data, err := os.ReadFile(pidFile)
@@ -85,6 +85,7 @@ func TestGateDeadline(t *testing.T) {
 			script := "#!/bin/bash\necho $$ > '" + pidFile + "'\ntouch '" + marker + "'\ntrap \"rm -f '" + marker + "'; exit\" TERM\necho partial\n"
 			// The descendant ignores TERM and holds stdout open. Its PID is recorded so
 			// cleanup can reap it before asserting the entire process group has vanished.
+			script += "echo DISPATCH_REVIEW_COMMIT=" + strings.Repeat("f", 40) + " >&2\n"
 			script += "(trap '' TERM; exec sleep 30) &\nchild=$!\n"
 			if parentExits {
 				script += "rm -f '" + marker + "'\nexit 0\n"
@@ -102,7 +103,7 @@ func TestGateDeadline(t *testing.T) {
 			// deliberately small here through the real grace knob (still includes 10s).
 			t.Setenv("KILL_AFTER", ".001")
 			start := time.Now()
-			rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"), "--workdir", root)
+			rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"), "--workdir", root, "--expect-head", head)
 			if rc != 16 || !strings.Contains(out, "attempts=hung:gate-deadline:") || !strings.Contains(out, "===== review:") || !strings.HasSuffix(out, "CROSS_MODEL_RESULT aggregate=not-run\n") {
 				t.Fatalf("deadline rc=%d %s", rc, out)
 			}

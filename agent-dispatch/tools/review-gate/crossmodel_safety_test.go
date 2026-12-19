@@ -65,16 +65,16 @@ func TestHandoverAndVisibility(t *testing.T) {
 		want        string
 		exit, calls int
 	}{
-		{"AE1", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", nil, "outcome=ran runtime=codex reason=review", 0, 2},
-		{"AE2", "PUBLIC", nil, 124, "hung reason=bound", nil, "outcome=ran runtime=codex reason=review", 0, 2},
-		{"AE13", "PUBLIC", nil, 15, "unavailable reason=runtime-exit", nil, "outcome=ran runtime=codex reason=review", 0, 2},
-		{"AE4", "", fmt.Errorf("offline"), 124, "hung reason=bound", nil, "outcome=not-run runtime=agy reason=visibility-unknown", 16, 1},
-		{"AE5", "PRIVATE", nil, 124, "hung reason=bound", nil, "reason=codex-not-approved", 16, 1},
+		{"public-smoke-handover", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", nil, "outcome=ran runtime=codex reason=review", 0, 2},
+		{"public-bound-handover", "PUBLIC", nil, 124, "hung reason=bound", nil, "outcome=ran runtime=codex reason=review", 0, 2},
+		{"public-runtime-exit-handover", "PUBLIC", nil, 15, "unavailable reason=runtime-exit", nil, "outcome=ran runtime=codex reason=review", 0, 2},
+		{"unknown-visibility", "", fmt.Errorf("offline"), 124, "hung reason=bound", nil, "outcome=not-run runtime=agy reason=visibility-unknown", 16, 1},
+		{"private-without-approval", "PRIVATE", nil, 124, "hung reason=bound", nil, "reason=codex-not-approved", 16, 1},
 		{"approved", "PRIVATE", nil, 124, "hung reason=bound", []string{"--codex-approved"}, "outcome=ran runtime=codex", 0, 2},
-		{"AE11", "PUBLIC", nil, 10, "rejected reason=source-drift", nil, "outcome=error runtime=agy reason=source-drift", 17, 1},
-		{"AE12-target", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--pr-target", "other/repo"}, "reason=visibility-unknown", 16, 1},
-		{"AE12-private-cap", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--visibility", "private"}, "reason=codex-not-approved", 16, 1},
-		{"AE12-unknown-cap", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--visibility", "unknown"}, "reason=visibility-unknown", 16, 1},
+		{"source-drift", "PUBLIC", nil, 10, "rejected reason=source-drift", nil, "outcome=error runtime=agy reason=source-drift", 17, 1},
+		{"target-mismatch", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--pr-target", "other/repo"}, "reason=visibility-unknown", 16, 1},
+		{"private-visibility-cap", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--visibility", "private"}, "reason=codex-not-approved", 16, 1},
+		{"unknown-visibility-cap", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", []string{"--visibility", "unknown"}, "reason=visibility-unknown", 16, 1},
 		{"unknown-auto", "", fmt.Errorf("offline"), 14, "unavailable reason=smoke-probe-failed", []string{"--visibility", "auto"}, "reason=visibility-unknown", 16, 1},
 		{"INTERNAL", "INTERNAL", nil, 14, "unavailable reason=smoke-probe-failed", nil, "reason=visibility-unknown", 16, 1},
 		{"not-exact-public", "public", nil, 14, "unavailable reason=smoke-probe-failed", nil, "reason=visibility-unknown", 16, 1},
@@ -278,7 +278,7 @@ echo 'DISPATCH_RESULT kind=ok reason=review' >&2
 	}
 }
 
-func TestBriefScanRealAssemblyAE14(t *testing.T) {
+func TestBriefScanRealAssembly(t *testing.T) {
 	root, log, _ := safetyFixture(t, "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed")
 	personaDir, _ := briefFixture(t)
 	// Use the published closing, and the actual dispatch block, not a paraphrase.

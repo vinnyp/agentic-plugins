@@ -189,7 +189,7 @@ var appendOutcomeLog = func(f *os.File, block string) error {
 	return nil
 }
 
-func writeOutcome(s briefSafety, results []string, aggregate string) (string, error) {
+func writeOutcome(s briefSafety, results []string, aggregate string, reasons ...string) (string, error) {
 	path, err := outcomePath(s)
 	if err != nil {
 		return path, err
@@ -207,6 +207,9 @@ func writeOutcome(s briefSafety, results []string, aggregate string) (string, er
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "aggregate=%s\nwritten_at=%s\nbriefs=%d\n", aggregate, outcomeNow().UTC().Format(time.RFC3339), len(results))
+	if len(reasons) > 0 && reasons[0] != "" {
+		fmt.Fprintf(&b, "aggregate_reason=%s\n", reasons[0])
+	}
 	root, branch, err := checkoutIdentity(s)
 	if err != nil {
 		return path, err

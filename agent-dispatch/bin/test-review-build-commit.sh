@@ -29,9 +29,10 @@ check() {
   (cd "$repo" && "$cli" --paths-file "$tmp/paths" --preexisting-file "$tmp/preexisting" --message change --base "$base" "$@") > "$tmp/out" 2> "$tmp/err" || rc=$?
   [ "$rc" -eq "$expected" ] || fail "$reason: rc $rc $(cat "$tmp/err")"
   tail -n 1 "$tmp/out" | grep -q "reason=$reason$" || fail "wrong result: $(cat "$tmp/out")"
+  if [ "$expected" -ne 0 ]; then grep -qx "REVIEW_BUILD_COMMIT kind=error reason=$reason" "$tmp/err" || fail "stderr reason missing: $reason"; fi
 }
 clean_index() { git -C "$repo" diff --cached --quiet || fail 'index changed'; }
-new_repo ae6
+new_repo declared-only
 printf 'changed\n' >> "$repo/task"
 printf 'someone else\n' >> "$repo/foreign"
 echo foreign > "$tmp/preexisting"
@@ -119,11 +120,14 @@ grep -qx "REVIEW_RANGE=$base..$(git -C "$repo" rev-parse HEAD)" "$tmp/out" || fa
 grep -qx "REVIEW_RANGE=$base..$(git -C "$repo" rev-parse HEAD)" "$tmp/out" || fail 'merge-base range'
 # origin/HEAD takes precedence over init.defaultBranch, including the range base.
 new_repo origin-range
-git -C "$repo" update-ref refs/remotes/origin/release "$base"
+# Make the init.defaultBranch base observably different from origin/HEAD's target.
+git -C "$repo" commit --allow-empty -qm topic-base
+release_base=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" update-ref refs/remotes/origin/release "$release_base"
 git -C "$repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/release
 printf 'change\n' >> "$repo/task"
-(cd "$repo" && "$cli" --paths-file "$tmp/paths" --message change) > "$tmp/out"
-grep -qx "REVIEW_RANGE=$base..$(git -C "$repo" rev-parse HEAD)" "$tmp/out" || fail 'origin merge-base range'
+(cd "$repo" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=init.defaultBranch GIT_CONFIG_VALUE_0=main "$cli" --paths-file "$tmp/paths" --message change) > "$tmp/out"
+grep -qx "REVIEW_RANGE=$release_base..$(git -C "$repo" rev-parse HEAD)" "$tmp/out" || fail 'origin merge-base range'
 new_repo init-default
 git -C "$repo" checkout -qb release
 rc=0
@@ -156,11 +160,100 @@ check 17 index-not-clean
 new_repo comments
 printf '# declared paths\n\ntask\n' > "$tmp/paths"
 check 0 no-change
-for entry in /absolute ../escape dir/../escape ''; do
+for entry in /absolute ../escape dir/../escape . ./x a//b x/. ''; do
   printf '%s\n' "$entry" > "$tmp/paths"
   check 2 usage
 done
 printf 'task\tother\n' > "$tmp/paths"
 check 2 usage
+new_repo rename-source
+git -C "$repo" mv foreign moved
+printf 'moved\n' > "$tmp/paths"
+before=$(git -C "$repo" write-tree)
+check 17 index-not-clean
+[ "$before" = "$(git -C "$repo" write-tree)" ] || fail 'rename source index changed'
+new_repo empty-message
+printf 'change\n' >> "$repo/task"
+before=$(git -C "$repo" write-tree)
+check 2 usage --message ''
+[ "$before" = "$(git -C "$repo" write-tree)" ] || fail 'usage staged work'
+new_repo stage-failure
+printf 'change\n' >> "$repo/task"
+printf 'a-task\ntask\nignored\n' > "$tmp/paths"
+printf 'initial\n' > "$repo/a-task"
+git -C "$repo" add a-task
+git -C "$repo" commit -qm fixture
+printf 'first stage\n' >> "$repo/a-task"
+printf 'ignored\n' > "$repo/.git/info/exclude"
+echo ignored > "$repo/ignored"
+git -C "$repo" add -N -f ignored
+# Force add to fail after task has been staged, without relying on permissions/root.
+real_git=$(command -v git)
+mkdir "$tmp/stage-bin"
+# Literal shell variables belong to the generated git fixture.
+# shellcheck disable=SC2016
+printf '#!/bin/bash\nif [ "$1" = add ] && [ "$3" = task ]; then exit 1; fi\nexec "%s" "$@"\n' "$real_git" > "$tmp/stage-bin/git"
+chmod +x "$tmp/stage-bin/git"
+before=$(git -C "$repo" write-tree)
+PATH="$tmp/stage-bin:$PATH" check 17 stage-failed
+[ "$before" = "$(git -C "$repo" write-tree)" ] || fail 'failed add changed index'
+new_repo advanced-base
+git -C "$repo" checkout -q main
+git -C "$repo" commit --allow-empty -qm upstream
+git -C "$repo" update-ref refs/remotes/origin/main HEAD
+git -C "$repo" checkout -q topic
+printf 'change\n' >> "$repo/task"
+check 0 committed --base origin/main
+grep -qx "REVIEW_RANGE=$base..$(git -C "$repo" rev-parse HEAD)" "$tmp/out" || fail 'explicit base must reduce to branch point'
+new_repo baseline
+(cd "$repo" && "$cli" --baseline "$tmp/baseline")
+[ ! -s "$tmp/baseline" ] || fail 'clean baseline not empty'
+git -C "$repo" mv foreign moved
+printf 'dirty\n' >> "$repo/task"
+(cd "$repo" && "$cli" --baseline "$tmp/baseline")
+printf 'moved\nforeign\ntask\n' > "$tmp/expected-baseline"
+cmp "$tmp/baseline" "$tmp/expected-baseline" || fail 'baseline rename paths'
+printf '#autosave#\n' > "$tmp/preexisting"
+printf 'autosave\n' > "$repo/#autosave#"
+check 17 index-not-clean
+# A leading hash path is read literally but cannot be captured by the writer.
+rc=0
+(cd "$repo" && "$cli" --baseline "$tmp/baseline") > "$tmp/out" 2> "$tmp/err" || rc=$?
+[ "$rc" -eq 2 ] || fail 'baseline leading hash accepted'
+new_repo hash-reader
+printf '#autosave#\n' > "$tmp/preexisting"
+printf 'autosave\n' > "$repo/#autosave#"
+check 0 no-change
+for path in $'bad\ttab' $'bad\nnewline'; do
+  new_repo "unsupported-${#path}"
+  echo dirt > "$repo/$path"
+  rc=0
+  (cd "$repo" && "$cli" --baseline "$tmp/baseline") > "$tmp/out" 2> "$tmp/err" || rc=$?
+  [ "$rc" -eq 2 ] || fail 'baseline unsupported path accepted'
+done
+new_repo no-baseline
+printf 'foreign change\n' >> "$repo/foreign"
+rc=0
+(cd "$repo" && "$cli" --paths-file "$tmp/paths" --message change --base "$base") > "$tmp/out" 2> "$tmp/err" || rc=$?
+[ "$rc" -eq 17 ] || fail 'missing baseline must fail closed'
+grep -q reason=undeclared-change "$tmp/out" || fail 'missing baseline reason'
+clean_index
+new_repo outside-log
+echo log > "$tmp/outside.md"
+check 17 log-outside-repo --log "$tmp/outside.md"
+new_repo symlink-helper
+mkdir "$tmp/links"
+ln -s "$cli" "$tmp/links/helper"
+ln -s helper "$tmp/links/entry"
+echo log > "$repo/review.md"
+original_cli=$cli
+cli=$tmp/links/entry
+check 0 committed --log review.md
+cli=$original_cli
+mkdir "$tmp/missing-sibling"
+cp "$cli" "$tmp/missing-sibling/helper"
+cli=$tmp/missing-sibling/helper
+check 17 log-status-missing --log review.md
+cli=$original_cli
 "$cli" --help > "$tmp/out" || fail help
 printf 'test-review-build-commit.sh PASS\n'

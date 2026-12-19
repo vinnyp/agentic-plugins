@@ -4,7 +4,7 @@ Usage of cross-model:
   -codex-approved
     	approve codex egress for this run
   -expect-head string
-    	require this commit at preflight and in every worker report
+    	pin preflight HEAD and require the last worker commit on successful reviews
   -log string
     	append validated outcomes to an existing git work-tree log
   -model string

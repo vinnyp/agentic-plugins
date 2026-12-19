@@ -126,7 +126,7 @@ Handover from agy is allowed for 14, 7, 9, 3 with trusted runtime-missing, 8, 12
 and unlisted exits. From codex it is allowed for 14, 3 with trusted runtime-missing, 5, 6,
 8, 124, 15, 1, and unlisted exits. Never hand over on 0, 2, 10, error-class 3, 130 or 143.
 
-The R22 scan uses a private brief snapshot, canonicalises path spellings and resolves
+The gate's brief path scan uses a private brief snapshot, canonicalises path spellings and resolves
 existing symlinks. Absolute and home-anchored outside paths fail closed even when missing;
 existing relative paths must stay inside the checkout and be tracked at the reviewed commit.
 Only the opening preamble, first single-path repo-root line and last closing template are

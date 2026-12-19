@@ -1,6 +1,6 @@
 ---
 name: running-the-peer-review-gate
-description: Use after any code build or before committing a non-trivial change/spec to run the tiered peer-review gate consistently across any project — assemble per-persona briefs, dispatch Claude Agent-tool reviewers (and optionally a different-model agy/codex pass), verify-the-reviewer, and keep a review log (a working record — verify where it landed with `review-log-status`) with a disposition table in the caller repo. Use in BUILD mode for a diff (post-build, pre-merge) or DESIGN mode for a spec/design doc (pre-build, the spec gate), or REQUIREMENTS mode for a PRD/requirements doc — one round per invocation; the multi-round PRD loop belongs to the caller — operator-agents:writing-prds, or operator-agents:writing-agent-prds for an agent-audience PRD. Trigger phrases - "run the peer-review gate", "peer-review this build", "review gate", "get peer reviewers on this", "spec gate", "requirements gate", "review this diff before merge", "gate this change".
+description: Capture the dirty baseline before the build when possible. Use after any code build or before committing a non-trivial change/spec to run the tiered peer-review gate consistently across any project — assemble per-persona briefs, dispatch Claude Agent-tool reviewers (with a required different-model agy/codex pass for public PRs), verify-the-reviewer, and keep a review log (a working record — verify where it landed with `review-log-status`) with a disposition table in the caller repo. Use in BUILD mode for a diff (post-build, pre-merge) or DESIGN mode for a spec/design doc (pre-build, the spec gate), or REQUIREMENTS mode for a PRD/requirements doc — one round per invocation; the multi-round PRD loop belongs to the caller — operator-agents:writing-prds, or operator-agents:writing-agent-prds for an agent-audience PRD. Trigger phrases - "run the peer-review gate", "peer-review this build", "review gate", "get peer reviewers on this", "spec gate", "requirements gate", "review this diff before merge", "gate this change".
 ---
 
 # running-the-peer-review-gate
@@ -69,23 +69,7 @@ PATHS_FILE="$BUILD_INPUT_DIR/declared-paths"
 PREEXISTING_FILE="$BUILD_INPUT_DIR/preexisting-paths"
 [ "${#DECLARED_PATHS[@]}" -gt 0 ] || exit 1
 printf '%s\n' "${DECLARED_PATHS[@]}" > "$PATHS_FILE"
-git status --porcelain=v1 -z --untracked-files=all > "$BUILD_INPUT_DIR/status"
-python3 - "$BUILD_INPUT_DIR/status" "$PREEXISTING_FILE" <<'PYBASELINE'
-import pathlib, sys
-entries = pathlib.Path(sys.argv[1]).read_bytes().split(b'\0')
-paths = []
-i = 0
-while i < len(entries) and entries[i]:
-    entry = entries[i]
-    paths.append(entry[3:])
-    if b'R' in entry[:2] or b'C' in entry[:2]:
-        i += 1
-        paths.append(entries[i])
-    i += 1
-if any(b'\n' in p or b'\t' in p for p in paths):
-    raise SystemExit('baseline has an unsupported path; stop before editing')
-pathlib.Path(sys.argv[2]).write_bytes(b''.join(p + b'\n' for p in paths))
-PYBASELINE
+"${CLAUDE_PLUGIN_ROOT}/bin/review-build-commit.sh" --baseline "$PREEXISTING_FILE"
 printf 'PATHS_FILE=%s\nPREEXISTING_FILE=%s\n' "$PATHS_FILE" "$PREEXISTING_FILE"
 ```
 
@@ -94,12 +78,17 @@ an empty status means an empty preexisting file. Save the printed paths across B
 calls. Never reconstruct this baseline from status after editing. Do not add foreign
 changes to the declared list. Remove this run's input directory after the gate ends.
 
+If no baseline was captured (for example, an agent arrives after the build), omit
+`--preexisting-file` from the command below. The helper then refuses every undeclared
+dirty path. Declare only work owned by this task, or have its owner clean it; never
+commit or remove foreign work to get past the refusal.
+
 After the build, run this from the reviewed checkout on a feature branch:
 
 ```bash
 BUILD_RESULT="$("${CLAUDE_PLUGIN_ROOT}/bin/review-build-commit.sh" \
   --paths-file "$PATHS_FILE" --preexisting-file "$PREEXISTING_FILE" \
-  --message "feat: describe the declared change")" || exit "$?"
+  --message "feat: describe the declared change")" || { rc=$?; printf '%s\n' "$BUILD_RESULT" >&2; exit "$rc"; }
 REVIEW_HEAD="$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_HEAD=//p')"
 REVIEW_RANGE="$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_RANGE=//p')"
 [ -n "$REVIEW_HEAD" ] && [ -n "$REVIEW_RANGE" ] || exit 1
@@ -113,7 +102,16 @@ Use `REVIEW_RANGE` for every build `brief --range` and `REVIEW_HEAD` for
 `cross-model --expect-head`. Save these values for subsequent Bash calls.
 Scaffold the log before dispatch with `"$RG" log-new --topic <slug> --mode build
 --persona peer-code-reviewer --persona peer-test-reviewer`; set `LOG` to its emitted path.
-On a public repo this log must be local and git-ignored. If a design round already
+On a public repo this log must be local and git-ignored. Before launching, with
+`LOG` set to the repo-relative log path, run:
+
+```bash
+printf '/%s\n' "$LOG" >> "$(git rev-parse --git-path info/exclude)"
+log_rc=0
+log_state=$("${CLAUDE_PLUGIN_ROOT}/bin/review-log-status" "$LOG") || log_rc=$?
+[ "$log_rc" -eq 4 ] && [ "${log_state%% *}" = ignored ] || exit 1
+```
+ If a design round already
 created it, reuse that log instead. Assemble the briefs and their preambles below,
 then launch with `--log "$LOG"`; no hand edits to generated briefs are needed.
 
@@ -388,7 +386,7 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   Codex egress is default DENY; explicit operator approval for this repo is required.
   The gate permits public visibility automatically; private/unknown requires
   `--codex-approved`. Its normal order is agy first; a codex backup additionally
-  needs `REVIEW_GATE_CODEX_BACKUP=enabled` and the R22 brief scan must pass.
+  needs `REVIEW_GATE_CODEX_BACKUP=enabled` and the gate's brief path scan must pass.
   Approval never bypasses that scan.
 
   Record every lens in the **per-lens runtime block** under Reviewers, with the
@@ -398,7 +396,7 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   A same-model Claude substitution must never be reported as a cross-model pass in the log or a PR body.
 
   A dirty-path refusal points back to the BUILD-mode commit step above. Use
-  `--allow-dirty` only for paths outside the reviewed change (R16), never to review
+  `--allow-dirty` only for paths outside the reviewed change, never to review
   an uncommitted target as though it were in HEAD. `cross-model` does not expose this
   worker flag; do not bypass its gate to force a reviewed dirty path through.
 
@@ -516,6 +514,11 @@ log's disposition table. "Defense in depth" or "possibly harmless" is not a reas
 the test. (foundry#259: a survivor waved off as defense in depth was load-bearing at five call
 sites, and a "caught" snapshot mutant had failed only because a message changed.)
 
+For each fix round, repeat the BUILD commit step with the same ownership checks.
+On non-public repos pass `--log "$LOG"` to `review-build-commit.sh` so the existing
+log is included. On public repos keep the log excluded using the exact ignore/check
+step above and verify `review-log-status` prints `ignored` before launching again.
+
 ### 7. Keep the review log (a working record — verify where it landed with `review-log-status`)
 
 In requirements mode, log-new runs only on round 1 — later rounds append to the recorded log (see
@@ -624,7 +627,9 @@ directory remains.
   [references/peer-review-tiers.md](references/peer-review-tiers.md) plus the judgment above.
 - **Findings are never auto-applied** — verify-the-reviewer is judgment; the CLI never resolves.
 - **The agy/codex invocation is not re-implemented** — `cross-model` only orchestrates
-  `dispatch-worker`, captures STDOUT, and passes the rc through.
+  `dispatch-worker`, captures STDOUT, and aggregates outcomes to exits 0/16/17. Read runtime-specific
+  operator fixes (agy rc 9 model selection or rc 7 sign-in) from the run summary; decide
+  whether to proceed from the gate's outcome lines.
 
 ## References
 

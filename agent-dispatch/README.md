@@ -471,13 +471,12 @@ checks and a path scan before codex egress. Codex backup defaults to disabled; s
 [the command contract](docs/commands.md#review-gate) for approval, visibility caps,
 runtime ordering and shared probe caches.
 
-Cross-model attempts have a gate deadline and can append validated outcomes with `--log`.
-Every completed run writes a private atomic outcome record under the XDG state directory.
-See [the review gate guide](docs/peer-review-gate.md) for bounds, handover and recording failures.
-
-Cross-model review snapshots briefs before scanning, records per-checkout outcomes, and cleans
-worker process groups on deadlines or signals. See [the command contract](docs/commands.md#review-gate)
-for path clearance, runtime handover, result persistence and validation exits.
+Cross-model review snapshots briefs before scanning, bounds attempts with a gate deadline,
+and cleans worker process groups on deadlines or signals. It can append validated outcomes
+with `--log`; every completed run writes a private atomic outcome record under the XDG
+state directory. See [the review gate guide](docs/peer-review-gate.md) for bounds and recording
+failures and [the command contract](docs/commands.md#review-gate) for path clearance,
+handover, result persistence and validation exits.
 
 BUILD mode can commit only its declared changes with `review-build-commit.sh`, launch
 `review-gate cross-model --expect-head <sha>`, and render the validated outcome with

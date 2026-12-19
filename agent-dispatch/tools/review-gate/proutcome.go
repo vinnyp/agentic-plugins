@@ -20,8 +20,9 @@ var outcomeToken = regexp.MustCompile(`^[a-z0-9-]+$`)
 var positiveNumber = regexp.MustCompile(`^[1-9][0-9]*$`)
 
 type prOutcome struct {
-	aggregate string
-	briefs    []map[string]string
+	aggregate       string
+	aggregateReason string
+	briefs          []map[string]string
 }
 
 func parseOutcome(data string, checkout, branch string) (prOutcome, error) {
@@ -55,7 +56,7 @@ func parseOutcome(data string, checkout, branch string) (prOutcome, error) {
 	if !contains([]string{"ran", "not-run", "error"}, result.aggregate) {
 		return result, fmt.Errorf("invalid aggregate")
 	}
-	known := map[string]bool{"aggregate": true, "written_at": true, "briefs": true, "checkout": true, "branch": true, "head": true}
+	known := map[string]bool{"aggregate_reason": true, "aggregate": true, "written_at": true, "briefs": true, "checkout": true, "branch": true, "head": true}
 	aggregate := "ran"
 	for i := 1; i <= count; i++ {
 		fields := map[string]string{}
@@ -103,7 +104,11 @@ func parseOutcome(data string, checkout, branch string) (prOutcome, error) {
 			return result, fmt.Errorf("unknown outcome key %q", key)
 		}
 	}
-	if aggregate != result.aggregate {
+	result.aggregateReason = values["aggregate_reason"]
+	if result.aggregateReason != "" && (!outcomeToken.MatchString(result.aggregateReason) || result.aggregate != "error") {
+		return result, fmt.Errorf("invalid aggregate reason")
+	}
+	if aggregate != result.aggregate && !(result.aggregate == "error" && result.aggregateReason != "") {
 		return result, fmt.Errorf("inconsistent aggregate")
 	}
 	return result, nil
@@ -122,7 +127,14 @@ func outcomeVerdict(outcome, runtime, reason string) string {
 func cmdPRBody(args []string) int {
 	fs := flag.NewFlagSet("pr-body", flag.ContinueOnError)
 	file := fs.String("outcome", "", "validated cross-model outcome file (default current checkout and branch)")
-	if fs.Parse(args) != nil || fs.NArg() != 0 {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 1
+	}
+	if fs.NArg() != 0 {
+		fs.Usage()
 		return 1
 	}
 	cwd, err := os.Getwd()
@@ -165,8 +177,30 @@ func cmdPRBody(args []string) int {
 			break
 		}
 	}
+	runtimes := []string{}
+	stale := false
+	for _, brief := range result.briefs {
+		if brief["outcome"] == "ran" && !contains(runtimes, brief["runtime"]) {
+			runtimes = append(runtimes, brief["runtime"])
+		}
+		if brief["commit"] != "none" {
+			if _, err := gitBytes(root, "merge-base", "--is-ancestor", brief["commit"], "HEAD"); err != nil {
+				stale = true
+			}
+		}
+	}
+	headline := outcomeVerdict(result.aggregate, representative["runtime"], representative["reason"])
+	if result.aggregate == "ran" {
+		headline = outcomeVerdict("ran", strings.Join(runtimes, ", "), "")
+	}
+	if stale {
+		headline = "STALE — reviewed commit is not an ancestor of HEAD"
+	}
+	if result.aggregateReason != "" {
+		headline = outcomeVerdict("error", "none", result.aggregateReason)
+	}
 	var block strings.Builder
-	fmt.Fprintf(&block, "%s\n**Different-model review:** %s\n", outcomeMarker, outcomeVerdict(result.aggregate, representative["runtime"], representative["reason"]))
+	fmt.Fprintf(&block, "%s\n**Different-model review:** %s\n", outcomeMarker, headline)
 	for i, brief := range result.briefs {
 		reviewed := "no reviewed commit"
 		commit := brief["commit"]
@@ -208,7 +242,7 @@ func lookupPRBody(repo, pr string) (string, error) {
 	return string(data), err
 }
 
-var ranVerdict = regexp.MustCompile(`^RAN \(different model, (agy|codex)\)$`)
+var ranVerdict = regexp.MustCompile(`^RAN \(different model, (agy|codex|agy, codex|codex, agy)\)$`)
 var notRunVerdict = regexp.MustCompile(`^NOT RUN — ([a-z0-9-]+)$`)
 var errorVerdict = regexp.MustCompile(`^ERROR — ([a-z0-9-]+) \(holds the PR\)$`)
 
@@ -216,7 +250,14 @@ func cmdPRCheck(args []string) int {
 	fs := flag.NewFlagSet("pr-check", flag.ContinueOnError)
 	repo := fs.String("repo", "", "GitHub owner/name")
 	pr := fs.String("pr", "", "positive PR number")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || !repoName.MatchString(*repo) || !positiveNumber.MatchString(*pr) {
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 1
+	}
+	if fs.NArg() != 0 || !repoName.MatchString(*repo) || !positiveNumber.MatchString(*pr) {
+		fs.Usage()
 		fmt.Fprintln(os.Stderr, "pr-check: requires --repo owner/name --pr <positive integer>")
 		return 1
 	}
@@ -229,6 +270,7 @@ func cmdPRCheck(args []string) int {
 		fmt.Printf("PR_OUTCOME_CHECK result=error reason=%s\n", reason)
 		return 17
 	}
+	body = strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\r", "\n")
 	lines := strings.Split(body, "\n")
 	for i, line := range lines {
 		if line != outcomeMarker || i+1 >= len(lines) {
@@ -248,8 +290,12 @@ func cmdPRCheck(args []string) int {
 		if m := errorVerdict.FindStringSubmatch(verdict); m != nil {
 			outcome, reason = "error", m[1]
 		}
+		stale := "no"
+		if verdict == "STALE — reviewed commit is not an ancestor of HEAD" {
+			outcome, reason, stale = "stale", "not-ancestor", "yes"
+		}
 		if outcome != "" {
-			fmt.Printf("PR_OUTCOME_CHECK result=present verdict=%s runtime=%s reason=%s\n", outcome, runtime, reason)
+			fmt.Printf("PR_OUTCOME_CHECK result=present verdict=%s runtime=%s reason=%s stale=%s\n", outcome, strings.ReplaceAll(runtime, ", ", ","), reason, stale)
 			return 0
 		}
 	}

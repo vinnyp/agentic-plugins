@@ -394,7 +394,7 @@ func TestLogNewPerLensRuntime(t *testing.T) {
 		t.Fatal(rc)
 	}
 	for _, persona := range []string{"peer-code-reviewer", "peer-test-reviewer"} {
-		want := "- " + persona + ": runtime=__ (agy | codex | claude; if substituted: from <runtime>, rc <N>, reason)"
+		want := "- " + persona + ": runtime=__ outcome=ran|not-run|error reason=__ attempts=__ (agy | codex | claude)"
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q: %s", want, out)
 		}

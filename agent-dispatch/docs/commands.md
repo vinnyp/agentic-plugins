@@ -1685,7 +1685,7 @@ Handover rows (only to the second runtime, never a retry):
 Never hand over on 0, 2, 10, error-class 3, 130 or 143. The worker's trusted result remains
 authoritative for these exits; a missing worker is an error rather than a handover.
 
-The brief scan (R22) exempts the preamble only when its Never-touch clause opens the brief
+The gate's brief path scan exempts the preamble only when its Never-touch clause opens the brief
 (with only blank lines before it), through the first blank line. Only the first `repo root:`
 line with a single path token is exempt. The closing template is exempt from the LAST line
 starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.
@@ -1792,6 +1792,13 @@ never copied. Output is:
 - brief 1: RAN (different model, agy) on `<12-hex commit>` — 1 commit beyond it
 ```
 
+A non-ancestor reviewed commit sets the headline to
+`STALE — reviewed commit is not an ancestor of HEAD`; `pr-check` prints `stale=yes`.
+Multiple successful runtimes are all named, for example `RAN (different model, agy, codex)`.
+Record-level log append/close errors carry `aggregate_reason` and render
+`ERROR — <aggregate_reason> (holds the PR)`, even when every brief ran.
+`pr-body --help` and `pr-check --help` print usage with exit 0; stray arguments exit 1.
+
 Verdicts are `RAN (different model, <runtime>)`, `NOT RUN — <reason>`, or
 `ERROR — <reason> (holds the PR)`. Every brief reports the reviewed commit and the
 number of commits the PR head carries beyond it (`git rev-list --count <commit>..HEAD`).
@@ -1807,7 +1814,7 @@ as a positive integer (exit 1 on invalid input). It runs
 `gh pr view <n> --repo github.com/<owner>/<name> --json body -q .body`, bounded to 30s,
 with stdin from /dev/null and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.
 An exact marker line followed immediately by a parsable verdict prints
-`PR_OUTCOME_CHECK result=present verdict=<ran|not-run|error> runtime=<agy|codex|none> reason=<token>`
+`PR_OUTCOME_CHECK result=present verdict=<ran|not-run|error|stale> runtime=<agy|codex|agy,codex|codex,agy|none> reason=<token> stale=<yes|no>`
 and exits 0. Absent or malformed blocks print `PR_OUTCOME_CHECK result=no-outcome`
 and exit 16. A failure or timeout prints `PR_OUTCOME_CHECK result=error reason=gh-failed`
 or `reason=gh-timeout`, exit 17. This checks presence and shape, **not authenticity**:
@@ -1825,12 +1832,12 @@ set -eu
 plugin_root=${CLAUDE_PLUGIN_ROOT:?set to the agent-dispatch plugin directory}
 "$plugin_root/bin/ensure-review-gate.sh"
 review_gate=$plugin_root/.bin/review-gate
-build_result=$(mktemp "${TMPDIR:-/tmp}/review-build-result.XXXXXX")
 brief=$(mktemp "${TMPDIR:-/tmp}/review-build-brief.XXXXXX")
-"$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" --message 'feat: describe the change' \
-  --preexisting-file "$PREEXISTING_PATHS_FILE" --base origin/main > "$build_result"
-review_head=$(sed -n 's/^REVIEW_HEAD=//p' "$build_result")
-review_range=$(sed -n 's/^REVIEW_RANGE=//p' "$build_result")
+BUILD_RESULT=$("$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" \
+  --message 'feat: describe the change' --preexisting-file "$PREEXISTING_PATHS_FILE") \
+  || { rc=$?; printf '%s\n' "$BUILD_RESULT" >&2; exit "$rc"; }
+review_head=$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_HEAD=//p')
+review_range=$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_RANGE=//p')
 "$review_gate" brief --persona peer-code-reviewer --mode build --for cross-model \
   --range "$review_range" --repo-root "$PWD" > "$brief"
 # Scaffold or reuse the log before launch; set REVIEW_LOG to its emitted path.
@@ -2396,12 +2403,13 @@ Commit a BUILD task's declared paths from the current Git work tree without push
 
 ```sh
 review-build-commit.sh --paths-file task-paths.txt --message 'feat: describe the change' \
-  --preexisting-file preexisting-paths.txt --base origin/main
+  --preexisting-file preexisting-paths.txt
 ```
 
 `--paths-file` is required: repo-relative paths, one per line, ignoring blank lines and
-lines starting `#`. A trailing `/` covers a directory subtree; other entries match
-exact paths. Absolute paths, `..` components, tabs, and an empty list are usage errors.
+lines starting `# ` or exactly `#`. A trailing `/` covers a directory subtree; other entries match
+exact paths. Absolute paths, `.`, `./x`, `x/./y`, `x/.`, `..` components, `//`,
+newlines, tabs, and an empty list are usage errors.
 `--message` is required. Optional `--preexisting-file` uses the same format and identifies
 changes owned by someone else; those paths are reported and left uncommitted and unstaged.
 An overlap with changed declared paths refuses. Any other dirty path refuses before
@@ -2414,7 +2422,8 @@ showing the hook output tail. `--log <path>` uses `review-log-status`: changed o
 untracked logs are included, committed logs need no action, ignored logs stay local
 and produce `REVIEW_LOG=local-only`, and missing logs refuse.
 
-`--base <rev>` selects the range base. Otherwise the helper finds the merge-base of
+`--base <rev>` is reduced to `git merge-base HEAD <rev>`: the range starts at the
+branch point even when the named upstream has advanced. Otherwise the helper finds the merge-base of
 HEAD and the origin default branch (or its local branch). The default is origin/HEAD,
 falling back to init.defaultBranch. If no base resolves, pass `--base` explicitly.
 `--help` prints usage and exits 0.
@@ -2422,5 +2431,16 @@ falling back to init.defaultBranch. If no base resolves, pass `--base` explicitl
 Success prints `REVIEW_HEAD=<full sha>`, `REVIEW_RANGE=<base>..<head>`, optional
 `REVIEW_LOG=local-only`, then `REVIEW_BUILD_COMMIT kind=ok reason=committed` (or
 `reason=no-change`). A no-change result still includes the current HEAD and range.
-Errors end stdout with `REVIEW_BUILD_COMMIT kind=error reason=<token>`.
+`--baseline <file>` captures current dirty paths, including both names of renames,
+using the same status parser as the commit path. Run it before editing; it requires
+no commit flags. An empty status produces an empty file. Newlines, tabs and leading
+`#` cannot be represented safely and refuse with exit 2. A reader still accepts
+`#autosave#` as a path. If no baseline was captured before the build, omit
+`--preexisting-file`; undeclared dirt then refuses. Never commit foreign work.
+
+Errors write `REVIEW_BUILD_COMMIT kind=error reason=<token>` to both stdout and stderr.
+The full error reason set is `usage`, `not-work-tree`, `refused-branch`, `no-base`,
+`temporary-directory`, `status-failed`, `baseline-write-failed`, `log-status-missing`,
+`log-outside-repo`, `log-missing`, `index-not-clean`, `declared-path-was-dirty`,
+`undeclared-change`, `stage-failed`, `commit-failed`, and `internal` (unexpected system failure).
 Exits: 0 success, 2 usage, 17 refusal or commit failure.

@@ -29,7 +29,7 @@ func TestPRBodyAfterReviewAndFix(t *testing.T) {
 	fixtureGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "fix")
 	rc, out = runCapt(t, "pr-body")
 	if rc != 0 || !strings.Contains(out, "RAN (different model, agy)") || !strings.Contains(out, "`"+head[:12]+"` — 1 commit beyond it") || strings.Contains(out, "untrusted") {
-		t.Fatalf("AE15 rc=%d %s", rc, out)
+		t.Fatalf("review count rc=%d %s", rc, out)
 	}
 }
 func TestPRBodyMissingAndValidation(t *testing.T) {
@@ -58,7 +58,7 @@ func TestPRBodyMissingAndValidation(t *testing.T) {
 		for _, bad := range []string{
 			strings.Replace(data, "checkout="+root, "checkout=/other", 1),
 			strings.Replace(data, "branch="+branch, "branch=other", 1),
-			data + "malformed\n", data + "unknown=hello\n", data + "aggregate=ran\n",
+			data + "malformed\n", data + "unknown=hello\n", strings.Replace(data, "aggregate="+verdict, "aggregate=ran", 1),
 			strings.Replace(data, "runtime=none", "runtime=evil", 1),
 			strings.Replace(data, "reason=test-reason", "reason=prose here", 1),
 			strings.Replace(data, "commit=none", "commit=xyz", 1),
@@ -68,6 +68,9 @@ func TestPRBodyMissingAndValidation(t *testing.T) {
 			rc, _, stderr := runCaptAll(t, "pr-body", "--outcome", path)
 			if rc != 1 {
 				t.Fatalf("malformed accepted: %d %s", rc, bad)
+			}
+			if strings.HasPrefix(bad, "aggregate=ran\n") && !strings.Contains(stderr, "inconsistent aggregate") {
+				t.Fatalf("aggregate consistency diagnostic: %s", stderr)
 			}
 			if strings.Contains(bad, "checkout=/other") && !strings.Contains(stderr, "outcome is for /other@") {
 				t.Fatal(stderr)
@@ -86,7 +89,7 @@ func TestPRBodyNonAncestor(t *testing.T) {
 		t.Fatal(err)
 	}
 	rc, out := runCapt(t, "pr-body", "--outcome", path)
-	if rc != 0 || !strings.Contains(out, "reviewed commit is not an ancestor of HEAD") {
+	if rc != 0 || !strings.Contains(out, "**Different-model review:** STALE — reviewed commit is not an ancestor of HEAD") {
 		t.Fatalf("%d %s", rc, out)
 	}
 }
@@ -104,6 +107,8 @@ func TestPRCheckGH(t *testing.T) {
 		{outcomeMarker + "\n**Different-model review:** RAN (different model, codex)", "result=present verdict=ran runtime=codex reason=none", 0},
 		{outcomeMarker + "\n**Different-model review:** NOT RUN — no-outcome", "result=present verdict=not-run runtime=none reason=no-outcome", 0},
 		{outcomeMarker + "\n**Different-model review:** ERROR — head-moved (holds the PR)", "result=present verdict=error runtime=none reason=head-moved", 0},
+		{outcomeMarker + "\r\n**Different-model review:** RAN (different model, agy)\r\n", "result=present verdict=ran runtime=agy reason=none", 0},
+		{outcomeMarker + "\r**Different-model review:** RAN (different model, agy)\r", "result=present verdict=ran runtime=agy reason=none", 0},
 		{"plain PR", "result=no-outcome", 16},
 		{outcomeMarker + "\n**Different-model review:** RAN", "result=no-outcome", 16},
 		{"**Different-model review:** RAN (different model, agy)", "result=no-outcome", 16},
@@ -117,7 +122,11 @@ printf '%s\n' "$TEST_PR_BODY"
 		os.WriteFile(gh, []byte(script), 0755)
 		t.Setenv("TEST_PR_BODY", tc.body)
 		rc, out := runCapt(t, "pr-check", "--repo", "example/project", "--pr", "42")
-		if rc != tc.code || strings.TrimSpace(out) != "PR_OUTCOME_CHECK "+tc.expected {
+		want := "PR_OUTCOME_CHECK " + tc.expected
+		if tc.code == 0 {
+			want += " stale=no"
+		}
+		if rc != tc.code || strings.TrimSpace(out) != want {
 			t.Fatalf("gh %d %s", rc, out)
 		}
 	}
@@ -184,10 +193,7 @@ func TestBuildCommitLaunchesReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	personas, err := filepath.Abs("../../../peer-reviewer-agents/agents")
-	if err != nil {
-		t.Fatal(err)
-	}
+	personas, _ := briefFixture(t)
 	closing, err := filepath.Abs("../../templates/review-brief-closing.md")
 	if err != nil {
 		t.Fatal(err)
@@ -221,5 +227,149 @@ func TestBuildCommitLaunchesReview(t *testing.T) {
 	rc, out = runCapt(t, "cross-model", "--brief", brief, "--workdir", root, "--expect-head", fields["REVIEW_HEAD"])
 	if rc != 0 || !strings.Contains(out, "outcome=ran runtime=agy") || strings.Count(readFile(t, calls), "\n") != 1 {
 		t.Fatalf("launch %d %s", rc, out)
+	}
+}
+
+func TestExpectHeadLastCommit(t *testing.T) {
+	for _, tc := range []struct {
+		name, report, result, want string
+		rc, code                   int
+	}{
+		{"empty-environment", "DISPATCH_REVIEW_COMMIT=\n", "error reason=environment", "outcome=not-run runtime=agy reason=environment", 3, 16},
+		{"invalid-environment", "DISPATCH_REVIEW_COMMIT=invalid\n", "error reason=environment", "outcome=not-run runtime=agy reason=environment", 3, 16},
+		{"forged-earlier", "DISPATCH_REVIEW_COMMIT=" + strings.Repeat("f", 40) + "\nDISPATCH_REVIEW_COMMIT=MATCH\n", "ok reason=review", "outcome=ran runtime=agy reason=review", 0, 0},
+		{"mismatching-last", "DISPATCH_REVIEW_COMMIT=MATCH\nDISPATCH_REVIEW_COMMIT=" + strings.Repeat("f", 40) + "\n", "ok reason=review", "reason=head-moved", 0, 17},
+		{"missing-success", "", "ok reason=review", "reason=no-reviewed-commit", 0, 17},
+		{"empty-success", "DISPATCH_REVIEW_COMMIT=\n", "ok reason=review", "reason=no-reviewed-commit", 0, 17},
+		{"interrupted", "DISPATCH_REVIEW_COMMIT=" + strings.Repeat("f", 40) + "\n", "interrupted reason=signal", "attempts=interrupted:signal:", 130, 16},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, head := outcomeFixture(t)
+			t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy,codex")
+			if tc.rc == 3 {
+				t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+			}
+			t.Setenv("REVIEW_GATE_CODEX_BACKUP", "enabled")
+			calls := stubResult(t, tc.rc, "review", strings.ReplaceAll(tc.report, "MATCH", head)+"DISPATCH_RESULT kind="+tc.result+"\n")
+			rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"), "--workdir", root, "--expect-head", head)
+			if rc != tc.code || !strings.Contains(out, tc.want) || strings.Count(readFile(t, calls), "\n") != 1 {
+				t.Fatalf("last commit contract: rc=%d %s", rc, out)
+			}
+		})
+	}
+}
+
+func TestPRBodyCommitCounts(t *testing.T) {
+	root, head := outcomeFixture(t)
+	s := briefSafety{root: root, head: head, briefPaths: []string{"brief"}}
+	path, err := writeOutcome(s, []string{"CROSS_MODEL_RESULT outcome=ran runtime=agy reason=review commit=" + head + " range=none attempts=none"}, "ran")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := 0; n <= 2; n++ {
+		if n > 0 {
+			fixtureGit(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "fix")
+		}
+		rc, out := runCapt(t, "pr-body", "--outcome", path)
+		noun := "commits"
+		if n == 1 {
+			noun = "commit"
+		}
+		want := fmt.Sprintf("%d %s beyond it", n, noun)
+		if rc != 0 || !strings.Contains(out, want) {
+			t.Fatalf("commit count %d: rc=%d %s", n, rc, out)
+		}
+	}
+}
+
+func TestPRBodyMultipleBriefs(t *testing.T) {
+	root, head := outcomeFixture(t)
+	s := briefSafety{root: root, head: head, briefPaths: []string{"one", "two"}}
+	first := "CROSS_MODEL_RESULT outcome=ran runtime=agy reason=review commit=" + head + " range=none attempts=none"
+	for _, tc := range []struct{ second, aggregate, headline string }{
+		{"CROSS_MODEL_RESULT outcome=error runtime=codex reason=head-moved commit=none range=none attempts=none", "error", "ERROR — head-moved (holds the PR)"},
+		{"CROSS_MODEL_RESULT outcome=ran runtime=codex reason=review commit=" + head + " range=none attempts=none", "ran", "RAN (different model, agy, codex)"},
+	} {
+		path, err := writeOutcome(s, []string{first, tc.second}, tc.aggregate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rc, out := runCapt(t, "pr-body", "--outcome", path)
+		if rc != 0 || !strings.Contains(out, "**Different-model review:** "+tc.headline) || strings.Index(out, "- brief 1: RAN") < 0 || strings.Index(out, "- brief 2:") < strings.Index(out, "- brief 1:") {
+			t.Fatalf("multi-brief headline/order: %d %s", rc, out)
+		}
+	}
+	path, _ := writeOutcome(s, []string{strings.Replace(first, "runtime=agy", "runtime=none", 1)}, "ran")
+	rc, _, stderr := runCaptAll(t, "pr-body", "--outcome", path)
+	if rc != 1 || !strings.Contains(stderr, "ran without runtime") {
+		t.Fatalf("ran without runtime accepted: %d %s", rc, stderr)
+	}
+}
+
+func TestPRBodyLogFailures(t *testing.T) {
+	for _, reason := range []string{"log-append-failed", "log-close-failed"} {
+		t.Run(reason, func(t *testing.T) {
+			root, head := outcomeFixture(t)
+			t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
+			stubResult(t, 0, "review", "DISPATCH_REVIEW_COMMIT="+head+"\nDISPATCH_RESULT kind=ok reason=review\n")
+			log := filepath.Join(root, "review.md")
+			if err := os.WriteFile(log, []byte("log\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			old := appendOutcomeLog
+			appendOutcomeLog = func(f *os.File, _ string) error {
+				if reason == "log-close-failed" {
+					return f.Close()
+				}
+				return fmt.Errorf("append failed")
+			}
+			t.Cleanup(func() { appendOutcomeLog = old })
+			rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"), "--workdir", root, "--log", log)
+			if rc != 17 || !strings.Contains(out, "outcome=ran") {
+				t.Fatalf("log failure gate: %d %s", rc, out)
+			}
+			path, err := outcomePath(briefSafety{root: root})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(readFile(t, path), "aggregate_reason="+reason+"\n") {
+				t.Fatal("missing aggregate reason")
+			}
+			rc, out = runCapt(t, "pr-body")
+			if rc != 0 || !strings.Contains(out, "**Different-model review:** ERROR — "+reason+" (holds the PR)") {
+				t.Fatalf("log failure headline: %d %s", rc, out)
+			}
+		})
+	}
+}
+
+func TestPROutcomeVerbHelp(t *testing.T) {
+	for _, verb := range []string{"pr-body", "pr-check"} {
+		rc, _, stderr := runCaptAll(t, verb, "--help")
+		want := readFile(t, filepath.Join("../../test/conformance/contract/help", verb+".txt"))
+		if rc != 0 || stderr != want {
+			t.Fatalf("%s help snapshot: rc=%d %s", verb, rc, stderr)
+		}
+		rc, _, stderr = runCaptAll(t, verb, "stray")
+		if rc != 1 || !strings.Contains(stderr, "Usage of "+verb+":") {
+			t.Fatalf("%s stray usage: rc=%d %s", verb, rc, stderr)
+		}
+	}
+}
+
+func TestPRCheckStaleAndMixedRuntimes(t *testing.T) {
+	old := prBodyLookup
+	t.Cleanup(func() { prBodyLookup = old })
+	for _, tc := range []struct{ headline, want string }{
+		{"STALE — reviewed commit is not an ancestor of HEAD", "verdict=stale runtime=none reason=not-ancestor stale=yes"},
+		{"RAN (different model, agy, codex)", "verdict=ran runtime=agy,codex reason=none stale=no"},
+	} {
+		prBodyLookup = func(string, string) (string, error) {
+			return outcomeMarker + "\n**Different-model review:** " + tc.headline, nil
+		}
+		rc, out := runCapt(t, "pr-check", "--repo", "example/project", "--pr", "42")
+		if rc != 0 || !strings.Contains(out, tc.want) {
+			t.Fatalf("headline check: %d %s", rc, out)
+		}
 	}
 }

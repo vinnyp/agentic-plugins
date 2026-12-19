@@ -188,7 +188,7 @@ func declaredBriefRepoRoot(brief string) (string, bool) {
 
 func cmdCrossModel(args []string) int {
 	fs := flag.NewFlagSet("cross-model", flag.ContinueOnError)
-	expectHead := fs.String("expect-head", "", "require this commit at preflight and in every worker report")
+	expectHead := fs.String("expect-head", "", "pin preflight HEAD and require the last worker commit on successful reviews")
 	runtime := fs.String("runtime", "agy", "move this runtime to the front of REVIEW_GATE_RUNTIME_ORDER")
 	model := fs.String("model", "", "model override for the first runtime only")
 	timeout := fs.String("timeout", "15m", "per-brief external timeout")
@@ -455,7 +455,7 @@ func cmdCrossModel(args []string) int {
 			body := stdout.String()
 			fmt.Fprintf(os.Stdout, "===== review: brief %d (%s) rc=%d =====\n%s\n", i+1, b, rc, protectOutcomes(body))
 			state := ""
-			reportedHeadMismatch := false
+			lastCommit := ""
 			commit = "none"
 			for _, line := range strings.Split(stderr.String(), "\n") {
 				if deadlineHit {
@@ -465,18 +465,19 @@ func cmdCrossModel(args []string) int {
 					state, _, _ = strings.Cut(value, " ")
 				}
 				if value, ok := strings.CutPrefix(line, "DISPATCH_REVIEW_COMMIT="); ok {
-					if *expectHead != "" && !strings.EqualFold(value, *expectHead) {
-						reportedHeadMismatch = true
-					}
-					commit = "none"
-					if commitSHA.MatchString(value) {
-						commit = value
-					}
+					lastCommit = value
 				}
 			}
-			if reportedHeadMismatch {
-				kind, reason, outcome = "error", "head-moved", "error"
-				drift, headMoved = true, true
+			if commitSHA.MatchString(lastCommit) {
+				commit = lastCommit
+			}
+			if *expectHead != "" && !deadlineHit && kind != "interrupted" {
+				if commit != "none" && !strings.EqualFold(commit, *expectHead) {
+					kind, reason, outcome = "error", "head-moved", "error"
+					drift, headMoved = true, true
+				} else if commit == "none" && kind == "ok" && reason == "review" {
+					kind, reason, outcome = "error", "no-reviewed-commit", "error"
+				}
 			}
 			meaning := rcMeaning(rc)
 			if deadlineHit {
@@ -504,16 +505,21 @@ func cmdCrossModel(args []string) int {
 			aggregate = outcome
 		}
 	}
+	aggregateReason := ""
 	if outcomeLog != nil {
 		block := "<!-- review-gate cross-model outcome -->\n```text\n" + strings.Join(results, "\n") + "\nCROSS_MODEL_RESULT aggregate=" + aggregate + "\n```\n"
 		appendErr := appendOutcomeLog(outcomeLog, block)
 		closeErr := outcomeLog.Close()
 		if appendErr != nil || closeErr != nil {
 			aggregate = "error"
+			aggregateReason = "log-close-failed"
+			if appendErr != nil {
+				aggregateReason = "log-append-failed"
+			}
 			fmt.Fprintf(os.Stderr, "review-gate: log append: %v; close: %v\n", appendErr, closeErr)
 		}
 	}
-	path, recordErr := writeOutcome(safety[0], results, aggregate)
+	path, recordErr := writeOutcome(safety[0], results, aggregate, aggregateReason)
 	if recordErr != nil {
 		aggregate = "error"
 		fmt.Fprintf(os.Stderr, "review-gate: no-outcome: %v\n", recordErr)

@@ -1,28 +1,39 @@
 #!/usr/bin/env bash
 # Commit only the BUILD task's declared changes; never push.
-set -eo pipefail
+set -Eeo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE CDPATH
 unset GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 export GIT_LITERAL_PATHSPECS=1
-bin_dir=$(cd "$(dirname "$0")" && pwd -P)
-usage() { echo 'Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>]'; }
-error() { echo "REVIEW_BUILD_COMMIT kind=error reason=$1"; exit "${2:-17}"; }
+usage() { echo 'Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>] | review-build-commit.sh --baseline <file>'; }
+error() { echo "REVIEW_BUILD_COMMIT kind=error reason=$1"; echo "REVIEW_BUILD_COMMIT kind=error reason=$1" >&2; exit "${2:-17}"; }
 bad() { usage >&2; error usage 2; }
-paths_file='' message='' preexisting_file='' log='' base=''
+trap 'error internal' ERR
+_src=${BASH_SOURCE[0]}
+while [ -L "$_src" ]; do
+  _dir=$(cd -P "$(dirname "$_src")" && pwd)
+  _src=$(readlink "$_src")
+  case "$_src" in /*) ;; *) _src=$_dir/$_src ;; esac
+done
+bin_dir=$(cd -P "$(dirname "$_src")" && pwd)
+paths_file='' message='' preexisting_file='' log='' base='' baseline=''
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --help) usage; exit 0 ;;
-    --paths-file|--message|--preexisting-file|--log|--base)
+    --paths-file|--message|--preexisting-file|--log|--base|--baseline)
       [ "$#" -ge 2 ] && [ -n "$2" ] || bad
       case "$1" in
         --paths-file) paths_file=$2 ;; --message) message=$2 ;;
-        --preexisting-file) preexisting_file=$2 ;; --log) log=$2 ;; --base) base=$2 ;;
+        --preexisting-file) preexisting_file=$2 ;; --log) log=$2 ;; --base) base=$2 ;; --baseline) baseline=$2 ;;
       esac
       shift 2 ;;
     *) bad ;;
   esac
 done
-[ -n "$paths_file" ] && [ -n "$message" ] || bad
+if [ -n "$baseline" ]; then
+  [ -z "$paths_file$message$preexisting_file$log$base" ] || bad
+else
+  [ -n "$paths_file" ] && [ -n "$message" ] || bad
+fi
 declared=() preexisting=() changed=() staged=() selected=()
 valid_path() {
   case "$1" in ''|/*|*$'\t'*|*$'\n'*|..|../*|*/../*|*/..) return 1 ;; esac
@@ -33,17 +44,44 @@ read_paths() {
   local file=$1 target=$2 line
   [ -r "$file" ] || bad
   while IFS= read -r line || [ -n "$line" ]; do
-    case "$line" in ''|'#'*) continue ;; esac
+    case "$line" in ''|'#'|'# '*) continue ;; esac
     valid_path "$line" || bad
     if [ "$target" = declared ]; then declared+=("$line"); else preexisting+=("$line"); fi
   done < "$file"
 }
-read_paths "$paths_file" declared
-[ "${#declared[@]}" -gt 0 ] || bad
-if [ -n "$preexisting_file" ]; then read_paths "$preexisting_file" preexisting; fi
+if [ -z "$baseline" ]; then
+  read_paths "$paths_file" declared
+  [ "${#declared[@]}" -gt 0 ] || bad
+  if [ -n "$preexisting_file" ]; then read_paths "$preexisting_file" preexisting; fi
+fi
 case "$log" in ''|/*) : ;; *) log=$PWD/$log ;; esac
+case "$baseline" in ''|/*) : ;; *) baseline=$PWD/$baseline ;; esac
 root=$(git rev-parse --show-toplevel 2>/dev/null) || error not-work-tree
 cd "$root"
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/review-build-commit.XXXXXX") || error temporary-directory
+[ -n "$tmp" ] || error temporary-directory
+trap 'rm -rf "$tmp"' EXIT
+# One status parser serves baseline capture and commit validation, including rename sources.
+git status --porcelain=v1 -z --untracked-files=all > "$tmp/status" || error status-failed
+while IFS= read -r -d '' entry; do
+  code=${entry:0:2}; path=${entry:3}
+  changed+=("$path")
+  case "$code" in ' '?|'??') : ;; *) staged+=("$path") ;; esac
+  case "$code" in *R*|*C*)
+    IFS= read -r -d '' source || error status-failed
+    changed+=("$source")
+    case "$code" in ' '*) : ;; *) staged+=("$source") ;; esac ;;
+  esac
+done < "$tmp/status"
+if [ -n "$baseline" ]; then
+  for path in "${changed[@]}"; do
+    case "$path" in *$'\n'*|*$'\t'*|'#'*) bad ;; esac
+  done
+  : > "$tmp/baseline"
+  if [ "${#changed[@]}" -gt 0 ]; then printf '%s\n' "${changed[@]}" > "$tmp/baseline"; fi
+  cat "$tmp/baseline" > "$baseline" || error baseline-write-failed
+  exit 0
+fi
 branch=$(git symbolic-ref --quiet --short HEAD) || error refused-branch
 default_ref=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null || :)
 default=${default_ref#refs/remotes/origin/}
@@ -51,7 +89,7 @@ if [ -z "$default" ]; then default=$(git config --get init.defaultBranch || :); 
 case "$branch" in main|master) error refused-branch ;; esac
 [ -z "$default" ] || [ "$branch" != "$default" ] || error refused-branch
 if [ -n "$base" ]; then
-  base=$(git rev-parse --verify "$base^{commit}" 2>/dev/null) || error no-base
+  base=$(git merge-base HEAD "$base" 2>/dev/null) || error no-base
 else
   target=
   if [ -n "$default" ]; then
@@ -64,6 +102,11 @@ else
 fi
 local_log=0
 if [ -n "$log" ]; then
+  [ -x "$bin_dir/review-log-status" ] || error log-status-missing
+  log_dir=$(cd "$(dirname "$log")" && pwd -P) || error log-missing
+  log_abs=$log_dir/$(basename "$log")
+  case "$log_abs" in "$root"/*) : ;; *) error log-outside-repo ;; esac
+  if [ -L "$log" ]; then error log-outside-repo; fi
   log_rc=0
   log_state=$("$bin_dir/review-log-status" "$log") || log_rc=$?
   log_state=${log_state%%[[:space:]]*}
@@ -73,7 +116,7 @@ if [ -n "$log" ]; then
     untracked:3|staged:6)
       log_dir=$(cd "$(dirname "$log")" && pwd -P) || error log-missing
       log_abs=$log_dir/$(basename "$log")
-      case "$log_abs" in "$root"/*) log_rel=${log_abs#"$root"/} ;; *) error log-missing ;; esac
+      case "$log_abs" in "$root"/*) log_rel=${log_abs#"$root"/} ;; *) error log-outside-repo ;; esac
       valid_path "$log_rel" || bad
       declared+=("$log_rel") ;;
     *) error log-missing ;;
@@ -90,20 +133,6 @@ matches() {
   done
   return 1
 }
-tmp=$(mktemp -d "${TMPDIR:-/tmp}/review-build-commit.XXXXXX")
-[ -n "$tmp" ] || error temporary-directory
-trap 'rm -rf "$tmp"' EXIT
-git status --porcelain=v1 -z --untracked-files=all > "$tmp/status" || error status-failed
-while IFS= read -r -d '' entry; do
-  code=${entry:0:2}; path=${entry:3}
-  changed+=("$path")
-  case "$code" in ' '?|'??') : ;; *) staged+=("$path") ;; esac
-  case "$code" in *R*|*C*)
-    IFS= read -r -d '' source || error status-failed
-    changed+=("$source")
-    case "$code" in ' '*) : ;; *) staged+=("$source") ;; esac ;;
-  esac
-done < "$tmp/status"
 # Check the index first so an undeclared staged entry has its own diagnosis.
 for path in "${staged[@]}"; do
   if ! matches "$path" "${declared[@]}"; then echo "$path" >&2; error index-not-clean; fi
@@ -128,7 +157,6 @@ if [ "${#selected[@]}" -gt 0 ]; then
     if ! git add -- "$path"; then cp "$tmp/index" "$index"; error stage-failed; fi
   done
   if ! git commit -q -m "$message" > "$tmp/commit" 2>&1; then
-    git reset -q -- "${selected[@]}" >/dev/null 2>&1 || :
     cp "$tmp/index" "$index"
     tail -n 30 "$tmp/commit" >&2
     error commit-failed
