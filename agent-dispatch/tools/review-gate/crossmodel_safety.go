@@ -22,10 +22,10 @@ func lookupVisibility(repo string) (string, error) {
 }
 
 func lookupVisibilityContext(ctx context.Context, repo string) (string, error) {
-	cmd := exec.CommandContext(ctx, "gh", "repo", "view", repo, "--json", "visibility", "--jq", ".visibility")
+	cmd := exec.CommandContext(ctx, "gh", "repo", "view", "github.com/"+repo, "--json", "visibility", "--jq", ".visibility")
 	cmd.Env = []string{}
 	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "GH_REPO=") {
+		if !strings.HasPrefix(e, "GH_REPO=") && !strings.HasPrefix(e, "GH_HOST=") && !strings.HasPrefix(e, "GH_ENTERPRISE_TOKEN=") {
 			cmd.Env = append(cmd.Env, e)
 		}
 	}
@@ -35,15 +35,24 @@ func lookupVisibilityContext(ctx context.Context, repo string) (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
+var preflightGitTimeout = 10 * time.Second
+
+func gitBytes(root string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), preflightGitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root}, args...)...)
+	cmd.WaitDelay = time.Second
+	return cmd.Output()
+}
 func gitOutput(root string, args ...string) string {
-	b, err := exec.Command("git", append([]string{"-C", root}, args...)...).Output()
+	b, err := gitBytes(root, args...)
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(b))
 }
 
-var repoName = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+var repoName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*$`)
 
 func remoteRepo(raw string) string {
 	var path string
@@ -86,11 +95,17 @@ func pushRepo(root string) string {
 type briefSafety struct {
 	root, head, visibility, repo, why string
 	clear                             bool
+	checkout, branch                  string
+	briefPaths                        []string
 }
 
-func inspectBrief(b, root, target, cap string, cache map[string]string) briefSafety {
-	s := briefSafety{root: root, head: gitOutput(root, "rev-parse", "HEAD"), repo: pushRepo(root), visibility: "unknown", why: "remote-unresolved"}
-	if s.repo != "" {
+func inspectBrief(b, root, target, cap string, cache map[string]string, needed ...bool) briefSafety {
+	s := briefSafety{root: root, head: gitOutput(root, "rev-parse", "HEAD"), repo: pushRepo(root), visibility: "unknown", why: "no-remote"}
+	lookupNeeded := len(needed) == 0 || needed[0]
+	if cap == "auto" && s.repo != "" && !lookupNeeded {
+		s.why = "not-needed"
+	}
+	if cap == "auto" && s.repo != "" && lookupNeeded {
 		s.why = "lookup"
 		if target != "" && !strings.EqualFold(s.repo, target) {
 			s.why = "pr-target-mismatch"
@@ -111,18 +126,61 @@ func inspectBrief(b, root, target, cap string, cache map[string]string) briefSaf
 				cache[key] = v
 			}
 			s.visibility = v
+			if v == "unknown" {
+				s.why = "lookup-failed"
+			}
 		}
 	}
 	if cap != "auto" {
-		s.visibility, s.why = cap, "visibility-cap"
+		s.visibility, s.why = cap, "capped"
 	}
 	s.clear = briefCleared(b, root, s.head)
 	return s
 }
 
 var backtickToken = regexp.MustCompile("`([^`]+)`")
+var linkToken = regexp.MustCompile(`\]\(([^)]+)\)|\[\[([^]]+)\]\]`)
 var lineSuffix = regexp.MustCompile(`:[0-9]+(-[0-9]+)?$`)
 
+func inside(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+func systemPath(path string) bool {
+	prefixes := []string{"/dev", "/tmp", "/private/tmp", "/proc"}
+	if tmp := os.Getenv("TMPDIR"); filepath.IsAbs(tmp) && filepath.Clean(tmp) != "/" {
+		prefixes = append(prefixes, filepath.Clean(tmp))
+	}
+	for _, p := range prefixes {
+		if strings.HasPrefix(path, p+string(filepath.Separator)) {
+			return true
+		}
+		if real, err := filepath.EvalSymlinks(p); err == nil {
+			p = real
+		}
+		if strings.HasPrefix(path, p+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+func scanTokens(line string) []string {
+	tokens := strings.Fields(line)
+	for _, m := range backtickToken.FindAllStringSubmatch(line, -1) {
+		tokens = append(tokens, m[1])
+	}
+	for _, m := range linkToken.FindAllStringSubmatch(line, -1) {
+		tokens = append(tokens, m[1], m[2])
+	}
+	var result []string
+	for _, t := range tokens {
+		if _, value, ok := strings.Cut(t, "="); ok {
+			result = append(result, value)
+		}
+		result = append(result, t)
+	}
+	return result
+}
 func briefCleared(brief, root, head string) bool {
 	b, err := os.ReadFile(brief)
 	if err != nil {
@@ -136,13 +194,31 @@ func briefCleared(brief, root, head string) bool {
 	if err != nil {
 		return false
 	}
-	preamble := false
-	for _, line := range strings.Split(string(b), "\n") {
+	top := gitOutput(realRoot, "rev-parse", "--show-toplevel")
+	if top == "" {
+		return false
+	}
+	top, err = filepath.EvalSymlinks(top)
+	if err != nil {
+		return false
+	}
+	lines := strings.Split(string(b), "\n")
+	closing := len(lines)
+	for i, line := range lines {
 		if strings.HasPrefix(line, "<!-- Review-brief closing") {
+			closing = i
+		}
+	}
+	preamble, opening, sawRoot := false, true, false
+	for i, line := range lines {
+		if i >= closing {
 			break
 		}
-		if strings.HasPrefix(line, "- **Never touch a file you did not create.**") {
+		if opening && strings.HasPrefix(line, "- **Never touch a file you did not create.**") {
 			preamble = true
+		}
+		if strings.TrimSpace(line) != "" {
+			opening = false
 		}
 		if preamble {
 			if strings.TrimSpace(line) == "" {
@@ -150,57 +226,65 @@ func briefCleared(brief, root, head string) bool {
 			}
 			continue
 		}
-		if strings.HasPrefix(line, "repo root:") {
-			continue
-		}
-		var tokens []string
-		for _, m := range backtickToken.FindAllStringSubmatch(line, -1) {
-			tokens = append(tokens, m[1])
-		}
-		for _, token := range strings.Fields(line) {
-			if strings.Contains(token, "/") {
-				tokens = append(tokens, token)
+		if rest, ok := strings.CutPrefix(line, "repo root:"); ok && !sawRoot {
+			sawRoot = true
+			if len(strings.Fields(rest)) == 1 {
+				continue
 			}
 		}
-		for _, token := range tokens {
-			token = strings.Trim(token, "`\"'[]{}()<>")
-			token = strings.TrimRight(token, "`\"'[]{}()<>.,;:")
+		for _, token := range scanTokens(line) {
+			token = strings.Trim(token, "`\"'[]()<>")
+			token = strings.TrimRight(token, "`\"'[]()<>.,;:?!")
 			token = lineSuffix.ReplaceAllString(token, "")
+			token = strings.TrimPrefix(token, "file://")
 			if token == "" || strings.Contains(token, "://") {
 				continue
 			}
-			system := false
-			for _, prefix := range []string{"/dev/", "/tmp/", "/private/tmp/", "/var/folders/", "/proc/", "/etc/", os.Getenv("TMPDIR")} {
-				if prefix != "" && strings.HasPrefix(token, strings.TrimRight(prefix, "/")+"/") {
-					system = true
+			home, err := os.UserHomeDir()
+			anchored := filepath.IsAbs(token) || token == "~" || strings.HasPrefix(token, "~/") || strings.HasPrefix(token, "$HOME") || strings.HasPrefix(token, "${HOME}")
+			for _, prefix := range []string{"${HOME}", "$HOME", "~"} {
+				if token == prefix || strings.HasPrefix(token, prefix+"/") {
+					if err != nil {
+						return false
+					}
+					token = home + strings.TrimPrefix(token, prefix)
 					break
 				}
-			}
-			if system {
-				continue
 			}
 			path := token
 			if !filepath.IsAbs(path) {
 				path = filepath.Join(realRoot, path)
 			}
-			if _, err := os.Stat(path); err != nil {
+			path = filepath.Clean(path)
+			_, statErr := os.Stat(path)
+			if statErr == nil {
+				path, err = filepath.EvalSymlinks(path)
+				if err != nil {
+					return false
+				}
+			} else if !os.IsNotExist(statErr) {
+				return false
+			}
+			if systemPath(path) && anchored {
 				continue
 			}
-			real, err := filepath.EvalSymlinks(path)
-			if err != nil {
-				return false
+			if !inside(realRoot, path) {
+				if anchored || statErr == nil {
+					return false
+				}
+				continue
 			}
-			rel, err := filepath.Rel(realRoot, real)
-			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				return false
+			if statErr != nil {
+				continue
 			}
-			if head == "" {
+			rel, err := filepath.Rel(top, path)
+			if err != nil || head == "" {
 				return false
 			}
 			if rel == "." {
 				rel = ""
 			}
-			if err := exec.Command("git", "-C", realRoot, "cat-file", "-e", head+":"+filepath.ToSlash(rel)).Run(); err != nil {
+			if _, err := gitBytes(top, "cat-file", "-e", head+":"+filepath.ToSlash(rel)); err != nil {
 				return false
 			}
 		}

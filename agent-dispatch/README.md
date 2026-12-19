@@ -474,3 +474,7 @@ runtime ordering and shared probe caches.
 Cross-model attempts have a gate deadline and can append validated outcomes with `--log`.
 Every completed run writes a private atomic outcome record under the XDG state directory.
 See [the review gate guide](docs/peer-review-gate.md) for bounds, handover and recording failures.
+
+Cross-model review snapshots briefs before scanning, records per-checkout outcomes, and cleans
+worker process groups on deadlines or signals. See [the command contract](docs/commands.md#review-gate)
+for path clearance, runtime handover, result persistence and validation exits.

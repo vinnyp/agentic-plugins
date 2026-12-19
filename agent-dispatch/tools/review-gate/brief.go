@@ -4,7 +4,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -54,7 +53,7 @@ func resolveRepoRoot(flagVal string) string {
 		}
 		return flagVal
 	}
-	if out, err := exec.Command("git", "rev-parse", "--show-toplevel").Output(); err == nil {
+	if out, err := gitBytes(".", "rev-parse", "--show-toplevel"); err == nil {
 		if root := strings.TrimSpace(string(out)); root != "" {
 			return root
 		}
@@ -90,7 +89,8 @@ func isGitRepo(dir string) bool {
 	if dir == "" {
 		return false
 	}
-	return exec.Command("git", "-C", dir, "rev-parse", "--git-dir").Run() == nil
+	_, err := gitBytes(dir, "rev-parse", "--git-dir")
+	return err == nil
 }
 
 // validateTargets fails a brief that names something the reviewer cannot open.
@@ -112,7 +112,7 @@ func validateTargets(root string, specs, sources []string, rng string) error {
 		}
 	}
 	if rng != "" && isGitRepo(root) {
-		if err := exec.Command("git", "-C", root, "rev-list", "-1", rng, "--").Run(); err != nil {
+		if _, err := gitBytes(root, "rev-list", "-1", rng, "--"); err != nil {
 			return fmt.Errorf("--range %q does not resolve in %s", rng, root)
 		}
 	}
@@ -121,7 +121,7 @@ func validateTargets(root string, specs, sources []string, rng string) error {
 
 // resolveRange pins both endpoints before the brief leaves the live repository.
 func resolveRange(root, value string) (string, error) {
-	if value == "" || !isGitRepo(root) {
+	if value == "" {
 		return value, nil
 	}
 	sep := ".."
@@ -130,10 +130,16 @@ func resolveRange(root, value string) (string, error) {
 	}
 	ends := strings.Split(value, sep)
 	if len(ends) != 2 {
-		return "", fmt.Errorf("--range %q requires two endpoints", value)
+		return "", fmt.Errorf("--range: range must be A..B or A...B")
+	}
+	if !isGitRepo(root) {
+		return value, nil
 	}
 	for i, end := range ends {
-		out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--end-of-options", end+"^{commit}").Output()
+		if end == "" {
+			end = "HEAD"
+		}
+		out, err := gitBytes(root, "rev-parse", "--verify", "--end-of-options", end+"^{commit}")
 		if err != nil {
 			return "", fmt.Errorf("--range %q does not resolve in %s", value, root)
 		}

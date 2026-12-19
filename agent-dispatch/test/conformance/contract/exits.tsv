@@ -78,6 +78,7 @@ dispatch-worker	exit	5	codex auth/config refusal during probe or review	bin/disp
 dispatch-worker	exit	6	codex usage-limit refusal during probe or review	bin/dispatch-worker
 dispatch-worker	exit	8	thin review: bytes waived by severity AND file:line with evidence enabled	bin/dispatch-worker
 review-gate	exit	0	cross-model aggregate ran	tools/review-gate/crossmodel.go
-review-gate	exit	16	cross-model aggregate not-run, including gate-deadline, codex-backup-disabled, codex-not-approved, visibility-unknown or brief-cites-outside	tools/review-gate/crossmodel.go
-review-gate	exit	17	cross-model aggregate error, including no-outcome write failure	tools/review-gate/crossmodel.go
-review-gate	exit	2	cross-model invalid runtime order, visibility, pr-target, deadline knobs or log path; no worker runs	tools/review-gate/crossmodel.go
+review-gate	exit	16	cross-model aggregate not-run, including error-class 3, hung/no-result, interrupted/signal, runtime-wedged, gate-deadline, codex-backup-disabled, codex-not-approved, visibility-unknown or brief-cites-outside	tools/review-gate/crossmodel.go
+review-gate	exit	17	cross-model aggregate error, including no-outcome write failure, log append/close failure, missing worker or skipped-after-drift	tools/review-gate/crossmodel.go
+review-gate	exit	2	cross-model invalid log path or preflight I/O/system failure; no worker runs	tools/review-gate/crossmodel.go
+review-gate	exit	1	cross-model invalid flag/env value or mixed checkouts; no worker runs	tools/review-gate/crossmodel.go

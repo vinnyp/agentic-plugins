@@ -57,13 +57,13 @@ func TestCrossModelExitTrust(t *testing.T) {
 		{0, "ok/review", "ok", "review", "ran", 0},
 		{0, "", "ok", "no-result", "not-run", 16},
 		{0, "ok/review\nDISPATCH_RESULT kind=ok reason=bogus", "ok", "no-result", "not-run", 16},
-		{124, "ok/review", "hung", "bound", "not-run", 16},
+		{124, "ok/review", "hung", "no-result", "not-run", 16},
 		{10, "rejected/thin-review", "rejected", "no-result", "error", 17},
 		{10, "rejected/source-drift", "rejected", "source-drift", "error", 17},
 		{3, "unavailable/runtime-missing", "unavailable", "runtime-missing", "not-run", 16},
-		{3, "error/no-isolated-clone", "error", "no-isolated-clone", "error", 17},
-		{3, "error/environment", "error", "environment", "error", 17},
-		{3, "", "error", "no-result", "error", 17},
+		{3, "error/no-isolated-clone", "error", "no-isolated-clone", "not-run", 16},
+		{3, "error/environment", "error", "environment", "not-run", 16},
+		{3, "", "error", "no-result", "not-run", 16},
 		{2, "error/usage", "error", "usage", "error", 17},
 		{2, "error/dirty-path", "error", "dirty-path", "error", 17},
 		{14, "unavailable/smoke-probe-failed", "unavailable", "smoke-probe-failed", "not-run", 16},
@@ -81,7 +81,7 @@ func TestCrossModelExitTrust(t *testing.T) {
 		{7, "unavailable/codex-auth", "unavailable", "no-result", "not-run", 16},
 		{0, "ok/review extra", "ok", "no-result", "not-run", 16},
 		{0, "ok/Review", "ok", "no-result", "not-run", 16},
-		{3, "unavailable/no-isolated-clone", "error", "no-result", "error", 17},
+		{3, "unavailable/no-isolated-clone", "error", "no-result", "not-run", 16},
 	} {
 		t.Run(fmt.Sprintf("%d/%s", tc.rc, tc.line), func(t *testing.T) {
 			stderr := ""
@@ -139,7 +139,7 @@ func TestCrossModelMetadataAndFlags(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	log := stubResult(t, 0, "é", "DISPATCH_REVIEW_STATE=clean\nDISPATCH_REVIEW_COMMIT="+sha+"\nDISPATCH_RESULT kind=ok reason=review\n")
 	brief := writeBrief(t, "b")
-	root := t.TempDir()
+	root := gitRepoWithCommits(t)
 	os.WriteFile(brief, []byte("repo root: "+root+"\n- range: a..b\n"), 0644)
 	rc, out := runCapt(t, "cross-model", "--runtime", "codex", "--codex-approved", "--model", "a,b:c d", "--brief", brief)
 	for _, want := range []string{"commit=" + sha, "range=a..b", "state=clean"} {
@@ -195,7 +195,7 @@ func TestCrossModelMissingWorkerAndPATHDecoy(t *testing.T) {
 		}
 		workerPath = func() (string, error) { return executableWorker(path) }
 		rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"))
-		if rc != 17 || !strings.Contains(out, "outcome=error runtime=agy reason=worker-missing") {
+		if rc != 17 || !strings.Contains(out, "outcome=error runtime=none reason=worker-missing") {
 			t.Fatalf("missing worker: %d %s", rc, out)
 		}
 	}
@@ -298,7 +298,7 @@ echo 'DISPATCH_RESULT kind=rejected reason=source-drift' >&2
 exit 10
 `)
 	rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "one"), "--brief", writeBrief(t, "two"), "--brief", writeBrief(t, "three"))
-	if rc != 17 || !strings.HasSuffix(out, "CROSS_MODEL_RESULT aggregate=error\n") || strings.Count(readFile(t, log), "\n") != 3 {
+	if rc != 17 || !strings.HasSuffix(out, "CROSS_MODEL_RESULT aggregate=error\n") || strings.Count(readFile(t, log), "\n") != 2 {
 		t.Fatalf("error must dominate not-run and every brief must have a result: rc=%d %s", rc, out)
 	}
 }

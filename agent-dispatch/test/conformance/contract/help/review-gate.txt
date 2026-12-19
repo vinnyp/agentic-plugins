@@ -6,13 +6,13 @@ Usage of cross-model:
   -log string
     	append validated outcomes to an existing git work-tree log
   -model string
-    	model override passed to dispatch-worker
+    	model override for the first runtime only
   -pr-target string
     	expected GitHub owner/name (narrows visibility)
   -probe-cache string
     	shared worker probe-cache file (default private temporary file)
   -runtime string
-    	agy|codex (default agy - the capability-confirmed reviewer) (default "agy")
+    	move this runtime to the front of REVIEW_GATE_RUNTIME_ORDER (default "agy")
   -timeout string
     	per-brief external timeout (default "15m")
   -visibility string

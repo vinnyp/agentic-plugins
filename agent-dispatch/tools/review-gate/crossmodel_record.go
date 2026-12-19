@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -35,18 +36,20 @@ func attemptBounds(review string) (bound, grace time.Duration, err error) {
 	defaults := []string{"90", "15m", "30s", "1000"}
 	var durations [4]time.Duration
 	for i, v := range values {
-		if v == "" && i != 1 {
+		names := []string{"DISPATCH_PROBE_TIMEOUT_SECS", "--timeout", "KILL_AFTER", "REVIEW_GATE_SETUP_HEADROOM_SECS"}
+		_, present := os.LookupEnv(names[i])
+		if v == "" && i != 1 && !present {
 			v = defaults[i]
 		}
 		if (i == 0 || i == 3) && !regexp.MustCompile(`^[0-9]+$`).MatchString(v) {
-			return 0, 0, fmt.Errorf("invalid seconds %q", v)
+			return 0, 0, fmt.Errorf("%s: invalid seconds %q", names[i], v)
 		}
 		durations[i], err = parseWorkerDuration(v)
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, fmt.Errorf("%s: %w", names[i], err)
 		}
 		if bound > time.Duration(math.MaxInt64)-durations[i] {
-			return 0, 0, fmt.Errorf("deadline overflow")
+			return 0, 0, fmt.Errorf("%s: deadline overflow", names[i])
 		}
 		bound += durations[i]
 	}
@@ -68,7 +71,7 @@ func openOutcomeLog(path string) (*os.File, error) {
 	if gitOutput(filepath.Dir(real), "rev-parse", "--is-inside-work-tree") != "true" {
 		return nil, fmt.Errorf("log must be inside a git work tree")
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_APPEND|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -82,57 +85,118 @@ func openOutcomeLog(path string) (*os.File, error) {
 
 var slugUnsafe = regexp.MustCompile(`[^a-z0-9._-]`)
 
+func checkoutIdentity(s briefSafety) (root, branch string, err error) {
+	if s.checkout != "" {
+		return s.checkout, s.branch, nil
+	}
+	root = gitOutput(s.root, "rev-parse", "--show-toplevel")
+	if root == "" {
+		root = s.root
+	}
+	root, err = filepath.EvalSymlinks(root)
+	if err != nil {
+		return
+	}
+	root, err = filepath.Abs(root)
+	branch = gitOutput(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+	if branch == "" {
+		branch = "detached"
+	}
+	return
+}
 func outcomePath(s briefSafety) (string, error) {
-	slug := ""
+	root, branch, err := checkoutIdentity(s)
+	if err != nil {
+		return "", err
+	}
+	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(root)))[:12]
+	slug := "local-" + sum
 	if s.repo != "" {
 		slug = slugUnsafe.ReplaceAllString(strings.ReplaceAll(strings.ToLower(s.repo), "/", "__"), "-")
-	} else {
-		root := gitOutput(s.root, "rev-parse", "--show-toplevel")
-		if root == "" {
-			root = s.root
-		}
-		root, err := filepath.EvalSymlinks(root)
-		if err != nil {
-			return "", err
-		}
-		root, err = filepath.Abs(root)
-		if err != nil {
-			return "", err
-		}
-		slug = fmt.Sprintf("local-%x", sha256.Sum256([]byte(root)))[:18]
 	}
 	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
+	if !filepath.IsAbs(base) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
 		base = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(base, "agent-dispatch", "review-gate", slug, "outcome"), nil
+	return filepath.Join(base, "agent-dispatch", "review-gate", slug, sum+"-"+slugUnsafe.ReplaceAllString(branch, "-"), "outcome"), nil
 }
+
+// Walk every component before creating or removing a target; never re-mode shared directories.
+func safeStateDir(dir string, create bool) error {
+	parent := filepath.Dir(dir)
+	if parent != dir {
+		if err := safeStateDir(parent, create); err != nil {
+			return err
+		}
+	}
+	info, err := os.Lstat(dir)
+	if os.IsNotExist(err) {
+		if !create {
+			return nil
+		}
+		return os.Mkdir(dir, 0700)
+	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("unsafe state directory")
+	}
+	return nil
+}
+func invalidateOutcome(s briefSafety) error {
+	path, err := outcomePath(s)
+	if err != nil {
+		return err
+	}
+	if err = safeStateDir(filepath.Dir(path), false); err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("unsafe outcome target")
+	}
+	return os.Remove(path)
+}
+
+var appendOutcomeLog = func(f *os.File, block string) error {
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Size() > 0 {
+		var last [1]byte
+		if _, err = f.ReadAt(last[:], info.Size()-1); err != nil && err != io.EOF {
+			return err
+		}
+		if last[0] != '\n' {
+			block = "\n" + block
+		}
+	}
+	if _, err = f.WriteString(block); err != nil {
+		return err
+	}
+	return nil
+}
+
 func writeOutcome(s briefSafety, results []string, aggregate string) (string, error) {
 	path, err := outcomePath(s)
 	if err != nil {
 		return path, err
 	}
 	dir := filepath.Dir(path)
-	// Create private application directories; never follow a symlink at these components.
-	base := filepath.Dir(filepath.Dir(dir))
-	for _, p := range []string{base, filepath.Dir(dir), dir} {
-		if err = os.MkdirAll(p, 0700); err != nil {
-			return path, err
-		}
-		info, e := os.Lstat(p)
-		if e != nil {
-			return path, e
-		}
-		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-			return path, fmt.Errorf("unsafe state directory")
-		}
-		if err = os.Chmod(p, 0700); err != nil {
-			return path, err
-		}
+	if err = safeStateDir(dir, true); err != nil {
+		return path, err
 	}
 	if info, e := os.Lstat(path); e == nil {
 		if !info.Mode().IsRegular() {
@@ -143,7 +207,15 @@ func writeOutcome(s briefSafety, results []string, aggregate string) (string, er
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "aggregate=%s\nwritten_at=%s\nbriefs=%d\n", aggregate, outcomeNow().UTC().Format(time.RFC3339), len(results))
+	root, branch, err := checkoutIdentity(s)
+	if err != nil {
+		return path, err
+	}
+	fmt.Fprintf(&b, "checkout=%s\nbranch=%s\nhead=%s\n", root, branch, s.head)
 	for i, line := range results {
+		if i < len(s.briefPaths) {
+			fmt.Fprintf(&b, "brief.%d.path=%s\n", i+1, s.briefPaths[i])
+		}
 		for _, kv := range strings.Fields(strings.TrimPrefix(line, "CROSS_MODEL_RESULT ")) {
 			fmt.Fprintf(&b, "brief.%d.%s\n", i+1, kv)
 		}

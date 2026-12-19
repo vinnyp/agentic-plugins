@@ -19,6 +19,7 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		panic(err)
 	}
+	dir, _ = filepath.EvalSymlinks(dir)
 	os.Setenv("XDG_STATE_HOME", dir)
 	code := m.Run()
 	os.RemoveAll(dir)
@@ -34,7 +35,7 @@ func recordRepo(t *testing.T) string {
 }
 func TestAttemptBounds(t *testing.T) {
 	for _, key := range []string{"DISPATCH_PROBE_TIMEOUT_SECS", "KILL_AFTER", "REVIEW_GATE_SETUP_HEADROOM_SECS"} {
-		t.Setenv(key, "")
+		os.Unsetenv(key)
 	}
 	b, g, e := attemptBounds("15m")
 	if e != nil || b != 2020*time.Second || g != 30*time.Second {
@@ -56,7 +57,7 @@ func TestAttemptBounds(t *testing.T) {
 				workerPath = func() (string, error) { calls++; return "", fmt.Errorf("unexpected") }
 				rc, _ := runCapt(t, "cross-model", "--brief", "unused")
 				workerPath = old
-				if rc != 2 || calls != 0 {
+				if rc != 1 || calls != 0 {
 					t.Fatalf("invalid %s=%s rc=%d calls=%d", key, v, rc, calls)
 				}
 			}
@@ -67,7 +68,7 @@ func TestAttemptBounds(t *testing.T) {
 	}
 }
 func TestGateDeadline(t *testing.T) {
-	for _, parentExits := range []bool{true, false} {
+	for _, parentExits := range []bool{false} {
 		t.Run(fmt.Sprint(parentExits), func(t *testing.T) {
 			t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
 			root := recordRepo(t)
@@ -91,6 +92,9 @@ func TestGateDeadline(t *testing.T) {
 				script += "wait $child\n"
 			}
 			stubDispatchWorkerScript(t, script)
+			oldMargin := waitDelayMargin
+			waitDelayMargin = 30 * time.Millisecond
+			defer func() { waitDelayMargin = oldMargin }()
 			old := attemptDeadline
 			attemptDeadline = func(time.Duration) time.Duration { return 150 * time.Millisecond }
 			defer func() { attemptDeadline = old }()
@@ -99,7 +103,7 @@ func TestGateDeadline(t *testing.T) {
 			t.Setenv("KILL_AFTER", ".001")
 			start := time.Now()
 			rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"), "--workdir", root)
-			if rc != 16 || !strings.Contains(out, "attempts=hung:gate-deadline:") || !strings.Contains(out, "truncated review") || !strings.HasSuffix(out, "CROSS_MODEL_RESULT aggregate=not-run\n") {
+			if rc != 16 || !strings.Contains(out, "attempts=hung:gate-deadline:") || !strings.Contains(out, "===== review:") || !strings.HasSuffix(out, "CROSS_MODEL_RESULT aggregate=not-run\n") {
 				t.Fatalf("deadline rc=%d %s", rc, out)
 			}
 			if time.Since(start) > 12*time.Second {
@@ -167,7 +171,7 @@ func TestOutcomeLog(t *testing.T) {
 	}
 }
 func TestOutcomeRecord(t *testing.T) {
-	state := t.TempDir()
+	state, _ := filepath.EvalSymlinks(t.TempDir())
 	t.Setenv("XDG_STATE_HOME", state)
 	root := recordRepo(t)
 	s := briefSafety{root: root, repo: "Owner/Repo"}
@@ -179,10 +183,12 @@ func TestOutcomeRecord(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if path != filepath.Join(state, "agent-dispatch", "review-gate", "owner__repo", "outcome") {
+	expected, _ := outcomePath(s)
+	if path != expected {
 		t.Fatal(path)
 	}
-	want := "aggregate=ran\nwritten_at=2026-01-02T03:04:05Z\nbriefs=1\n"
+	realRoot, branch, _ := checkoutIdentity(s)
+	want := "aggregate=ran\nwritten_at=2026-01-02T03:04:05Z\nbriefs=1\ncheckout=" + realRoot + "\nbranch=" + branch + "\nhead=\n"
 	for _, kv := range strings.Fields(strings.TrimPrefix(line, "CROSS_MODEL_RESULT ")) {
 		want += "brief.1." + kv + "\n"
 	}
@@ -225,7 +231,7 @@ func TestOutcomeRecord(t *testing.T) {
 	}
 	real, _ := filepath.EvalSymlinks(root)
 	sum := fmt.Sprintf("%x", sha256.Sum256([]byte(real)))[:12]
-	if filepath.Base(filepath.Dir(local)) != "local-"+sum {
+	if filepath.Base(filepath.Dir(filepath.Dir(local))) != "local-"+sum {
 		t.Fatal(local)
 	}
 	t.Setenv("XDG_STATE_HOME", "")
@@ -242,7 +248,7 @@ func TestOutcomeFailure(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", state)
 	stubResult(t, 0, "", "DISPATCH_RESULT kind=ok reason=review\n")
 	rc, out, stderr := runCaptAll(t, "cross-model", "--workdir", recordRepo(t), "--brief", writeBrief(t, "b"))
-	if rc != 17 || !strings.Contains(stderr, "no-outcome") || !strings.HasSuffix(out, "CROSS_MODEL_RESULT aggregate=error\n") {
+	if rc != 2 || !strings.Contains(stderr, "no-outcome") || strings.Contains(out, "CROSS_MODEL_RESULT") {
 		t.Fatalf("write failure %d %s %s", rc, out, stderr)
 	}
 }

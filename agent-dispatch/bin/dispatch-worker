@@ -904,7 +904,7 @@ review_body_floor() {
   review_read_output "$REVIEW_BODY_FILE"; review_text=$REPO_STATE_BOUND_OUT
   review_bytes="$(printf '%s' "$review_text" | wc -c | tr -d ' ')"
   review_bytes="${review_bytes:-0}"
-  # Keep aligned with reviewRowVerdict in tools/review-gate/crossmodel.go;
+  # Accepted bodies feed trustedResult in tools/review-gate/crossmodel.go;
   # shared examples: test/row-verdict-cases.tsv. Same-line row verdicts
   # supply evidence and exempt complete short reviews from the byte floor.
   local _rowverdict='(^|[^[:alnum:]_])(R|AE|E|M)[0-9]+(\.[0-9]+)?[^[:alnum:]_](.*[^[:alnum:]_])?(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)'
@@ -1180,11 +1180,23 @@ _review_brief_named_dirty_paths() {
 $hit"
   done < <(
     awk '
-      /^<!-- Review-brief closing/ {exit}
-      /^repo root:/ {next}
-      index($0, "- **Never touch a file you did not create.**") == 1 {preamble=1}
-      preamble && /^[[:space:]]*$/ {preamble=0; next}
-      !preamble {print}
+      {lines[NR]=$0; if ($0 ~ /^<!-- Review-brief closing/) closing=NR}
+      END {
+        opening=1
+        for (i=1; i<=NR; i++) {
+          line=lines[i]
+          if (closing && i>=closing) break
+          if (opening && index(line, "- **Never touch a file you did not create.**") == 1) preamble=1
+          if (line !~ /^[[:space:]]*$/) opening=0
+          if (preamble) {if (line ~ /^[[:space:]]*$/) preamble=0; continue}
+          if (!sawroot && line ~ /^repo root:/) {
+            sawroot=1; rest=line; sub(/^repo root:[[:space:]]*/, "", rest)
+            sub(/[[:space:]]*$/, "", rest)
+            if (rest != "" && rest !~ /[[:space:]]/) continue
+          }
+          print line
+        }
+      }
     ' "$brief" | tr "$delims" '\n' \
       | sed -E 's/[.,;:!?]+$//' \
       | grep -E '(/|\.[A-Za-z0-9]{1,10}$)' \

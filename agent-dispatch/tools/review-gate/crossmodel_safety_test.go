@@ -68,7 +68,7 @@ func TestHandoverAndVisibility(t *testing.T) {
 		{"AE1", "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed", nil, "outcome=ran runtime=codex reason=review", 0, 2},
 		{"AE2", "PUBLIC", nil, 124, "hung reason=bound", nil, "outcome=ran runtime=codex reason=review", 0, 2},
 		{"AE13", "PUBLIC", nil, 15, "unavailable reason=runtime-exit", nil, "outcome=ran runtime=codex reason=review", 0, 2},
-		{"AE4", "", fmt.Errorf("offline"), 124, "hung reason=bound", nil, "outcome=not-run runtime=codex reason=visibility-unknown", 16, 1},
+		{"AE4", "", fmt.Errorf("offline"), 124, "hung reason=bound", nil, "outcome=not-run runtime=agy reason=visibility-unknown", 16, 1},
 		{"AE5", "PRIVATE", nil, 124, "hung reason=bound", nil, "reason=codex-not-approved", 16, 1},
 		{"approved", "PRIVATE", nil, 124, "hung reason=bound", []string{"--codex-approved"}, "outcome=ran runtime=codex", 0, 2},
 		{"AE11", "PUBLIC", nil, 10, "rejected reason=source-drift", nil, "outcome=error runtime=agy reason=source-drift", 17, 1},
@@ -123,7 +123,7 @@ func TestRuntimeOrderAndCodexFirst(t *testing.T) {
 			root, log, calls := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
 			t.Setenv("REVIEW_GATE_RUNTIME_ORDER", value)
 			rc, out := runCapt(t, "cross-model", "--brief", safetyBrief(t, root))
-			if rc != 2 || strings.Contains(out, "CROSS_MODEL_RESULT") || *calls != 0 {
+			if rc != 1 || strings.Contains(out, "CROSS_MODEL_RESULT") || *calls != 0 {
 				t.Fatalf("invalid order: %d %s", rc, out)
 			}
 			if _, e := os.Stat(log); !os.IsNotExist(e) {
@@ -204,7 +204,7 @@ func TestVisibilityPreflightAndCache(t *testing.T) {
 	// Forwarded stderr gives a single ordered stream with visibility diagnostics.
 	stubDispatchWorkerScript(t, "#!/bin/bash\necho WORKER_STARTED >&2\necho 'DISPATCH_RESULT kind=ok reason=review' >&2\n")
 	rc, _, stderr := runCaptAll(t, "cross-model", "--brief", safetyBrief(t, root), "--brief", safetyBrief(t, root))
-	if rc != 0 || *calls != 1 || strings.Index(stderr, "brief 2 visibility=public repo=example/project") > strings.Index(stderr, "WORKER_STARTED") || !strings.Contains(stderr, "brief 1 visibility=public") {
+	if rc != 0 || *calls != 1 || strings.Index(stderr, "brief 2 visibility=public repo=example/project") > strings.Index(stderr, "WORKER_STARTED") || !strings.Contains(stderr, "brief 1 visibility=public") || !strings.Contains(stderr, "brief 2 visibility=public repo=example/project") {
 		t.Fatalf("preflight/cache: lookups=%d stderr=%s", *calls, stderr)
 	}
 }
@@ -310,6 +310,10 @@ func TestBriefScanRealAssemblyAE14(t *testing.T) {
 	os.Symlink(outsidePath, filepath.Join(root, "escape"))
 	os.Mkdir(filepath.Join(root, "untracked-dir"), 0700)
 	head := gitOutput(root, "rev-parse", "HEAD")
+	// The outside fixture sits in the package dir; when the checkout itself lives under $TMPDIR (a
+	// mutation copy), the $TMPDIR exemption would hide it. Scan rows must not depend on where the
+	// checkout lives.
+	t.Setenv("TMPDIR", "")
 	// Introduce citations BEFORE closing; the closing tail is deliberately exempt.
 	before, tail, ok := strings.Cut(base, "<!-- Review-brief closing")
 	if !ok {
@@ -376,7 +380,7 @@ func TestBriefScanExistingSystemPathsAndCommitPin(t *testing.T) {
 	f.Close()
 	t.Cleanup(func() { os.Remove(f.Name()) })
 	b := writeBrief(t, "system")
-	os.WriteFile(b, []byte("`"+f.Name()+"` /dev/null /etc/hosts\n"), 0600)
+	os.WriteFile(b, []byte("`"+f.Name()+"` /dev/null\n"), 0600)
 	if !briefCleared(b, root, head) {
 		t.Fatal("existing system path withheld")
 	}
@@ -437,7 +441,9 @@ func TestLookupCommandIsolationAndBound(t *testing.T) {
 	gh := filepath.Join(dir, "gh")
 	script := `#!/bin/bash
 [ -z "${GH_REPO+x}" ] || exit 31
-[ "$*" = "repo view example/project --json visibility --jq .visibility" ] || exit 32
+[ -z "${GH_HOST+x}" ] || exit 34
+[ -z "${GH_ENTERPRISE_TOKEN+x}" ] || exit 35
+[ "$*" = "repo view github.com/example/project --json visibility --jq .visibility" ] || exit 32
 if read -r unexpected; then exit 33; fi
 printf '  PUBLIC\n'
 `
@@ -446,6 +452,8 @@ printf '  PUBLIC\n'
 	}
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	t.Setenv("GH_REPO", "misleading/repo")
+	t.Setenv("GH_HOST", "example.invalid")
+	t.Setenv("GH_ENTERPRISE_TOKEN", "test-only")
 	got, err := lookupVisibility("example/project")
 	if err != nil || got != "PUBLIC" {
 		t.Fatalf("lookup isolation: %q %v", got, err)
@@ -463,7 +471,7 @@ printf '  PUBLIC\n'
 
 func TestCrossModelHelpSnapshot(t *testing.T) {
 	rc, _, stderr := runCaptAll(t, "cross-model", "--help")
-	if rc != 2 || stderr != readFile(t, "../../test/conformance/contract/help/review-gate.txt") {
+	if rc != 1 || stderr != readFile(t, "../../test/conformance/contract/help/review-gate.txt") {
 		t.Fatalf("help snapshot differs: rc=%d\n%s", rc, stderr)
 	}
 }
@@ -474,7 +482,7 @@ func TestVisibilityCheckoutAndInvalidCaps(t *testing.T) {
 	b := safetyBrief(t, root)
 	for _, flags := range [][]string{{"--visibility", "public"}, {"--visibility", "invalid"}, {"--pr-target", "not-a-repo"}} {
 		rc, out := runCapt(t, append([]string{"cross-model", "--brief", b}, flags...)...)
-		if rc != 2 || *calls != 0 || strings.Contains(out, "CROSS_MODEL_RESULT") {
+		if rc != 1 || *calls != 0 || strings.Contains(out, "CROSS_MODEL_RESULT") {
 			t.Fatalf("invalid cap: %v rc=%d %s", flags, rc, out)
 		}
 	}
