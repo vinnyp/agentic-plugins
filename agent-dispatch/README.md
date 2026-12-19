@@ -37,8 +37,9 @@ keys remain distinct for change detection; change reports omit the userinfo.
 
 Repository-state snapshots record sockets separately: existing sockets are silent,
 a socket elsewhere in the git directory is never critical on its own, and new sockets
-warn without changing the verdict. Sockets at hashed metadata paths or in `hooks/`
-still count as changed metadata. FIFOs and devices remain critical.
+warn without changing the verdict. A socket at a hashed metadata path counts as changed
+metadata, and a socket that replaces an existing hook counts as a removed hook; a new
+socket anywhere else, `hooks/` included, only warns. FIFOs and devices remain critical.
 
 Review drift checks hash Git exclude, attributes, and alternates files. Snapshots and change lists stay in dispatcher shell memory; on-disk
 tampering cannot replace captured verdict data.
