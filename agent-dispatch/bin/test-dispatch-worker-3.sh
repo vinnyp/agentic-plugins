@@ -194,16 +194,12 @@ echo 'test 45 (source state and critical precedence) PASS'
 # Task 9: every review runtime checks the source, including fallback paths.
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
-repo=""
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = -C ]; then repo="$2"; shift; fi
-  shift
-done
+touch "$TMP/state-codex-launched"
 cat >/dev/null
 cat "$TMP/expected-body"
 if [ "${CODEX_STATE_DRIFT:-0}" = 1 ]; then
-  [ -n "$repo" ] || exit 98
-  git -C "$repo" config user.email x@x.invalid || exit 99
+  # Deliberately drift the live source; -C now names the private clone.
+  git -C "$SRC" config user.email x@x.invalid || exit 99
 fi
 exit "${CODEX_STATE_RC:-0}"
 STUB
@@ -238,10 +234,17 @@ grep -qF 'DISPATCH_REVIEW_STATE=critical(1)' "$TMP/cfg.err" || fail 'V9 fallback
 cp "$TMP/state-config.before" "$SRC/.git/config"
 : > "$AGY_STUB_ACTIONS"
 mkdir "$TMP/non-git"
+rm "$TMP/state-codex-launched"
 for runtime in codex agy; do
   actual=0
   TIMEOUT=60 "$DW" --runtime "$runtime" --review --brief "$BRIEF" --workdir "$TMP/non-git" > "$TMP/cfg.out" 2> "$TMP/cfg.err" || actual=$?
-  [ "$actual" -eq 0 ] || fail "$runtime non-git review failed: $actual"
+  if [ "$runtime" = codex ]; then
+    [ "$actual" -eq 3 ] || fail "codex non-git review expected 3, got $actual"
+    grep -qF 'DISPATCH_RESULT kind=error reason=no-isolated-clone' "$TMP/cfg.err" || fail 'codex non-git refusal absent'
+    [ ! -e "$TMP/state-codex-launched" ] || fail 'codex launched for non-git source'
+  else
+    [ "$actual" -eq 0 ] || fail "$runtime non-git review failed: $actual"
+  fi
   grep -qF 'DISPATCH_REVIEW_STATE=skipped(not-a-git-repo)' "$TMP/cfg.err" || fail "$runtime non-git state absent"
 done
 "$DW" --help > "$TMP/help"
@@ -346,13 +349,13 @@ grep -qF 'skipped(not-launched) original_rc=3' "$TMP/cfg.err" || fail 'clone tim
 ! grep -q 'running non-hermetically' "$TMP/cfg.err" || fail 'clone timeout fell back'
 
 # Count suite-local stubs and the definitions factored into the shared helper.
-# There are 28 agy stubs across the three parts and shared helper;
+# There are 29 agy stubs across the suites and shared helper;
 # every definition must answer the roster subcommand instead of falling into cat.
 agy_stub_defs="$(grep -h 'cat > .*bin/ag[y].*STUB' "$SELF_DIR"/test-dispatch-worker*.sh "$SELF_DIR/lib/test-dispatch-worker-lib.sh" | wc -l | tr -d ' ')"
 agy_stub_arms="$(grep -h '^# PERSONA_ROSTER_STU[B]$' "$SELF_DIR"/test-dispatch-worker*.sh "$SELF_DIR/lib/test-dispatch-worker-lib.sh" | wc -l | tr -d ' ')"
-[ "$agy_stub_defs" -eq 28 ] || fail "expected 28 agy stubs, found $agy_stub_defs"
+[ "$agy_stub_defs" -eq 29 ] || fail "expected 29 agy stubs, found $agy_stub_defs"
 [ "$agy_stub_arms" -eq "$agy_stub_defs" ] || fail "not every agy stub has an agent) arm ($agy_stub_arms/$agy_stub_defs)"
-echo "test 42 (all 22 original agy stubs handle the agent subcommand) PASS"
+echo "test 42 (all 29 agy stubs handle the agent subcommand) PASS"
 
 restore_default_agy_stub
 assert_no_review_residue

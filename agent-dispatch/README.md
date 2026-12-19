@@ -30,6 +30,19 @@ each attempt truncates output before capture. Every runtime's review checks sour
 critical drift exits 10 and stops the review gate. Inspect and restore the named changes before
 committing, then re-run. See [the command reference](docs/commands.md#dispatch-worker).
 
+Codex reviews run read-only in a minimal clone containing only the reviewed commit's
+history. They never see the live working tree, unrelated refs, remotes, ignored
+files, or submodules. If an isolated clone cannot be built (including a non-Git
+target or LFS), they exit 3 with `no-isolated-clone`, without launching codex.
+The brief's logical and physical repository roots are rewritten to the clone.
+
+Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
+an uncommitted or untracked path. Commit the build first (the peer-review gate's
+commit-then-review step) and re-run, or pass `--allow-dirty`. Exempt text consists
+of the dispatch clauses starting at `- **Never touch a file you did not create.**`
+through their first blank line, the `repo root:` line, and the closing template
+starting at `<!-- Review-brief closing` through the end. Persona text is checked.
+
 Comparison rejects malformed snapshot headers and NUL bytes, and reports failed input
 feeds as input errors. Repository-state snapshots hash sensitive config values and replace URL userinfo
 in config keys with the first 12 hex digits of its SHA-256 digest. Credentialed
@@ -289,7 +302,7 @@ Review launch-time git setup fails closed with exit 3 before launching a reviewe
 `DISPATCH_CLONE_TIMEOUT_SECS` bounds clone creation (default 600 seconds);
 `DISPATCH_SNAPSHOT_TIMEOUT_SECS` bounds the launch probe and state checks.
 
-Review launch refuses when bounded setup fails or the agy dirty-status probe fails
+Review launch refuses when bounded setup fails or the agy/codex dirty-status probe fails
 inside a Git work tree. Non-Git agy targets continue to run non-hermetically.
 Every review runtime (agy, codex and claude) applies the same byte floor and evidence gate
 before accepting success. Floor rejection messages name the selected runtime. Review stdout is buffered privately and printed once after final

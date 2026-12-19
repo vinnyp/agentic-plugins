@@ -1,5 +1,6 @@
 """Fail-closed inventory accounting and independent worker scenario assertions."""
 import csv
+import shlex
 from pathlib import Path
 import sys
 
@@ -79,7 +80,18 @@ assert '--agent=fixture-reviewer --dangerously-skip-permissions' in read('agy-re
 assert '--dangerously-skip-permissions' not in read('agy-edit', 'argv')
 assert 'AUTONOMOUS-EXECUTION MODE' in read('agy-edit', 'stdin.agy.3')
 assert 'READ-ONLY REVIEW MODE' in read('agy-review', 'stdin.agy.3')
-assert read('codex-review', 'stdin.codex.1') == 'Review tracked.txt.\n'
+codex_argv = shlex.split(read('codex-review', 'argv'))
+clone = codex_argv[codex_argv.index('-C') + 1]
+assert '/dispatch-review-state.' in clone and '/dispatch-review-wt.' in clone
+source = read('codex-review', 'scn_tmp').strip() + '/repo'
+assert clone != source
+commit = next(line.split('=', 1)[1] for line in read('codex-review', 'stderr').splitlines()
+              if line.startswith('DISPATCH_REVIEW_COMMIT='))
+assert read('codex-review', 'stdin.codex.1') == (
+    f'CODEX READ-ONLY REVIEW: work only inside the disposable clone {clone} at commit {commit}. '
+    'No access to any other repository is granted. Output the review on stdout.\n'
+    'Review tracked.txt.\n')
+assert source not in read('codex-review', 'stdin.codex.1')
 assert read('claude-review', 'stdin.claude.1') == 'Review tracked.txt.\n'
 for name in ('agy-dirty', 'agy-allow-dirty', 'agy-allow-env'):
     assert ' M tracked.txt' in read(name, 'state'), name

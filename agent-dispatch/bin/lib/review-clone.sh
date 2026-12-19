@@ -164,6 +164,27 @@ review_clone_build() {
       _review_clone_failed 'filter in tree attributes' "$parent" "$dest"; return 4
     fi
   done < <(_review_clone_git -C "$src" ls-tree -r -z --name-only "$sha" 2>/dev/null)
+  # Minimal mode shares the destination and suitability checks above with agy.
+  # A HEAD-only bundle never imports unrelated refs or a live object alternate.
+  if [ "${4:-}" = minimal ]; then
+    local bundle="$parent/review.bundle" ref refs bundle_head
+    if ! _review_clone_git -C "$src" bundle create "$bundle" HEAD 2>/dev/null ||
+       ! bundle_head=$(_review_clone_git -C "$src" bundle list-heads "$bundle" HEAD 2>/dev/null) ||
+       [ "$bundle_head" != "$sha HEAD" ] ||
+       ! _review_clone_git clone --quiet --no-tags "$bundle" "$dest" 2>/dev/null ||
+       ! chmod 700 "$dest" ||
+       ! _review_clone_git -C "$dest" checkout --quiet --detach "$sha" 2>/dev/null ||
+       ! _review_clone_git -C "$dest" remote remove origin 2>/dev/null; then
+      _review_clone_failed 'minimal clone failed' "$parent" "$dest"; return 4
+    fi
+    refs=$(_review_clone_git -C "$dest" for-each-ref --format='%(refname)') || return 3
+    while IFS= read -r ref; do
+      [ -z "$ref" ] || _review_clone_git -C "$dest" update-ref -d "$ref" || return 3
+    done <<< "$refs"
+    rm -f "$bundle"
+    REVIEW_CLONE_SHA=$sha
+    return 0
+  fi
   if ! _review_clone_git clone --quiet --local --no-checkout "$src" "$dest" 2>/dev/null ||
      ! chmod 700 "$dest" 2>/dev/null; then
     _review_clone_failed 'clone failed' "$parent" "$dest"; return 4

@@ -792,9 +792,25 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   not named in the brief only warns, and `--allow-dirty` (`DISPATCH_ALLOW_DIRTY=1`) opts out.
 * **codex** — `--sandbox read-only` is forced (an explicit `--ceremony` is overridden, and it says
   so) and the post-dispatch dep gate is skipped. The same byte floor and evidence gate apply
-  after auth/limit checks. There is no isolated clone or `REVIEW_OUTFILE`.
+  after auth/limit checks. Reviews run in a minimal private clone of the reviewed
+  commit's history, with detached HEAD, no branches, tags, remotes, object alternates,
+  submodule checkouts or live-tree ignored files. Codex receives `-C <clone>` and
+  `DISPATCH_REVIEW_COMMIT` identifies that commit. The original brief's logical and
+  physical repository roots are replaced everywhere with the clone path; its preamble
+  grants access only to that clone. If isolation cannot be built (including LFS or a
+  non-work-tree target), exit 3 `no-isolated-clone` occurs before codex launches.
+  There is no live-tree fallback or `REVIEW_OUTFILE`.
 * **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). The same byte floor
   and evidence gate apply when the runtime otherwise succeeds.
+
+Both agy and codex check the original brief before cloning or rewriting. Naming an
+uncommitted or untracked path refuses with exit 2 `dirty-path`: commit the build
+first (the peer-review gate's commit-then-review step) and re-run, or use
+`--allow-dirty`. The parser ignores the dispatch clauses from the line starting
+`- **Never touch a file you did not create.**` through the first blank line after
+those clauses, the `repo root:` line, and the closing template from the line
+starting `<!-- Review-brief closing` through the end. Persona text and all other
+text remain subject to refusal.
 
 All review runtimes buffer stdout privately during execution; stderr continues streaming.
 The EXIT path prints the body once after final classification, before the state, commit and result
@@ -805,14 +821,14 @@ lines on stderr. Exit 0 prints the exact original bytes. A non-zero exit with a 
 nothing; printing preserves the exit code. This changes behaviour for direct callers that read
 stdout live: review body bytes are available only after classification. Coding runs keep streaming.
 
-The clone mirrors the source's local branches, remote-tracking refs and tags at dispatch time.
+The agy clone mirrors the source's local branches, remote-tracking refs and tags at dispatch time.
 Origin's fetch and push URLs point at a disabled path; fetch or rebase in the source before dispatching.
 
 Other remotes and the operator's credential helper remain reachable, so the drift check,
 not the clone, detects source changes. Git config,
 refs and branches are private, and the reviewer gets a mode-0600 flattened copy of global Git
 config via `GIT_CONFIG_GLOBAL`. Unsuitable repos (partial clones, filters, LFS or an invalid
-HEAD) fall back to the live workspace, naming the reason and enforcing permissions instead of
+HEAD) on agy fall back to the live workspace, naming the reason and enforcing permissions instead of
 passing `--dangerously-skip-permissions`. Allocation refusal remains exit 3.
 `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and
 `GIT_PREFIX` are cleared for repository operations and the review child.
@@ -886,7 +902,7 @@ portable field: review exit numbers do not follow coding-dispatch’s result-kin
 table. The result line is on stderr; stdout is the review body. Help emits no
 review metadata or result line. The trap writes
 `DISPATCH_REVIEW_COMMIT=<sha>` beside the state line: the private clone commit
-for hermetic agy reviews, the starting directory HEAD for claude, otherwise the
+for hermetic agy and codex reviews, the starting directory HEAD for claude, otherwise the
 workdir launch probe HEAD (empty if unavailable).
 
 | Exit | kind | reason |
@@ -1427,8 +1443,8 @@ concurrent dispatch can't move the code out from under the reviewer. The marker 
 while a pin is active, naming the pinned SHA, label, age, and the release command.
 `dispatch-worker --review` pins automatically and releases on exit. Its resolved-marker
 interface (`pin --marker ... --sha ...`) writes without running Git and records the
-invoking script PID. An agy review refuses with exit `3` if its dirty-status probe fails inside a Git work tree.
-Targets outside Git repositories continue to run non-hermetically.
+invoking script PID. An agy or codex review refuses with exit `3` if its dirty-status probe fails inside a Git work tree.
+Agy targets outside Git repositories continue non-hermetically; codex refuses with exit 3 `no-isolated-clone`.
 
 Pins expire: `DISPATCH_REVIEW_PIN_TTL_SECS` (default 14400 = 4h). A stale pin is removed on the
 next `status`/`pin`, so a SIGKILLed review does not wedge the repo forever. Exit codes: `0` ok,

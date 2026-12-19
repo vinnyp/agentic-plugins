@@ -28,3 +28,6 @@ t again
 
 # Private flattened Git config lives in a per-review state directory.
 s@(dispatch-review-state\.)(XXXXXX\.)?[[:alnum:]]{6,}(/global\.gitconfig)@\1<TMP>\3@g
+
+# Codex minimal clones and their briefs live in the private state directory.
+s@(dispatch-review-state\.)(XXXXXX\.)?[[:alnum:]]{6,}(/dispatch-review-wt\.)@\1<TMP>\3@g

@@ -62,21 +62,24 @@ rc=$?
 [ "$rc" -eq 4 ] || fail "edit mode should fire the dep gate (expected rc 4)"
 echo "test 3 (dep-gate skip under --review) PASS"
 
+# Codex review targets must be Git work trees; runtime classification tests below
+# share this committed fixture rather than relying on the old live-tree fallback.
+CODEX_WORKDIR="$TMP/codex-review-target"; make_git_repo "$CODEX_WORKDIR"
+
 # 4. codex --review forces read-only sandbox even with --ceremony.
-TIMEOUT=60 "$DW" --runtime codex --review --ceremony --brief "$BRIEF" >/dev/null 2>&1
+TIMEOUT=60 "$DW" --runtime codex --review --workdir "$CODEX_WORKDIR" --ceremony --brief "$BRIEF" >/dev/null 2>&1
 grep -q -- "--sandbox read-only" "$CODEX_ARGS_FILE" \
   || fail "codex --review --ceremony did not force a read-only sandbox (got: $(cat "$CODEX_ARGS_FILE"))"
 echo "test 4 (codex --review forces read-only) PASS"
 
-# 4b. codex --review honors --workdir by threading it to `codex exec -C <dir>`.
-CODEX_WORKDIR="$TMP/codex-review-target"; mkdir -p "$CODEX_WORKDIR"
-TIMEOUT=60 "$DW" --runtime codex --review --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
-grep -qF -- "-C $CODEX_WORKDIR" "$CODEX_ARGS_FILE" \
-  || fail "codex --review did not thread --workdir as -C (got: $(cat "$CODEX_ARGS_FILE"))"
-TIMEOUT=60 "$DW" --runtime codex --review --model gpt-5.4-mini --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
-grep -qF -- "-C $CODEX_WORKDIR" "$CODEX_ARGS_FILE" \
-  || fail "codex --review with --model did not thread --workdir as -C (got: $(cat "$CODEX_ARGS_FILE"))"
-echo "test 4b (codex --review threads workdir via -C) PASS"
+# 4b. codex --review replaces the requested workdir with its private clone.
+TIMEOUT=60 "$DW" --runtime codex --review --workdir "$CODEX_WORKDIR" --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
+grep -qE -- "-C .*/dispatch-review-state\.[^/]+/dispatch-review-wt\." "$CODEX_ARGS_FILE" \
+  || fail "codex --review did not thread the clone as -C (got: $(cat "$CODEX_ARGS_FILE"))"
+TIMEOUT=60 "$DW" --runtime codex --review --workdir "$CODEX_WORKDIR" --model gpt-5.4-mini --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
+grep -qE -- "-C .*/dispatch-review-state\.[^/]+/dispatch-review-wt\." "$CODEX_ARGS_FILE" \
+  || fail "codex --review with --model did not thread the clone as -C (got: $(cat "$CODEX_ARGS_FILE"))"
+echo "test 4b (codex --review threads clone via -C) PASS"
 
 # 5. --help advertises --review.
 "$DW" --help 2>&1 | grep -qi "review" || fail "--help doesn't mention --review"
@@ -208,7 +211,7 @@ for i in $(seq 1 80); do
 done
 STUB
 chmod +x "$TMP/bin/codex"
-TIMEOUT=60 "$DW" --runtime codex --review --brief "$BRIEF" >"$TMP/t13b.out" 2>"$TMP/t13b.err"
+TIMEOUT=60 "$DW" --runtime codex --review --workdir "$CODEX_WORKDIR" --brief "$BRIEF" >"$TMP/t13b.out" 2>"$TMP/t13b.err"
 rc=$?
 [ "$rc" -ne 6 ] || fail "a review ABOUT rate limiting must not be misread as a usage limit (rc 6)"
 [ "$rc" -eq 8 ] || fail "evidence-free codex review discussing rate limits should fail the shared evidence gate, got rc $rc"
@@ -243,7 +246,7 @@ printf '%s\\n' "\$*" > "\$CODEX_ARGS_FILE"
 printf '%s\\n' "$banner" >&2
 STUB
   chmod +x "$TMP/bin/codex"
-  TIMEOUT=60 "$DW" --runtime codex --review --brief "$BRIEF" >/dev/null 2>&1
+  TIMEOUT=60 "$DW" --runtime codex --review --workdir "$CODEX_WORKDIR" --brief "$BRIEF" >/dev/null 2>&1
   [ "$?" -eq 6 ] || fail "real limit banner must return rc 6 in review mode: $banner"
   TIMEOUT=0 "$DW" --runtime codex --brief "$BRIEF" >/dev/null 2>&1
   [ "$?" -eq 6 ] || fail "real limit banner must return rc 6 in build mode: $banner"
@@ -963,7 +966,7 @@ grep -q UNBOUNDED "$TMP/unbounded.err" || { echo 'FAIL: unbounded warning missin
 echo 'unusable helper warning PASS'
 for bound in 0 none; do
   : > "$CODEX_ARGS_FILE"
-  TIMEOUT=60 "$DW" --review --runtime codex --timeout "$bound" --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
+  TIMEOUT=60 "$DW" --review --runtime codex --workdir "$CODEX_WORKDIR" --timeout "$bound" --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
   rc=$?
   [ "$rc" = 2 ] || fail "review bound '$bound': expected 2, got $rc"
   grep -qF 'DISPATCH_RESULT kind=error reason=usage' "$TMP/refused.err" || fail 'missing usage result'
@@ -971,7 +974,7 @@ for bound in 0 none; do
   [ ! -s "$CODEX_ARGS_FILE" ] || fail 'invalid bound launched runtime'
 done
 : > "$CODEX_ARGS_FILE"
-TIMEOUT='' "$DW" --review --runtime codex --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
+TIMEOUT='' "$DW" --review --runtime codex --workdir "$CODEX_WORKDIR" --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
 [ "$?" = 8 ] || fail 'empty TIMEOUT did not launch the empty reviewer with the default bound'
 grep -qF 'DISPATCH_RESULT kind=rejected reason=thin-review' "$TMP/refused.err" || fail 'empty TIMEOUT result'
 [ -s "$CODEX_ARGS_FILE" ] || fail 'empty TIMEOUT did not launch runtime'

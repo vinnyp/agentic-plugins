@@ -271,8 +271,14 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      preamble (do not edit, no marker, stdout IS the deliverable) — the edit
                      preamble otherwise corrupts a review by telling it its output doesn't
                      count. For codex it keeps the read-only sandbox and skips the dep gate.
+                     Codex reviews use a minimal clone of the reviewed commit, never
+                     the live tree; exit 3 no-isolated-clone if isolation is unavailable.
+                     Agy/codex refuse dirty paths named in the original brief; commit
+                     the build first or use --allow-dirty. Exempt: dispatch clauses
+                     through their first blank line, repo root:, and the closing
+                     template starting <!-- Review-brief closing.
                      Env-var: REVIEW=1. Use with --runtime agy|codex|claude.
-                     For the agy runtime, a dirty real tree whose brief names an
+                     For agy and codex, a dirty real tree whose brief names an
                      uncommitted/untracked path REFUSES (exit 2, path listed) before any
                      review clone is created or the worker is launched, instead of only
                      warning — a stderr warning alone has twice failed to stop a long
@@ -280,7 +286,7 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      review. A dirty tree whose dirty files are NOT
                      named in the brief still only warns. See --allow-dirty to opt out.
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
-                     uncommitted/untracked path in a dirty tree (--review, agy runtime).
+                     uncommitted/untracked path in a dirty tree (--review, agy or codex).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.
   Review output:     All review runtimes use the byte floor and evidence gate.
                      The body is buffered, never streamed; printed once after classification.
@@ -473,7 +479,7 @@ review_launch_probe() {
       fi
     done
   done
-  if [ "$3" = agy ]; then
+  if [ "$3" = agy ] || [ "$3" = codex ]; then
     result=0
     value=$(_repo_state_git -C "$1" -c core.fsmonitor=false status --porcelain --untracked-files=all 2>/dev/null) || result=$?
     REPO_STATE_BOUND_OUT="${REPO_STATE_BOUND_OUT}dirty-rc $result"$'\n'
@@ -793,6 +799,52 @@ review_body_floor() {
   return 0
 }
 
+review_refuse_named_dirty() {
+  [ "$ALLOW_DIRTY" != 1 ] || return 0
+  local named
+  named=$(_review_brief_named_dirty_paths "$BRIEF" "$REVIEW_PROBE_TOP" "$REVIEW_DIRTY_STATUS") || return 3
+  if [ -n "$named" ]; then
+    DISPATCH_REASON=dirty-path
+    echo "dispatch-worker: brief names uncommitted files: $(printf '%s' "$named" | tr '\n' ' ' | sed -E 's/ +$//') — commit the build first (the peer-review gate commit-then-review step) and re-run, or pass --allow-dirty" >&2
+    return 2
+  fi
+}
+
+review_codex_prepare() {
+  if [ "$REVIEW_PROBE_INSIDE" = true ] && { [ "$_review_dirty_rc" != 0 ] || [ "$_review_dirty_seen" != 1 ]; }; then
+    echo "dispatch-worker: dirty status probe failed; no reviewer was launched" >&2
+    review_launch_failure 125
+  fi
+  review_refuse_named_dirty || return $?
+  if [ "$REVIEW_PROBE_INSIDE" != true ]; then
+    DISPATCH_REASON=no-isolated-clone; return 3
+  fi
+  REVIEW_SRC_TOP=$REVIEW_PROBE_TOP
+  REVIEW_WT=$(mktemp -d "$REVIEW_STATE_DIR/dispatch-review-wt.XXXXXX") || { DISPATCH_REASON=no-isolated-clone; return 3; }
+  REVIEW_WT_RM_PARENT=$REVIEW_STATE_DIR
+  local clone_rc=0 physical logical logical_normal physical_work suffix
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 600 DISPATCH_CLONE_TIMEOUT_SECS)" review_clone_bounded_child "$SCRIPT_DIR/lib/review-clone.sh" "$REVIEW_SRC_TOP" "$REVIEW_WT" "$REVIEW_PROBE_HEAD" minimal || clone_rc=$?
+  if [ "$clone_rc" != 0 ]; then
+    echo 'dispatch-worker: cannot build a minimal isolated clone; no reviewer was launched' >&2
+    DISPATCH_REASON=no-isolated-clone; return 3
+  fi
+  REVIEW_CLONE_SHA=${REPO_STATE_BOUND_OUT%%$'\n'*}
+  REVIEW_CLONE_SHA=${REVIEW_CLONE_SHA#sha }
+  REVIEW_HERMETIC=1
+  physical=$(cd -P "$REVIEW_SRC_TOP" && pwd -P) || return 3
+  logical=${WORKDIR:-$PWD}
+  case "$logical" in /*) ;; *) logical=$(cd "$logical" && pwd -L) || return 3 ;; esac
+  logical_normal=$(cd "$logical" && pwd -L) || return 3
+  physical_work=$(cd -P "$logical" && pwd -P) || return 3
+  suffix=${physical_work#"$physical"}
+  if [ -n "$suffix" ]; then logical=${logical%"$suffix"}; logical_normal=${logical_normal%"$suffix"}; fi
+  {
+    printf 'CODEX READ-ONLY REVIEW: work only inside the disposable clone %s at commit %s. No access to any other repository is granted. Output the review on stdout.\n' "$REVIEW_WT" "$REVIEW_CLONE_SHA"
+    REVIEW_REWRITE_DEST="$REVIEW_WT" perl -e 'local $/; my $text=<>; for my $root (sort {length($b)<=>length($a)} @ARGV) { next unless length $root; $text =~ s/\Q$root\E/$ENV{REVIEW_REWRITE_DEST}/g } print $text' "$BRIEF" "$REVIEW_SRC_TOP" "$physical" "$logical" "$logical_normal"
+  } > "$REVIEW_STATE_DIR/codex-brief" || { DISPATCH_REASON=no-isolated-clone; return 3; }
+  BRIEF=$REVIEW_STATE_DIR/codex-brief
+}
+
 dispatch_codex() {
   command -v codex >/dev/null || { echo "dispatch-worker: codex not on PATH" >&2; DISPATCH_REASON=runtime-missing; return 3; }
   [ -f "$BRIEF" ] || { echo "dispatch-worker: --brief required + readable" >&2; return 2; }
@@ -844,11 +896,15 @@ dispatch_codex() {
   # caller already opted into danger-full-access. A read-only/in-repo run keeps the check.
   [ "$CEREMONY" = "1" ] && [ "$REVIEW" != "1" ] && codex_flags+=(--skip-git-repo-check)
   local errlog stdoutlog errtext stdouttext rc=0 produced=0
+  review_state_before_runtime || return $?
+  if [ "$REVIEW" = 1 ]; then
+    review_codex_prepare || return $?
+    codex_cd_dir=$REVIEW_WT
+  fi
   local -a codex_args=(exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"})
   if [ "${#codex_flags[@]}" -gt 0 ]; then codex_args+=("${codex_flags[@]}"); fi
   [ -n "$codex_cd_dir" ] && codex_args+=(-C "$codex_cd_dir")
   codex_args+=(--sandbox "$sandbox" -)
-  review_state_before_runtime || return $?
   errlog="$(mktemp -t dispatch-codex-out.XXXXXX)" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
   stdoutlog="$(mktemp -t dispatch-codex-stdout.XXXXXX)" || { rm -f "$errlog"; echo "dispatch-worker: mktemp failed" >&2; return 1; }
   # Keep writers on owned descriptors if the runtime replaces either pathname.
@@ -942,6 +998,12 @@ $stdouttext"; then
 _review_brief_named_dirty_paths() {
   local brief="$1" repo_top="$2" dirty_status="$3"
   [ -n "$dirty_status" ] || return 0
+  local logical_top physical_work suffix
+  logical_top=${WORKDIR:-$repo_top}
+  case "$logical_top" in /*) ;; *) logical_top=$(cd "$logical_top" && pwd -L) || return 3 ;; esac
+  physical_work=$(cd -P "${WORKDIR:-$repo_top}" && pwd -P) || return 3
+  suffix=${physical_work#"$repo_top"}
+  [ -z "$suffix" ] || logical_top=${logical_top%"$suffix"}
   local bt sq dq delims
   bt='`'; sq="'"; dq='"'
   delims="[:space:]${bt}()${sq}${dq}"
@@ -952,6 +1014,7 @@ _review_brief_named_dirty_paths() {
       /*)
         case "$tok" in
           "$repo_top"/*) rel="${tok#"$repo_top"/}" ;;
+          "$logical_top"/*) rel="${tok#"$logical_top"/}" ;;
           *) continue ;;  # absolute path outside the repo — not our concern
         esac
         ;;
@@ -969,7 +1032,13 @@ _review_brief_named_dirty_paths() {
     [ -z "$hit" ] || matched="$matched
 $hit"
   done < <(
-    tr "$delims" '\n' < "$brief" \
+    awk '
+      /^<!-- Review-brief closing/ {exit}
+      /^repo root:/ {next}
+      index($0, "- **Never touch a file you did not create.**") == 1 {preamble=1}
+      preamble && /^[[:space:]]*$/ {preamble=0; next}
+      !preamble {print}
+    ' "$brief" | tr "$delims" '\n' \
       | sed -E 's/[.,;:!?]+$//' \
       | grep -E '(/|\.[A-Za-z0-9]{1,10}$)' \
       | awk 'NF'
@@ -1115,14 +1184,7 @@ dispatch_agy() {
       _review_dirty_status=$REVIEW_DIRTY_STATUS
       if [ -n "$_review_dirty_status" ]; then
         echo "dispatch-worker: review runs against committed HEAD in an isolated workspace; the real tree has uncommitted changes that are NOT included — commit them first or include the diff in the brief." >&2
-        if [ "$ALLOW_DIRTY" != "1" ]; then
-          _review_named_dirty="$(_review_brief_named_dirty_paths "$BRIEF" "$REVIEW_SRC_TOP" "$_review_dirty_status")"
-          if [ -n "$_review_named_dirty" ]; then
-            DISPATCH_REASON=dirty-path
-            echo "dispatch-worker: brief names uncommitted files: $(printf '%s' "$_review_named_dirty" | tr '\n' ' ' | sed -E 's/ +$//') — commit them or pass --allow-dirty" >&2
-            return 2
-          fi
-        fi
+        review_refuse_named_dirty || return $?
       fi
       REVIEW_WT_PARENT="${REVIEW_WT_DIR:-$(dirname "$REVIEW_SRC_TOP")/.worktrees}"
       REVIEW_WT_PARENT_CREATED=0

@@ -1,1 +1,1 @@
-codex exec -C <SCN_TMP>/repo --sandbox read-only -
+codex exec -C <SCN_TMP>/tmp/dispatch-review-state.<TMP>/dispatch-review-wt.<TMP> --sandbox read-only -
