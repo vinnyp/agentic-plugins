@@ -1,0 +1,1 @@
+Usage: review-build-commit.sh --paths-file <file> --message <text> [--preexisting-file <file>] [--log <path>] [--base <rev>] | review-build-commit.sh --baseline <file>

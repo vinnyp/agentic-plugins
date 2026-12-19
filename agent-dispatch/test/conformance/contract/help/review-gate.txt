@@ -1,0 +1,23 @@
+Usage of cross-model:
+  -brief value
+    	brief file (repeatable; runs serialized)
+  -codex-approved
+    	approve codex egress for this run
+  -expect-head string
+    	pin preflight HEAD and require the last worker commit on successful reviews
+  -log string
+    	append validated outcomes to an existing git work-tree log
+  -model string
+    	model override for the first runtime only
+  -pr-target string
+    	expected GitHub owner/name (narrows visibility)
+  -probe-cache string
+    	shared worker probe-cache file (default private temporary file)
+  -runtime string
+    	move this runtime to the front of REVIEW_GATE_RUNTIME_ORDER (default "agy")
+  -timeout string
+    	per-brief external timeout (default "15m")
+  -visibility string
+    	auto|private|unknown (visibility cap) (default "auto")
+  -workdir string
+    	checkout directory dispatch-worker reviews (default: each brief's declared repo root, else current working directory)

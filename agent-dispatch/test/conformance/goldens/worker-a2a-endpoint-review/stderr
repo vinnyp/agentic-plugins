@@ -1,3 +1,4 @@
-DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING,WORKER_CASE,WORKER_REPLAY,WORKER_SOURCE
-dispatch-worker: a2a-endpoint runtime not yet wired (deferred until a runtime exposes A2A)
-DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=3
+dispatch-worker: --review requires agy, codex or claude
+DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=2
+DISPATCH_REVIEW_COMMIT=
+DISPATCH_RESULT kind=error reason=usage

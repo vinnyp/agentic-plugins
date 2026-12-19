@@ -124,7 +124,7 @@ review-pin.sh	exit	143	literal exit 143	bin/review-pin.sh	Signal handling belong
 review-pin.sh	exit	3	If `review-pin.sh release <repo>` itself exits 3, remove the marker by hand at	docs/commands.md	Bounded Git setup failure belongs to the environment slice; lifecycle fixtures use a healthy repository.
 review-pin.sh	exit	3	`1` no pin (or a stale one, now removed), `2` usage/error, `3` bounded setup could not	docs/commands.md	Bounded Git setup failure belongs to the environment slice; lifecycle fixtures use a healthy repository.
 review-pin.sh	exit	3	complete. Edit dispatch refuses with exit `9` when status returns `3`.	docs/commands.md	Bounded Git setup failure belongs to the environment slice; lifecycle fixtures use a healthy repository.
-review-pin.sh	exit	3	invoking script PID. An agy review refuses with exit `3` if its dirty-status probe fails inside a Git work tree.	docs/commands.md	Bounded Git setup failure belongs to the environment slice; lifecycle fixtures use a healthy repository.
+review-pin.sh	exit	3	invoking script PID. An agy or codex review refuses with exit `3` if its dirty-status probe fails inside a Git work tree.	docs/commands.md	Bounded Git setup failure belongs to the environment slice; lifecycle fixtures use a healthy repository.
 review-pin.sh	exit	3	literal exit 3	bin/review-pin.sh	Bounded Git setup failure belongs to the environment slice; lifecycle fixtures use a healthy repository.
 review-pin.sh	flag	--marker	interface (`pin --marker ... --sha ...`) writes without running Git and records the	docs/commands.md	Resolved-marker transport is a dispatcher internal interface; this slice pins through the repository interface.
 review-pin.sh	flag	--marker	review-pin.sh pin --marker <path> --sha <sha> [--label <text>]	docs/commands.md	Resolved-marker transport is a dispatcher internal interface; this slice pins through the repository interface.
@@ -135,7 +135,7 @@ review-pin.sh	line	text	## `review-pin.sh`	docs/commands.md	Documentation contex
 review-pin.sh	line	text	If `review-pin.sh release <repo>` itself exits 3, remove the marker by hand at	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	Marks a working tree as pinned to its current HEAD while a review of it is in flight, so a	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	Pins expire: `DISPATCH_REVIEW_PIN_TTL_SECS` (default 14400 = 4h). A stale pin is removed on the	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
-review-pin.sh	line	text	Targets outside Git repositories continue to run non-hermetically.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
+review-pin.sh	line	text	Agy targets outside Git repositories continue non-hermetically; codex refuses with exit 3 `no-isolated-clone`.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	`1` no pin (or a stale one, now removed), `2` usage/error, `3` bounded setup could not	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	`<git dir>/review-pinned` after checking that the review has ended.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	`<git-dir>/review-pinned`. `coding-dispatch.sh` and `coding-build-phase.sh` refuse with exit `9`	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
@@ -144,7 +144,7 @@ review-pin.sh	line	text	`dispatch-worker --review` pins automatically and releas
 review-pin.sh	line	text	complete. Edit dispatch refuses with exit `9` when status returns `3`.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	concurrent dispatch can't move the code out from under the reviewer. The marker is	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	interface (`pin --marker ... --sha ...`) writes without running Git and records the	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
-review-pin.sh	line	text	invoking script PID. An agy review refuses with exit `3` if its dirty-status probe fails inside a Git work tree.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
+review-pin.sh	line	text	invoking script PID. An agy or codex review refuses with exit `3` if its dirty-status probe fails inside a Git work tree.	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	next `status`/`pin`, so a SIGKILLed review does not wedge the repo forever. Exit codes: `0` ok,	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	review-pin.sh pin --marker <path> --sha <sha> [--label <text>]	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
 review-pin.sh	line	text	review-pin.sh pin <workdir> [--label <text>] | release <workdir> | status <workdir>	docs/commands.md	Documentation context/input example, not a literal emitted output contract.
@@ -197,3 +197,4 @@ gate-run.sh	line	text	no verdict. Without this option, output and exit behavior 
 repo-state-check	line	text	A socket at a hashed metadata path counts as changed metadata, and a socket that replaces	docs/commands.md	Socket verdict and warning asserted by test-repo-state-sockets.sh.
 repo-state-check	line	text	only warns. FIFOs, character devices and block devices remain critical.	docs/commands.md	Socket verdict and warning asserted by test-repo-state-sockets.sh.
 repo-state-check	line	text	an existing hook counts as a removed hook; a new socket anywhere else, `hooks/` included,	docs/commands.md	Socket verdict and warning asserted by test-repo-state-sockets.sh.
+review-pin.sh	exit	3	Agy targets outside Git repositories continue non-hermetically; codex refuses with exit 3 `no-isolated-clone`.	docs/commands.md	Codex isolation refusal is covered by bin/test-dispatch-worker-codex-clone.sh; pin lifecycle scenarios use a healthy repository.

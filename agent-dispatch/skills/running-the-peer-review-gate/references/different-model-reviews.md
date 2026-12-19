@@ -24,8 +24,8 @@ Keep all brief files under `"$BRIEF_DIR"`, the per-run directory created in
 
 ```bash
 cd <the worktree holding the branch under review>   # load-bearing — see below
-dispatch-worker --runtime agy --review --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 7m > review.md 2> review.err
-# rc 0 = ran; rc 124 = hung/killed (BLOCKED, not a result)
+dispatch-worker --runtime agy --review --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 15m > review.md 2> review.err
+# Direct worker verdict: last DISPATCH_RESULT on stderr; prefer the gate below.
 ```
 
 `review-gate cross-model` wraps exactly this, serialized across briefs, and translates the exit
@@ -43,7 +43,8 @@ Because only **committed HEAD** is snapshotted, an uncommitted artifact — a sp
 must be committed first. The stderr warning about a dirty tree tells you changes are excluded; it
 does **not** tell you the whole repo is the wrong one.
 
-`--runtime codex` builds no clone and honours `--workdir` by passing `-C`.
+`--runtime codex` reviews committed HEAD in a minimal private clone, using `-C <clone>`;
+it refuses a brief naming a dirty target. Commit that target before briefing.
 `--runtime claude` runs in the caller's cwd, and the drift check watches that repo.
 
 ## Three load-bearing rules
@@ -68,8 +69,8 @@ relative path can silently resolve against the wrong tree.
 > wrong finding that had to be read back against the source and rejected. An excerpt cannot contain
 > what the truncation removed, whichever model reads it — so an excerpt-briefed review is a
 > **consistency check on the brief**, never a correctness gate on the code, and must not be counted
-> as a lens having run. If the artifact truly cannot be committed, write it to a real path inside the
-> repo root the runtime will read, and pass **that path**.
+> as a lens having run. For this lane, commit the artifact inside the
+> reviewed repo before briefing; a real but uncommitted path is still refused.
 
 **The file:line requirement** — this clause belongs in every review brief's closing, and
 `review-gate brief` appends it automatically from `templates/review-brief-closing.md`:
@@ -104,16 +105,20 @@ because it injects none.
 
 Run reviewers one at a time — `agy` has a wedged-shared-session risk, so never run multiple
 `agy exec` concurrently. `agy`'s own `--print-timeout` is untrustworthy (observed hanging six and a
-half hours past a fifteen-minute setting), so the external `timeout` is the real bound, and rc 124
-means BLOCKED. Always use the STDIN `agy exec -` form; `agy --print "<prompt>"` hangs headless.
+half hours past a fifteen-minute setting), so the external `timeout` is the real bound, and worker rc 124
+means the attempt was bounded; the gate determines the final outcome. Always use the STDIN `agy exec -` form; `agy --print "<prompt>"` hangs headless.
 
-## Diff-scale briefs hit the timeout ceiling
+## Diff-scale reviews use the different-model lane
 
-`agy --review` times out repeatedly on diff-scale code-review briefs while plan- and design-scale
-briefs finish within budget. This is distinct from the wedged-session hang above: that is a health
-problem, this is a scale problem. Do not chase it with a bigger `--timeout` alone — substitute a
-Claude `peer-code-reviewer` subagent for diff-scale reviews and keep the different-model runtime for
-plan- and design-scale gates.
+For a public human or agent PR, run one different-model pass over the full diff.
+Use `review-gate cross-model` with agy first, a 15m bound, `--expect-head` from
+`review-build-commit.sh`, and `--log` pointing to the existing log. The gate owns
+one codex handover: `REVIEW_GATE_CODEX_BACKUP=enabled`, public visibility or
+operator `--codex-approved`, and the gate's brief path scan govern whether it can run.
+When neither runtime can complete, record `NOT RUN — <reason>`; a Claude review
+can add same-model coverage but cannot turn this outcome into a cross-model pass.
+An `error` holds the PR until fixed. Never launch a manual codex retry afterward;
+only the private-repo operator approval exception in the skill permits a gate re-run.
 
 ## When to use which route
 
@@ -126,7 +131,7 @@ plan- and design-scale gates.
   verify-the-reviewer for a high-stakes pre-merge or pre-publish gate. (The capability test above
   was run on `agy`; codex-as-reviewer rides the same recipe but has not been capability-tested.)
 
-  [SKILL.md § Dispatch](../SKILL.md#4-dispatch) is the authority for rc handling and the codex re-run.
+  [SKILL.md § Dispatch](../SKILL.md#4-dispatch) is the authority for gate outcomes and the private-repo approval exception.
 
 Exit **10** means the source repo changed during the review window. Inspect and restore the
 named changes before committing; discard the body unless every change is known concurrent

@@ -86,6 +86,14 @@ review log records each round's lenses, which is the ledger).
 
 Mandatory when the trigger fires; skipped only when genuinely N/A.
 
+- **Public-PR different-model review** — one different-model pass over the full diff
+  is required for any human or agent PR on a public repository, recorded in the review log.
+  When unsure whether this trigger applies, it fires.
+  Code-free bot release PRs (version and changelog bumps only) are exempt.
+  Use agy first and the gate-controlled codex handover. A pass that cannot complete
+  is `NOT RUN` with its reason, never PASS; `error` holds the PR.
+
+
 - **`peer-security-reviewer`** — REQUIRED if the change touches auth, secrets, gating, infra
   mutation, or external input, **or** if the tool is publish-posture — i.e. it is, or is about to
   be, published to a public registry, marketplace, or repo where a stranger runs it.

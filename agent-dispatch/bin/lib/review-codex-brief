@@ -1,0 +1,42 @@
+#!/usr/bin/env perl
+# Validate source identity and resolve ranges before creating the HEAD-only clone.
+use strict;
+use warnings;
+use Cwd qw(abs_path);
+use File::Spec;
+my ($brief, $source, $head, $cwd) = @ARGV;
+open my $fh, '<', $brief or die "dispatch-worker: brief open: $!\n";
+local $/;
+my $text = <$fh>;
+sub git {
+    open my $pipe, '-|', 'git', '-C', $source, @_ or die "git launch: $!\n";
+    my $out = <$pipe> // '';
+    close $pipe or return;
+    $out =~ s/\n\z//;
+    return $out;
+}
+if ($text =~ /^repo root:[ \t]*(.+?)[ \t]*$/m) {
+    my $root = $1;
+    $root =~ s/^[`"']|[`"']$//g;
+    my $path = abs_path(File::Spec->rel2abs($root, $cwd));
+    if (!defined($path) || $path ne abs_path($source)) {
+        print STDERR "dispatch-worker: repo root mismatch: $root; source: $source\n";
+        exit 2;
+    }
+}
+my $bad;
+$text =~ s{^([ \t]*-[ \t]+range:[ \t]*)(\S+?)(\.{2,3})(\S+)([ \t]*)$}{
+    my ($prefix,$a,$dots,$b,$trail)=($1,$2,$3,$4,$5);
+    my @sha;
+    for my $endpoint ($a,$b) {
+        my $sha = git('rev-parse','--verify',"$endpoint\x{5e}{commit}");
+        if (!defined($sha) || !defined(git('merge-base','--is-ancestor',$sha,$head))) {
+            print STDERR "dispatch-worker: range endpoint does not resolve within HEAD history: $endpoint\n";
+            $bad=1; last;
+        }
+        push @sha,$sha;
+    }
+    $bad ? '' : "$prefix$sha[0]$dots$sha[1]$trail";
+}gme;
+exit 2 if $bad;
+print $text;

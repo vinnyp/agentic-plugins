@@ -30,6 +30,24 @@ each attempt truncates output before capture. Every runtime's review checks sour
 critical drift exits 10 and stops the review gate. Inspect and restore the named changes before
 committing, then re-run. See [the command reference](docs/commands.md#dispatch-worker).
 
+Codex reviews run read-only in a minimal clone containing only the reviewed commit's
+history, without unrelated refs, remotes, ignored files or submodule checkouts.
+Codex is given only the clone through its cwd, `-C` and rewritten brief, and is told
+to stay inside it. This removes the live tree from what codex is pointed at;
+`--sandbox read-only` limits writes and is not a filesystem read boundary.
+If an isolated clone cannot be built (including a non-Git target or LFS), they exit 3 with `no-isolated-clone`, without launching codex.
+The brief's logical and physical repository roots are rewritten at path boundaries.
+A `repo root:` line must identify the source top-level; range endpoints must resolve
+to ancestors of HEAD. Violations exit 2 before cloning. Symbolic ranges are rewritten
+to full SHAs because the clone contains only HEAD history and no symbolic refs.
+
+Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
+an uncommitted or untracked path. Commit the build first (the peer-review gate's
+commit-then-review step) and re-run, or pass `--allow-dirty`. Exempt text consists
+of the dispatch clauses starting at `- **Never touch a file you did not create.**`
+through their first blank line, the `repo root:` line, and the closing template
+starting at `<!-- Review-brief closing` through the end. Persona text is checked.
+
 Comparison rejects malformed snapshot headers and NUL bytes, and reports failed input
 feeds as input errors. Repository-state snapshots hash sensitive config values and replace URL userinfo
 in config keys with the first 12 hex digits of its SHA-256 digest. Credentialed
@@ -170,7 +188,7 @@ symlinked entrypoints and refuses to run when its required stat helper is missin
 - **[Command reference](docs/commands.md)** — every entrypoint (`coding-dispatch.sh`,
   `coding-build-phase.sh`, `coding-preflight.sh`, `dispatch-worker`, `drive-cold-session.sh`,
   `drive-cmux-session.sh`, `agent-dispatch-doctor`, `run-long-gate.sh`, `gate-run.sh`,
-  `mutation-verify.sh`, `mutation-sweep.sh`, `review-pin.sh`, `review-log-status`, `ensure-review-gate.sh`, `review-gate`): synopsis, flags,
+  `mutation-verify.sh`, `mutation-sweep.sh`, `review-pin.sh`, `review-log-status`, `review-build-commit.sh`, `ensure-review-gate.sh`, `review-gate`): synopsis, flags,
   exit codes, environment variables, artifact paths, plus the full requirements table.
   Copy-mode sweeps bound each mutant with `--timeout` and report errors separately
   from inconclusive exits 1/3; exit 0 means every mutant was measured without errors.
@@ -203,6 +221,17 @@ symlinked entrypoints and refuses to run when its required stat helper is missin
 bash bin/run-tests.sh
 # Stock macOS contract: bash bin/run-stock-gate.sh (see command reference)
 ```
+
+Review output readers get a bounded EOF drain interval after runtime descendants
+are killed. Readers still held open by escaped writers are stopped after that
+interval. A nonzero reader exit still fails capture; EOF or a reader explicitly
+stopped by the supervisor preserves the runtime result. A codex review refused
+before launch reports
+`DISPATCH_REVIEW_STATE=skipped(not-launched)`.
+
+Repository-state conformance fixtures use an explicit minimal Git template. Hook
+cases install their own payloads and sample hooks, so repeated snapshots avoid
+hashing unrelated platform template files.
 
 Each top-level runner checks `ps` availability against its own PATH, including
 nested runs. Internal suite wrappers inherit that invocation’s cached result.
@@ -289,8 +318,20 @@ Review launch-time git setup fails closed with exit 3 before launching a reviewe
 `DISPATCH_CLONE_TIMEOUT_SECS` bounds clone creation (default 600 seconds);
 `DISPATCH_SNAPSHOT_TIMEOUT_SECS` bounds the launch probe and state checks.
 
-Review launch refuses when bounded setup fails or the agy dirty-status probe fails
+Review launch refuses when bounded setup fails or the agy/codex dirty-status probe fails
 inside a Git work tree. Non-Git agy targets continue to run non-hermetically.
+Every review runtime (agy, codex and claude) applies the same byte floor and evidence gate
+before accepting success. With the evidence gate enabled, a body containing both a
+labelled severity and a file:line citation waives the byte minimum. With evidence
+checking disabled the byte minimum still applies. Review stdout is buffered privately
+and printed once after final
+classification, after removing the clone and heavy state; stderr streams during execution.
+Body and probe files live under the reaped private state directory. Output-reader
+failures exit 3 `environment` rather than accepting a truncated capture. Successful bodies retain their exact bytes.
+Non-zero bodies are framed with `[TRUNCATED: <reason>]` and `[END TRUNCATED]`, using the
+final `DISPATCH_RESULT` reason, including timeout, signal and source drift. Empty bodies print
+nothing. This changes behaviour for direct callers that read review stdout live.
+
 Agy review output replaces existing caller output and timeout attempts; capture
 descriptors are closed in reviewer children. Snapshot failures retain their diagnostic reason.
 Agy authentication refusals retain exit 7 before the dirty-status refusal.
@@ -302,9 +343,10 @@ Edit dispatch and build phases refuse when review pin status returns exit 3
 (the bounded check timed out or could not complete). Other nonzero statuses,
 including a missing or non-executable review-pin helper, allow edits to proceed.
 
-After an agent timeout or interruption, dispatch kills remaining descendants in
-the timer's process group before waiting for output readers. Normal exits preserve
-background children. Descendants that escape the group can still hold streams open.
+For coding runs, timeout or interruption kills remaining descendants in the
+timer’s process group; normal exits preserve background children. Review runs
+clean up their anchored runtime group on normal exit too, and abandon output
+readers after the grace even when escaped descendants hold streams open.
 The stock gate streams its output while retaining a copy for the skip audit.
 `run-stock-gate.sh --shard I/N` runs and audits one shard; CI requires all three
 shards to pass. The audit checks executed suites and rejects manifest owners
@@ -368,6 +410,11 @@ Conformance scenario budgets support `DISPATCH_CONFORMANCE_BUDGET_SCALE` (1–99
 capped at `max(2x listed, 60s)`. Each timed-out attempt reports its ID and budgets
 to stderr; see [the conformance harness](test/conformance/README.md).
 
+Worker exit normalization applies only to `--review`; other runs preserve the runtime's
+exit status. Review state reports the would-be exit before a source-drift override in
+`original_rc`. When normalization changes the runtime exit, a stderr diagnostic names
+the native exit, reported exit, and reason before `DISPATCH_RESULT`.
+
 The coding dispatch and build-phase tools share their result-kind exit codes through
 `bin/lib/result-kinds.sh`. Keep the whole `bin/lib/` directory beside the tools when copying an installation.
 
@@ -377,3 +424,68 @@ not a sandbox. New submodule URL and active keys are notes; changing existing
 keys or replace refs rejects the run.
 
 Agents, gates, setup, worktree creation, build-phase Git, probes and worker runtimes start with an allowlisted environment. Use `--pass-env NAME` (or `--pass-env=NAME`) for all scopes or `--pass-env-gate NAME` (or `--pass-env-gate=NAME`) for gate scope. Pass names, never values: invalid entries are reported by source and position without echoing the token. Dispatch also clears repository-local Git redirects before its own Git operations. Gate credentials are readable by code the agent writes; use low-privilege test credentials. See [Environment](docs/commands.md#environment) for the policy, runtime login names, evidence and migration escape hatch.
+
+Every `dispatch-worker --review` run ends stderr with
+`DISPATCH_RESULT kind=<kind> reason=<reason>`. Read only that final line and the
+exit code; the adjacent `DISPATCH_REVIEW_COMMIT` identifies the reviewed commit.
+Review kinds are the portable field; review exits do not follow coding-dispatch’s
+result-kinds table. Stdout is the review body. Runtime 124 stays 124; supervisor
+125 and exec failures 126/127 become 3; other nonzero statuses, including 137, become 15. See the [worker exit contract](docs/commands.md#dispatch-worker).
+
+After its smoke probe, review dispatch makes one review attempt and requires an enforceable timeout
+(default 15m). Empty `TIMEOUT` or `--timeout ''` means the default. Durations use
+`^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$`; zero or malformed `TIMEOUT` and
+`KILL_AFTER` return 2. Reviews support agy, codex and claude only. Missing readable
+`lib/review-runtime`, resolved Perl with POSIX/Time::HiRes, or `tee` returns 3
+before launch. `--review --help` is help only and emits no review footer.
+
+An anchor reserves the review runtime group until the final signal. Bounds apply to the entire group: TERM at the
+bound, then KILL after `KILL_AFTER` (default 30s). Output readers are abandoned
+after the grace so inherited pipes cannot keep a completed review open.
+
+A worker INT or TERM sends TERM to the supervisor, which TERMs the runtime group.
+
+Agy and codex reviews first prove their shell tool works by hashing a private nonce with
+the same runtime command, model, agent, environment and permissions as the review. This
+also applies to non-hermetic agy; claude reviews are not probed. Set
+`DISPATCH_PROBE_TIMEOUT_SECS` (positive integer, default 90) to bound the probe. Exit 14
+reports `unavailable/smoke-probe-failed` or `unavailable/smoke-probe-timeout` and leaves the
+review not launched. `--probe-cache <file>` caches passes and ordinary failures by full probe argv and clone/non-clone cwd kind;
+the generated clone path is normalized in the key. Timeouts and codex auth/limit failures
+are never cached.
+Only owned regular files are accepted, with mode-600 creation and atomic updates. See
+[the probe contract](docs/commands.md#dispatch-worker) for prompts and stub steps.
+
+Probe options apply only to agy/codex reviews; coding runs and claude reviews ignore
+both the cache and probe timeout setting. Cache files must be owned regular files
+without group/world write permission. Unsafe files exit 2; cache read failures exit
+3 `environment`, and write failures warn and continue. Codex probe auth/config and
+usage-limit banners retain exits 5 and 6. Failed probes print at most five stderr
+lines with nonce and digest redacted. Markdown-wrapped digests pass; agy's nonce
+output must be a regular, non-symlink file of at most 4 KiB. The timeout marker is
+private to the dispatcher, outside the directory named in the prompt. A failed
+agy probe still checks source drift. Setup refusals report `skipped(not-launched)`.
+
+`review-gate cross-model` supports ordered agy/codex handover with per-brief visibility
+checks and a path scan before codex egress. Codex backup defaults to disabled; see
+[the command contract](docs/commands.md#review-gate) for approval, visibility caps,
+runtime ordering and shared probe caches.
+
+Cross-model review snapshots briefs before scanning, bounds attempts with a gate deadline,
+and cleans worker process groups on deadlines or signals. It can append validated outcomes
+with `--log`; every completed run writes a private atomic outcome record under the XDG
+state directory. See [the review gate guide](docs/peer-review-gate.md) for bounds and recording
+failures and [the command contract](docs/commands.md#review-gate) for path clearance,
+handover, result persistence and validation exits.
+
+BUILD mode can commit only its declared changes with `review-build-commit.sh`, launch
+`review-gate cross-model --expect-head <sha>`, and render the validated outcome with
+`review-gate pr-body`. Include that block in the PR body and confirm its presence with
+`review-gate pr-check --repo owner/name --pr <n>`. The presence check validates shape,
+not authenticity; a PR author can paste a block. See [commands](docs/commands.md).
+
+The peer-review skill now carries BUILD mode from declared-path commit through pinned
+cross-model review and PR outcome verification. Public human and agent PRs require a
+full-diff different-model attempt (code-free bot release bumps are exempt). Keep public
+review logs local and ignored; paste `review-gate pr-body` output into the PR and run
+`review-gate pr-check` before reporting completion. See [the skill](skills/running-the-peer-review-gate/SKILL.md).

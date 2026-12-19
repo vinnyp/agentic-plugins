@@ -14,7 +14,7 @@ git -C "$TASK_TMP/repo" init -q
 git -C "$TASK_TMP/repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m initial
 printf 'Review source\n' > "$TASK_TMP/brief"
 for runtime in codex agy claude; do
-  printf '#!/usr/bin/env bash\nprintf launched > "$LAUNCH_MARKER"\n' > "$TASK_TMP/bin/$runtime"
+  printf '#!/usr/bin/env bash\n. test-review-probe.sh\nprintf launched > "$LAUNCH_MARKER"\n' > "$TASK_TMP/bin/$runtime"
   chmod +x "$TASK_TMP/bin/$runtime"
 done
 REAL_GIT=$(command -v git)

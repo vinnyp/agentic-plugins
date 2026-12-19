@@ -14,7 +14,7 @@ start at the [README](../README.md); before pointing any of these at code you di
 | usable Perl with core `MIME::Base64` and `Digest::SHA` | every launcher, the probes and doctor, even under inherit | Shared resolver prefers `/usr/bin/perl`, then PATH. |
 | `jq` | `coding-dispatch.sh`, `dispatch-worker --runtime workflow` | `coding-dispatch.sh` exits 2 without it |
 | `python3` | `run-long-gate.sh` (launch mode) | used to detach the gate into its own session |
-| `timeout`, `gtimeout`, or `perl` | bounding agent runs | The bundled Perl helper supplies a bound without coreutils. Runs are unbounded only if none is usable. |
+| `timeout`, `gtimeout`, or `perl` | bounding agent runs | The bundled Perl helper supplies a bound without coreutils. Reviews refuse launch if none is usable; non-review runs warn and run unbounded. |
 | `codex` | codex dispatches | optional; the doctor WARNs if absent |
 | `agy` | agy dispatches and agy reviews | optional; the doctor WARNs if absent |
 | `claude` | `dispatch-worker --runtime claude` | optional |
@@ -761,46 +761,82 @@ Before runtime launch, stderr prints `DISPATCH_ENV env=<allowlist|inherit> pass_
 with names only. Review bodies remain on stdout.
 
 `--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before
-the brief is dispatched. The selected persona is retained on the one permitted review-timeout retry.
+the brief is dispatched. After its smoke probe, a review makes exactly one runtime attempt.
+
+Reviews (agy, codex and claude only) default to a 15m bound. Empty `TIMEOUT` or
+`--timeout ''` means the default. Both `TIMEOUT` and `KILL_AFTER` use
+`^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$`; zero and malformed durations are usage
+errors (exit 2), naming `--timeout`, `TIMEOUT` or `KILL_AFTER` as appropriate.
+Reviews require readable `lib/review-runtime`, resolved Perl loading POSIX and
+Time::HiRes, and `tee`; missing dependencies exit 3 before launch. Non-review runs retain unbounded operation with
+0/none or a warning when no timer is usable.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
 deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,
-differ sharply by runtime — this is not a general `--review` contract:
+differ by runtime. The byte floor and evidence gate apply to agy, codex and claude:
 
 * **agy** — the full treatment. The review runs in a disposable private clone, detached at the pinned HEAD, at
   `<repo>/../.worktrees/dispatch-review-wt.XXXXXX` (falling back to
   `${XDG_CACHE_HOME:-~/.cache}/dispatch-review-worktrees/`, then `$TMPDIR`), removed on exit. Two
   gates decide whether the review counts: a byte backstop (`DISPATCH_MIN_REVIEW_BYTES`, default
-  1200) and an evidence gate requiring a case-insensitive severity label
+  1200, waived by both a labelled severity and file:line citation when the evidence
+  gate is enabled) and an evidence gate requiring a case-insensitive severity label
   (Blocker/Major/Minor/Nit/Critical/High/Medium/Low/Info) or a `file:line` citation. Severity labels
   must start a line or table cell, optionally after heading,
   numbered/list, bold or bracket prefixes, and end with `:`, `]`, `**`, `|`, `)`, or a spaced
   dash (` — ` / ` - `). Explicit `Severity:` fields (including `**Severity:**`) may also end
   at the line boundary; prose such as “Low risk overall” does not count. Failing either is
-  exit 8 — **not** a pass. A single timeout is retried once internally; a second timeout is exit 124.
+  exit 8 — **not** a pass. A timeout returns exit 124 (`hung/bound`) without an internal retry.
   And if the real tree is dirty *and* the brief names
   one of the uncommitted paths, it refuses (exit 2) before launching, because a review of a tree
   missing the file it was briefed on is worse than no review — a dirty tree whose dirty files are
   not named in the brief only warns, and `--allow-dirty` (`DISPATCH_ALLOW_DIRTY=1`) opts out.
 * **codex** — `--sandbox read-only` is forced (an explicit `--ceremony` is overridden, and it says
-  so) and the post-dispatch dep gate is skipped. There is **no** byte floor, **no**
-  evidence gate, **no** isolated clone and **no** `REVIEW_OUTFILE`.
-* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). Same story: the review's
-  *content* is not gated at all.
+  so) and the post-dispatch dep gate is skipped. The same byte floor and evidence gate apply
+  after auth/limit checks. Reviews run in a minimal private clone of the reviewed
+  commit's history, with detached HEAD, no branches, tags, remotes, object alternates,
+  submodule checkouts or live-tree ignored files. Codex receives `-C <clone>` and
+  `DISPATCH_REVIEW_COMMIT` identifies that commit. The original brief's logical and
+  physical repository roots are replaced at path boundaries with the clone path.
+  Codex is given only the clone through cwd, `-C` and rewritten brief, and is told
+  to stay inside it. This removes the live tree from what codex is pointed at;
+  `--sandbox read-only` limits writes and is not a filesystem read boundary.
+  A `repo root:` line must identify the source top-level, and each range endpoint
+  must resolve to an ancestor of HEAD; violations exit 2 before cloning. Ranges
+  become full SHAs; only HEAD history exists and symbolic refs do not. Setup
+  refusals report `skipped(not-launched)`. Clone failures retain Git diagnostics;
+  clone timeouts explicitly name the bound. If isolation cannot be built (including LFS or a
+  non-work-tree target), exit 3 `no-isolated-clone` occurs before codex launches.
+  There is no live-tree fallback or `REVIEW_OUTFILE`.
+* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). The same byte floor
+  and evidence gate apply when the runtime otherwise succeeds.
 
-In plain terms: outside agy, `--review` gets you sandbox/permission restriction and the source-state check —
-an empty or one-line review comes back as the binary's own exit code, usually `0`. **codex is the
-default runtime**, so a bare `dispatch-worker --review` is the ungated path; pass `--runtime agy`
-if you want the review judged, or judge it yourself.
+Both agy and codex check the original brief before cloning or rewriting. Naming an
+uncommitted or untracked path refuses with exit 2 `dirty-path`: commit the build
+first (the peer-review gate's commit-then-review step) and re-run, or use
+`--allow-dirty`. The parser ignores the dispatch clauses from the line starting
+`- **Never touch a file you did not create.**` through the first blank line after
+those clauses, the `repo root:` line, and the closing template from the line
+starting `<!-- Review-brief closing` through the end. Persona text and all other
+text remain subject to refusal.
 
-The clone mirrors the source's local branches, remote-tracking refs and tags at dispatch time.
+All review runtimes buffer stdout privately during execution; stderr continues streaming.
+The EXIT path prints the body once after final classification, before the state, commit and result
+lines on stderr. Exit 0 prints the exact original bytes. A non-zero exit with a non-empty body prints
+`[TRUNCATED: <reason>]` on the first line, the unchanged body, a newline if needed, then
+`[END TRUNCATED]` on the last line. The reason matches the final `DISPATCH_RESULT`, including
+`bound`, `thin-review`, `runtime-exit`, `source-drift` and `signal`. Empty or unreadable buffers print
+nothing; printing preserves the exit code. This changes behaviour for direct callers that read
+stdout live: review body bytes are available only after classification. Coding runs keep streaming.
+
+The agy clone mirrors the source's local branches, remote-tracking refs and tags at dispatch time.
 Origin's fetch and push URLs point at a disabled path; fetch or rebase in the source before dispatching.
 
 Other remotes and the operator's credential helper remain reachable, so the drift check,
 not the clone, detects source changes. Git config,
 refs and branches are private, and the reviewer gets a mode-0600 flattened copy of global Git
 config via `GIT_CONFIG_GLOBAL`. Unsuitable repos (partial clones, filters, LFS or an invalid
-HEAD) fall back to the live workspace, naming the reason and enforcing permissions instead of
+HEAD) on agy fall back to the live workspace, naming the reason and enforcing permissions instead of
 passing `--dangerously-skip-permissions`. Allocation refusal remains exit 3.
 `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and
 `GIT_PREFIX` are cleared for repository operations and the review child.
@@ -819,8 +855,13 @@ Changing a branch remote to `.` together with its merge target is critical. stde
 `DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n>`:
 clean means no drift; `<n>` in both `warn(<n>)` and `critical(<n>)` counts all change lines.
 The closed skipped-reason set is `not-launched`, `not-a-git-repo`, `snapshot-failed`,
-and `not-checked`. `original_rc` is the runtime
-result before state classification; a runtime's native 10 is remapped to 1.
+and `not-checked`. `original_rc` is the exit the run would otherwise have produced before a
+source-drift override. The native runtime exit is shown on the `runtime exited`
+diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 stays 124; supervisor failure 125
+and exec failures 126 or 127 become 3 (environment); 137 and every other
+nonzero runtime exit becomes 15 (runtime-exit). Direct callers now receive 15
+for a runtime's native 10, rather than a pass-through status. Worker setup and
+review checks retain their own exit meanings.
 
 A review pin is taken on the workdir for every `--review` regardless of runtime, and released on
 exit (see [`review-pin.sh`](#review-pinsh)).
@@ -835,15 +876,13 @@ dispatch-worker --runtime agy --review \
 ```
 
 The review is on **stdout** — that is the deliverable; capture it. (`REVIEW_OUTFILE=…` on stderr
-is a convenience path for a human.) On **this** runtime — agy — an empty, short, or evidence-free
-review fails closed with exit 8 rather than passing as a clean bill of health. That gating is
-agy-only: `--runtime codex` (the default) and `--runtime claude` return the binary's own exit code,
-so judge those reviews yourself. For a whole round of lenses, see
-[the peer-review gate](peer-review-gate.md).
+is a convenience path for a human.) An empty, short, or evidence-free review fails closed
+with exit 8 for every review runtime when it would otherwise succeed. Codex auth/limit exits
+remain 5/6. For a whole round of lenses, see [the peer-review gate](peer-review-gate.md).
 
 A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line
 by the whole word ALIGN, OBJECT, or ABSTAIN counts as evidence and exempts a complete short
-review from the byte floor for either runtime; one separator is enough, and other text may intervene.
+review from the byte floor for every review runtime; one separator is enough, and other text may intervene.
 
 | Exit | Meaning |
 |---|---|
@@ -857,13 +896,41 @@ review from the byte floor for either runtime; one separator is enough, and othe
 | `8` | review ran but output is below the byte floor or lacks evidence |
 | `9` | effective agy model missing from live `agy models`; update `bin/lib/agy-models.sh` or the override |
 | `10` | source repo changed during the review window or compare could not complete; inspect and restore named changes before committing, discard the body unless every change is known concurrent work, then re-run. Known residual: a review run can still execute a planted `filter.*.clean` during the after-snapshot's `git status`. |
-| `124` | blocked (timeout; after one internal retry for agy `--review`) |
-| other | the runtime's own exit code; native 10 is remapped to 1 during review |
+| `124` | blocked (review timeout; one runtime attempt) |
+| `15` | runtime failure; native nonzero exits are normalized at launch |
 
 Artifacts (agy `--review` only): the review is also tee'd to a file whose path is printed on
 stderr as `REVIEW_OUTFILE=<path> (rc=<n>)`. If **you** set `REVIEW_OUTFILE`, that file is yours and
 is kept; otherwise the file is an `$TMPDIR` temp and is deleted when `dispatch-worker` exits. The
 codex and claude review paths write no such file. Capture stdout, not the path.
+
+For every review, trust only the last stderr line,
+`DISPATCH_RESULT kind=<kind> reason=<reason>`, and the exit code. Kinds are the
+portable field: review exit numbers do not follow coding-dispatch’s result-kinds
+table. The result line is on stderr; stdout is the review body. Help emits no
+review metadata or result line. The trap writes
+`DISPATCH_REVIEW_COMMIT=<sha>` beside the state line: the private clone commit
+for hermetic agy and codex reviews, the starting directory HEAD for claude, otherwise the
+workdir launch probe HEAD (empty if unavailable).
+
+| Exit | kind | reason |
+|---|---|---|
+| 0 | ok | review |
+| 14 | unavailable | smoke-probe-failed / smoke-probe-timeout (review never launched) |
+| 7 | unavailable | agy-auth |
+| 9 | unavailable | model-not-offered |
+| 3 | unavailable | runtime-missing |
+| 3 | error | environment / no-isolated-clone / other or missing reason |
+| 5 | unavailable | codex-auth |
+| 6 | unavailable | codex-limit |
+| 8 | rejected | thin-review |
+| 124 | hung | bound |
+| 15 | unavailable | runtime-exit |
+| 1 | error | internal |
+| 130, 143 | interrupted | signal |
+| 2 | error | usage / dirty-path |
+| 10 | rejected | source-drift |
+| other | error | exit-<n> |
 
 ### Limits
 
@@ -896,9 +963,56 @@ wall-clock bound, overridden with `DISPATCH_SNAPSHOT_TIMEOUT_SECS` (1-86400 deci
 seconds; anything else uses the default with a warning). The default is 120 seconds
 for the dispatcher and 60 for `repo-state-check`. The dispatcher uses
 `timeout -k`, `gtimeout -k`, or the bundled `perl` helper; bounded state operations
-also retain a watchdog fallback. Agent runs are unbounded only if no timer is usable.
+also retain a watchdog fallback. Review runtime launches use the dedicated Perl supervisor.
 Group signals, including Ctrl-C, reach the agent on every path within `KILL_AFTER`.
-On the codex and `agy --review` pipeline paths, a pid-only TERM waits for the time limit.
+Agy and codex reviews run one shell-tool smoke probe after workspace allocation and before
+launching the review. Claude reviews are not probed. The probe uses the review command's
+model, agent, permissions, scrubbed environment and working directory (including non-hermetic
+agy). Its prompt starts with `SMOKE PROBE`, followed by `NONCE_PATH=<absolute path>`.
+It asks the shell tool to run `shasum -a 256` on a random private nonce file outside any
+repository. Codex keeps `--sandbox read-only` and must print a stdout line starting with
+the exact SHA-256 digest. Agy must write the hash output to `nonce.out` beside `nonce.in`;
+its first token must match. Echoing the prompt or path cannot pass. Probe output stays
+private and its mode-700 directory is removed on success, failure, timeout and interruption.
+Only the probe directory is read for agy's response.
+
+`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 90;
+invalid values exit 2). The review supervisor applies TERM then KILL to the probe group.
+Timeout exits 14 with `unavailable/smoke-probe-timeout`; a wrong or missing digest or
+nonzero runtime exit gives 14 (codex auth/config and usage-limit classifiers retain
+exits 5 and 6 instead) with `unavailable/smoke-probe-failed`. Stderr reports the
+reason and probe exit code, with a tail of at most five stderr lines redacting the
+digest and nonce. The exact digest may be wrapped in Markdown and must have non-hex
+boundaries. Agy nonce output is opened without following symlinks or blocking and
+must be a regular file no larger than 4 KiB. The supervisor signals the group before
+best-effort exclusive creation of its private timeout marker outside the prompt directory.
+Failed agy probes still run the after-snapshot and compare source drift. A failed probe leaves the review not launched;
+it cannot satisfy the review floor or produce a successful review result.
+
+`--probe-cache <file>` optionally caches passes and ordinary failures by the full
+probe argv (including runtime, model, agent, permissions and sandbox flags) plus
+clone/non-clone cwd kind. Generated clone paths are normalized. Timeouts and auth/limit
+failures are never cached. Coding runs and claude reviews ignore both probe settings.
+Stderr reports hit or miss. A hit skips the probe; a cached failure returns 14 with its
+recorded reason. The cache must be a current-user-owned regular file, never a symlink
+or group/world-writable file. Unsafe paths exit 2; cache read failures exit 3
+`environment`. Cache write failures warn and continue.
+Body buffers and probe directories live under the reaped private review state
+directory. EXIT removes clones and heavy state before printing the body and final
+stderr result lines. A nonzero output-reader exit is an environment failure (3).
+New cache files use mode 600 and updates use a temporary file plus atomic rename. Omit the flag or choose a fresh file to force another probe.
+
+Stubbed reviews answer the probe as one numbered runtime step. Source
+`bin/lib/test-review-probe.sh` in a shell stub to hash the supplied path; the shared helper
+ignores auth/model/roster calls and preserves non-probe stdin. Conformance recordings mark
+that numbered step with a `probe` file; absent or mismatched steps still exit 97.
+
+Review runtimes join an anchor process group whose pgid stays reserved through final cleanup. At the bound the whole
+group receives TERM, then KILL after `KILL_AFTER` (default 30s). A worker INT or
+TERM sends TERM to its supervisor, which TERMs the runtime group; the worker reports 130 or 143. Output
+readers run as background processes; after the runtime exits they may drain
+until the kill grace expires, then are abandoned (killed if still running).
+This also bounds output held open by descendants that escape the runtime group.
 Launch-time setup, including the before snapshot, fails closed with exit 3 on timeout
 or inability to complete; `DISPATCH_REVIEW_STATE=skipped(not-launched)` is emitted.
 The single launch probe runs before runtime temporary files or auth checks.
@@ -1379,8 +1493,8 @@ concurrent dispatch can't move the code out from under the reviewer. The marker 
 while a pin is active, naming the pinned SHA, label, age, and the release command.
 `dispatch-worker --review` pins automatically and releases on exit. Its resolved-marker
 interface (`pin --marker ... --sha ...`) writes without running Git and records the
-invoking script PID. An agy review refuses with exit `3` if its dirty-status probe fails inside a Git work tree.
-Targets outside Git repositories continue to run non-hermetically.
+invoking script PID. An agy or codex review refuses with exit `3` if its dirty-status probe fails inside a Git work tree.
+Agy targets outside Git repositories continue non-hermetically; codex refuses with exit 3 `no-isolated-clone`.
 
 Pins expire: `DISPATCH_REVIEW_PIN_TTL_SECS` (default 14400 = 4h). A stale pin is removed on the
 next `status`/`pin`, so a SIGKILLed review does not wedge the repo forever. Exit codes: `0` ok,
@@ -1410,13 +1524,44 @@ marketplace install, a git checkout, or a symlink, with no environment set.
 Exit codes: `0` the binary is present and current (built if it was not), `2` no Go toolchain,
 missing sources, or a failed build.
 
+### Behaviour changes for direct callers
+
+- `dispatch-worker --review` refuses `--timeout 0`, `--timeout none` and the
+  unbounded path; its default bound moves from 14 to 15 minutes (`15m`).
+- Worker exit 124 means one bounded attempt, no longer "after one retry".
+  A thin codex review exits 8, not 0; worker evidence checks govern all runtimes.
+- Codex reviews committed HEAD in a minimal clone and refuses a dirty-path brief.
+  Commit the reviewed change first. Reserve `--allow-dirty` for paths outside it.
+- Every agy/codex review pays a shell-tool smoke probe unless an identical probe
+  result is cached; Claude reviews are not probed. The gate shares a per-run cache.
+- For `--review`, the verdict is the last `DISPATCH_RESULT` line on stderr, together
+  with the exit. Stdout never carries a trusted result footer; it carries the review
+  body, buffered until classification, with truncation framing on nonzero exits.
+- `cross-model` exits 0/16/17 for aggregate ran/not-run/error, instead of the worst
+  worker rc. Usage/setup failures still exit 1/2 without outcome lines. Flag value
+  errors exit 1. Error-class worker exit 3 is `not-run`, with no handover;
+  it is not aggregate `error` merely because its worker kind is `error`.
+- `--runtime` reorders rather than pins: `--runtime codex` may run agy when codex
+  is withheld or eligible for handover. The gate owns handover, not the caller.
+- Per-brief and aggregate `CROSS_MODEL_RESULT` lines, the `--log` outcome block and
+  the atomic per-checkout outcome file replace worker-rc inference.
+- `brief` writes full SHA ranges and treats an empty endpoint as HEAD.
+- Review bodies retain the `===== review: brief N (<path>) rc=<n> =====` header.
+  The gate's 400-byte backstop is removed: worker byte/evidence checks decide.
+  The former stop-on-10 behaviour is replaced by explicit `error/skipped-after-drift`
+  outcomes for remaining briefs, with persistence and aggregate exit 17.
+
 ## `review-gate`
 
 ```
 review-gate brief       --persona <peer-X-reviewer> --mode <design|build|requirements> --for <claude|cross-model>
                         (--range <A..B> | --spec <path>...) [--source <path>]... [--what <text>]
                         [--repo-root <dir>] [--closing-template <path>]
-review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>] --brief <path>...
+review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>] [--log <path>]
+                        [--pr-target <owner/name>] [--visibility <auto|private|unknown>]
+                        [--codex-approved] [--probe-cache <file>] [--expect-head <sha>] --brief <path>...
+review-gate pr-body     [--outcome <file>]
+review-gate pr-check    --repo <owner/name> --pr <n>
 review-gate log-new     --topic <slug> [--mode <design|build|requirements>] [--persona <name>]...
                         [--project <slug>] [--design-round <label|none>] [--stdout] [--force]
 ```
@@ -1433,7 +1578,10 @@ worktrees, so a bare relative path can silently resolve against the wrong tree.
 
 Because the brief is a promise that its targets are real, it **fails closed on a target it cannot
 resolve**: every `--spec` and `--source` must exist (tried against `--repo-root`, then your cwd),
-and when the root is a git repo the `--range` must resolve there. A brief naming a moved spec or a
+and when the root is a git repo both `--range` endpoints must resolve there.
+Empty endpoints (`A..`, `..B`, `A...`) mean `HEAD`; a bare revision fails with
+`range must be A..B or A...B`. The brief pins each endpoint to a full commit SHA, preserving `..` or `...`, so ref-less review
+clones can resolve the range. A brief naming a moved spec or a
 stale range otherwise renders byte-identically to a correct one, and the only thing left to catch it
 is the reviewer's own self-report. The probe is skipped when the root is not a git repo, so a brief
 authored outside one is never failed for a check that could not run. `--mode design`
@@ -1443,18 +1591,152 @@ the full persona body (another runtime cannot auto-load it); `--for claude` omit
 `templates/review-brief-closing.md`, which carries the "return exactly this structure" instruction
 and the file:line requirement — one source for both routes.
 
+
 **`cross-model`** runs each `--brief` through `dispatch-worker --runtime <agy|codex> --review`,
-**serialized, never concurrent** (agy has a wedged-shared-session risk). Each review is printed to
-stdout under a `===== review: brief N =====` header, followed by a summary line per brief carrying
-its own rc and body length. The process **exits with the worst rc across briefs**, so read the
-per-brief rc from the summary rather than `$?`. Pass **`--workdir <dir>`** to override the checkout
-`dispatch-worker` reviews for every brief for both `agy` and `codex` runtimes; by default each
-brief uses its own declared `repo root:` line, falling back to the current directory only when that
-line is absent. Beyond
-`dispatch-worker`'s own gating it applies a
-last-resort backstop: a body under 400 bytes on an otherwise-clean rc is re-reported as `8`, because
-a short no-findings sign-off must never count as a review. It never retries — rc 8 means fall back
-to a local reviewer for that lens, not run it again.
+serialized, at most once per runtime. `REVIEW_GATE_RUNTIME_ORDER` is a comma list (default
+`agy,codex`) of distinct `agy` / `codex` entries; invalid lists exit 1 before any brief runs.
+An explicit `--runtime` moves that runtime to the front; the flag default does not override
+the environment order. The default `--timeout` is
+`15m`. The worker is resolved relative to the symlink-resolved gate executable:
+`<plugin>/.bin/review-gate` uses `<plugin>/bin/dispatch-worker`, never `PATH`.
+Pass `--workdir <dir>` to override every brief's checkout; otherwise each brief's `repo root:`
+is used, falling back to the current directory.
+
+Each worker attempt has an end-to-end deadline: `DISPATCH_PROBE_TIMEOUT_SECS`
+(default 90 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +
+`REVIEW_GATE_SETUP_HEADROOM_SECS` (default 1000 seconds). The seconds knobs require
+positive integers; review and kill bounds accept positive integer or decimal durations
+with optional `s`, `m`, `h`, or `d` suffix. Invalid or explicitly empty values exit 1 before any brief runs.
+The worker starts in its own process group. On deadline the gate sends group SIGTERM,
+bounds pipe draining by kill grace + 10 seconds, then sends group SIGKILL. This produces
+`hung` / `gate-deadline`, outcome `not-run`, and allows handover under the usual codex
+gate. Partial stdout retains the `review` header; the worker marks truncated bodies.
+The deadline summary distinguishes the gate deadline from a worker bound (exit 124).
+Stderr reports `review-gate: gate deadline <seconds>s reached for brief <n> on <runtime>;
+sent TERM then KILL to the worker group`.
+Deadline-killed attempts discard commit/state metadata; subsequent briefs skip that runtime
+with `skipped:runtime-wedged:0:0:<model>` and a stderr diagnostic. A worker that exits
+before a pipe-holding descendant drains keeps its trusted result; the group is killed and
+stderr reports `worker exited but descendants held its output; group killed`.
+SIGINT, SIGTERM and SIGHUP follow the same group cleanup path, record
+`interrupted/signal`, skip remaining work, persist results and remove private temporary files.
+
+`--log <path>` appends one fenced `text` block headed by
+`<!-- review-gate cross-model outcome -->`, containing exactly the final validated
+`CROSS_MODEL_RESULT` lines, with no review prose or raw stderr. The log must already
+exist as a regular, non-symlink file inside a git work tree; invalid paths exit 2 before
+any brief runs. The append uses `O_APPEND`, starts on its own line, and checks close errors.
+The log append precedes the final aggregate and the single outcome-file write; append or close
+failure makes the stdout and persisted aggregate `error` (exit 17).
+
+After all briefs, the gate atomically replaces
+`${XDG_STATE_HOME:-$HOME/.local/state}/agent-dispatch/review-gate/<repo-slug>/<checkout-key>/outcome`
+and reports `review-gate: outcome file <path>` on stderr. The slug is the first brief's
+resolved push remote `owner__name`, lowercased with characters outside `[a-z0-9._-]`
+replaced by `-`; otherwise it is `local-` plus the first 12 SHA-256 hex characters of
+the symlink-resolved checkout root. The checkout key is the first 12 SHA-256 hex characters of the symlink-resolved checkout
+root, `-`, and the current branch sanitised to `[a-z0-9._-]` (`detached` without a branch).
+Relative `XDG_STATE_HOME` is ignored. Missing directories are created 0700; existing shared
+parents retain their modes. The file is 0600; symlinks at any state-directory component or
+the target are refused. After validation, the previous record is removed before workers run.
+All briefs must resolve to one checkout; mixed checkouts are a validation error (exit 1). The key=value record contains
+`aggregate`, UTC RFC 3339 `written_at`, `checkout`, `branch`, `head`, `briefs`,
+and `brief.<i>.path`, `.outcome`, `.runtime`,
+`.reason`, `.commit`, `.range`, `.attempts` for each 1-based brief. Values match the
+validated stdout fields. A write failure reports `no-outcome` on stderr, changes the
+aggregate to `error` and exits 17, while still printing all outcome lines last on stdout.
+
+Before **any** brief runs, the gate snapshots brief bytes to private 0600 files, scans those
+snapshots and passes the same snapshot to every attempt. It resolves each checkout's HEAD.
+All preflight Git calls have a 10s context bound and bounded pipe draining; failures fail closed. Its push
+remote is `branch.<current>.pushRemote`, then `remote.pushDefault`, then
+`branch.<current>.remote`, then `origin`. GitHub HTTPS, `git@github.com:owner/name.git`
+and `ssh://git@github.com/owner/name.git` URLs resolve to `owner/name`; other URLs are unknown.
+`--pr-target owner/name` requires a case-insensitive match and can only narrow visibility.
+The gate looks up each distinct repo once using
+`gh repo view github.com/owner/name --json visibility --jq .visibility`, with a 30s context
+timeout, kill on expiry, null stdin and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.
+Owners and names starting with `-` or `.` are refused. Lookup is lazy: codex must occur in the
+order and be first or have `REVIEW_GATE_CODEX_BACKUP=enabled`. An explicit visibility cap
+skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`
+or `no-remote` (`not-needed` when codex cannot run), and are printed before any codex attempt.
+Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,
+timeouts and all other answers are unknown. `--visibility auto|private|unknown` defaults to
+`auto`; the other values cap the answer and cannot assert public visibility. Before any worker
+call, stderr reports `review-gate: brief N visibility=public|private|unknown repo=owner/name|none why=<cause>`.
+
+Codex, whether first or backup, requires public visibility or `--codex-approved` (operator
+approval for this run), and a cleared brief scan. Private without approval is withheld as
+`codex-not-approved`; unknown without approval is `visibility-unknown`. Approval does not
+bypass the scan. If first-choice codex is withheld, the next runtime may run without a codex
+attempt. A codex backup additionally requires `REVIEW_GATE_CODEX_BACKUP=enabled`; the default
+is `disabled`, and every other value also disables it. Withholding precedence is
+`codex-backup-disabled`, then `codex-not-approved` / `visibility-unknown`, then
+`brief-cites-outside`. A withheld backup yields `not-run` with that reason and retains the
+first attempt and the last runtime that actually ran (`none` when no runtime ran); a backup that runs supplies the final outcome, runtime, reason and commit.
+
+Handover rows (only to the second runtime, never a retry):
+
+| First runtime | Worker exits eligible for handover |
+|---|---|
+| agy | 14, 7, 9, 3 only with trusted `runtime-missing`, 8, 124, 15, 1, and unlisted exits |
+| codex | 14, 3 only with trusted `runtime-missing`, 5, 6, 8, 124, 15, 1, and unlisted exits |
+
+Never hand over on 0, 2, 10, error-class 3, 130 or 143. The worker's trusted result remains
+authoritative for these exits; a missing worker is an error rather than a handover.
+
+The gate's brief path scan exempts the preamble only when its Never-touch clause opens the brief
+(with only blank lines before it), through the first blank line. Only the first `repo root:`
+line with a single path token is exempt. The closing template is exempt from the LAST line
+starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.
+Persona bodies are scanned. Tokens include backtick spans, Markdown link targets `](…)`,
+wiki targets `[[…]]`, bare whitespace tokens and the part after the first `=`. The scanner trims
+surrounding quotes/brackets/parens/angle brackets, trailing `.,;:?!`, and `:line` / `:line-line`.
+It strips `file://`, skips other `scheme://` URLs, expands `~`, `~/`, `$HOME` and `${HOME}`,
+then applies `filepath.Clean` before prefix checks and resolves existing symlinks.
+Only `/dev/`, `/tmp/` (including resolved `/private/tmp/`), `/proc/` and absolute cleaned
+`$TMPDIR` other than `/` are system exemptions, comparing resolved forms.
+Absolute or home-anchored paths outside the root withhold codex even when nonexistent.
+Relative paths resolve against the workdir; nonexistent relative paths are ignored. Existing
+relative paths outside the root or absent from the reviewed commit withhold codex as
+`brief-cites-outside`. The tracked check uses paths relative to Git's top-level checkout,
+including when the workdir is a subdirectory.
+
+Every worker receives the same `--probe-cache` file, so each runtime probes once per run.
+By default it is mode 0600 in a private temporary directory removed on exit.
+`--probe-cache <file>` overrides this cache; the caller owns the supplied file's lifecycle.
+
+Reviews retain the `===== review: brief N =====` framing and a run summary with each worker's
+rc and body byte count. The last stdout lines are one result per brief in input order, then an
+aggregate result:
+
+```text
+CROSS_MODEL_RESULT outcome=ran runtime=agy reason=review commit=<sha|none> range=<a..b|none> attempts=ok:review:elapsed_s:bytes:default
+CROSS_MODEL_RESULT aggregate=ran
+```
+
+Attempts are comma-separated in runtime order, or `none` if no worker ran.
+Each attempt records trusted kind, reason, whole elapsed seconds, stdout body bytes and model
+(`--model` for the first runtime only; backups use and record `default`); commas, colons and whitespace within fields become `-`. Commit metadata
+is accepted only as a 40-hex `DISPATCH_REVIEW_COMMIT` value; range comes from the brief's
+`- range:` line (design mode uses `none`). Worker stdout and forwarded stderr lines starting with
+`CROSS_MODEL_RESULT` after optional whitespace receive a `| ` prefix to prevent forged outcomes.
+
+The exit number determines kind; only the last `DISPATCH_RESULT kind=... reason=...` stderr line
+can supply a reason, and only when its kind matches the exit and its reason is in that exit's
+allowed set and matches `[a-z0-9-]+`. Otherwise the reason is `no-result`. Exit 3 is unavailable
+only for valid `unavailable/runtime-missing`, otherwise kind `error` with outcome `not-run` and no handover. Exit 124 records
+`hung/bound` only for a valid result; a missing or invalid line records `hung/no-result`. Exit 0 is `ran` only with valid `ok/review`.
+Exits 2 and 10 yield outcome `error`; all remaining worker exits yield `not-run`.
+A missing, non-executable or unstartable sibling yields `error/worker-missing`, rc `-1`,
+meaning `worker could not be started`, plus a `review-gate: worker missing: <path>: <err>`
+stderr diagnostic. After exit 10, remaining briefs record `error/skipped-after-drift`
+with `attempts=none` and are not dispatched.
+
+Aggregate precedence is `error`, then `not-run`, then `ran`. Gate exits are **0** (`ran`),
+**16** (`not-run`) and **17** (`error`). Usage/setup exits 1 and 2 emit no outcome lines.
+Review body evidence checks belong to
+`dispatch-worker`; the gate trusts its exit and validated result rather than reclassifying bodies.
 
 `log-new --design-round <label|none>` records the design review round in the log header; `none` records a deviation for a measurement-shaped change.
 
@@ -1488,12 +1770,95 @@ available without rebuilding this CLI.
 Exit codes: `0` ok, `1` a validation failure (unknown persona, wrong flags for the mode, an
 unresolvable `--spec`/`--source`/`--range`, a `--topic` that is not a bare slug, an existing log
 without `--force`), `2` an I/O or system error, `3` for `log-new` when the log was written but the
-persona provenance is `UNRESOLVED`. `cross-model` instead passes through the worst
-`dispatch-worker` rc — `5`/`6` codex auth or rate limit (not a build failure), `7` agy not
-authenticated, `8` empty/short/evidence-free review, `10` source repo changed during the
-review window, `124` timeout. On 10 it stops dispatching, lists skipped briefs, and exits 10
-regardless of other results. Inspect and restore named changes before committing and re-run;
-discard the body unless every change is known concurrent work.
+persona provenance is `UNRESOLVED`. `cross-model` uses the aggregate exits 0/16/17 described
+above; its worker exit numbers remain visible in the run summary.
+
+**`cross-model --expect-head <sha>`** accepts a full or abbreviated hexadecimal
+commit name. It invalidates the previous outcome first, then requires every brief's
+checkout HEAD to equal the resolved commit before launching a worker. Invalid names or
+a preflight mismatch exit 1. A worker reporting a different commit records
+`error/head-moved`, holds the PR, prevents runtime handover, and skips later briefs as
+`error/skipped-after-head-moved`. Without the flag, the existing behavior is unchanged.
+
+**`pr-body`** renders only validated outcome fields for the current checkout and branch.
+The default address is the same `outcomePath` state file written by `cross-model`.
+`--outcome <file>` selects an explicit file; checkout/branch mismatches, unknown keys,
+duplicate keys, malformed lines or invalid values exit 1. Review prose and stderr are
+never copied. Output is:
+
+```text
+<!-- cross-model-outcome -->
+**Different-model review:** RAN (different model, agy)
+- brief 1: RAN (different model, agy) on `<12-hex commit>` — 1 commit beyond it
+```
+
+A non-ancestor reviewed commit sets the headline to
+`STALE — reviewed commit is not an ancestor of HEAD`; `pr-check` prints `stale=yes`.
+Multiple successful runtimes are all named, for example `RAN (different model, agy, codex)`.
+Record-level log append/close errors carry `aggregate_reason` and render
+`ERROR — <aggregate_reason> (holds the PR)`, even when every brief ran.
+`pr-body --help` and `pr-check --help` print usage with exit 0; stray arguments exit 1.
+
+Verdicts are `RAN (different model, <runtime>)`, `NOT RUN — <reason>`, or
+`ERROR — <reason> (holds the PR)`. Every brief reports the reviewed commit and the
+number of commits the PR head carries beyond it (`git rev-list --count <commit>..HEAD`).
+A `none` commit prints `no reviewed commit`; a commit outside HEAD's ancestry prints
+`reviewed commit is not an ancestor of HEAD`. A missing default file renders the block
+with `NOT RUN — no-outcome` and exits 16: a required trigger without a recorded outcome
+has not run. Exits: 0 rendered (including ERROR or NOT RUN), 1 validation, 2 I/O,
+16 missing default outcome. An ERROR verdict holds the PR even though rendering exits 0.
+
+**`pr-check`** confirms the published PR body carries the outcome block. It validates
+`--repo` as GitHub owner/name (neither component may start with `-` or `.`) and `--pr`
+as a positive integer (exit 1 on invalid input). It runs
+`gh pr view <n> --repo github.com/<owner>/<name> --json body -q .body`, bounded to 30s,
+with stdin from /dev/null and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.
+An exact marker line followed immediately by a parsable verdict prints
+`PR_OUTCOME_CHECK result=present verdict=<ran|not-run|error|stale> runtime=<agy|codex|agy,codex|codex,agy|none> reason=<token> stale=<yes|no>`
+and exits 0. Absent or malformed blocks print `PR_OUTCOME_CHECK result=no-outcome`
+and exit 16. A failure or timeout prints `PR_OUTCOME_CHECK result=error reason=gh-failed`
+or `reason=gh-timeout`, exit 17. This checks presence and shape, **not authenticity**:
+a PR author can paste a block. A present NOT RUN or ERROR block remains that verdict.
+
+Before reporting a public PR done, run `pr-check`; exit 16 means
+`NOT RUN (no-outcome)` and the PR is not done. Keep the public review log local
+and git-ignored, and carry the outcome into the PR with `pr-body`.
+
+For an uncommitted BUILD change, keep the task path list and generated brief outside
+the checkout. Populate the list with only the task's declared paths before running:
+
+```sh
+set -eu
+plugin_root=${CLAUDE_PLUGIN_ROOT:?set to the agent-dispatch plugin directory}
+"$plugin_root/bin/ensure-review-gate.sh"
+review_gate=$plugin_root/.bin/review-gate
+brief=$(mktemp "${TMPDIR:-/tmp}/review-build-brief.XXXXXX")
+BUILD_RESULT=$("$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" \
+  --message 'feat: describe the change' --preexisting-file "$PREEXISTING_PATHS_FILE") \
+  || { rc=$?; printf '%s\n' "$BUILD_RESULT" >&2; exit "$rc"; }
+review_head=$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_HEAD=//p')
+review_range=$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_RANGE=//p')
+"$review_gate" brief --persona peer-code-reviewer --mode build --for cross-model \
+  --range "$review_range" --repo-root "$PWD" > "$brief"
+# Scaffold or reuse the log before launch; set REVIEW_LOG to its emitted path.
+# Assemble the dispatch preamble using the skill's guarded snippet before launch.
+review_rc=0
+"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" \
+  --log "$REVIEW_LOG" || review_rc=$?
+case "$review_rc" in 0|16) ;; *) exit "$review_rc" ;; esac
+# Add any verified fix commits, then render the final count beyond the review.
+pr_body=$(mktemp "${TMPDIR:-/tmp}/review-pr-body.XXXXXX")
+body_rc=0
+"$review_gate" pr-body > "$pr_body" || body_rc=$?
+case "$body_rc" in 0|16) ;; *) exit "$body_rc" ;; esac
+# Use this file as --body-file when creating or updating the PR.
+# After publication, confirm the block is actually present:
+"$review_gate" pr-check --repo "$PR_REPO" --pr "$PR_NUMBER"
+```
+
+The external runtime still needs to be available and authenticated. Keep any additional
+PR narrative in the body file alongside the generated block. Resolve an ERROR verdict
+before publishing; re-render after fix commits so the count reflects the PR head.
 
 ## `drive-cold-session.sh`
 
@@ -1891,9 +2256,10 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `DISPATCH_GATE_ADVISORY_TTL_SECS` | `coding-dispatch.sh` | `3600` — how long skipped gate-target advisories are deduplicated; partial-runner refusals are never deduplicated |
 | `DISPATCH_REVIEW_PIN_TTL_SECS` | `review-pin.sh` | `14400` — after this a pin is stale and auto-removed |
 | `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |
-| `TIMEOUT` | `dispatch-worker` | `15m`; `0` or `none` disables the external bound |
+| `TIMEOUT` | `dispatch-worker` | `15m`; reviews require a finite bound; `0` or `none` disables it only for non-review runs |
 | `KILL_AFTER` | `dispatch-worker` | `30s` grace before SIGKILL (`timeout -k`) |
 | `REVIEW_OUTFILE` | `dispatch-worker` | where to tee the review. Supplying it means **you** own the file and it is retained. |
+| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker` | `90` — positive integer shell-tool probe bound in seconds |
 | `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |
 | `DISPATCH_REVIEW_REQUIRE_EVIDENCE` | `dispatch-worker` | exactly `0` disables the labelled-severity / `file:line` evidence gate |
 | `DISPATCH_REVIEW_WT_DIR` | `dispatch-worker` | preferred parent directory for private review clones; stale clones older than six hours may be reaped across sibling repos |
@@ -1906,7 +2272,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `DCS_BOOT_MAX`, `DCS_SETTLE_MAX`, `DCS_STABLE`, `DCS_INTERVAL`, `DCS_COLS`, `DCS_ROWS`, `DCS_KILL`, `DCS_CLOSE` | the drive scripts | see above |
 | `TMPDIR`, `XDG_CACHE_HOME` | several | honoured for temp files, gate logs, and review-clone fallbacks |
 
-`review-gate cross-model --model <id>` forwards a one-off model override.
+`review-gate cross-model --model <id>` forwards a one-off model override to the first runtime; backups use their defaults.
 Exit 9 means model not offered in `dispatch-worker`; in `coding-dispatch.sh` and
 `coding-build-phase.sh` it means review-pin refusal.
 
@@ -2030,3 +2396,51 @@ command also reports `FAIL`.
 Conformance tests accept `DISPATCH_CONFORMANCE_BUDGET_SCALE` (integer 1–99, default 1).
 Each scenario budget is `min(listed * scale, max(2 * listed, 60))` seconds.
 Each timed-out attempt reports its scenario ID, effective budget, listed budget, and scale to stderr.
+
+## `review-build-commit.sh`
+
+Commit a BUILD task's declared paths from the current Git work tree without pushing:
+
+```sh
+review-build-commit.sh --paths-file task-paths.txt --message 'feat: describe the change' \
+  --preexisting-file preexisting-paths.txt
+```
+
+`--paths-file` is required: repo-relative paths, one per line, ignoring blank lines and
+lines starting `# ` or exactly `#`. A trailing `/` covers a directory subtree; other entries match
+exact paths. Absolute paths, `.`, `./x`, `x/./y`, `x/.`, `..` components, `//`,
+newlines, tabs, and an empty list are usage errors.
+`--message` is required. Optional `--preexisting-file` uses the same format and identifies
+changes owned by someone else; those paths are reported and left uncommitted and unstaged.
+An overlap with changed declared paths refuses. Any other dirty path refuses before
+staging, as does any already-staged entry outside the declared set. Detached HEAD,
+`main`, `master`, and the configured default branch refuse.
+
+Only changed declared paths are staged explicitly, including deletions. Commit hooks
+run. A failed commit restores the prior index and leaves working files untouched,
+showing the hook output tail. `--log <path>` uses `review-log-status`: changed or
+untracked logs are included, committed logs need no action, ignored logs stay local
+and produce `REVIEW_LOG=local-only`, and missing logs refuse.
+
+`--base <rev>` is reduced to `git merge-base HEAD <rev>`: the range starts at the
+branch point even when the named upstream has advanced. Otherwise the helper finds the merge-base of
+HEAD and the origin default branch (or its local branch). The default is origin/HEAD,
+falling back to init.defaultBranch. If no base resolves, pass `--base` explicitly.
+`--help` prints usage and exits 0.
+
+Success prints `REVIEW_HEAD=<full sha>`, `REVIEW_RANGE=<base>..<head>`, optional
+`REVIEW_LOG=local-only`, then `REVIEW_BUILD_COMMIT kind=ok reason=committed` (or
+`reason=no-change`). A no-change result still includes the current HEAD and range.
+`--baseline <file>` captures current dirty paths, including both names of renames,
+using the same status parser as the commit path. Run it before editing; it requires
+no commit flags. An empty status produces an empty file. Newlines, tabs and leading
+`#` cannot be represented safely and refuse with exit 2. A reader still accepts
+`#autosave#` as a path. If no baseline was captured before the build, omit
+`--preexisting-file`; undeclared dirt then refuses. Never commit foreign work.
+
+Errors write `REVIEW_BUILD_COMMIT kind=error reason=<token>` to both stdout and stderr.
+The full error reason set is `usage`, `not-work-tree`, `refused-branch`, `no-base`,
+`temporary-directory`, `status-failed`, `baseline-write-failed`, `log-status-missing`,
+`log-outside-repo`, `log-missing`, `index-not-clean`, `declared-path-was-dirty`,
+`undeclared-change`, `stage-failed`, `commit-failed`, and `internal` (unexpected system failure).
+Exits: 0 success, 2 usage, 17 refusal or commit failure.

@@ -1,12 +1,12 @@
-worker-codex-review	0
+worker-codex-review	8
 worker-codex-edit	0
 worker-agy-review	0
 worker-agy-edit	0
-worker-claude-review	0
+worker-claude-review	8
 worker-claude-edit	0
-worker-workflow-review	0
+worker-workflow-review	2
 worker-workflow-edit	0
-worker-a2a-endpoint-review	3
+worker-a2a-endpoint-review	2
 worker-a2a-endpoint-edit	3
 worker-agy-floor	8
 worker-agy-evidence	8
@@ -17,8 +17,8 @@ worker-agy-allow-dirty	0
 worker-agy-allow-env	0
 worker-agy-missing-model	9
 worker-agy-auth	7
-worker-agy-retry	0
-worker-agy-retry-blocked	124
+worker-agy-no-retry	124
+worker-agy-bound-once	124
 worker-agy-evidence-off	0
 worker-agy-floor-env	0
 worker-codex-drift	10
@@ -32,7 +32,7 @@ worker-codex-usage	6
 worker-codex-dep	4
 worker-codex-child-env	0
 worker-codex-orphan	0
-worker-native-ten	1
+worker-native-ten	15
 worker-unknown	2
 worker-agent-missing	2
 worker-env	0

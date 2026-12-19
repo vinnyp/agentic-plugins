@@ -1,0 +1,136 @@
+#!/usr/bin/env perl
+# Review-only runtime and output-reader supervisor. Never joins the caller's group.
+use strict;
+use warnings;
+no warnings 'exec';
+use Fcntl qw(:DEFAULT);
+use POSIX qw(:sys_wait_h setpgid);
+use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
+$SIG{__DIE__} = sub { print STDERR @_; POSIX::_exit(125) };
+my $timeout_status_file;
+if (@ARGV >= 2 && $ARGV[0] eq '--timeout-status-file') {
+    shift @ARGV; $timeout_status_file = shift @ARGV;
+}
+my $duration_pattern = '^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$';
+if (@ARGV == 1 && $ARGV[0] eq '--duration-pattern') { print "$duration_pattern\n"; exit 0; }
+sub duration {
+    my ($s) = @_;
+    die "invalid review duration\n" unless defined($s) && $s =~ /$duration_pattern/ && $& eq $s;
+    my %scale = (''=>1, s=>1, m=>60, h=>3600, d=>86400);
+    my $number = $s;
+    $number =~ s/[smhd]$//;
+    my $unit = $s =~ /([smhd])$/ ? $1 : '';
+    my $value = $number * $scale{$unit};
+    die "review duration must be positive\n" unless $value > 0;
+    return $value;
+}
+die "usage: review-runtime duration grace out err command [args]\n" unless @ARGV >= 5;
+my $limit = duration(shift @ARGV);
+my $grace = duration(shift @ARGV);
+my $out = shift @ARGV;
+my $err = shift @ARGV;
+my $caught = 0;
+$SIG{INT} = sub { $caught = 130 };
+$SIG{TERM} = $SIG{HUP} = sub { $caught = 143 };
+setpgid(0,0) == 0 or die "review supervisor setpgid: $!\n";
+# Reserve the pgid until the last group signal, even after the runtime is reaped.
+pipe(my $anchor_read, my $anchor_write) or die "anchor pipe: $!\n";
+my $anchor = fork(); die "anchor fork: $!\n" unless defined $anchor;
+if (!$anchor) {
+    $SIG{__DIE__} = sub { POSIX::_exit(125) };
+    $SIG{INT} = $SIG{TERM} = $SIG{HUP} = 'IGNORE';
+    close $anchor_write;
+    close STDIN; close STDOUT; close STDERR;
+    POSIX::close($_) for (40,41,42);
+    setpgid(0,0) == 0 or POSIX::_exit(125);
+    my $byte;
+    1 while sysread($anchor_read, $byte, 1);
+    POSIX::_exit(0);
+}
+setpgid($anchor,$anchor) == 0 or die "anchor setpgid: $!\n";
+close $anchor_read;
+my (@readers, @writers);
+for my $spec ([$out, 1], [$err, 2]) {
+    pipe(my $read, my $write) or die "review pipe: $!\n";
+    my $pid = fork(); die "review fork: $!\n" unless defined $pid;
+    if (!$pid) {
+        $SIG{__DIE__} = sub { print STDERR @_; POSIX::_exit(125) };
+        close $anchor_write;
+        $SIG{INT} = $SIG{TERM} = $SIG{HUP} = 'DEFAULT';
+        close $_ for @writers;
+        close $write;
+        open STDIN, '<&', $read or die $!;
+        if ($spec->[1] == 2) { open STDOUT, '>&', \*STDERR or die $!; }
+        exec 'tee', ($spec->[0] eq '-' ? () : ('-a', $spec->[0]));
+        POSIX::_exit(125);
+    }
+    close $read;
+    push @readers, $pid;
+    push @writers, $write;
+}
+my $runtime = fork(); die "review fork: $!\n" unless defined $runtime;
+if (!$runtime) {
+    $SIG{__DIE__} = sub { print STDERR @_; POSIX::_exit(125) };
+    close $anchor_write;
+    setpgid(0,$anchor) == 0 or POSIX::_exit(125);
+    $SIG{INT} = $SIG{TERM} = $SIG{HUP} = 'DEFAULT';
+    open STDOUT, '>&', $writers[0] or die $!;
+    open STDERR, '>&', $writers[1] or die $!;
+    close $_ for @writers;
+    POSIX::close($_) for (40,41,42);
+    exec { $ARGV[0] } @ARGV;
+    POSIX::_exit($!{ENOENT} ? 127 : 126);
+}
+# The runtime joins the reserved group before exec; the anchor already exists.
+close $_ for @writers;
+sub now { clock_gettime(CLOCK_MONOTONIC) }
+my $deadline = now() + $limit;
+my ($stop, $status, $expired);
+while (!defined $status) {
+    my $done = waitpid($runtime,WNOHANG);
+    if ($done == $runtime || $done == -1) { $status = $done == -1 ? 125 << 8 : $?; last; }
+    if (!defined($stop) && ($caught || now() >= $deadline)) {
+        $expired = !$caught;
+        kill 'TERM', -$anchor;
+        $stop = now() + $grace;
+        if ($expired && defined $timeout_status_file) {
+            if (sysopen(my $f, $timeout_status_file, O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW|O_NONBLOCK, 0600)) {
+                print $f "timeout\n" or warn "probe timeout status: $!\n";
+                close $f or warn "probe timeout status: $!\n";
+            } else { warn "probe timeout status: $!\n"; }
+        }
+    }
+    kill 'KILL', -$anchor if defined($stop) && now() >= $stop;
+    sleep .02;
+}
+# Even a successful leader can leave descendants holding output open.
+kill 'TERM', -$anchor;
+$stop = now() + $grace unless defined $stop;
+my $supervisor_failed = 0;
+my $drain_until = now() + ($grace < .5 ? $grace : .5);
+while (1) {
+    @readers = grep { my $done = waitpid($_,WNOHANG); $supervisor_failed = 1 if $done > 0 && (!WIFEXITED($?) || WEXITSTATUS($?) != 0); $done == 0 } @readers;
+    last if now() >= $stop;
+    last if !@readers && now() >= $drain_until;
+    sleep .02;
+}
+kill 'KILL', -$anchor;
+# Killing the final writer releases EOF asynchronously. Let tee consume the
+# remaining bytes and exit before treating a stuck reader as a capture failure.
+my $eof_until = now() + .5;
+while (@readers && now() < $eof_until) {
+    @readers = grep { my $done = waitpid($_,WNOHANG); $supervisor_failed = 1 if $done > 0 && (!WIFEXITED($?) || WEXITSTATUS($?) != 0); $done == 0 } @readers;
+    sleep .02 if @readers;
+}
+kill 'KILL', @readers if @readers;
+for (@readers) {
+    waitpid($_,0);
+    # A reader still held open by an escaped writer is stopped by us. That
+    # intentional SIGKILL is not a tee write failure; real exit errors still are.
+    $supervisor_failed = 1 if $? != 0 && !(WIFSIGNALED($?) && WTERMSIG($?) == 9);
+}
+# The anchor is reaped last; no group signal is allowed beyond this point.
+close $anchor_write;
+my $anchor_done = waitpid($anchor,0);
+$supervisor_failed = 1 if $anchor_done == -1 || (WIFEXITED($?) && WEXITSTATUS($?) != 0);
+exit($caught || ($supervisor_failed ? 125 : $expired ? 124 : WIFSIGNALED($status) ? 128 + WTERMSIG($status) : WEXITSTATUS($status)));

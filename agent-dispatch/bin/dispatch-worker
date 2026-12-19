@@ -26,6 +26,81 @@
 # --require-dep automates step (3); see --help.
 set -euo pipefail
 
+# Preserve caller streams across signal-time redirects in setup and probes.
+exec 38>&1 39>&2
+
+# Install the result contract before bootstrap can fail. Recognize --review even
+# when an earlier argument or a missing helper prevents normal option parsing.
+_DW_RESULT_KIND='' _DW_RESULT_REASON=''
+_DW_START_DIR=$PWD
+REVIEW_TEE_OUT='' REVIEW_TEE_ERR='' REVIEW_TIMEOUT_STATUS_FILE=''
+PROBE_DIR='' PROBE_CACHE=''
+REVIEW="${REVIEW:-0}"
+for _dispatch_arg in "$@"; do
+  [ "$_dispatch_arg" != --review ] || REVIEW=1
+done
+DISPATCH_REASON=""
+classify_dispatch_result() {
+  local result_rc="$1" kind=error reason="exit-$1"
+  case "$result_rc" in
+    0) kind=ok; reason=review ;;
+    14) kind=unavailable; reason=smoke-probe-failed
+        [ "$DISPATCH_REASON" != smoke-probe-timeout ] || reason=smoke-probe-timeout ;;
+    7) kind=unavailable; reason=agy-auth ;;
+    9) kind=unavailable; reason=model-not-offered ;;
+    3) reason="${DISPATCH_REASON:-environment}"
+       [ "$reason" != runtime-missing ] || kind=unavailable ;;
+    5) kind=unavailable; reason=codex-auth ;;
+    6) kind=unavailable; reason=codex-limit ;;
+    8) kind=rejected; reason=thin-review ;;
+    124) kind=hung; reason=bound ;;
+    15) kind=unavailable; reason=runtime-exit ;;
+    1) reason=internal ;;
+    130|143) kind=interrupted; reason=signal ;;
+    2) reason="${DISPATCH_REASON:-usage}" ;;
+    10) kind=rejected; reason=source-drift ;;
+  esac
+  _DW_RESULT_KIND=$kind
+  _DW_RESULT_REASON=$reason
+}
+emit_dispatch_result() {
+  classify_dispatch_result "$1"
+  printf 'DISPATCH_RESULT kind=%s reason=%s\n' "$_DW_RESULT_KIND" "$_DW_RESULT_REASON" >&2
+}
+
+# Read completely before emitting: unreadable captures must print nothing.
+print_review_body() {
+  [ -n "$REVIEW_BODY_FILE" ] || return 0
+  classify_dispatch_result "$1"
+  # shellcheck disable=SC2016
+  "$DISPATCH_PERL" -e '
+    my ($file, $rc, $reason) = @ARGV;
+    -f $file && ($file eq "/dev/fd/37" || !-l $file) or exit 0;
+    open my $fh, "<", $file or exit 0;
+    binmode $fh; binmode STDOUT;
+    local $! = 0; local $/;
+    my $body = <$fh>;
+    exit 0 if $! || !defined($body) || !length($body);
+    if ($rc) { print "[TRUNCATED: $reason]\n"; }
+    print $body;
+    if ($rc) { print "\n" unless $body =~ /\n\z/; print "[END TRUNCATED]\n"; }
+  ' "$REVIEW_BODY_FILE" "$1" "$_DW_RESULT_REASON" || :
+}
+bootstrap_dispatch_cleanup() {
+  local exit_rc=$?
+  trap '' INT TERM HUP
+  exec 1>&38 2>&39
+  cd "$_DW_START_DIR" 2>/dev/null || :
+  if [ "$REVIEW" = 1 ] && [ "$exit_rc" = 0 ] && [ "${REVIEW_RUNTIME_LAUNCHED:-0}" != 1 ]; then exit_rc=1; fi
+  if [ "$REVIEW" = 1 ]; then
+    echo "DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=$exit_rc" >&2
+    echo 'DISPATCH_REVIEW_COMMIT=' >&2
+    emit_dispatch_result "$exit_rc"
+  fi
+  exit "$exit_rc"
+}
+trap bootstrap_dispatch_cleanup EXIT
+
 # Resolve through symlinks so a ~/.local/bin symlink still finds sibling helpers
 # in the real checkout bin/ (BASH_SOURCE is the symlink path otherwise).
 _src="${BASH_SOURCE[0]}"
@@ -42,6 +117,7 @@ SCRIPT_DIR="$(cd -P "$(dirname "$_src")" && pwd)"
 . "$SCRIPT_DIR/lib/timeout-bin.sh"
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/agy-models.sh"
+[ "$REVIEW" != 1 ] || [ -r "$SCRIPT_DIR/lib/review-runtime" ] || { echo "dispatch-worker: broken install: cannot read review-runtime" >&2; exit 3; }
 [ -r "$SCRIPT_DIR/lib/review-clone.sh" ] || { echo "dispatch-worker: broken install: cannot read $SCRIPT_DIR/lib/review-clone.sh" >&2; exit 3; }
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/lib/review-clone.sh"
@@ -62,7 +138,9 @@ AGENT=""                              # --agent NAME: flag-only; never inherit c
 REQUIRE_DEPS=()                       # --require-dep <module>, repeatable
 MODULE_DIR="${MODULE_DIR:-.}"         # where the go.mod to verify lives
 WORKDIR="${WORKDIR:-}"                # repo root the worker edits; used to pin agy's marker path
+REVIEW_TIMEOUT_SOURCE=TIMEOUT
 TIMEOUT="${TIMEOUT:-15m}"             # external wall-clock bound on a peer-agent exec
+REVIEW_KILL_AFTER="${KILL_AFTER-30s}"
 KILL_AFTER="${KILL_AFTER:-30s}"       # SIGKILL grace after the soft timeout (timeout -k)
 MIN_REVIEW_BYTES="${DISPATCH_MIN_REVIEW_BYTES:-1200}" # measured: below the 1931B real-review floor and far above its 392B no-findings sign-off; evidence, not bytes, is the real discriminator
 REVIEW_REQUIRE_EVIDENCE="${DISPATCH_REVIEW_REQUIRE_EVIDENCE:-1}" # exactly 0 disables the labelled-finding/file:line evidence gate
@@ -73,6 +151,7 @@ NO_RECALL=0
 ALLOW_DIRTY="${DISPATCH_ALLOW_DIRTY:-0}"  # --allow-dirty / DISPATCH_ALLOW_DIRTY=1: keep the warn-and-proceed dirty-tree behavior
 ENRICHED_BRIEF_FILE=""
 REVIEW_WT=""
+REVIEW_HERMETIC=0
 REVIEW_WT_PARENT=""
 REVIEW_WT_RM_PARENT=""
 REVIEW_WT_PARENT_CREATED=0
@@ -89,6 +168,7 @@ REPO_STATE_SALT=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
 export -n REPO_STATE_SALT
 REVIEW_ORIGINAL_RC=""
 REVIEW_STATE_STATUS="skipped(not-launched)"
+REVIEW_BODY_FILE=""
 REVIEW_OUTFILE_TMP=""   # set only when WE mktemp'd the review file, so only that one is removed
 
 # Reap stale clones safely; legacy worktrees may belong to a sibling repository.
@@ -126,7 +206,18 @@ review_reap_prune() {
 # shellcheck disable=SC2329
 cleanup_dispatch_worker() {
   local exit_rc=$?
+  trap '' INT TERM HUP
+  exec 1>&38 2>&39
+  cd "$_DW_START_DIR" 2>/dev/null || :
+  if [ "$REVIEW" = 1 ] && [ "$exit_rc" = 0 ] && [ "${REVIEW_RUNTIME_LAUNCHED:-0}" != 1 ]; then exit_rc=1; fi
+  # Cleanup failures must not suppress the final result or replace the exit code.
+  set +e
   repo_state_cancel_bound
+  local body_ready=0
+  if [ "$REVIEW" = 1 ] && [ -z "$PROBE_DIR" ] && [ -n "$REVIEW_BODY_FILE" ] && [ -f "$REVIEW_BODY_FILE" ] && [ ! -L "$REVIEW_BODY_FILE" ]; then
+    exec 37<"$REVIEW_BODY_FILE" && body_ready=1
+  fi
+  [ -z "$PROBE_DIR" ] || rm -rf "$PROBE_DIR"
   rm -f "$ENRICHED_BRIEF_FILE"
   # The review itself is on STDOUT — that is the deliverable, and the documented consumer
   # contract is to capture stdout, never this path. The REVIEW_OUTFILE= line on stderr is a
@@ -150,9 +241,23 @@ cleanup_dispatch_worker() {
   fi
   # Only reclaim a parent this invocation created; operator-owned empty dirs survive.
   [ "${REVIEW_WT_PARENT_CREATED:-0}" = "1" ] && [ -n "${REVIEW_WT_PARENT:-}" ] && rmdir "$REVIEW_WT_PARENT" 2>/dev/null || true
+  if [ "$body_ready" = 1 ]; then
+    REVIEW_BODY_FILE=/dev/fd/37
+    print_review_body "$exit_rc"
+    exec 37<&-
+  fi
   if [ "$REVIEW" = "1" ]; then
     echo "DISPATCH_REVIEW_STATE=$REVIEW_STATE_STATUS original_rc=${REVIEW_ORIGINAL_RC:-$exit_rc}" >&2
+    if [ "${REVIEW_HERMETIC:-0}" = 1 ]; then
+      echo "DISPATCH_REVIEW_COMMIT=${REVIEW_CLONE_SHA:-}" >&2
+    elif [ "$RUNTIME" = claude ]; then
+      echo "DISPATCH_REVIEW_COMMIT=${REVIEW_SOURCE_HEAD:-}" >&2
+    else
+      echo "DISPATCH_REVIEW_COMMIT=${REVIEW_PROBE_HEAD:-}" >&2
+    fi
+    emit_dispatch_result "$exit_rc"
   fi
+  exit "$exit_rc"
 }
 trap cleanup_dispatch_worker EXIT
 trap 'exit 130' INT
@@ -176,17 +281,44 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      preamble (do not edit, no marker, stdout IS the deliverable) — the edit
                      preamble otherwise corrupts a review by telling it its output doesn't
                      count. For codex it keeps the read-only sandbox and skips the dep gate.
-                     Env-var: REVIEW=1. Use with --runtime agy|codex.
-                     For the agy runtime, a dirty real tree whose brief names an
+                     Codex gets only a minimal HEAD-history clone (cwd, -C and rewritten
+                     brief), and is told to stay there; this is not a filesystem read boundary.
+                     Exit 3 no-isolated-clone if isolation is unavailable.
+                     Agy/codex refuse dirty paths named in the original brief; commit
+                     the build first or use --allow-dirty. Exempt: dispatch clauses
+                     through their first blank line, repo root:, and the closing
+                     template starting <!-- Review-brief closing.
+                     Env-var: REVIEW=1. Use with --runtime agy|codex|claude.
+                     For agy and codex, a dirty real tree whose brief names an
                      uncommitted/untracked path REFUSES (exit 2, path listed) before any
                      review clone is created or the worker is launched, instead of only
                      warning — a stderr warning alone has twice failed to stop a long
                      review running against a tree missing the file it was briefed to
                      review. A dirty tree whose dirty files are NOT
                      named in the brief still only warns. See --allow-dirty to opt out.
+  --probe-cache FILE Cache passes/ordinary failures by full probe argv and cwd kind.
+                     Generated clone paths are normalized; never cache timeouts or auth/limits.
+                     Owned regular file, no group/world write; mode 600, atomic replacement.
+                     Unsafe files exit 2; read errors exit 3; write errors warn and continue.
+                     Agy/codex reviews first hash a private nonce with their shell tool;
+                     Coding runs and claude reviews ignore both probe options.
+                     DISPATCH_PROBE_TIMEOUT_SECS sets
+                     the positive integer bound in seconds (default 90).
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
-                     uncommitted/untracked path in a dirty tree (--review, agy runtime).
+                     uncommitted/untracked path in a dirty tree (--review, agy or codex).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.
+  Review output:     All review runtimes use the byte floor and evidence gate.
+                     Severity AND file:line waive bytes with evidence checking enabled.
+                     Codex repo root must match source; ranges resolve within HEAD history
+                     to full SHAs before cloning, or exit 2 usage. Refusals are not-launched.
+                     Probe failures show at most 5 redacted stderr lines; codex auth/limits
+                     retain exits 5/6. Agy nonce output must be a regular file <= 4 KiB.
+                     Failed agy probes still check drift; probe timeout markers are private.
+                     Reader failures exit 3. Reaped state owns all body/probe captures.
+                     The body is buffered; printed once after cleanup and classification.
+                     Success is byte-identical; non-zero bodies use [TRUNCATED: <reason>]
+                     and [END TRUNCATED], with the final DISPATCH_RESULT reason.
+                     Behaviour change: direct callers cannot read review stdout live.
   Review gate env:   DISPATCH_MIN_REVIEW_BYTES sets the byte backstop (default 1200).
                      DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 disables the evidence gate;
                      only the exact value 0 disables it. DISPATCH_REVIEW_WT_DIR sets
@@ -226,21 +358,38 @@ from a real build failure and NOT retry it as a build):
       or pass --model (MODEL). No dispatch was started.
   10  --review: the source repo's config, hooks, commit identity, an unreadable after-snapshot, or a compare that could not complete triggered a review failure (see DISPATCH_REVIEW_STATE)
   DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n> is emitted on stderr for every --review run.
-  124 blocked (timeout; after one internal retry for agy --review).
-      Other runtimes/modes surface 124 on the first timeout.
+  Review kinds are portable; review exits do not follow coding-dispatch result-kinds.
+  Review stdout is the body. Read only the last stderr line,
+    DISPATCH_RESULT kind=<kind> reason=<reason>, and the exit code.
+    0 ok/review; 7 unavailable/agy-auth; 9 unavailable/model-not-offered;
+    3 unavailable/runtime-missing, error/environment or error/no-isolated-clone;
+    5 unavailable/codex-auth; 6 unavailable/codex-limit; 8 rejected/thin-review;
+    124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;
+    130,143 interrupted/signal; 2 error/usage or error/dirty-path; 10 rejected/source-drift;
+    other exits error/exit-<n>. Exit 14 is unavailable/
+    smoke-probe-failed or smoke-probe-timeout; the review never launched.
+    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
+    every other nonzero runtime status becomes 15 (including 137, native 2 and 10).
+    DISPATCH_REVIEW_COMMIT=<sha> accompanies DISPATCH_REVIEW_STATE.
+  124 blocked (review timeout; one runtime attempt).
   --module-dir D     Directory containing the go.mod to verify with --require-dep
                      (default: \$MODULE_DIR or the current dir).
   --workdir D        Repo root the worker edits (absolute). For the agy runtime this
                      pins the success-marker path in the injected autonomous preamble to
                      \$D/_coding-result.json so agy doesn't write it to a sandbox cwd the
                      orchestrator can't find. Env-var: WORKDIR. Default: the current dir.
-  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy),
+  --timeout T        External wall-clock bound on a peer-agent exec (codex/agy/claude),
                      passed to the external timer (e.g. 15m, 600s). A peer agent's
                      OWN --print-timeout is NOT a trustworthy bound (agy 2026-05-31:
                      hung 6.5h past a 15m setting, retry hung past 8m), so the
                      dispatch path imposes an EXTERNAL one. A timeout kill surfaces
                      as a blocked phase (exit 124), not a silent success.
-                     Env-var: TIMEOUT=15m. Set to \`0\` or \`none\` to disable.
+                     Env-var: TIMEOUT=15m (default); empty also means default.
+                     Review duration grammar: ^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?\$
+                     Reviews refuse zero/malformed TIMEOUT or KILL_AFTER (exit 2).
+                     Review needs readable review-runtime, perl POSIX/Time::HiRes,
+                     and tee; unavailable dependencies exit 3 before launch.
+                     Set to \`0\` or \`none\` to disable for non-review runs.
                      Grace before SIGKILL: \$KILL_AFTER (default 30s).
   --recall-project P Deprecated no-op. Accepted for compatibility; emits a
                      deprecation notice because recall is retired.
@@ -262,6 +411,11 @@ while [ $# -gt 0 ]; do
     --pass-env=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;
   esac
   case "$1" in
+    --probe-cache|--brief|--runtime|--shape|--model|--agent|--pass-env|--require-dep|--module-dir|--workdir|--timeout|--recall-project)
+      [ $# -ge 2 ] || { echo "dispatch-worker: $1 requires a value" >&2; exit 2; } ;;
+  esac
+  case "$1" in
+    --probe-cache) [ -n "$2" ] || { echo 'dispatch-worker: --probe-cache requires a file' >&2; exit 2; }; PROBE_CACHE="$2"; shift 2 ;;
     --brief)    BRIEF="${2:-}"; shift 2 ;;
     --runtime)  RUNTIME="${2:-codex}"; shift 2 ;;
     --shape)    SHAPE="${2:-mechanical}"; shift 2 ;;
@@ -276,13 +430,43 @@ while [ $# -gt 0 ]; do
     --require-dep) REQUIRE_DEPS+=("${2:-}"); shift 2 ;;
     --module-dir)  MODULE_DIR="${2:-.}"; shift 2 ;;
     --workdir)  WORKDIR="${2:-}"; shift 2 ;;
-    --timeout)  TIMEOUT="${2:-15m}"; shift 2 ;;
+    --timeout)  REVIEW_TIMEOUT_SOURCE=--timeout; TIMEOUT="${2:-15m}"; shift 2 ;;
     --recall-project) RECALL_PROJECT="${2:-}"; RECALL_PROJECT_EXPLICIT=1; printf 'dispatch-worker: recall is retired; the flag is accepted and ignored.\n' >&2; shift 2 ;;
     --no-recall) NO_RECALL=1; shift ;;
-    --help|-h)  usage; exit 0 ;;
+    --help|-h)  REVIEW=0; usage; exit 0 ;;
     *)          echo "dispatch-worker: unknown arg: ${1%%=*}" >&2; usage; exit 2 ;;
   esac
 done
+
+# Review duration grammar is shared with the supervisor via its validation mode.
+if [ "$REVIEW" = 1 ]; then
+  case "$RUNTIME" in agy|codex|claude) ;; *) echo 'dispatch-worker: --review requires agy, codex or claude' >&2; exit 2 ;; esac
+  [ -r "$SCRIPT_DIR/lib/review-runtime" ] || { echo 'dispatch-worker: cannot read lib/review-runtime' >&2; exit 3; }
+  . "$SCRIPT_DIR/lib/perl-bin.sh"
+  DISPATCH_PERL=$(dispatch_perl_bin) || { echo 'dispatch-worker: review requires perl' >&2; exit 3; }
+  "$DISPATCH_PERL" -MPOSIX -MTime::HiRes -e 'exit 0' && command -v tee >/dev/null || { echo 'dispatch-worker: review requires POSIX, Time::HiRes and tee' >&2; exit 3; }
+  _review_duration_pattern=$("$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-runtime" --duration-pattern) || exit 3
+  for _review_duration_source in "$REVIEW_TIMEOUT_SOURCE" KILL_AFTER; do
+    _review_duration=$TIMEOUT
+    [ "$_review_duration_source" != KILL_AFTER ] || _review_duration=$REVIEW_KILL_AFTER
+    [[ "$_review_duration" =~ $_review_duration_pattern ]] && [[ "$_review_duration" =~ [1-9] ]] || {
+      echo "dispatch-worker: $_review_duration_source requires a positive review duration" >&2; exit 2;
+    }
+  done
+fi
+
+if [ "$REVIEW" = 1 ] && { [ "$RUNTIME" = agy ] || [ "$RUNTIME" = codex ]; }; then
+  case "${DISPATCH_PROBE_TIMEOUT_SECS-90}" in
+    ''|*[!0-9]*|0) echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2 ;;
+  esac
+  [[ "${DISPATCH_PROBE_TIMEOUT_SECS-90}" =~ [1-9] ]] || { echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2; }
+  if [ -n "$PROBE_CACHE" ]; then
+    cache_validation_rc=0
+    "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" validate || cache_validation_rc=$?
+    [ "$cache_validation_rc" = 0 ] || { echo 'dispatch-worker: --probe-cache requires an owned regular file, never a symlink or group/world-writable' >&2; [ "$cache_validation_rc" = 2 ] && exit 2; exit 3; }
+    PROBE_CACHE=$("$DISPATCH_PERL" -MFile::Spec -e 'print File::Spec->rel2abs($ARGV[0])' "$PROBE_CACHE") || exit 2
+  fi
+fi
 
 # This launcher has no gate. Do not validate, report or forward gate-only passes.
 env_rc=0
@@ -335,7 +519,7 @@ review_launch_probe() {
       fi
     done
   done
-  if [ "$3" = agy ]; then
+  if [ "$3" = agy ] || [ "$3" = codex ]; then
     result=0
     value=$(_repo_state_git -C "$1" -c core.fsmonitor=false status --porcelain --untracked-files=all 2>/dev/null) || result=$?
     REPO_STATE_BOUND_OUT="${REPO_STATE_BOUND_OUT}dirty-rc $result"$'\n'
@@ -365,7 +549,7 @@ review_launch_failure() {
 
 REPO_STATE_SRC=''
 REVIEW_GIT_DIR='' REVIEW_GIT_COMMON_DIR='' REVIEW_PROBE_TOP='' REVIEW_PROBE_INSIDE=''
-REVIEW_PROBE_HEAD='' REVIEW_GLOBAL_RECORDS='' REVIEW_DIRTY_STATUS=''
+REVIEW_SOURCE_HEAD='' REVIEW_PROBE_HEAD='' REVIEW_GLOBAL_RECORDS='' REVIEW_DIRTY_STATUS=''
 if [ "$REVIEW" = 1 ]; then
   _review_source=${WORKDIR:-$PWD}
   [ "$RUNTIME" != claude ] || _review_source=$PWD
@@ -380,6 +564,7 @@ if [ "$REVIEW" = 1 ]; then
       pin-top) REVIEW_PROBE_TOP=$(printf '%s' "$_review_value" | base64 -d) ;;
       pin-inside) REVIEW_PROBE_INSIDE=$_review_value ;;
       pin-head) REVIEW_PROBE_HEAD=$_review_value ;;
+      source-head) [ "$RUNTIME" != claude ] || REVIEW_SOURCE_HEAD=$_review_value ;;
       source-top) REPO_STATE_SRC=$(printf '%s' "$_review_value" | base64 -d) ;;
       global) REVIEW_GLOBAL_RECORDS=$_review_value ;;
       dirty-rc) _review_dirty_rc=$_review_value ;;
@@ -435,26 +620,57 @@ verify_required_deps() {
 # must own the bound. Discovers a GNU timer or the portable Perl helper;
 # degrades to a raw call (with a warning) only when neither is usable. A timeout
 # kill returns 124, surfaced as a blocked phase; the dep gate skips it (rc != 0).
+# Call in the parent after any runtime pipeline so the native status survives
+# subshells and later auth, output, or source-drift policy decisions.
+normalize_runtime_exit() {
+  [ "$REVIEW" = 1 ] || return "$1"
+  local reported_rc=0 reason=''
+  case "$1" in
+    0) return 0 ;;
+    124) reported_rc=124; reason=bound ;;
+    125|126|127) reported_rc=3; reason=environment ;;
+    *) reported_rc=15; reason=runtime-exit ;;
+  esac
+  if [ "$1" -ne "$reported_rc" ]; then
+    echo "dispatch-worker: runtime exited $1; reported as $reported_rc ($reason)" >&2
+  fi
+  return "$reported_rc"
+}
+
 run_with_timeout() {
-  local t="$TIMEOUT" tcmd=""
+  local t="$TIMEOUT" tcmd="" runtime_rc=0
   worker_env_prefix agent --runtime "$1" || return "$?"
   if [ "$t" = "0" ] || [ "$t" = "none" ] || [ -z "$t" ]; then
-    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$@"; return $?
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$@" || runtime_rc=$?
+    return "$runtime_rc"
   fi
-  if tcmd=$(dispatch_timeout_bin); then
+  if [ "${REVIEW:-0}" = 1 ]; then
+    :
+  elif tcmd=$(dispatch_timeout_bin); then
     :
   else
     echo "dispatch-worker: no 'timeout'/'gtimeout' on PATH — running peer agent UNBOUNDED (a hang will not be auto-killed; install coreutils); no perl helper was usable either" >&2
-    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$@"; return $?
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$@" || runtime_rc=$?
+    return "$runtime_rc"
   fi
   local timer_pid='' rc=0 wait_rc=0 caught=0 old_int old_term old_hup
+  if [ "${REVIEW:-0}" = 1 ]; then
+    REVIEW_BODY_FILE=$(mktemp "$REVIEW_STATE_DIR/dispatch-review-body.XXXXXX") || return 3
+  fi
   old_int=$(trap -p INT); old_term=$(trap -p TERM); old_hup=$(trap -p HUP)
   # Install traps before launch so a setup signal cannot strand the timer.
   # Background jobs may ignore INT; TERM forwards and arms the kill stage.
   trap 'caught=130; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' INT
   trap 'caught=143; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' TERM
   trap 'caught=143; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' HUP
-  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$tcmd" -k "$KILL_AFTER" "$t" "$@" <&0 &
+  if [ "${REVIEW:-0}" = 1 ]; then
+    # The stdout reader writes only to this private file, never caller stdout.
+    local -a supervisor_probe_args=()
+    [ -z "${REVIEW_TIMEOUT_STATUS_FILE:-}" ] || supervisor_probe_args=(--timeout-status-file "$REVIEW_TIMEOUT_STATUS_FILE")
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-runtime" ${supervisor_probe_args[@]+"${supervisor_probe_args[@]}"} "$t" "$KILL_AFTER" "${REVIEW_TEE_OUT:--}" "${REVIEW_TEE_ERR:--}" "$@" 37>&- 38>&- 39>&- <&0 > "$REVIEW_BODY_FILE" &
+  else
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$tcmd" -k "$KILL_AFTER" "$t" "$@" <&0 &
+  fi
   timer_pid=$!
   if [ "$caught" -ne 0 ]; then kill -TERM "$timer_pid" 2>/dev/null || :; fi
   while :; do
@@ -464,7 +680,7 @@ run_with_timeout() {
     rc=$wait_rc
     break
   done
-  if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$caught" -ne 0 ]; then
+  if [ "${REVIEW:-0}" != 1 ] && { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ] || [ "$caught" -ne 0 ]; }; then
     kill -KILL -- "-$timer_pid" 2>/dev/null || :
   fi
   if [ "$caught" -ne 0 ]; then exit "$caught"; fi
@@ -476,6 +692,88 @@ run_with_timeout() {
     echo "dispatch-worker: peer agent exceeded the external $t bound and was killed — treat as a BLOCKED phase, not a result (the agent's own --print-timeout is not a trustworthy bound)" >&2
   fi
   return "$rc"
+}
+
+# This repository-location check is setup, so it shares the bounded Git policy.
+review_probe_directory_child() {
+  if _repo_state_git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then return 1; fi
+  return 0
+}
+
+# One shell-tool challenge, with precisely the prepared review command.
+review_smoke_probe() {
+  local key cached='' cached_rc='' rc=0 digest prompt valid=0 directory_rc=0
+  key=$(printf '%s\0' "$REVIEW_HERMETIC" "$@" | "$DISPATCH_PERL" -MDigest::SHA=sha256_hex -0777 -e 'my $clone=shift; local $/; my $argv=<STDIN>; $argv =~ s/\Q$clone\E/<review-clone>/g if length $clone; print sha256_hex($argv)' "$REVIEW_WT") || return 3
+  if [ -n "$PROBE_CACHE" ]; then
+    cached=$("$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" get "$key") || return 3
+    if [ -n "$cached" ]; then
+      echo 'dispatch-worker: smoke probe cache hit' >&2
+      cached_rc=${cached#* }; cached=${cached%% *}
+      [ "$cached" != pass ] || return 0
+      REVIEW_STATE_CLASS=''; REVIEW_STATE_STATUS='skipped(not-launched)'
+      DISPATCH_REASON=$cached
+      echo "dispatch-worker: $DISPATCH_REASON (probe exit code $cached_rc; cached)" >&2
+      return 14
+    fi
+    echo 'dispatch-worker: smoke probe cache miss' >&2
+  fi
+  PROBE_DIR=$(mktemp -d "$REVIEW_STATE_DIR/dispatch-smoke-probe.XXXXXX") || return 3
+  chmod 700 "$PROBE_DIR" || return 3
+  PROBE_DIR=$(cd "$PROBE_DIR" && pwd -P) || return 3
+  # Refuse a caller-supplied TMPDIR inside any repository.
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_probe_directory_child "$PROBE_DIR" || directory_rc=$?
+  case "$directory_rc" in
+    0) ;;
+    1) echo 'dispatch-worker: smoke probe TMPDIR must be outside a repository' >&2; return 3 ;;
+    *) review_launch_failure "$directory_rc" ;;
+  esac
+  digest=$("$DISPATCH_PERL" -MDigest::SHA=sha256_hex -e 'open my $r,"<","/dev/urandom" or die $!; read($r,my $n,32)==32 or die "nonce read"; open my $f,">",$ARGV[0] or die $!; print $f $n; close $f or die $!; print sha256_hex($n)' "$PROBE_DIR/nonce.in") || return 3
+  prompt=$(printf 'SMOKE PROBE\nNONCE_PATH=%s/nonce.in\nUse your shell tool to run shasum -a 256 on the absolute NONCE_PATH above. ' "$PROBE_DIR")
+  if [ "$RUNTIME" = agy ]; then
+    prompt="$prompt Write the command output to $PROBE_DIR/nonce.out."
+  else
+    prompt="$prompt Print the command output on stdout."
+  fi
+  # Keep both streams private: even an echoing runtime must not disclose the nonce.
+  local TIMEOUT="${DISPATCH_PROBE_TIMEOUT_SECS-90}s" KILL_AFTER=1s
+  local REVIEW_BODY_FILE='' REVIEW_TEE_OUT='' REVIEW_TEE_ERR=''
+  local REVIEW_TIMEOUT_STATUS_FILE="$REVIEW_STATE_DIR/probe-timeout" timed_out=0
+  REVIEW_PROBE_LAUNCHED=1
+  run_with_timeout "$@" <<< "$prompt" 2> "$PROBE_DIR/stderr" || rc=$?
+  if [ "$rc" = 0 ]; then
+    if [ "$RUNTIME" = agy ]; then
+      "$DISPATCH_PERL" -MFcntl=:DEFAULT,:mode -e 'my ($p,$d)=@ARGV; sysopen(my $f,$p,O_RDONLY|O_NONBLOCK|O_NOFOLLOW) or exit 1; my @st=stat($f); S_ISREG($st[2]) && $st[7]<=4096 or exit 1; my $s=""; my $n=sysread($f,$s,4097); exit 1 unless defined($n) && $n<=4096; exit($s !~ /(?<![0-9a-f])\Q$d\E(?![0-9a-f])/i)'  "$PROBE_DIR/nonce.out" "$digest" && valid=1
+    else
+      "$DISPATCH_PERL" -e 'my ($p,$d)=@ARGV; open my $f,"<",$p or exit 1; local $/; my $s=<$f>; exit(!defined($s) || $s !~ /(?<![0-9a-f])\Q$d\E(?![0-9a-f])/i)'  "$REVIEW_BODY_FILE" "$digest" && valid=1
+    fi
+  fi
+  local classified=0 probe_stdout probe_stderr
+  probe_stdout=$(cat "$REVIEW_BODY_FILE") || return 3
+  probe_stderr=$(cat "$PROBE_DIR/stderr") || return 3
+  if [ "$RUNTIME" = codex ]; then
+    codex_classify_output "$rc" "$probe_stderr" "$probe_stdout" || classified=$?
+  fi
+  if [ "$valid" != 1 ] || [ "$classified" != 0 ]; then
+    "$DISPATCH_PERL" -e 'my ($p,$d,$n)=@ARGV; open my $f,"<",$n or die $!; local $/; my $nonce=<$f>; open my $e,"<",$p or die $!; my $s=<$e> // ""; $s =~ s/\Q$nonce\E/<redacted>/g if length $nonce; $s =~ s/\Q$d\E/<redacted>/ig; my @lines=split /\n/,$s; splice @lines,0,@lines-5 if @lines>5; print STDERR "$_\n" for @lines' "$PROBE_DIR/stderr" "$digest" "$PROBE_DIR/nonce.in" || :
+  fi
+  [ ! -f "$REVIEW_TIMEOUT_STATUS_FILE" ] || timed_out=1
+  [ -z "$REVIEW_BODY_FILE" ] || rm -f "$REVIEW_BODY_FILE"
+  rm -rf "$PROBE_DIR"; PROBE_DIR=''
+  [ "$classified" = 0 ] || return "$classified"
+  cached=pass
+  if [ "$valid" != 1 ]; then
+    REVIEW_STATE_STATUS='skipped(not-launched)'
+    DISPATCH_REASON=smoke-probe-failed
+    [ "$timed_out" != 1 ] || DISPATCH_REASON=smoke-probe-timeout
+    cached=$DISPATCH_REASON
+    echo "dispatch-worker: $DISPATCH_REASON (probe exit code $rc)" >&2
+  else
+    echo "dispatch-worker: smoke-probe-passed (probe exit code $rc)" >&2
+  fi
+  if [ -n "$PROBE_CACHE" ] && [ "$cached" != smoke-probe-timeout ]; then
+    "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" put "$key" "$cached $rc" || echo "dispatch-worker: warning: could not write probe cache" >&2
+  fi
+  [ "$valid" = 1 ] || return 14
 }
 
 # The sweep and snapshot share only shell memory with the parent.
@@ -600,8 +898,142 @@ review_read_output() {
   fi
 }
 
+# Shared review acceptance gate; runtime failures and codex auth/limits bypass it.
+review_body_floor() {
+  local review_text review_bytes
+  review_read_output "$REVIEW_BODY_FILE"; review_text=$REPO_STATE_BOUND_OUT
+  review_bytes="$(printf '%s' "$review_text" | wc -c | tr -d ' ')"
+  review_bytes="${review_bytes:-0}"
+  # Accepted bodies feed trustedResult in tools/review-gate/crossmodel.go;
+  # shared examples: test/row-verdict-cases.tsv. Same-line row verdicts
+  # supply evidence and exempt complete short reviews from the byte floor.
+  local _rowverdict='(^|[^[:alnum:]_])(R|AE|E|M)[0-9]+(\.[0-9]+)?[^[:alnum:]_](.*[^[:alnum:]_])?(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)'
+  local has_rowverdict=0
+  if grep -Eq "$_rowverdict" <<< "$review_text"; then has_rowverdict=1; fi
+  local _sev='(^|\|)[[:blank:]]*((#{1,6}|[0-9]+[.)]|[-*])[[:blank:]]+)*(\*\*|\[)*((Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|Severity:[[:blank:]]*(\*\*)?[[:blank:]]*(Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)(([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|[[:blank:]]*$))'
+  local _pathslash='(^|[^[:alnum:]_./-])[[:alnum:]_.-]+/[[:alnum:]_./-]*[[:alnum:]_-]:[0-9]+'
+  local _pathext='(^|[^[:alnum:]_./-])[[:alnum:]_-]+\.[[:alpha:]][[:alnum:]]*:[0-9]+'
+  local has_both=0
+  if [ "$REVIEW_REQUIRE_EVIDENCE" != 0 ] && grep -Eiq "$_sev" <<< "$review_text" && grep -Eq "$_pathslash|$_pathext" <<< "$review_text"; then has_both=1; fi
+  if [ "$review_bytes" -lt "$MIN_REVIEW_BYTES" ] && [ "$has_rowverdict" -eq 0 ] && [ "$has_both" = 0 ]; then
+    echo "dispatch-worker: REVIEW FAILED — output too short (${review_bytes}B < ${MIN_REVIEW_BYTES}B min). A short ${RUNTIME} review needs both a labelled severity AND file:line citation to waive the minimum when the evidence gate is enabled." >&2
+    return 8
+  elif [ "$REVIEW_REQUIRE_EVIDENCE" != "0" ]; then
+    if [ "$has_rowverdict" -eq 0 ] && ! grep -Eiq "$_sev" <<< "$review_text" && ! grep -Eq "$_pathslash|$_pathext" <<< "$review_text"; then
+      echo "dispatch-worker: REVIEW FAILED — review produced no labelled severity or file:line evidence (and no requirements-mode per-row ALIGN/OBJECT/ABSTAIN verdict) and is not a pass. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged ${RUNTIME}." >&2
+      return 8
+    fi
+  fi
+  return 0
+}
+
+review_refuse_named_dirty() {
+  [ "$ALLOW_DIRTY" != 1 ] || return 0
+  local named
+  named=$(_review_brief_named_dirty_paths "$BRIEF" "$REVIEW_PROBE_TOP" "$REVIEW_DIRTY_STATUS") || return 3
+  if [ -n "$named" ]; then
+    DISPATCH_REASON=dirty-path
+    echo "dispatch-worker: brief names uncommitted files: $(printf '%s' "$named" | tr '\n' ' ' | sed -E 's/ +$//') — commit the build first (the peer-review gate commit-then-review step) and re-run, or pass --allow-dirty" >&2
+    return 2
+  fi
+}
+
+review_codex_brief_child() {
+  "$1" "$2" "$3" "$4" "$5" "$6" > "$7"
+}
+
+review_codex_prepare() {
+  if [ "$REVIEW_PROBE_INSIDE" = true ] && { [ "$_review_dirty_rc" != 0 ] || [ "$_review_dirty_seen" != 1 ]; }; then
+    echo "dispatch-worker: dirty status probe failed; no reviewer was launched" >&2
+    review_launch_failure 125
+  fi
+  review_refuse_named_dirty || return $?
+  if [ "$REVIEW_PROBE_INSIDE" != true ]; then
+    DISPATCH_REASON=no-isolated-clone; return 3
+  fi
+  REVIEW_SRC_TOP=$REVIEW_PROBE_TOP
+  local validation_rc=0
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_codex_brief_child "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-codex-brief" "$BRIEF" "$REVIEW_SRC_TOP" "$REVIEW_PROBE_HEAD" "${WORKDIR:-$PWD}" "$REVIEW_STATE_DIR/resolved-brief" || validation_rc=$?
+  case "$validation_rc" in 0|2) ;; *) echo "dispatch-worker: brief validation failed or timed out" >&2; return 3 ;; esac
+  [ "$validation_rc" = 0 ] || return "$validation_rc"
+  REVIEW_WT=$(mktemp -d "$REVIEW_STATE_DIR/dispatch-review-wt.XXXXXX") || { DISPATCH_REASON=no-isolated-clone; return 3; }
+  REVIEW_WT_RM_PARENT=$REVIEW_STATE_DIR
+  local clone_rc=0 physical logical logical_normal physical_work suffix
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 600 DISPATCH_CLONE_TIMEOUT_SECS)" review_clone_bounded_child "$SCRIPT_DIR/lib/review-clone.sh" "$REVIEW_SRC_TOP" "$REVIEW_WT" "$REVIEW_PROBE_HEAD" minimal 2>> "$REVIEW_STATE_DIR/clone.stderr" || clone_rc=$?
+  if [ "$clone_rc" != 0 ]; then
+    [ "$clone_rc" != 124 ] || echo 'dispatch-worker: isolated clone timed out (DISPATCH_CLONE_TIMEOUT_SECS)' >&2
+    [ ! -f "$REVIEW_STATE_DIR/clone.stderr" ] || tail -n 5 "$REVIEW_STATE_DIR/clone.stderr" >&2
+    rm -f "$REVIEW_STATE_DIR/review.bundle"
+    echo 'dispatch-worker: cannot build a minimal isolated clone; no reviewer was launched' >&2
+    DISPATCH_REASON=no-isolated-clone; return 3
+  fi
+  REVIEW_CLONE_SHA=${REPO_STATE_BOUND_OUT%%$'\n'*}
+  REVIEW_CLONE_SHA=${REVIEW_CLONE_SHA#sha }
+  REVIEW_HERMETIC=1
+  physical=$(cd -P "$REVIEW_SRC_TOP" && pwd -P) || return 3
+  logical=${WORKDIR:-$PWD}
+  case "$logical" in /*) ;; *) logical=$(cd "$logical" && pwd -L) || return 3 ;; esac
+  logical_normal=$(cd "$logical" && pwd -L) || return 3
+  physical_work=$(cd -P "$logical" && pwd -P) || return 3
+  suffix=${physical_work#"$physical"}
+  if [ -n "$suffix" ]; then logical=${logical%"$suffix"}; logical_normal=${logical_normal%"$suffix"}; fi
+  {
+    printf 'CODEX READ-ONLY REVIEW: work only inside the disposable clone %s at commit %s. Only HEAD history is present; symbolic refs do not exist. You are given only this clone through cwd, -C and this rewritten brief; stay inside it. The read-only sandbox limits writes, not filesystem reads. Output the review on stdout.\n' "$REVIEW_WT" "$REVIEW_CLONE_SHA"
+    REVIEW_REWRITE_DEST="$REVIEW_WT" "$DISPATCH_PERL" -e 'my $path=shift @ARGV; open my $fh,"<",$path or die $!; local $/; my $text=<$fh>; for my $root (sort {length($b)<=>length($a)} @ARGV) { next unless length $root; $text =~ s/\Q$root\E(?=[\/\s"\x27`\]\)}>]|$)/$ENV{REVIEW_REWRITE_DEST}/g } print $text' "$REVIEW_STATE_DIR/resolved-brief" "$REVIEW_SRC_TOP" "$physical" "$logical" "$logical_normal"
+  } > "$REVIEW_STATE_DIR/codex-brief" || { DISPATCH_REASON=no-isolated-clone; return 3; }
+  BRIEF=$REVIEW_STATE_DIR/codex-brief
+}
+
+codex_classify_output() {
+  local rc=$1 native_rc=$1 errtext=$2 stdouttext=$3 produced
+  if [ "$rc" -ne 0 ] && grep -qiE 'not supported when using Codex|with a ChatGPT account|no (supported )?models? (are )?available|all models? (were |are )?rejected' <<< "$errtext
+$stdouttext"; then
+    echo "dispatch-worker: codex rejected the request at the auth/config layer (not a build failure) — every model was refused." >&2
+    echo "dispatch-worker: fix codex auth/config, do NOT retry this as a build: run 'codex login' (ChatGPT) or set a valid OpenAI API key provider, and check ~/.codex/config.toml for a bad model_provider override or a stray Authorization header." >&2
+    [ "$REVIEW" != 1 ] || echo "dispatch-worker: runtime exited $native_rc; reported as 5 (codex-auth)" >&2
+    return 5
+  fi
+  # Usage-limit check runs regardless of rc: codex has been observed to EXIT 0 on a
+  # limit (zero-edit no-op), so an rc-gated check would miss it.
+  #
+  # The signature ALONE is not sufficient evidence. codex's output carries the echoed
+  # brief AND the model's own answer, so any brief or review DISCUSSING rate limits
+  # matches. Reproduced 2026-08-27: a three-sentence review about HTTP 429 handling
+  # returned rc 6 while carrying a complete, correct deliverable.
+  #
+  # Narrowing the patterns was tried and rejected: every phrasing is either generic enough
+  # to match ordinary prose ("usage limit", "quota exceeded", "you've reached your ...")
+  # or specific enough to miss a real banner ("Too many requests. Please try again
+  # later."). Regex specificity cannot separate the two.
+  #
+  # So we require the signature AND the structural evidence that codex did no work. The
+  # recorded incident is precisely that shape: exited 0, zero edits,
+  # "only echoed the prompt" -- i.e. NOTHING on stdout, which carries only the answer.
+  # A deliverable that merely discusses limits always has substantive stdout.
+  #
+  # KNOWN GAPS, both accepted deliberately:
+  #  - a limit that interrupts generation AFTER substantive stdout is not caught here;
+  #  - the byte threshold cannot separate a VERBOSE banner from a SHORT deliverable. Measured
+  #    2026-08-27: a legitimate three-sentence review was 314B, and a plausible JSON 429
+  #    payload is ~316B. No threshold splits those two, so raising it only trades one error
+  #    for the other. DISPATCH_LIMIT_NOOP_BYTES exists for site-specific tuning.
+  # Backstops for both: the rc 8 review byte floor, and coding-dispatch's empty-diff gate for
+  # edit briefs. Closing them properly needs a captured real banner -- do not guess a pattern.
+  produced="$(printf '%s' "$stdouttext" | wc -c | tr -d ' ')"
+  [ -n "$produced" ] || produced=0
+  if [ "$produced" -lt "${DISPATCH_LIMIT_NOOP_BYTES:-200}" ] \
+     && grep -qiE 'usage limit|rate limit(ed)?|too many requests|you.?ve (hit|reached) your|reached (the|your) (usage|rate) limit|quota (exceeded|reached)|resets? (at|in)|try again (after|in|later)|limit will reset' <<< "$errtext
+$stdouttext"; then
+    echo "dispatch-worker: codex appears to have hit a usage/rate limit (not a build result) — a limit signature appeared and codex produced no substantive output (${produced}B)." >&2
+    echo "dispatch-worker: do NOT accept this as a completed fix (codex can exit 0 with a zero-edit no-op on a limit). Wait for the reset time shown above, then re-dispatch. Treat as a BLOCKED phase." >&2
+    [ "$REVIEW" != 1 ] || echo "dispatch-worker: runtime exited $native_rc; reported as 6 (codex-limit)" >&2
+    return 6
+  fi
+  return 0
+}
+
 dispatch_codex() {
-  command -v codex >/dev/null || { echo "dispatch-worker: codex not on PATH" >&2; return 3; }
+  command -v codex >/dev/null || { echo "dispatch-worker: codex not on PATH" >&2; DISPATCH_REASON=runtime-missing; return 3; }
   [ -f "$BRIEF" ] || { echo "dispatch-worker: --brief required + readable" >&2; return 2; }
   # Default codex sandbox is read-only/no-network — fine for in-cwd mechanical edits.
   # Network / cross-repo git ceremony (gh, push, clone) needs --ceremony (danger-full-access).
@@ -613,7 +1045,7 @@ dispatch_codex() {
   # account" (seen in an earlier incident) — and that failure otherwise collapses into the
   # same generic non-zero rc as a real build failure, so the orchestrator blindly retries
   # an environment/auth problem as if the brief were at fault. We tee codex output to
-  # separate temp files while both streams remain live. A distinctive rejection returns
+  # separate temp files; coding streams both, reviews buffer stdout until EXIT. A distinctive rejection returns
   # the dedicated rc 5 (distinct from the dep-gate's rc 4 and
   # the timeout's 124) with an actionable message; anything else degrades to codex's own
   # rc unchanged (no behavior change for ordinary failures).
@@ -651,78 +1083,50 @@ dispatch_codex() {
   # caller already opted into danger-full-access. A read-only/in-repo run keeps the check.
   [ "$CEREMONY" = "1" ] && [ "$REVIEW" != "1" ] && codex_flags+=(--skip-git-repo-check)
   local errlog stdoutlog errtext stdouttext rc=0 produced=0
+  review_state_before_runtime || return $?
+  if [ "$REVIEW" = 1 ]; then
+    review_codex_prepare || { local prepare_rc=$?; REVIEW_STATE_CLASS=''; REVIEW_STATE_STATUS='skipped(not-launched)'; return "$prepare_rc"; }
+    codex_cd_dir=$REVIEW_WT
+    cd "$REVIEW_WT" || return 3
+  fi
   local -a codex_args=(exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"})
   if [ "${#codex_flags[@]}" -gt 0 ]; then codex_args+=("${codex_flags[@]}"); fi
   [ -n "$codex_cd_dir" ] && codex_args+=(-C "$codex_cd_dir")
   codex_args+=(--sandbox "$sandbox" -)
-  review_state_before_runtime || return $?
+  if [ "$REVIEW" = 1 ]; then review_smoke_probe codex "${codex_args[@]}" || return $?; fi
   errlog="$(mktemp -t dispatch-codex-out.XXXXXX)" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
   stdoutlog="$(mktemp -t dispatch-codex-stdout.XXXXXX)" || { rm -f "$errlog"; echo "dispatch-worker: mktemp failed" >&2; return 1; }
   # Keep writers on owned descriptors if the runtime replaces either pathname.
   exec 41<>"$errlog" 42<>"$stdoutlog"
-  # Tee each stream through a waited pipeline: fd 3 sends stdout to its tee while
-  # stderr goes through the inner tee. Both files are complete before either grep.
-  # Keep the files separate; concatenation could split a banner while stderr is written.
-  # A codex descendant that escapes the process group and holds either stream open can
-  # keep these waited pipelines alive past the external timeout; same-group children
-  # are killed by run_with_timeout after a timeout or signal.
-  # The brace group is a pipeline element, so it runs in a forked subshell: exit ends
-  # only that subshell. Explicitly exiting with PIPESTATUS[0] preserves codex's rc,
-  # including timeout rc; under pipefail, the group would otherwise return the inner
-  # tee's rightmost non-zero status if that tee failed.
+  # Reviews supervise background readers separately from the runtime. Coding
+  # retains its existing waited pipelines and status propagation.
   REVIEW_RUNTIME_LAUNCHED=1
   if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
-  { run_with_timeout codex "${codex_args[@]}" < "$BRIEF" 2>&1 1>&3 3>&- 40>&- 41>&- 42>&- \
+  if [ "$REVIEW" = 1 ]; then
+    REVIEW_TEE_OUT=/dev/fd/42 REVIEW_TEE_ERR=/dev/fd/41 run_with_timeout codex "${codex_args[@]}" < "$BRIEF" || rc=$?
+  else
+    { run_with_timeout codex "${codex_args[@]}" < "$BRIEF" 2>&1 1>&3 3>&- 40>&- 41>&- 42>&- \
       | tee -a /dev/fd/41 >&2 3>&-; exit "${PIPESTATUS[0]}"; } 3>&1 | tee -a /dev/fd/42
-  rc=${PIPESTATUS[0]}
+    rc=${PIPESTATUS[0]}
+  fi
+  local native_rc=$rc
   exec 41>&- 42>&-
   review_state_after_runtime
   review_read_output "$errlog"; errtext=$REPO_STATE_BOUND_OUT
   review_read_output "$stdoutlog"; stdouttext=$REPO_STATE_BOUND_OUT
-  if [ "$rc" -ne 0 ] && grep -qiE 'not supported when using Codex|with a ChatGPT account|no (supported )?models? (are )?available|all models? (were |are )?rejected' <<< "$errtext
-$stdouttext"; then
-    echo "dispatch-worker: codex rejected the request at the auth/config layer (not a build failure) — every model was refused." >&2
-    echo "dispatch-worker: fix codex auth/config, do NOT retry this as a build: run 'codex login' (ChatGPT) or set a valid OpenAI API key provider, and check ~/.codex/config.toml for a bad model_provider override or a stray Authorization header." >&2
-    rm -f "$errlog" "$stdoutlog"
-    return 5
+  if [ "$REVIEW" = 1 ]; then
+    case "$rc" in
+      124|125|126|127)
+        rm -f "$errlog" "$stdoutlog"
+        normalize_runtime_exit "$rc" || rc=$?
+        return "$rc" ;;
+    esac
   fi
-  # Usage-limit check runs regardless of rc: codex has been observed to EXIT 0 on a
-  # limit (zero-edit no-op), so an rc-gated check would miss it.
-  #
-  # The signature ALONE is not sufficient evidence. codex's output carries the echoed
-  # brief AND the model's own answer, so any brief or review DISCUSSING rate limits
-  # matches. Reproduced 2026-08-27: a three-sentence review about HTTP 429 handling
-  # returned rc 6 while carrying a complete, correct deliverable.
-  #
-  # Narrowing the patterns was tried and rejected: every phrasing is either generic enough
-  # to match ordinary prose ("usage limit", "quota exceeded", "you've reached your ...")
-  # or specific enough to miss a real banner ("Too many requests. Please try again
-  # later."). Regex specificity cannot separate the two.
-  #
-  # So we require the signature AND the structural evidence that codex did no work. The
-  # recorded incident is precisely that shape: exited 0, zero edits,
-  # "only echoed the prompt" -- i.e. NOTHING on stdout, which carries only the answer.
-  # A deliverable that merely discusses limits always has substantive stdout.
-  #
-  # KNOWN GAPS, both accepted deliberately:
-  #  - a limit that interrupts generation AFTER substantive stdout is not caught here;
-  #  - the byte threshold cannot separate a VERBOSE banner from a SHORT deliverable. Measured
-  #    2026-08-27: a legitimate three-sentence review was 314B, and a plausible JSON 429
-  #    payload is ~316B. No threshold splits those two, so raising it only trades one error
-  #    for the other. DISPATCH_LIMIT_NOOP_BYTES exists for site-specific tuning.
-  # Backstops for both: the rc 8 review byte floor, and coding-dispatch's empty-diff gate for
-  # edit briefs. Closing them properly needs a captured real banner -- do not guess a pattern.
-  produced="$(printf '%s' "$stdouttext" | wc -c | tr -d ' ')"
-  [ -n "$produced" ] || produced=0
-  if [ "$produced" -lt "${DISPATCH_LIMIT_NOOP_BYTES:-200}" ] \
-     && grep -qiE 'usage limit|rate limit(ed)?|too many requests|you.?ve (hit|reached) your|reached (the|your) (usage|rate) limit|quota (exceeded|reached)|resets? (at|in)|try again (after|in|later)|limit will reset' <<< "$errtext
-$stdouttext"; then
-    echo "dispatch-worker: codex appears to have hit a usage/rate limit (not a build result) — a limit signature appeared and codex produced no substantive output (${produced}B)." >&2
-    echo "dispatch-worker: do NOT accept this as a completed fix (codex can exit 0 with a zero-edit no-op on a limit). Wait for the reset time shown above, then re-dispatch. Treat as a BLOCKED phase." >&2
-    rm -f "$errlog" "$stdoutlog"
-    return 6
-  fi
+  local classified=0
+  codex_classify_output "$rc" "$errtext" "$stdouttext" || classified=$?
+  if [ "$classified" != 0 ]; then rm -f "$errlog" "$stdoutlog"; return "$classified"; fi
   rm -f "$errlog" "$stdoutlog"
+  normalize_runtime_exit "$rc" || rc=$?
   return "$rc"
 }
 
@@ -741,6 +1145,12 @@ $stdouttext"; then
 _review_brief_named_dirty_paths() {
   local brief="$1" repo_top="$2" dirty_status="$3"
   [ -n "$dirty_status" ] || return 0
+  local logical_top physical_work suffix
+  logical_top=${WORKDIR:-$repo_top}
+  case "$logical_top" in /*) ;; *) logical_top=$(cd "$logical_top" && pwd -L) || return 3 ;; esac
+  physical_work=$(cd -P "${WORKDIR:-$repo_top}" && pwd -P) || return 3
+  suffix=${physical_work#"$repo_top"}
+  [ -z "$suffix" ] || logical_top=${logical_top%"$suffix"}
   local bt sq dq delims
   bt='`'; sq="'"; dq='"'
   delims="[:space:]${bt}()${sq}${dq}"
@@ -751,6 +1161,7 @@ _review_brief_named_dirty_paths() {
       /*)
         case "$tok" in
           "$repo_top"/*) rel="${tok#"$repo_top"/}" ;;
+          "$logical_top"/*) rel="${tok#"$logical_top"/}" ;;
           *) continue ;;  # absolute path outside the repo — not our concern
         esac
         ;;
@@ -768,7 +1179,25 @@ _review_brief_named_dirty_paths() {
     [ -z "$hit" ] || matched="$matched
 $hit"
   done < <(
-    tr "$delims" '\n' < "$brief" \
+    awk '
+      {lines[NR]=$0; if ($0 ~ /^<!-- Review-brief closing/) closing=NR}
+      END {
+        opening=1
+        for (i=1; i<=NR; i++) {
+          line=lines[i]
+          if (closing && i>=closing) break
+          if (opening && index(line, "- **Never touch a file you did not create.**") == 1) preamble=1
+          if (line !~ /^[[:space:]]*$/) opening=0
+          if (preamble) {if (line ~ /^[[:space:]]*$/) preamble=0; continue}
+          if (!sawroot && line ~ /^repo root:/) {
+            sawroot=1; rest=line; sub(/^repo root:[[:space:]]*/, "", rest)
+            sub(/[[:space:]]*$/, "", rest)
+            if (rest != "" && rest !~ /[[:space:]]/) continue
+          }
+          print line
+        }
+      }
+    ' "$brief" | tr "$delims" '\n' \
       | sed -E 's/[.,;:!?]+$//' \
       | grep -E '(/|\.[A-Za-z0-9]{1,10}$)' \
       | awk 'NF'
@@ -778,23 +1207,27 @@ $hit"
 
 run_agy_review_attempt() {
   # macOS /dev/fd opens duplicate the descriptor and ignore O_TRUNC. Reset the
-  # pinned file itself before each attempt, including the timeout retry.
-  perl -e 'truncate(STDOUT,0) or exit 1; seek(STDOUT,0,0) or exit 1' >&40 || return 3
+  # pinned file itself before the runtime attempt.
+  "$DISPATCH_PERL" -e 'truncate(STDOUT,0) or exit 1; seek(STDOUT,0,0) or exit 1' >&40 || return 3
+  local runtime_rc=0 old_pwd="$PWD"
+  local GIT_CONFIG_GLOBAL="${GIT_CONFIG_GLOBAL-}"
+  cd "$review_path" || return 1
+  if [ "$REVIEW_HERMETIC" = "1" ]; then
+    export GIT_CONFIG_GLOBAL="$REVIEW_STATE_DIR/global.gitconfig"
+    worker_env_add_keep agent GIT_CONFIG_GLOBAL
+  fi
+  local probe_rc=0
+  review_smoke_probe agy "${model_args[@]}" || probe_rc=$?
+  if [ "$probe_rc" != 0 ]; then cd "$old_pwd" || :; return "$probe_rc"; fi
   REVIEW_RUNTIME_LAUNCHED=1
   if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
-  (
-    cd "$review_path" || exit 1
-    if [ "$REVIEW_HERMETIC" = "1" ]; then
-      export GIT_CONFIG_GLOBAL="$REVIEW_STATE_DIR/global.gitconfig"
-      worker_env_add_keep agent GIT_CONFIG_GLOBAL
-    fi
-    run_with_timeout agy "${model_args[@]}" <<< "$agy_brief_text" 40>&- 41>&- 42>&-
-  ) | tee -a /dev/fd/40
-  return "${PIPESTATUS[0]}"
+  REVIEW_TEE_OUT=/dev/fd/40 run_with_timeout agy "${model_args[@]}" <<< "$agy_brief_text" || runtime_rc=$?
+  cd "$old_pwd" || return 1
+  normalize_runtime_exit "$runtime_rc"
 }
 
 dispatch_agy() {
-  command -v agy >/dev/null || { echo "dispatch-worker: agy not on PATH (this runtime is a future case)" >&2; return 3; }
+  command -v agy >/dev/null || { echo "dispatch-worker: agy not on PATH (this runtime is a future case)" >&2; DISPATCH_REASON=runtime-missing; return 3; }
   # shellcheck disable=SC1091  # dynamic source path ($SCRIPT_DIR); resolved at runtime
   . "$SCRIPT_DIR/agy-auth-probe.sh"
   local agy_model="$MODEL" agy_role="coding" agy_source="--model/MODEL" model_rc=0
@@ -893,7 +1326,7 @@ dispatch_agy() {
   # _coding-result.json requirement: the review on stdout is the whole deliverable.
   local agy_workdir="${WORKDIR:-$PWD}"
   local review_path="$agy_workdir"
-  local REVIEW_HERMETIC=0
+  REVIEW_HERMETIC=0
   local agy_brief agy_brief_text review_text
   local review_outfile
   # Use caller-supplied path if set; otherwise mktemp (unpredictable, avoids symlink attack).
@@ -913,13 +1346,7 @@ dispatch_agy() {
       _review_dirty_status=$REVIEW_DIRTY_STATUS
       if [ -n "$_review_dirty_status" ]; then
         echo "dispatch-worker: review runs against committed HEAD in an isolated workspace; the real tree has uncommitted changes that are NOT included — commit them first or include the diff in the brief." >&2
-        if [ "$ALLOW_DIRTY" != "1" ]; then
-          _review_named_dirty="$(_review_brief_named_dirty_paths "$BRIEF" "$REVIEW_SRC_TOP" "$_review_dirty_status")"
-          if [ -n "$_review_named_dirty" ]; then
-            echo "dispatch-worker: brief names uncommitted files: $(printf '%s' "$_review_named_dirty" | tr '\n' ' ' | sed -E 's/ +$//') — commit them or pass --allow-dirty" >&2
-            return 2
-          fi
-        fi
+        review_refuse_named_dirty || return $?
       fi
       REVIEW_WT_PARENT="${REVIEW_WT_DIR:-$(dirname "$REVIEW_SRC_TOP")/.worktrees}"
       REVIEW_WT_PARENT_CREATED=0
@@ -968,7 +1395,7 @@ dispatch_agy() {
       fi
       if [ -z "$REVIEW_WT" ]; then
         echo "dispatch-worker: could not allocate an isolated review workspace; refusing a non-hermetic review." >&2
-        return 3
+        DISPATCH_REASON=no-isolated-clone; return 3
       fi
       REVIEW_WT_RM_PARENT="$(dirname "$REVIEW_WT")"
       local clone_rc=0
@@ -988,7 +1415,7 @@ dispatch_agy() {
           review_path="$agy_workdir" ;;
         *)
           echo "dispatch-worker: could not allocate an isolated review workspace; refusing a non-hermetic review." >&2
-          return 3 ;;
+          DISPATCH_REASON=no-isolated-clone; return 3 ;;
       esac
     else
       echo "dispatch-worker: review target is not a git work tree — running non-hermetically (prompt-guard only)." >&2
@@ -1075,7 +1502,7 @@ dispatch_agy() {
         review_launch_failure "$config_rc"
       fi
     fi
-    local agy_rc=0 cmp_rc=0 retry_skipped=0 state_checked=0
+    local agy_rc=0 cmp_rc=0 state_checked=0
     if [ -z "$REPO_STATE_SRC" ]; then
       REVIEW_STATE_STATUS="skipped(not-a-git-repo)"
     elif review_state_snapshot_bounded "$REPO_STATE_SRC"; then
@@ -1093,25 +1520,20 @@ dispatch_agy() {
     fi
     exec 40<>"$review_outfile" || return 3
     # Compare fstat with lstat: macOS /dev/fd path stats do not identify the file.
-    if ! perl -e 'my @fd=stat(STDOUT); my @path=lstat($ARGV[0]); exit(!(@fd && @path && -f _ && $fd[0]==$path[0] && $fd[1]==$path[1]))' "$review_outfile" >&40; then
+    if ! "$DISPATCH_PERL" -e 'my @fd=stat(STDOUT); my @path=lstat($ARGV[0]); exit(!(@fd && @path && -f _ && $fd[0]==$path[0] && $fd[1]==$path[1]))' "$review_outfile" >&40; then
       exec 40>&-
       return 3
     fi
     run_agy_review_attempt || agy_rc=$?
-    if [ "$state_checked" = 1 ]; then
-      REVIEW_STATE_STATUS='critical(incomplete)'
-      review_state_snapshot_bounded "$REPO_STATE_SRC" 40>&- 41>&- 42>&- || true
-      REVIEW_CURRENT=$REPO_STATE_BOUND_OUT
-      review_state_compare_bounded 40>&- 41>&- 42>&- || cmp_rc=$?
-      REVIEW_CHANGES=$REPO_STATE_BOUND_OUT
-      case "$cmp_rc" in
-        0|1|2) ;;
-        *) REVIEW_CHANGES="${REVIEW_CHANGES}"$'\nstate: drift check could not complete\n'; cmp_rc=2 ;;
-      esac
-      if [ "$cmp_rc" = 2 ] && { [ "$agy_rc" = 124 ] || [ "$agy_rc" = 137 ]; }; then
-        retry_skipped=1
-        echo "dispatch-worker: critical source-repo drift after the first attempt — skipping the timeout retry." >&2
+    if [ "$REVIEW_RUNTIME_LAUNCHED" != 1 ]; then
+      exec 40>&-
+      REVIEW_STATE_STATUS='skipped(not-launched)'
+      if [ "$state_checked" = 1 ] && [ "${REVIEW_PROBE_LAUNCHED:-0}" = 1 ]; then
+        REVIEW_STATE_CLASS=0
+        review_state_after_runtime
       fi
+      rm -f "$agy_brief"
+      return "$agy_rc"
     fi
     # Emit path and rc so callers can locate the file AND detect truncation (non-zero rc = partial).
     echo "REVIEW_OUTFILE=$review_outfile (rc=$agy_rc)" >&2
@@ -1119,26 +1541,6 @@ dispatch_agy() {
     review_read_output "$review_outfile"; review_text=$REPO_STATE_BOUND_OUT
     review_bytes="$(printf '%s' "$review_text" | wc -c | tr -d ' ')"
     review_bytes="${review_bytes:-0}"
-    # TIMEOUT RETRY (hardened after a peer review of the first fix): this
-    # used to also require `review_bytes <
-    # MIN_REVIEW_BYTES`, so a genuine TIMEOUT (rc=124 from the external
-    # run_with_timeout bound, or rc=137 on a SIGKILL) that happened to have
-    # written a LONG partial review before hanging fell straight through — no
-    # retry, no fallback. Byte count says nothing about whether a timed-out
-    # review is COMPLETE (a truncated mid-sentence review can still be long).
-    # ANY timeout/kill retries the SAME call ONCE before giving up, regardless
-    # of how many bytes were produced. Bounded to one retry (no loop): if the
-    # retry is ALSO a timeout, fall through to the rc check below, which blocks
-    # with rc 124 (BLOCKED).
-    if [ "$retry_skipped" = 0 ] && { [ "$agy_rc" -eq 124 ] || [ "$agy_rc" -eq 137 ]; }; then
-      echo "dispatch-worker: agy review timed out (rc=$agy_rc, ${review_bytes}B written before the kill) — retrying ONCE before falling back." >&2
-      agy_rc=0
-      run_agy_review_attempt || agy_rc=$?
-      echo "REVIEW_OUTFILE=$review_outfile (rc=$agy_rc) [retry]" >&2
-      review_read_output "$review_outfile"; review_text=$REPO_STATE_BOUND_OUT
-      review_bytes="$(printf '%s' "$review_text" | wc -c | tr -d ' ')"
-      review_bytes="${review_bytes:-0}"
-    fi
     exec 40>&-
     if [ "$state_checked" = 1 ]; then
       REVIEW_STATE_STATUS='critical(incomplete)'
@@ -1151,11 +1553,8 @@ dispatch_agy() {
         0|1|2) ;;
         *) after_changes="${after_changes}"$'\nstate: drift check could not complete\n'; after_rc=2 ;;
       esac
-      # Preserve critical interim evidence even if concurrent work restored it.
-      if [ "$cmp_rc" != 2 ] || [ "$after_rc" = 2 ]; then
-        REVIEW_CHANGES=$after_changes
-        cmp_rc=$after_rc
-      fi
+      REVIEW_CHANGES=$after_changes
+      cmp_rc=$after_rc
       REVIEW_STATE_CLASS=$cmp_rc
       if [ ! -d "$REVIEW_STATE_DIR" ]; then
         REVIEW_CHANGES="${REVIEW_CHANGES}"$'\nstate: review state directory missing or unreadable\n'
@@ -1163,39 +1562,22 @@ dispatch_agy() {
       fi
       review_state_count
     fi
-    # Keep aligned with reviewRowVerdict in tools/review-gate/crossmodel.go;
-    # shared examples: test/row-verdict-cases.tsv. Same-line row verdicts
-    # supply evidence and exempt complete short reviews from the byte floor.
-    local _rowverdict='(^|[^[:alnum:]_])(R|AE|E|M)[0-9]+(\.[0-9]+)?[^[:alnum:]_](.*[^[:alnum:]_])?(ALIGN|OBJECT|ABSTAIN)([^[:alnum:]_]|$)'
-    local has_rowverdict=0
-    if [ "$agy_rc" -eq 0 ] && grep -Eq "$_rowverdict" <<< "$review_text"; then has_rowverdict=1; fi
-    if [ "$agy_rc" -eq 0 ] && [ "$review_bytes" -lt "$MIN_REVIEW_BYTES" ] && [ "$has_rowverdict" -eq 0 ]; then
-      echo "dispatch-worker: REVIEW FAILED — output too short (${review_bytes}B < ${MIN_REVIEW_BYTES}B min). A rc=0-but-empty/short agy review is NOT a pass; do NOT accept it. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged agy." >&2
-      agy_rc=8
-    elif [ "$agy_rc" -eq 0 ] && [ "$REVIEW_REQUIRE_EVIDENCE" != "0" ]; then
-      local _sev='(^|\|)[[:blank:]]*((#{1,6}|[0-9]+[.)]|[-*])[[:blank:]]+)*(\*\*|\[)*((Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|Severity:[[:blank:]]*(\*\*)?[[:blank:]]*(Blocker|Major|Minor|Nit|Critical|High|Medium|Low|Info)(([[:blank:]]*(:|\]|\*\*|\||\))|[[:blank:]]+[-—][[:blank:]]+)|[[:blank:]]*$))'
-      local _pathslash='(^|[^[:alnum:]_./-])[[:alnum:]_.-]+/[[:alnum:]_./-]*[[:alnum:]_-]:[0-9]+'
-      local _pathext='(^|[^[:alnum:]_./-])[[:alnum:]_-]+\.[[:alpha:]][[:alnum:]]*:[0-9]+'
-      if [ "$has_rowverdict" -eq 0 ] && ! grep -Eiq "$_sev" <<< "$review_text" && ! grep -Eq "$_pathslash|$_pathext" <<< "$review_text"; then
-        echo "dispatch-worker: REVIEW FAILED — review produced no labelled severity or file:line evidence (and no requirements-mode per-row ALIGN/OBJECT/ABSTAIN verdict) and is not a pass. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged agy." >&2
-        agy_rc=8
-      fi
-    elif [ "$retry_skipped" = 0 ] && { [ "$agy_rc" -eq 124 ] || [ "$agy_rc" -eq 137 ]; }; then
-      echo "dispatch-worker: REVIEW FAILED — agy timed out again (rc=$agy_rc, ${review_bytes}B written) after one retry (returning rc 124 BLOCKED). A timed-out review is TRUNCATED and NOT a pass regardless of byte count; do NOT accept it. Re-run an agy lens once on codex if codex egress is approved, else use a Claude reviewer; a primary codex lens at rc 124 goes to Claude." >&2
+    if [ "$agy_rc" -eq 124 ]; then
+      echo "dispatch-worker: REVIEW FAILED — agy timed out (rc=$agy_rc, ${review_bytes}B written) (returning rc 124 BLOCKED). A timed-out review is TRUNCATED and NOT a pass regardless of byte count; do NOT accept it. Re-run an agy lens once on codex if codex egress is approved, else use a Claude reviewer; a primary codex lens at rc 124 goes to Claude." >&2
       agy_rc=124
     fi
   else
     run_with_timeout agy "${model_args[@]}" <<< "$agy_brief_text" 40>&- 41>&- 42>&-
     local agy_rc=$?
   fi
-  if [ "$REVIEW" = 1 ]; then REVIEW_ORIGINAL_RC=$agy_rc; fi
   exec 40>&-
   rm -f "$agy_brief"
+  if [ "$REVIEW" = 1 ]; then REVIEW_ORIGINAL_RC=$agy_rc; fi
   return "$agy_rc"
 }
 
 dispatch_claude() {
-  command -v claude >/dev/null || { echo "dispatch-worker: claude not on PATH" >&2; return 3; }
+  command -v claude >/dev/null || { echo "dispatch-worker: claude not on PATH" >&2; DISPATCH_REASON=runtime-missing; return 3; }
   [ -f "$BRIEF" ] || { echo "dispatch-worker: --brief required + readable" >&2; return 2; }
   # claude's native headless one-shot. `claude -p "<prompt>"` takes the prompt as its value
   # cleanly (NOT the agy --print following-token hang, so no stdin-form workaround is needed)
@@ -1222,6 +1604,7 @@ dispatch_claude() {
   REVIEW_RUNTIME_LAUNCHED=1
   if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
   run_with_timeout claude "${flags[@]}" < "$BRIEF" || rc=$?
+  normalize_runtime_exit "$rc" || rc=$?
   review_state_after_runtime
   return "$rc"
 }
@@ -1267,7 +1650,10 @@ case "$RUNTIME" in
 esac
 
 if [ "$REVIEW" = 1 ]; then
-  REVIEW_ORIGINAL_RC=${REVIEW_ORIGINAL_RC:-$rc}
+  if [ "$rc" = 0 ] && [ "$REVIEW_RUNTIME_LAUNCHED" = 1 ]; then
+    review_body_floor || rc=$?
+  fi
+  REVIEW_ORIGINAL_RC=$rc
   if [ "$REVIEW_OUTPUT_FAILED" = 1 ]; then
     REVIEW_STATE_CLASS=2
     case "$REVIEW_CHANGES" in
@@ -1277,15 +1663,15 @@ if [ "$REVIEW" = 1 ]; then
     review_state_count
   fi
   case "$REVIEW_STATE_CLASS" in
-    0) REVIEW_STATE_STATUS=clean ;;
+    0) if [ "$REVIEW_RUNTIME_LAUNCHED" = 1 ]; then REVIEW_STATE_STATUS=clean; else REVIEW_STATE_STATUS='skipped(not-launched)'; fi ;;
     1)
       REVIEW_STATE_STATUS="warn($REVIEW_STATE_N)"
       echo "dispatch-worker: warning: source repo moved during the review (may be concurrent work):" >&2 || true
       printf '%s\n' "$REVIEW_CHANGES" | sed '/^$/d; s/^/  /' >&2 || true ;;
     2)
       REVIEW_STATE_STATUS="critical($REVIEW_STATE_N)"
-      if [ "$REVIEW_RUNTIME_LAUNCHED" = 1 ]; then rc=10; fi
-      if [ "$REVIEW_RUNTIME_LAUNCHED" = 1 ]; then
+      if [ "$REVIEW_RUNTIME_LAUNCHED" = 1 ] || [ "${REVIEW_PROBE_LAUNCHED:-0}" = 1 ]; then rc=10; fi
+      if [ "$REVIEW_RUNTIME_LAUNCHED" = 1 ] || [ "${REVIEW_PROBE_LAUNCHED:-0}" = 1 ]; then
         echo "dispatch-worker: SOURCE REPO CHANGED DURING THE REVIEW WINDOW (reviewer or a concurrent session; cause not attributed)." >&2 || true
         echo "Inspect and restore these before committing in that repo; the review body stands only if every change is known concurrent work:" >&2 || true
         printf '%s\n' "$REVIEW_CHANGES" | sed '/^$/d; s/^/  /' >&2 || true
@@ -1299,10 +1685,6 @@ if [ "$REVIEW" = 1 ]; then
         if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
       fi ;;
   esac
-  if [ "$REVIEW_STATE_CLASS" != 2 ] && [ "$rc" -eq 10 ]; then
-    echo "dispatch-worker: runtime exited 10 natively; reported as 1 (10 is reserved for source-repo drift)." >&2 || true
-    rc=1
-  fi
 fi
 
 # Post-dispatch dep gate — only for runtimes that actually built in-process

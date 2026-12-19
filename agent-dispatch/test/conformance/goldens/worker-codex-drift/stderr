@@ -1,6 +1,9 @@
 DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_REPO,SCN_TMP,STUB_RECORDING,WORKER_CASE,WORKER_REPLAY,WORKER_SOURCE
+dispatch-worker: smoke-probe-passed (probe exit code 0)
 dispatch-worker: SOURCE REPO CHANGED DURING THE REVIEW WINDOW (reviewer or a concurrent session; cause not attributed).
 Inspect and restore these before committing in that repo; the review body stands only if every change is known concurrent work:
   config conformance.drift (local:file:.git/config): (absent) -> <changed>
 (the run would otherwise have exited 0)
 DISPATCH_REVIEW_STATE=critical(1) original_rc=0
+DISPATCH_REVIEW_COMMIT=66390dafc65009e5d5a99ef60615e2b1b9dd06d3
+DISPATCH_RESULT kind=rejected reason=source-drift

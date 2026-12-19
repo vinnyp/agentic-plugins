@@ -18,6 +18,7 @@ for directory in "${path_dirs[@]}"; do
 done
 cat > "$TMP/agent" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 case "${1:-}" in
   models) printf '%s\tModel\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0 ;;
   agent) [ "${SIGNAL_ROSTER_HANG:-0}" != 1 ] || exec sleep 30; printf '%s\n' peer-code-reviewer; exit 0 ;;
@@ -127,7 +128,7 @@ for timer_mode in GNU helper; do
     grep -q 'roster\|persona' "$TMP/err" || fail 'roster refusal missing'
   fi
 done
-# Normal returns preserve status and the caller's signal handlers.
+# Normal returns preserve native runtime status and the caller's signal handlers.
 mkdir "$TMP/normal-runtime"
 printf '#!/usr/bin/env bash\nexec bash "$@"\n' > "$TMP/normal-runtime/codex"
 chmod +x "$TMP/normal-runtime/codex"
@@ -138,6 +139,7 @@ for normal_path in "$base_path" "$TMP/helper-path"; do
   . "$SELF_DIR/lib/timeout-bin.sh"
   . "$SELF_DIR/lib/worker-env.sh"
   worker_env_init
+  eval "$(sed -n '/^normalize_runtime_exit() {$/,/^}$/p' "$DW")"
   eval "$(sed -n '/^run_with_timeout() {$/,/^}$/p' "$DW")"
   export TIMEOUT=3 KILL_AFTER=1
   trap 'exit 130' INT

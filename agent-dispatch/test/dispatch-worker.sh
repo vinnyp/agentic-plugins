@@ -6,6 +6,8 @@ unset run_tests_hook
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DW_SRC="$ROOT/bin/dispatch-worker"
+. "$ROOT/bin/lib/test-env-reset.sh"
+reset_dispatch_env
 TMP="$(mktemp -d)"
 export TMPDIR="$TMP"
 trap 'rm -rf "$TMP"' EXIT
@@ -35,11 +37,13 @@ DW="$DW_SRC"
 
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 cat > "$CODEX_STDIN_FILE"
 STUB
 
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 case "${1:-}" in
   models) printf 'gemini-4-neon-medium\tCoding\ngemini-4-neon-high\tReview\n'; exit 0 ;;
 esac

@@ -18,6 +18,7 @@ git -C "$scratch/repo" -c user.name=Fixture -c user.email=fixture@example.invali
 printf 'Complete a no-op.\n' > "$scratch/brief"
 cat > "$scratch/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 set -eu
 out=$(cd "$(dirname "$0")/.." && pwd)
 printf '%s\n' "$@" > "$out/argv"
@@ -295,6 +296,7 @@ echo 'PASS: phase commit hook environment and early pass validation'
 mkdir "$scratch/probe-bin"
 cat > "$scratch/probe-bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 set -eu
 out=$(cd "$(dirname "$0")/.." && pwd)
 perl -e 'print "$_\n" for sort keys %ENV' > "$out/probe-codex-${1:-stdin}-names"
@@ -310,6 +312,7 @@ sed 's/^Using only your shell tool, run exactly: //' | bash -e
 STUB
 cat > "$scratch/probe-bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 set -eu
 out=$(cd "$(dirname "$0")/.." && pwd)
 perl -e 'print "$_\n" for sort keys %ENV' > "$out/probe-agy-${1:-stdin}-names"
@@ -349,6 +352,7 @@ unset CODEX_API_KEY
 export OPENAI_API_KEY=dummy GEMINI_API_KEY=dummy ANTHROPIC_API_KEY=dummy
 cat > "$scratch/bin/worker-runtime" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 set -eu
 out=$(cd "$(dirname "$0")/.." && pwd)
 runtime=${0##*/}

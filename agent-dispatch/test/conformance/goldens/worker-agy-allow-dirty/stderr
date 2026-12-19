@@ -2,5 +2,8 @@ DISPATCH_ENV env=allowlist pass_env=GIT_CONFIG_GLOBAL,GIT_CONFIG_NOSYSTEM,SCN_RE
 agy auth probe healthy
 dispatch-worker: agy model: gemini-4-neon-high (review, default)
 dispatch-worker: review runs against committed HEAD in an isolated workspace; the real tree has uncommitted changes that are NOT included — commit them first or include the diff in the brief.
+dispatch-worker: smoke-probe-passed (probe exit code 0)
 REVIEW_OUTFILE=<REVIEW_TMP> (rc=0)
 DISPATCH_REVIEW_STATE=clean original_rc=0
+DISPATCH_REVIEW_COMMIT=66390dafc65009e5d5a99ef60615e2b1b9dd06d3
+DISPATCH_RESULT kind=ok reason=review

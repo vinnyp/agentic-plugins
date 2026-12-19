@@ -44,6 +44,7 @@ exec "$REAL_TEE" "$@"
 STUB
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   models)
@@ -67,6 +68,7 @@ cat
 STUB
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf '%s\n' "$*" > "$CODEX_ARGS_FILE"
 cat >/dev/null
 STUB
@@ -94,7 +96,7 @@ assert_no_review_residue() {
   local residue
   [ ! -d "$TMP/.worktrees" ] || fail 'empty default .worktrees parent was left behind'
   residue=$(find "$TMPDIR" \( -name 'dispatch-review-wt.*' -o -name 'dispatch-review-state.*' \
-    -o -name 'dispatch-snapshots.*' -o -name 'dispatch-review.*.md' \) -print) || fail 'review residue scan failed'
+    -o -name 'dispatch-review-body.*' -o -name 'dispatch-smoke-probe.*' -o -name 'dispatch-snapshots.*' -o -name 'dispatch-review.*.md' \) -print) || fail 'review residue scan failed'
   [ -z "$residue" ] || fail "review residue leaked: $residue"
 }
 
@@ -143,6 +145,7 @@ make_git_repo() {
 restore_default_agy_stub() {
   cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -163,6 +166,7 @@ STUB
 install_cfg_agy_stub() {
   cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   models)
@@ -195,5 +199,5 @@ export AGY_STUB_COUNT_FILE="$TMP/cfg-count" AGY_STUB_ACTIONS="$TMP/cfg-actions"
 run_cfg_review() {
   echo 0 > "$AGY_STUB_COUNT_FILE"
   : > "$AGY_ARGS_FILE"
-  TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$1" > "$TMP/cfg.out" 2> "$TMP/cfg.err"
+  TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$1" > "$TMP/cfg.out" 2> "$TMP/cfg.err"
 }

@@ -1,0 +1,5 @@
+Usage of pr-check:
+  -pr string
+    	positive PR number
+  -repo string
+    	GitHub owner/name

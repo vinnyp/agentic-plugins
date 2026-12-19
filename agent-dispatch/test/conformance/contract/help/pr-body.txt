@@ -1,0 +1,3 @@
+Usage of pr-body:
+  -outcome string
+    	validated cross-model outcome file (default current checkout and branch)

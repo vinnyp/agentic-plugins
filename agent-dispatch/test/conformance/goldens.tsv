@@ -65,8 +65,8 @@ worker-agy-allow-dirty	preserve		10	0
 worker-agy-allow-env	preserve		10	0
 worker-agy-missing-model	preserve		6	0
 worker-agy-auth	preserve		6	0
-worker-agy-retry	preserve		12	0
-worker-agy-retry-blocked	preserve		12	0
+worker-agy-no-retry	preserve		12	0
+worker-agy-bound-once	preserve		12	0
 worker-agy-evidence-off	preserve		10	0
 worker-agy-floor-env	preserve		10	0
 worker-codex-drift	preserve		8	0

@@ -15,7 +15,13 @@ r44="$TMP/repo44"; make_config_fixture "$r44"
 : > "$AGY_STUB_ACTIONS"
 
 # Source-state contract: actions deliberately target only test-owned repos.
-for i in $(seq 1 100); do printf 'Minor: REVIEW LINE %s src/x.go:1 ok\n' "$i"; done > "$TMP/expected-body"
+export TMP  # Runtime stubs read the shared review body through the allowlist.
+cp "$SELF_DIR/../test/fixtures/review-valid.txt" "$TMP/expected-body"
+{
+  printf '[TRUNCATED: source-drift]\n'
+  cat "$TMP/expected-body"
+  printf '[END TRUNCATED]\n'
+} > "$TMP/expected-drift-body"
 export SRC="$TMP/state-source"
 make_git_repo "$SRC"
 git -C "$SRC" remote add origin https://example.invalid/source
@@ -103,14 +109,14 @@ hostile='before-FETCH_HEAD'
 # Termination inside the after-snapshot window must leave a pessimistic EXIT status.
 mkdir -p "$TMP/sentinel/bin/lib"
 cp "$DW" "$TMP/sentinel/bin/dispatch-worker"
-cp "$SELF_DIR/lib/portable-timeout" "$SELF_DIR/lib/scrub-env.pl" "$SELF_DIR/lib/"*.sh "$TMP/sentinel/bin/lib/"
+cp "$SELF_DIR/lib/review-runtime" "$SELF_DIR/lib/portable-timeout" "$SELF_DIR/lib/scrub-env.pl" "$SELF_DIR/lib/"*.sh "$TMP/sentinel/bin/lib/"
 cp "$SELF_DIR/review-pin.sh" "$SELF_DIR/agy-auth-probe.sh" "$TMP/sentinel/bin/"
 # Inject only into the test-owned copy, before the bounded helper does any work.
 sed '/^review_state_snapshot_bounded() {$/a\
   if [ "$REVIEW_RUNTIME_LAUNCHED" = 1 ]; then kill -TERM "$$"; fi
 ' "$DW" > "$TMP/sentinel/bin/dispatch-worker"
 actual=0
-TIMEOUT=0 "$TMP/sentinel/bin/dispatch-worker" --runtime agy --review --brief "$BRIEF" --workdir "$SRC" > "$TMP/sentinel.out" 2> "$TMP/sentinel.err" || actual=$?
+TIMEOUT=60 "$TMP/sentinel/bin/dispatch-worker" --runtime agy --review --brief "$BRIEF" --workdir "$SRC" > "$TMP/sentinel.out" 2> "$TMP/sentinel.err" || actual=$?
 [ "$actual" = 143 ] || fail "sentinel TERM expected 143, got $actual"
 grep -q 'DISPATCH_REVIEW_STATE=critical(incomplete)' "$TMP/sentinel.err" || fail 'after window status not critical'
 DISPATCH_SNAPSHOT_TIMEOUT_SECS=00 run_cfg_review "$SRC" || fail '00 default review failed'
@@ -130,7 +136,7 @@ for key in user.name core.hooksPath; do
   check_state_run 10
   grep -qi "config $key" "$TMP/cfg.err" || fail "missing $key change"
   grep -qF 'DISPATCH_REVIEW_STATE=critical(1) original_rc=0' "$TMP/cfg.err" || fail 'critical state count/rc'
-  cmp -s "$TMP/expected-body" "$TMP/cfg.out" || fail 'state check changed stdout'
+  cmp -s "$TMP/expected-drift-body" "$TMP/cfg.out" || fail 'state check changed stdout'
   cp "$TMP/state-config.before" "$SRC/.git/config"
 done
 # shellcheck disable=SC2016 # Expanded by the generated action script.
@@ -152,20 +158,12 @@ check_state_run 10
 grep -qF '<unreadable after review>' "$TMP/cfg.err" || fail 'unreadable after missing'
 cp "$TMP/state-config.before" "$SRC/.git/config"
 export AGY_STUB_RC=124
-for call in 2 1; do
-  # shellcheck disable=SC2016 # Expanded by the generated action script.
-  printf '[ "$1" != %s ] || git -C "$SRC" config user.name x\n' "$call" > "$AGY_STUB_ACTIONS"
-  check_state_run 10
-  [ "$(cat "$AGY_STUB_COUNT_FILE")" = "$call" ] || fail 'drift retry count'
-  if [ "$call" = 2 ]; then
-    grep -qF 'original_rc=124' "$TMP/cfg.err" || fail 'retry original rc'
-  else
-    grep -qF 'original_rc=124' "$TMP/cfg.err" || fail 'skip original rc'
-    grep -qF 'skipping the timeout retry' "$TMP/cfg.err" || fail 'skip message absent'
-    ! grep -qF 'timed out again' "$TMP/cfg.err" || fail 'skip printed retry failure'
-  fi
-  cp "$TMP/state-config.before" "$SRC/.git/config"
-done
+# Critical drift after the sole timed-out attempt retains precedence.
+printf 'git -C "$SRC" config user.name x\n' > "$AGY_STUB_ACTIONS"
+check_state_run 10
+[ "$(cat "$AGY_STUB_COUNT_FILE")" = 1 ] || fail 'timeout drift retried'
+grep -qF 'original_rc=124' "$TMP/cfg.err" || fail 'timeout original rc'
+cp "$TMP/state-config.before" "$SRC/.git/config"
 # shellcheck disable=SC2016 # Expanded by the generated action script.
 printf '[ "$1" != 1 ] || printf "[core\\n bad" >> "$SRC/.git/config"\n' > "$AGY_STUB_ACTIONS"
 check_state_run 10
@@ -196,26 +194,25 @@ echo 'test 45 (source state and critical precedence) PASS'
 # Task 9: every review runtime checks the source, including fallback paths.
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
-repo=""
-while [ "$#" -gt 0 ]; do
-  if [ "$1" = -C ]; then repo="$2"; shift; fi
-  shift
-done
+. test-review-probe.sh
+touch "$TMP/state-codex-launched"
 cat >/dev/null
+cat "$TMP/expected-body"
 if [ "${CODEX_STATE_DRIFT:-0}" = 1 ]; then
-  [ -n "$repo" ] || exit 98
-  git -C "$repo" config user.email x@x.invalid || exit 99
+  # Deliberately drift the live source; -C now names the private clone.
+  git -C "$SRC" config user.email x@x.invalid || exit 99
 fi
 exit "${CODEX_STATE_RC:-0}"
 STUB
 cat > "$TMP/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
+cat "$TMP/expected-body"
 git -C "$SRC" config user.name changed || exit 99
 STUB
 run_state_runtime() {
   local runtime="$1" expected="$2" actual=0
-  TIMEOUT=0 "$DW" --runtime "$runtime" --review --brief "$BRIEF" --workdir "$SRC" > "$TMP/cfg.out" 2> "$TMP/cfg.err" || actual=$?
+  TIMEOUT=60 "$DW" --runtime "$runtime" --review --brief "$BRIEF" --workdir "$SRC" > "$TMP/cfg.out" 2> "$TMP/cfg.err" || actual=$?
   [ "$actual" -eq "$expected" ] || fail "$runtime state expected $expected, got $actual"
 }
 CODEX_STATE_DRIFT=1 CODEX_STATE_RC=124 run_state_runtime codex 10
@@ -224,9 +221,9 @@ cp "$TMP/state-config.before" "$SRC/.git/config"
 (cd "$SRC" && run_state_runtime claude 10)
 grep -qF 'DISPATCH_REVIEW_STATE=critical(1) original_rc=0' "$TMP/cfg.err" || fail 'claude drift state absent'
 cp "$TMP/state-config.before" "$SRC/.git/config"
-CODEX_STATE_RC=10 run_state_runtime codex 1
-grep -qF 'DISPATCH_REVIEW_STATE=clean original_rc=10' "$TMP/cfg.err" || fail 'native 10 state absent'
-grep -qF 'dispatch-worker: runtime exited 10 natively; reported as 1 (10 is reserved for source-repo drift).' "$TMP/cfg.err" || fail 'native 10 note absent'
+CODEX_STATE_RC=10 run_state_runtime codex 15
+grep -qF 'DISPATCH_REVIEW_STATE=clean original_rc=15' "$TMP/cfg.err" || fail 'native 10 state absent'
+[ "$(tail -n 1 "$TMP/cfg.err")" = 'DISPATCH_RESULT kind=unavailable reason=runtime-exit' ] || fail 'native 10 result absent'
 git -C "$SRC" config filter.x.clean cat
 # shellcheck disable=SC2016 # Expanded by the generated action script.
 printf 'git -C "$SRC" config user.name changed\n' > "$AGY_STUB_ACTIONS"
@@ -238,11 +235,19 @@ grep -qF 'DISPATCH_REVIEW_STATE=critical(1)' "$TMP/cfg.err" || fail 'V9 fallback
 cp "$TMP/state-config.before" "$SRC/.git/config"
 : > "$AGY_STUB_ACTIONS"
 mkdir "$TMP/non-git"
+rm "$TMP/state-codex-launched"
 for runtime in codex agy; do
   actual=0
-  TIMEOUT=0 "$DW" --runtime "$runtime" --review --brief "$BRIEF" --workdir "$TMP/non-git" > "$TMP/cfg.out" 2> "$TMP/cfg.err" || actual=$?
-  [ "$actual" -eq 0 ] || fail "$runtime non-git review failed: $actual"
-  grep -qF 'DISPATCH_REVIEW_STATE=skipped(not-a-git-repo)' "$TMP/cfg.err" || fail "$runtime non-git state absent"
+  TIMEOUT=60 "$DW" --runtime "$runtime" --review --brief "$BRIEF" --workdir "$TMP/non-git" > "$TMP/cfg.out" 2> "$TMP/cfg.err" || actual=$?
+  if [ "$runtime" = codex ]; then
+    [ "$actual" -eq 3 ] || fail "codex non-git review expected 3, got $actual"
+    grep -qF 'DISPATCH_RESULT kind=error reason=no-isolated-clone' "$TMP/cfg.err" || fail 'codex non-git refusal absent'
+    [ ! -e "$TMP/state-codex-launched" ] || fail 'codex launched for non-git source'
+    grep -qF 'DISPATCH_REVIEW_STATE=skipped(not-launched) original_rc=3' "$TMP/cfg.err" || fail 'codex non-git state absent'
+  else
+    [ "$actual" -eq 0 ] || fail "$runtime non-git review failed: $actual"
+    grep -qF 'DISPATCH_REVIEW_STATE=skipped(not-a-git-repo) original_rc=0' "$TMP/cfg.err" || fail "$runtime non-git state absent"
+  fi
 done
 "$DW" --help > "$TMP/help"
 grep -qF "10  --review: the source repo's config" "$TMP/help" || fail 'help missing exit 10'
@@ -253,6 +258,7 @@ echo 'test 46 (codex, claude, native 10, fallback and help) PASS'
 cat > "$TMP/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
+cat "$TMP/expected-body"
 git -C "$PWD" config user.name changed || exit 99
 STUB
 claude_cwd_repo="$TMP/claude-cwd-repo"
@@ -306,6 +312,7 @@ cp "$TMP/state-config.before" "$SRC/.git/config"
 cat > "$TMP/bin/claude" <<'STUB'
 #!/usr/bin/env bash
 cat >/dev/null
+cat "$TMP/expected-body"
 for state in "$TMPDIR"/dispatch-review-state.*; do
   [ ! -d "$state" ] || { printf forged > "$state/before"; mkfifo "$state/after" "$state/changes"; }
 done
@@ -344,13 +351,13 @@ grep -qF 'skipped(not-launched) original_rc=3' "$TMP/cfg.err" || fail 'clone tim
 ! grep -q 'running non-hermetically' "$TMP/cfg.err" || fail 'clone timeout fell back'
 
 # Count suite-local stubs and the definitions factored into the shared helper.
-# There are 28 agy stubs across the three parts and shared helper;
+# There are 29 agy stubs across the suites and shared helper;
 # every definition must answer the roster subcommand instead of falling into cat.
 agy_stub_defs="$(grep -h 'cat > .*bin/ag[y].*STUB' "$SELF_DIR"/test-dispatch-worker*.sh "$SELF_DIR/lib/test-dispatch-worker-lib.sh" | wc -l | tr -d ' ')"
 agy_stub_arms="$(grep -h '^# PERSONA_ROSTER_STU[B]$' "$SELF_DIR"/test-dispatch-worker*.sh "$SELF_DIR/lib/test-dispatch-worker-lib.sh" | wc -l | tr -d ' ')"
-[ "$agy_stub_defs" -eq 28 ] || fail "expected 28 agy stubs, found $agy_stub_defs"
+[ "$agy_stub_defs" -eq 29 ] || fail "expected 29 agy stubs, found $agy_stub_defs"
 [ "$agy_stub_arms" -eq "$agy_stub_defs" ] || fail "not every agy stub has an agent) arm ($agy_stub_arms/$agy_stub_defs)"
-echo "test 42 (all 22 original agy stubs handle the agent subcommand) PASS"
+echo "test 42 (all 29 agy stubs handle the agent subcommand) PASS"
 
 restore_default_agy_stub
 assert_no_review_residue

@@ -15,7 +15,7 @@ D030	test	bin/test-mutation-verify-slow.sh#test --cover-check unreachable functi
 D030	test	bin/test-mutation-verify.sh#test no-op mutation -> exit 2 PASS	An edit expression that changes no bytes must be rejected
 D031	test	bin/test-mutation-verify.sh#test uncommitted-work preserved exactly (not reverted to HEAD) PASS	Uncommitted source bytes must survive the verification run exactly
 D036	scenario	edit-scope	An edit outside the allowlist must be refused and reverted
-D047	scenario	worker-agy-retry-blocked	Repeated timeout must preserve the blocked verdict after one retry
+D047	scenario	worker-agy-bound-once	A timeout preserves the blocked verdict after one runtime attempt
 D054	test	bin/test-coding-dispatch.sh#test FINDING1 legitimate TDD commit with gitignored marker is not unwound PASS	A completed worker commit must retain its identity
 D054	test	bin/test-coding-dispatch.sh#test FINDING3 --worktree report_fail RM_ON_FAIL=1 patch survives worktree removal PASS	Removing a failed worktree must leave a retrievable patch
 D054	test	bin/test-coding-dispatch.sh#test FINDING4 --worktree report_fail RM_ON_FAIL=0 patch retrievable + pristine index PASS	Salvage must retain the patch without staging untracked files

@@ -28,3 +28,9 @@ t again
 
 # Private flattened Git config lives in a per-review state directory.
 s@(dispatch-review-state\.)(XXXXXX\.)?[[:alnum:]]{6,}(/global\.gitconfig)@\1<TMP>\3@g
+
+# Codex minimal clones and their briefs live in the private state directory.
+s@(dispatch-review-state\.)(XXXXXX\.)?[[:alnum:]]{6,}(/dispatch-review-wt\.|/dispatch-smoke-probe\.)@\1<TMP>\3@g
+
+# Private smoke challenge paths; nonce values never enter captures.
+s@(dispatch-smoke-probe\.)[[:alnum:]]{6,}(/nonce\.(in|out))@\1<TMP>\2@g

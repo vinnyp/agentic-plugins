@@ -1,0 +1,35 @@
+#!/usr/bin/env perl
+# Owned regular files only. Atomic same-directory replacement; no shell parsing.
+use strict;
+use warnings;
+$SIG{__DIE__} = sub { print STDERR @_; exit 3 };
+use Fcntl qw(:DEFAULT :mode);
+use File::Temp qw(tempfile);
+use File::Basename qw(dirname);
+my ($path, $op, $key, $value) = @ARGV;
+sub read_cache {
+    my @st = lstat($path);
+    if (!@st) {
+        die "probe cache lstat: $!\n" unless $!{ENOENT};
+        return '';
+    }
+    if (!( S_ISREG($st[2]) && $st[4] == $< && !($st[2] & 0022))) { print STDERR "unsafe probe cache\n"; exit 2; }
+    sysopen(my $fh, $path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW) or die "probe cache open: $!\n";
+    my @fd = stat($fh);
+    die "probe cache changed\n" unless $fd[0] == $st[0] && $fd[1] == $st[1] && S_ISREG($fd[2]) && $fd[4] == $< && !($fd[2] & 0022);
+    local $/; return <$fh> // '';
+}
+my $body = read_cache();
+if ($op eq 'validate' && !-e $path) {
+    sysopen(my $fh, $path, O_WRONLY | O_CREAT | O_EXCL, 0600) or die "probe cache create: $!\n";
+} elsif ($op eq 'get') {
+    while ($body =~ /^\Q$key\E (pass|smoke-probe-failed) ([0-9]+)$/mg) { print "$1 $2\n"; last; }
+} elsif ($op eq 'put') {
+    $body =~ s/^\Q$key\E .*\n//mg;
+    my ($fh, $tmp) = tempfile('.dispatch-probe-cache.XXXXXX', DIR => dirname($path), UNLINK => 1);
+    chmod 0600, $tmp or die $!;
+    print $fh $body, "$key $value\n" or die $!;
+    close $fh or die $!;
+    read_cache();
+    rename($tmp, $path) or die "probe cache rename: $!\n";
+}
