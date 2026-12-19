@@ -39,10 +39,15 @@ case "$PG_CASE" in
  normal-term|normal-ignore)
    bash "$PG_ROOT/descendant" &
    while [ ! -s "$PG_ROOT/child" ]; do sleep .02; done ;;
- *) sleep 600 & echo $! > "$PG_ROOT/child" ;;
+ *) sleep 600 & sleeper=$! ;;
 esac
 echo 'R1 ALIGN: review body preserved'
 echo 'runtime stderr preserved' >&2
+# The harness signals as soon as the child file appears: publish it only after the body is
+# written, or a slow runner can deliver the signal before there is a body to preserve.
+if [ -n "${sleeper:-}" ]; then
+  echo "$sleeper" > "$PG_ROOT/child.tmp" && mv "$PG_ROOT/child.tmp" "$PG_ROOT/child"
+fi
 case "$PG_CASE" in normal-term|normal-ignore|escaped) exit 0 ;; esac
 if [ "$PG_CASE" = bound-term ]; then
   while :; do sleep .05; done
