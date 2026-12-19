@@ -1,0 +1,80 @@
+#!/usr/bin/env perl
+# Review-only runtime and output-reader supervisor. Never joins the caller's group.
+use strict;
+use warnings;
+no warnings 'exec';
+use POSIX qw(:sys_wait_h setpgid);
+use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
+sub duration {
+    my ($s) = @_;
+    die "invalid review duration\n" unless $s =~ /\A(\d+(?:\.\d*)?|\.\d+)([smhd]?)\z/;
+    my %scale = (''=>1, s=>1, m=>60, h=>3600, d=>86400);
+    return $1 * $scale{$2};
+}
+$^F = 42; # Capture descriptors belong to the readers, never the runtime.
+my $limit = duration(shift @ARGV);
+my $grace = duration(shift @ARGV);
+my $out = shift @ARGV;
+my $err = shift @ARGV;
+my $caught = 0;
+$SIG{INT} = sub { $caught = 130 };
+$SIG{TERM} = $SIG{HUP} = sub { $caught = 143 };
+setpgid(0,0) == 0 or die "review supervisor setpgid: $!\n";
+my (@readers, @writers);
+for my $spec ([$out, 1], [$err, 2]) {
+    pipe(my $read, my $write) or die "review pipe: $!\n";
+    my $pid = fork(); die "review fork: $!\n" unless defined $pid;
+    if (!$pid) {
+        $SIG{INT} = $SIG{TERM} = $SIG{HUP} = 'DEFAULT';
+        close $_ for @writers;
+        close $write;
+        open STDIN, '<&', $read or die $!;
+        if ($spec->[1] == 2) { open STDOUT, '>&', \*STDERR or die $!; }
+        exec 'tee', ($spec->[0] eq '-' ? () : ('-a', $spec->[0]));
+        POSIX::_exit(127);
+    }
+    close $read;
+    push @readers, $pid;
+    push @writers, $write;
+}
+my $runtime = fork(); die "review fork: $!\n" unless defined $runtime;
+if (!$runtime) {
+    setpgid(0,0) == 0 or POSIX::_exit(125);
+    $SIG{INT} = $SIG{TERM} = $SIG{HUP} = 'DEFAULT';
+    open STDOUT, '>&', $writers[0] or die $!;
+    open STDERR, '>&', $writers[1] or die $!;
+    close $_ for @writers;
+    POSIX::close($_) for (40,41,42);
+    exec @ARGV;
+    POSIX::_exit($!{ENOENT} ? 127 : 126);
+}
+# Both sides establish the group before any signal can target it.
+setpgid($runtime,$runtime);
+close $_ for @writers;
+sub now { clock_gettime(CLOCK_MONOTONIC) }
+my $deadline = now() + $limit;
+my ($stop, $status, $expired);
+while (!defined $status) {
+    my $done = waitpid($runtime,WNOHANG);
+    if ($done == $runtime) { $status = $?; last; }
+    if (!defined($stop) && ($caught || now() >= $deadline)) {
+        $expired = !$caught;
+        kill 'TERM', -$runtime;
+        $stop = now() + $grace;
+    }
+    kill 'KILL', -$runtime if defined($stop) && now() >= $stop;
+    sleep .02;
+}
+# Even a successful leader can leave descendants holding output open.
+kill 'TERM', -$runtime;
+$stop = now() + $grace unless defined $stop;
+while (1) {
+    @readers = grep { waitpid($_,WNOHANG) == 0 } @readers;
+    last if now() >= $stop;
+    last if !@readers && !kill(0,-$runtime);
+    sleep .02;
+}
+kill 'KILL', -$runtime;
+kill 'KILL', @readers if @readers;
+waitpid($_,0) for @readers;
+exit($caught || ($expired ? 124 : WIFSIGNALED($status) ? 128 + WTERMSIG($status) : WEXITSTATUS($status)));

@@ -932,7 +932,12 @@ for the dispatcher and 60 for `repo-state-check`. The dispatcher uses
 `timeout -k`, `gtimeout -k`, or the bundled `perl` helper; bounded state operations
 also retain a watchdog fallback. Reviews refuse launch if no timer is usable.
 Group signals, including Ctrl-C, reach the agent on every path within `KILL_AFTER`.
-On the codex and `agy --review` pipeline paths, a pid-only TERM waits for the time limit.
+Review runtimes run as their own process-group leaders. At the bound the whole
+group receives TERM, then KILL after `KILL_AFTER` (default 30s). A worker INT or
+TERM forwards TERM only to its runtime group and reports 130 or 143. Output
+readers run as background processes; after the runtime exits they may drain
+until the kill grace expires, then are abandoned (killed if still running).
+This also bounds output held open by descendants that escape the runtime group.
 Launch-time setup, including the before snapshot, fails closed with exit 3 on timeout
 or inability to complete; `DISPATCH_REVIEW_STATE=skipped(not-launched)` is emitted.
 The single launch probe runs before runtime temporary files or auth checks.

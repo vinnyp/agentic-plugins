@@ -142,7 +142,6 @@ dispatch-worker	flag	--review	Artifacts (agy `--review` only): the review is als
 dispatch-worker	flag	--review	Default agy models are defined by role in `bin/lib/agy-models.sh`: review under `--review`, coding for	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	Every runtime's `--review`, including fallback, snapshots source state before and after.	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	In plain terms: outside agy, `--review` gets you sandbox/permission restriction and the source-state check —	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
-dispatch-worker	flag	--review	On the codex and `agy --review` pipeline paths, a pid-only TERM waits for the time limit.	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	default runtime**, so a bare `dispatch-worker --review` is the ungated path; pass `--runtime agy`	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	differ sharply by runtime — this is not a general `--review` contract:	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean
 dispatch-worker	flag	--review	dispatch-worker --runtime agy --review \	docs/commands.md	worker-agy-review	stderr:DISPATCH_REVIEW_STATE=clean

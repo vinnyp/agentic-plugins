@@ -391,3 +391,7 @@ Runtime failures are normalized at launch: timeout/kill to 124, timer failures t
 
 Review dispatch makes one runtime attempt and requires an enforceable timeout
 (default 15m). Unbounded review requests return 2; unavailable timers return 3.
+
+Review runtime bounds apply to the entire runtime process group: TERM at the
+bound, then KILL after `KILL_AFTER` (default 30s). Output readers are abandoned
+after the grace so inherited pipes cannot keep a completed review open.

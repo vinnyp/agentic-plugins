@@ -948,6 +948,7 @@ dispatch-worker	env	GIT_OBJECT_DIRECTORY	`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON
 dispatch-worker	env	GIT_PREFIX	`GIT_PREFIX` are cleared for repository operations and the review child.	docs/commands.md
 dispatch-worker	env	GIT_WORK_TREE	`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and	docs/commands.md
 dispatch-worker	env	KILL_AFTER	Group signals, including Ctrl-C, reach the agent on every path within `KILL_AFTER`.	docs/commands.md
+dispatch-worker	env	KILL_AFTER	group receives TERM, then KILL after `KILL_AFTER` (default 30s). A worker INT or	docs/commands.md
 dispatch-worker	env	KILL_AFTER	| `KILL_AFTER` | `dispatch-worker` | `30s` grace before SIGKILL (`timeout -k`) |	docs/commands.md
 dispatch-worker	env	MODEL	`--model`/`MODEL` (dispatch-worker) or `AGY_MODEL` (coding) for a one-off override.	docs/commands.md
 dispatch-worker	env	MODEL	| `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |	docs/commands.md
@@ -1105,7 +1106,6 @@ dispatch-worker	flag	--review	Artifacts (agy `--review` only): the review is als
 dispatch-worker	flag	--review	Default agy models are defined by role in `bin/lib/agy-models.sh`: review under `--review`, coding for	docs/commands.md
 dispatch-worker	flag	--review	Every runtime's `--review`, including fallback, snapshots source state before and after.	docs/commands.md
 dispatch-worker	flag	--review	In plain terms: outside agy, `--review` gets you sandbox/permission restriction and the source-state check —	docs/commands.md
-dispatch-worker	flag	--review	On the codex and `agy --review` pipeline paths, a pid-only TERM waits for the time limit.	docs/commands.md
 dispatch-worker	flag	--review	default runtime**, so a bare `dispatch-worker --review` is the ungated path; pass `--runtime agy`	docs/commands.md
 dispatch-worker	flag	--review	differ sharply by runtime — this is not a general `--review` contract:	docs/commands.md
 dispatch-worker	flag	--review	dispatch-worker --runtime agy --review \	docs/commands.md
@@ -1295,13 +1295,14 @@ dispatch-worker	line	text	In plain terms: outside agy, `--review` gets you sandb
 dispatch-worker	line	text	Inconclusive auth probes and unparseable lists skip model validation with a warning.	docs/commands.md
 dispatch-worker	line	text	Launch-time setup, including the before snapshot, fails closed with exit 3 on timeout	docs/commands.md
 dispatch-worker	line	text	Metadata that Git can read without blocking, such as a `FETCH_HEAD` FIFO, still	docs/commands.md
-dispatch-worker	line	text	On the codex and `agy --review` pipeline paths, a pid-only TERM waits for the time limit.	docs/commands.md
 dispatch-worker	line	text	Origin's fetch and push URLs point at a disabled path; fetch or rebase in the source before dispatching.	docs/commands.md
 dispatch-worker	line	text	Other ref, worktree and working-tree movement warns unless new branch commits	docs/commands.md
 dispatch-worker	line	text	Other remotes and the operator's credential helper remain reachable, so the drift check,	docs/commands.md
 dispatch-worker	line	text	Preflight validates the effective coding model; dispatch-worker validates its effective	docs/commands.md
+dispatch-worker	line	text	Review runtimes run as their own process-group leaders. At the bound the whole	docs/commands.md
 dispatch-worker	line	text	Reviews default to a 15m bound. `--timeout 0`, `--timeout none`, and an empty	docs/commands.md
 dispatch-worker	line	text	Snapshots and change lists stay in dispatcher shell memory and reach the parent through an unlinked result channel. The drift check also detects changes	docs/commands.md
+dispatch-worker	line	text	TERM forwards TERM only to its runtime group and reports 130 or 143. Output	docs/commands.md
 dispatch-worker	line	text	The clone mirrors the source's local branches, remote-tracking refs and tags at dispatch time.	docs/commands.md
 dispatch-worker	line	text	The closed skipped-reason set is `not-launched`, `not-a-git-repo`, `snapshot-failed`,	docs/commands.md
 dispatch-worker	line	text	The compare runs under the same bound; a compare timeout is critical. While an	docs/commands.md
@@ -1311,6 +1312,7 @@ dispatch-worker	line	text	The remedy for all of these is OS-level containment: a
 dispatch-worker	line	text	The review is on **stdout** — that is the deliverable; capture it. (`REVIEW_OUTFILE=…` on stderr	docs/commands.md
 dispatch-worker	line	text	The separate bounded metadata sweep preserves special-file names even on timeout.	docs/commands.md
 dispatch-worker	line	text	The single launch probe runs before runtime temporary files or auth checks.	docs/commands.md
+dispatch-worker	line	text	This also bounds output held open by descendants that escape the runtime group.	docs/commands.md
 dispatch-worker	line	text	This boundary is not provided. Do not rely on the gate to block concurrent	docs/commands.md
 dispatch-worker	line	text	Unexpected config changes, hook changes, foreign committers on new local commits, or an	docs/commands.md
 dispatch-worker	line	text	[the peer-review gate](peer-review-gate.md).	docs/commands.md
@@ -1357,6 +1359,7 @@ dispatch-worker	line	text	for a runtime's native 10, rather than a pass-through 
 dispatch-worker	line	text	for hermetic agy reviews, otherwise the launch probe HEAD (empty if unavailable).	docs/commands.md
 dispatch-worker	line	text	for the dispatcher and 60 for `repo-state-check`. The dispatcher uses	docs/commands.md
 dispatch-worker	line	text	from a real build failure and NOT retry it as a build):	help/dispatch-worker.txt
+dispatch-worker	line	text	group receives TERM, then KILL after `KILL_AFTER` (default 30s). A worker INT or	docs/commands.md
 dispatch-worker	line	text	have a foreign identity. Commits reachable from baseline refs or the after snapshot's `refs/remotes/*`	docs/commands.md
 dispatch-worker	line	text	if you want the review judged, or judge it yourself.	docs/commands.md
 dispatch-worker	line	text	integration; a concurrent pull or rebase during a review is reported as a warning.	docs/commands.md
@@ -1371,6 +1374,7 @@ dispatch-worker	line	text	not detected as critical:	docs/commands.md
 dispatch-worker	line	text	not the clone, detects source changes. Git config,	docs/commands.md
 dispatch-worker	line	text	or inability to complete; `DISPATCH_REVIEW_STATE=skipped(not-launched)` is emitted.	docs/commands.md
 dispatch-worker	line	text	passing `--dangerously-skip-permissions`. Allocation refusal remains exit 3.	docs/commands.md
+dispatch-worker	line	text	readers run as background processes; after the runtime exits they may drain	docs/commands.md
 dispatch-worker	line	text	refs and branches are private, and the reviewer gets a mode-0600 flattened copy of global Git	docs/commands.md
 dispatch-worker	line	text	reports `skipped`.	docs/commands.md
 dispatch-worker	line	text	review checks retain their own exit meanings.	docs/commands.md
@@ -1386,6 +1390,7 @@ dispatch-worker	line	text	stderr as `REVIEW_OUTFILE=<path> (rc=<n>)`. If **you**
 dispatch-worker	line	text	the brief is dispatched. A review makes exactly one runtime attempt.	docs/commands.md
 dispatch-worker	line	text	to `info/exclude`, `info/attributes`, and `objects/info/alternates`.	docs/commands.md
 dispatch-worker	line	text	unreadable after-snapshot exit 10, overriding every post-launch result. A compare that	docs/commands.md
+dispatch-worker	line	text	until the kill grace expires, then are abandoned (killed if still running).	docs/commands.md
 dispatch-worker	line	text	wall-clock bound, overridden with `DISPATCH_SNAPSHOT_TIMEOUT_SECS` (1-86400 decimal	docs/commands.md
 dispatch-worker	line	text	with names only. Review bodies remain on stdout.	docs/commands.md
 dispatch-worker	line	text	| 0 | ok | review |	docs/commands.md

@@ -549,7 +549,11 @@ run_with_timeout() {
   trap 'caught=130; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' INT
   trap 'caught=143; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' TERM
   trap 'caught=143; [ -z "$timer_pid" ] || kill -TERM "$timer_pid" 2>/dev/null || :' HUP
-  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$tcmd" -k "$KILL_AFTER" "$t" "$@" <&0 &
+  if [ "${REVIEW:-0}" = 1 ]; then
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} perl "$SCRIPT_DIR/lib/review-runtime" "$t" "$KILL_AFTER" "${REVIEW_TEE_OUT:--}" "${REVIEW_TEE_ERR:--}" "$@" <&0 &
+  else
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$tcmd" -k "$KILL_AFTER" "$t" "$@" <&0 &
+  fi
   timer_pid=$!
   if [ "$caught" -ne 0 ]; then kill -TERM "$timer_pid" 2>/dev/null || :; fi
   while :; do
@@ -755,21 +759,17 @@ dispatch_codex() {
   stdoutlog="$(mktemp -t dispatch-codex-stdout.XXXXXX)" || { rm -f "$errlog"; echo "dispatch-worker: mktemp failed" >&2; return 1; }
   # Keep writers on owned descriptors if the runtime replaces either pathname.
   exec 41<>"$errlog" 42<>"$stdoutlog"
-  # Tee each stream through a waited pipeline: fd 3 sends stdout to its tee while
-  # stderr goes through the inner tee. Both files are complete before either grep.
-  # Keep the files separate; concatenation could split a banner while stderr is written.
-  # A codex descendant that escapes the process group and holds either stream open can
-  # keep these waited pipelines alive past the external timeout; same-group children
-  # are killed by run_with_timeout after a timeout or signal.
-  # The brace group is a pipeline element, so it runs in a forked subshell: exit ends
-  # only that subshell. Explicitly exiting with PIPESTATUS[0] preserves codex's rc,
-  # including timeout rc; under pipefail, the group would otherwise return the inner
-  # tee's rightmost non-zero status if that tee failed.
+  # Reviews supervise background readers separately from the runtime. Coding
+  # retains its existing waited pipelines and status propagation.
   REVIEW_RUNTIME_LAUNCHED=1
   if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
-  { run_with_timeout codex "${codex_args[@]}" < "$BRIEF" 2>&1 1>&3 3>&- 40>&- 41>&- 42>&- \
+  if [ "$REVIEW" = 1 ]; then
+    REVIEW_TEE_OUT=/dev/fd/42 REVIEW_TEE_ERR=/dev/fd/41 run_with_timeout codex "${codex_args[@]}" < "$BRIEF" || rc=$?
+  else
+    { run_with_timeout codex "${codex_args[@]}" < "$BRIEF" 2>&1 1>&3 3>&- 40>&- 41>&- 42>&- \
       | tee -a /dev/fd/41 >&2 3>&-; exit "${PIPESTATUS[0]}"; } 3>&1 | tee -a /dev/fd/42
-  rc=${PIPESTATUS[0]}
+    rc=${PIPESTATUS[0]}
+  fi
   normalize_runtime_exit "$rc" || rc=$?
   exec 41>&- 42>&-
   review_state_after_runtime
@@ -878,15 +878,15 @@ run_agy_review_attempt() {
   perl -e 'truncate(STDOUT,0) or exit 1; seek(STDOUT,0,0) or exit 1' >&40 || return 3
   REVIEW_RUNTIME_LAUNCHED=1
   if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
-  (
-    cd "$review_path" || exit 1
-    if [ "$REVIEW_HERMETIC" = "1" ]; then
-      export GIT_CONFIG_GLOBAL="$REVIEW_STATE_DIR/global.gitconfig"
-      worker_env_add_keep agent GIT_CONFIG_GLOBAL
-    fi
-    run_with_timeout agy "${model_args[@]}" <<< "$agy_brief_text" 40>&- 41>&- 42>&-
-  ) | tee -a /dev/fd/40
-  local runtime_rc=${PIPESTATUS[0]}
+  local runtime_rc=0 old_pwd="$PWD"
+  local GIT_CONFIG_GLOBAL="${GIT_CONFIG_GLOBAL-}"
+  cd "$review_path" || return 1
+  if [ "$REVIEW_HERMETIC" = "1" ]; then
+    export GIT_CONFIG_GLOBAL="$REVIEW_STATE_DIR/global.gitconfig"
+    worker_env_add_keep agent GIT_CONFIG_GLOBAL
+  fi
+  REVIEW_TEE_OUT=/dev/fd/40 run_with_timeout agy "${model_args[@]}" <<< "$agy_brief_text" || runtime_rc=$?
+  cd "$old_pwd" || return 1
   normalize_runtime_exit "$runtime_rc"
 }
 

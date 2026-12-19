@@ -61,6 +61,12 @@ for name in ('timeout', 'gtimeout'):
 shift
 case "${1:-}" in codex|agy|claude) [ "$CASE" != timer ] || exit 125 ;; esac
 exec "'''+real_timer+'''" "${args[@]}"''')
+# Reviews now use a dedicated Perl supervisor instead of the timeout process.
+real_perl = shutil.which('perl')
+executable('perl', '''case "${1:-}" in
+*/review-runtime) [ "$CASE" != timer ] || exit 125 ;;
+esac
+exec "'''+real_perl+'''" "$@"''')
 real_mktemp = shutil.which('mktemp')
 executable('mktemp', '''case "$*" in *dispatch-review-wt*) [ "$CASE" != clone ] || exit 1 ;; esac
 case "$*" in *dispatch-codex-out*) [ "$CASE" != internal ] || exit 1 ;; esac
