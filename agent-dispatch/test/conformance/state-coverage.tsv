@@ -13,7 +13,7 @@ repo-state-check	exit	0	Compare prints named change lines and exits 0 for clean,
 repo-state-check	exit	0	compare exits: 0 clean, 1 warn, 2 critical or not evaluated (a "state:" line or "config: <unreadable after review>"), 3 input error (unreadable before file, internal temp failure or a failed helper), 64 usage	help/repo-state-check.txt	state-compare-clean	stdout:observed_rc=0
 repo-state-check	exit	0	literal exit 0	bin/repo-state-check	state-compare-clean	stdout:observed_rc=0
 repo-state-check	exit	0	temp directory and remove them after inspection. Snapshot exits 0 on success or 3 for an	docs/commands.md	state-compare-clean	stdout:observed_rc=0
-repo-state-check	exit	0	whose baseline already holds special files warns on stderr and still exits 0.	docs/commands.md	state-compare-clean	stdout:observed_rc=0
+repo-state-check	exit	0	whose baseline already holds FIFOs or devices warns on stderr and still exits 0.	docs/commands.md	state-compare-clean	stdout:observed_rc=0
 repo-state-check	exit	0	| `0` | Snapshot succeeded, compare clean, or help printed |	docs/commands.md	state-compare-clean	stdout:observed_rc=0
 repo-state-check	exit	2	Compare prints named change lines and exits 0 for clean, 1 for warn-only drift or 2 for	docs/commands.md	state-compare-config	stdout:observed_rc=2
 repo-state-check	exit	2	compare exits: 0 clean, 1 warn, 2 critical or not evaluated (a "state:" line or "config: <unreadable after review>"), 3 input error (unreadable before file, internal temp failure or a failed helper), 64 usage	help/repo-state-check.txt	state-compare-config	stdout:observed_rc=2

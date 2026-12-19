@@ -1950,7 +1950,7 @@ repo-state-check	exit	0	compare exits: 0 clean, 1 warn, 2 critical or not evalua
 repo-state-check	exit	0	literal exit 0	bin/repo-state-check
 repo-state-check	exit	0	snapshot exits: 0 ok, 3 failure or not evaluated (<file> then reads "unreadable"), 64 usage or a <repo> that is not an absolute path (<file> still reads "unreadable")	help/repo-state-check.txt
 repo-state-check	exit	0	temp directory and remove them after inspection. Snapshot exits 0 on success or 3 for an	docs/commands.md
-repo-state-check	exit	0	whose baseline already holds special files warns on stderr and still exits 0.	docs/commands.md
+repo-state-check	exit	0	whose baseline already holds FIFOs or devices warns on stderr and still exits 0.	docs/commands.md
 repo-state-check	exit	0	| `0` | Snapshot succeeded, compare clean, or help printed |	docs/commands.md
 repo-state-check	exit	1	Compare prints named change lines and exits 0 for clean, 1 for warn-only drift or 2 for	docs/commands.md
 repo-state-check	exit	1	compare exits: 0 clean, 1 warn, 2 critical or not evaluated (a "state:" line or "config: <unreadable after review>"), 3 input error (unreadable before file, internal temp failure or a failed helper), 64 usage	help/repo-state-check.txt
@@ -1990,6 +1990,7 @@ repo-state-check	line	text	(1-86400 decimal seconds; default 60 for this command
 repo-state-check	line	text	(`state: compare timed out` or `state: compare could not complete (<reason>)`) or	docs/commands.md
 repo-state-check	line	text	--help, -h: print usage and exit 0	help/repo-state-check.txt
 repo-state-check	line	text	A non-absolute or empty `<abs-repo-dir>` exits 64 with	docs/commands.md
+repo-state-check	line	text	A socket at a hashed metadata path counts as changed metadata, and a socket that replaces	docs/commands.md
 repo-state-check	line	text	A timeout message lists special files found in git metadata (what was found, not a proven	docs/commands.md
 repo-state-check	line	text	Compare prints named change lines and exits 0 for clean, 1 for warn-only drift or 2 for	docs/commands.md
 repo-state-check	line	text	Conformance capture (`test/conformance/record.sh`) bounds each runtime to 20	docs/commands.md
@@ -2014,6 +2015,7 @@ repo-state-check	line	text	`remote.*.fetch`; `remote.*.gh-resolved`; a new remot
 repo-state-check	line	text	`repo-state-*` directories in `TMPDIR` (they hold no secrets). A successful snapshot	docs/commands.md
 repo-state-check	line	text	`repo-state-check: snapshot: <repo> must be an absolute path`, after the `unreadable` pre-mark.	docs/commands.md
 repo-state-check	line	text	`sort`, `comm` or `awk` that exits abnormally or is killed) is never read as a verdict:	docs/commands.md
+repo-state-check	line	text	an existing hook counts as a removed hook; a new socket anywhere else, `hooks/` included,	docs/commands.md
 repo-state-check	line	text	are critical. Ref, worktree and working-tree movement warn. Sensitive values are hashed in	docs/commands.md
 repo-state-check	line	text	before any other work, so a stale or partial snapshot is never left readable (any special	docs/commands.md
 repo-state-check	line	text	by design; set `DISPATCH_CONFORMANCE_ROOT` to a neutral path outside HOME and	docs/commands.md
@@ -2031,6 +2033,7 @@ repo-state-check	line	text	limit and the calling tool's own timeout for very lar
 repo-state-check	line	text	never a symlink. Partial results from a failed pre-sweep remain in the unreadable snapshot. If	docs/commands.md
 repo-state-check	line	text	nonexistent or unreadable absolute repository path, a missing hasher, unreadable config or metadata files, or a hash failure in config.	docs/commands.md
 repo-state-check	line	text	once complete. The git reads are killed after `DISPATCH_SNAPSHOT_TIMEOUT_SECS`	docs/commands.md
+repo-state-check	line	text	only warns. FIFOs, character devices and block devices remain critical.	docs/commands.md
 repo-state-check	line	text	output path. A `repo-state-check` killed with SIGKILL cannot clean up and can leave empty	docs/commands.md
 repo-state-check	line	text	over 64 MiB are not evaluated and produce exit 3 before launch or exit 10 afterwards.	docs/commands.md
 repo-state-check	line	text	present before the review or is `.` (the local repository);	docs/commands.md
@@ -2047,7 +2050,7 @@ repo-state-check	line	text	the `unreadable` pre-mark cannot be made by rename, s
 repo-state-check	line	text	transcripts. Its default root under `$HOME` makes real Codex recordings refused	docs/commands.md
 repo-state-check	line	text	unexpected failure of the bounded git reads. The output file is replaced with `unreadable`	docs/commands.md
 repo-state-check	line	text	usage: repo-state-check snapshot <abs-repo-dir> <file> | compare <before> <after>	help/repo-state-check.txt
-repo-state-check	line	text	whose baseline already holds special files warns on stderr and still exits 0.	docs/commands.md
+repo-state-check	line	text	whose baseline already holds FIFOs or devices warns on stderr and still exits 0.	docs/commands.md
 repo-state-check	line	text	worktrees, dirty paths and configured identity. Files are mode 0600; keep them in a private	docs/commands.md
 repo-state-check	line	text	| --- | --- |	docs/commands.md
 repo-state-check	line	text	| Exit | Meaning |	docs/commands.md
