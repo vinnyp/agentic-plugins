@@ -23,6 +23,13 @@ cat > "$SCN_TMP/bin/runtime-stub" <<'STUB'
 set -eu
 runtime=${0##*/}
 case "${1:-}" in models|agent) exec bash "$WORKER_REPLAY/$runtime" "$@" ;; esac
+input_file=$(mktemp "$SCN_TMP/worker-input.XXXXXX")
+trap 'rm -f "$input_file"' EXIT
+cat > "$input_file"
+if [ "$(head -n 1 "$input_file")" = 'SMOKE PROBE' ]; then
+  bash "$WORKER_REPLAY/$runtime" "$@" < "$input_file"
+  exit $?
+fi
 case "$WORKER_CASE" in
   *-drift) printf '\n[conformance]\n\tdrift = true\n' >> "$WORKER_SOURCE/.git/config" ;;
   *-orphan) printf '{"status":"complete","files_written":[]}' > "$WORKER_SOURCE/_coding-result.json" ;;
@@ -32,8 +39,8 @@ case "$WORKER_CASE" in
   worker-agy-bound-once) printf 'R1 ALIGN: partial review body before bound\n' ;;
 esac
 rc=0
-bash "$WORKER_REPLAY/$runtime" "$@" || rc=$?
-case "$WORKER_CASE" in *-timeout) sleep 3 ;; esac
+bash "$WORKER_REPLAY/$runtime" "$@" < "$input_file" || rc=$?
+case "$WORKER_CASE" in *-timeout) exec sleep 3 ;; esac
 exit "$rc"
 STUB
 for command in codex agy claude; do

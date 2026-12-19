@@ -1,1 +1,2 @@
 codex exec -m fixture\ model -C <SCN_TMP>/tmp/dispatch-review-state.<TMP>/dispatch-review-wt.<TMP> --sandbox read-only -
+codex exec -m fixture\ model -C <SCN_TMP>/tmp/dispatch-review-state.<TMP>/dispatch-review-wt.<TMP> --sandbox read-only -

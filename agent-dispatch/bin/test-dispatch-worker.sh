@@ -105,6 +105,7 @@ echo "test 8 (--model override) PASS"
 # runtime actually reached dispatch after healthy auth.
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -132,6 +133,7 @@ grep -qFx "models" "$AGY_ARGS_FILE" || fail "agy invocation regression did not s
 assert_agy_invocation_has_no_rejected_positionals
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -205,6 +207,7 @@ echo "test 13 (codex --ceremony skips git-trust; off otherwise) PASS"
 # which returned rc 6 while carrying a complete, correct review.
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf '%s\n' "$*" > "$CODEX_ARGS_FILE"
 for i in $(seq 1 80); do
   printf 'REVIEW LINE %s: treat HTTP 429 as a rate limit signal; the quota resets at midnight, so try again later with backoff.\n' "$i"
@@ -223,6 +226,7 @@ echo "test 13b (review prose about 429 is not a limit banner) PASS"
 while IFS= read -r prose; do
   cat > "$TMP/bin/codex" <<STUB
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf '%s\\n' "\$*" > "\$CODEX_ARGS_FILE"
 for i in \$(seq 1 40); do printf '%s\\n' "$prose"; done
 STUB
@@ -242,6 +246,7 @@ echo "test 13c (generic limit words in substantive output are not rc6) PASS"
 while IFS= read -r banner; do
   cat > "$TMP/bin/codex" <<STUB
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf '%s\\n' "\$*" > "\$CODEX_ARGS_FILE"
 printf '%s\\n' "$banner" >&2
 STUB
@@ -264,6 +269,7 @@ echo "test 13d (real limit banners with no output still return rc6) PASS"
 # non-zero rc, which is why it does not need the same narrowing.
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf '%s\n' "$*" > "$CODEX_ARGS_FILE"
 printf '%s\n' 'all models were rejected by this ChatGPT account' >&2
 exit 1
@@ -283,6 +289,7 @@ fi
 
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf 'You have hit your usage' >&2
 sleep 0.15
 printf ' limit. Try again in 2h\n' >&2
@@ -297,6 +304,7 @@ echo "test 13f (late stderr limit rc6) PASS"
 
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf 'You have hit your usage limit. Try again in 2h\n'
 STUB
 chmod +x "$TMP/bin/codex"
@@ -307,6 +315,7 @@ echo "test 13g (stdout-only limit rc6) PASS"
 
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf 'all models were ' >&2
 sleep 0.15
 printf 'rejected by this ChatGPT account\n' >&2
@@ -322,6 +331,7 @@ echo "test 13h (late stderr auth rc5) PASS"
 
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf 'all models were rejected by this ChatGPT account\n'
 exit 1
 STUB
@@ -333,6 +343,7 @@ echo "test 13i (stdout-only auth rc5) PASS"
 
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf 'OUT-MARK\n'
 for i in $(seq 1 12); do printf 'substantive output line %s\n' "$i"; done
 printf 'ERR-MARK\n' >&2
@@ -351,6 +362,7 @@ echo "test 13j (stream separation and native codex rc) PASS"
 # 13k. An echoed brief can make stderr large without providing any stdout deliverable.
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 for i in $(seq 1 40); do
   printf 'Echoed brief line %s: inspect the implementation and report the result.\n' "$i" >&2
 done
@@ -366,6 +378,7 @@ echo "test 13k (stderr echoed brief with usage limit rc6) PASS"
 # 13l. Auth phrases quoted in a substantial successful answer are not an auth refusal.
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 for i in $(seq 1 12); do
   printf 'Answer line %s: with a ChatGPT account, all models were rejected in the example; explain the recovery steps.\n' "$i"
 done
@@ -379,6 +392,7 @@ echo "test 13l (auth phrases in successful answer rc0) PASS"
 # 13m. The external bound must propagate through the waited codex pipelines.
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 sleep 5
 STUB
 chmod +x "$TMP/bin/codex"
@@ -391,6 +405,7 @@ echo "test 13m (codex external timeout rc124) PASS"
 
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf '%s\n' "$*" > "$CODEX_ARGS_FILE"
 cat >/dev/null
 STUB
@@ -400,6 +415,7 @@ chmod +x "$TMP/bin/codex"
 R14="$TMP/repo14"; make_git_repo "$R14"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -424,6 +440,7 @@ echo "test 14 (agy short review returns rc 8) PASS"
 R15="$TMP/repo15"; make_git_repo "$R15"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -471,6 +488,7 @@ echo "test 15c (unsupplied REVIEW_OUTFILE temp is deleted; review stays on stdou
 R15B="$TMP/repo15b"; make_git_repo "$R15B"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -494,6 +512,7 @@ echo "test 15b (default byte backstop rejects a sign-off-only review) PASS"
 R16="$TMP/repo16"; make_git_repo "$R16"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -518,6 +537,7 @@ pre_head="$(git -C "$R17" rev-parse HEAD)"
 pre_branch="$(git -C "$R17" branch --show-current)"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -590,6 +610,7 @@ echo "test 17 (agy review runs hermetically) PASS"
 R18="$TMP/non-git-review"; mkdir -p "$R18"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -633,6 +654,7 @@ echo "test 18b (agy unsuitable private-clone review warns and returns output) PA
 R19="$TMP/repo19"; make_git_repo "$R19"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -661,6 +683,7 @@ R20="$TMP/repo20"; make_git_repo "$R20"
 printf 'uncommitted draft line\n' >> "$R20/README.md"   # dirty the real tree
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -687,6 +710,7 @@ export AGY_COUNT_FILE="$TMP/agy-count-21"
 : > "$AGY_COUNT_FILE"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -716,6 +740,7 @@ export AGY_COUNT_FILE="$TMP/agy-count-22"
 : > "$AGY_COUNT_FILE"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -745,6 +770,7 @@ export AGY_COUNT_FILE="$TMP/agy-count-23"
 : > "$AGY_COUNT_FILE"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -781,6 +807,7 @@ export AGY_COUNT_FILE="$TMP/agy-count-24"
 : > "$AGY_COUNT_FILE"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -845,6 +872,7 @@ echo "test 26 (brief names modified-tracked path -> refuse rc 2, no launch) PASS
 # Substantive, severity-shaped output is orthogonal to what tests 27/27b/28 check.
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -894,6 +922,7 @@ echo "test 28 (dirty file not named in brief: warn + proceed, no false refusal) 
 R31B="$TMP/repo31b"; make_git_repo "$R31B"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -920,6 +949,7 @@ for evidence_case in pathslash pathext; do
   export EVIDENCE_FIXTURE="$evidence"
   cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)

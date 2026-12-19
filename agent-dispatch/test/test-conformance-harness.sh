@@ -20,6 +20,9 @@ paths = set((conformance / 'scenarios').glob('*/scenario.sh'))
 paths.update(root / name for name in migrated if (root / name).exists())
 pattern = re.compile(r'^[ \t]*(?:source|\.)[ \t]+(.+)$', re.M)
 def scenario_source_allowed(operand):
+    # The stub responder is test data, not dispatcher implementation sourcing.
+    if operand == 'test-review-probe.sh':
+        return (root / 'bin/lib/test-review-probe.sh').is_file()
     match = re.fullmatch(
         r'"\$\((?:CDPATH=\'\' )?cd (?:-- )?"\$\(dirname (?:-- )?"\$0"\)/\.\./\.\." && pwd\)/([a-zA-Z0-9_/.-]+\.sh)"',
         operand)
@@ -29,6 +32,7 @@ def scenario_source_allowed(operand):
     return conformance.resolve() in target.parents and target.is_file()
 
 
+assert scenario_source_allowed('test-review-probe.sh')
 assert scenario_source_allowed('"$(cd "$(dirname "$0")/../.." && pwd)/repo-state-fixture.sh"')
 for operand in [
     '"$(cd "$(dirname "$0")/../.." && pwd)/../../bin/lib/repo-state.sh"',

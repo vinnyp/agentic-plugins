@@ -19,6 +19,7 @@ git('init', '-q')
 git('add', 'tracked')
 git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'fixture')
 stub = '''#!/usr/bin/env bash
+. test-review-probe.sh
 case "${1:-}" in
  models) printf 'fixture\\tFixture\\n'; exit 0 ;;
  agent) printf 'peer-code-reviewer\\n'; exit 0 ;;

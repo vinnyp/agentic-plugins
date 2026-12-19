@@ -54,6 +54,11 @@ for file in stdout stderr rc; do
     exit 97
   fi
 done
+if [ "$(head -n 1 "$SCN_TMP/stdin.$runtime.$n")" = 'SMOKE PROBE' ]; then
+  [ -f "$recording/probe" ] || { echo "stub $runtime: missing probe recording step $n" >&2; exit 97; }
+  . "$(dirname "${BASH_SOURCE[0]}")/../../../bin/lib/test-review-probe.sh" < "$SCN_TMP/stdin.$runtime.$n"
+fi
+[ ! -f "$recording/probe" ] || { echo "stub $runtime: expected probe step $n" >&2; exit 97; }
 cat "$recording/stdout"
 cat "$recording/stderr" >&2
 rc=$(cat "$recording/rc")

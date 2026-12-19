@@ -30,7 +30,8 @@ set -euo pipefail
 # when an earlier argument or a missing helper prevents normal option parsing.
 _DW_RESULT_KIND='' _DW_RESULT_REASON=''
 _DW_START_DIR=$PWD
-REVIEW_TEE_OUT='' REVIEW_TEE_ERR=''
+REVIEW_TEE_OUT='' REVIEW_TEE_ERR='' REVIEW_TIMEOUT_STATUS_FILE=''
+PROBE_DIR='' PROBE_CACHE=''
 REVIEW="${REVIEW:-0}"
 for _dispatch_arg in "$@"; do
   [ "$_dispatch_arg" != --review ] || REVIEW=1
@@ -40,7 +41,6 @@ classify_dispatch_result() {
   local result_rc="$1" kind=error reason="exit-$1"
   case "$result_rc" in
     0) kind=ok; reason=review ;;
-    # Reserved contract only: no worker path chooses exit 14 yet.
     14) kind=unavailable; reason=smoke-probe-failed
         [ "$DISPATCH_REASON" != smoke-probe-timeout ] || reason=smoke-probe-timeout ;;
     7) kind=unavailable; reason=agy-auth ;;
@@ -209,10 +209,11 @@ cleanup_dispatch_worker() {
   set +e
   repo_state_cancel_bound
   if [ "$REVIEW" = 1 ]; then
-    print_review_body "$exit_rc"
+    [ -n "$PROBE_DIR" ] || print_review_body "$exit_rc"
     [ -z "$REVIEW_BODY_FILE" ] || rm -f "$REVIEW_BODY_FILE"
     REVIEW_BODY_FILE=""
   fi
+  [ -z "$PROBE_DIR" ] || rm -rf "$PROBE_DIR"
   rm -f "$ENRICHED_BRIEF_FILE"
   # The review itself is on STDOUT — that is the deliverable, and the documented consumer
   # contract is to capture stdout, never this path. The REVIEW_OUTFILE= line on stderr is a
@@ -285,6 +286,11 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      review running against a tree missing the file it was briefed to
                      review. A dirty tree whose dirty files are NOT
                      named in the brief still only warns. See --allow-dirty to opt out.
+  --probe-cache FILE Cache review smoke probe results by runtime, model and agent.
+                     Owned regular file only; created mode 600, atomically replaced.
+                     Agy/codex reviews first hash a private nonce with their shell tool;
+                     claude reviews are not probed. DISPATCH_PROBE_TIMEOUT_SECS sets
+                     the positive integer bound in seconds (default 90).
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
                      uncommitted/untracked path in a dirty tree (--review, agy or codex).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.
@@ -340,8 +346,8 @@ from a real build failure and NOT retry it as a build):
     5 unavailable/codex-auth; 6 unavailable/codex-limit; 8 rejected/thin-review;
     124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;
     130,143 interrupted/signal; 2 error/usage or error/dirty-path; 10 rejected/source-drift;
-    other exits error/exit-<n>. Exit 14 is reserved for unavailable/
-    smoke-probe-failed or smoke-probe-timeout (not emitted yet).
+    other exits error/exit-<n>. Exit 14 is unavailable/
+    smoke-probe-failed or smoke-probe-timeout; the review never launched.
     Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
     every other nonzero runtime status becomes 15 (including 137, native 2 and 10).
     DISPATCH_REVIEW_COMMIT=<sha> accompanies DISPATCH_REVIEW_STATE.
@@ -385,10 +391,11 @@ while [ $# -gt 0 ]; do
     --pass-env=*) set -- "${1%%=*}" "${1#*=}" "${@:2}" ;;
   esac
   case "$1" in
-    --brief|--runtime|--shape|--model|--agent|--pass-env|--require-dep|--module-dir|--workdir|--timeout|--recall-project)
+    --probe-cache|--brief|--runtime|--shape|--model|--agent|--pass-env|--require-dep|--module-dir|--workdir|--timeout|--recall-project)
       [ $# -ge 2 ] || { echo "dispatch-worker: $1 requires a value" >&2; exit 2; } ;;
   esac
   case "$1" in
+    --probe-cache) [ -n "$2" ] || { echo 'dispatch-worker: --probe-cache requires a file' >&2; exit 2; }; PROBE_CACHE="$2"; shift 2 ;;
     --brief)    BRIEF="${2:-}"; shift 2 ;;
     --runtime)  RUNTIME="${2:-codex}"; shift 2 ;;
     --shape)    SHAPE="${2:-mechanical}"; shift 2 ;;
@@ -410,6 +417,15 @@ while [ $# -gt 0 ]; do
     *)          echo "dispatch-worker: unknown arg: ${1%%=*}" >&2; usage; exit 2 ;;
   esac
 done
+
+case "${DISPATCH_PROBE_TIMEOUT_SECS-90}" in
+  ''|*[!0-9]*|0) echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2 ;;
+esac
+[[ "${DISPATCH_PROBE_TIMEOUT_SECS-90}" =~ [1-9] ]] || { echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2; }
+if [ -n "$PROBE_CACHE" ]; then
+  perl "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" validate || { echo 'dispatch-worker: --probe-cache requires an owned regular file, never a symlink' >&2; exit 2; }
+  PROBE_CACHE=$(perl -MFile::Spec -e 'print File::Spec->rel2abs($ARGV[0])' "$PROBE_CACHE") || exit 2
+fi
 
 # Review duration grammar is shared with the supervisor via its validation mode.
 if [ "$REVIEW" = 1 ]; then
@@ -623,7 +639,9 @@ run_with_timeout() {
   if [ "${REVIEW:-0}" = 1 ]; then
     # The stdout reader writes only to this private file, never caller stdout.
     REVIEW_BODY_FILE=$(mktemp -t dispatch-review-body.XXXXXX) || return 3
-    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-runtime" "$t" "$KILL_AFTER" "${REVIEW_TEE_OUT:--}" "${REVIEW_TEE_ERR:--}" "$@" <&0 > "$REVIEW_BODY_FILE" &
+    local -a supervisor_probe_args=()
+    [ -z "${REVIEW_TIMEOUT_STATUS_FILE:-}" ] || supervisor_probe_args=(--timeout-status-file "$REVIEW_TIMEOUT_STATUS_FILE")
+    ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-runtime" ${supervisor_probe_args[@]+"${supervisor_probe_args[@]}"} "$t" "$KILL_AFTER" "${REVIEW_TEE_OUT:--}" "${REVIEW_TEE_ERR:--}" "$@" <&0 > "$REVIEW_BODY_FILE" &
   else
     ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$tcmd" -k "$KILL_AFTER" "$t" "$@" <&0 &
   fi
@@ -648,6 +666,77 @@ run_with_timeout() {
     echo "dispatch-worker: peer agent exceeded the external $t bound and was killed — treat as a BLOCKED phase, not a result (the agent's own --print-timeout is not a trustworthy bound)" >&2
   fi
   return "$rc"
+}
+
+# This repository-location check is setup, so it shares the bounded Git policy.
+review_probe_directory_child() {
+  if _repo_state_git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then return 1; fi
+  return 0
+}
+
+# One shell-tool challenge, with precisely the prepared review command.
+review_smoke_probe() {
+  local key cached='' cached_rc='' rc=0 digest prompt valid=0 directory_rc=0
+  key=$(printf '%s\0%s\0%s' "$RUNTIME" "${agy_model:-$MODEL}" "$AGENT" | perl -MDigest::SHA=sha256_hex -0777 -ne 'print sha256_hex($_)') || return 3
+  if [ -n "$PROBE_CACHE" ]; then
+    cached=$(perl "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" get "$key") || return 2
+    if [ -n "$cached" ]; then
+      echo 'dispatch-worker: smoke probe cache hit' >&2
+      cached_rc=${cached#* }; cached=${cached%% *}
+      [ "$cached" != pass ] || return 0
+      REVIEW_STATE_CLASS=''; REVIEW_STATE_STATUS='skipped(not-launched)'
+      DISPATCH_REASON=$cached
+      echo "dispatch-worker: $DISPATCH_REASON (probe exit code $cached_rc; cached)" >&2
+      return 14
+    fi
+    echo 'dispatch-worker: smoke probe cache miss' >&2
+  fi
+  PROBE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/dispatch-smoke-probe.XXXXXX") || return 3
+  chmod 700 "$PROBE_DIR" || return 3
+  PROBE_DIR=$(cd "$PROBE_DIR" && pwd -P) || return 3
+  # Refuse a caller-supplied TMPDIR inside any repository.
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_probe_directory_child "$PROBE_DIR" || directory_rc=$?
+  case "$directory_rc" in
+    0) ;;
+    1) echo 'dispatch-worker: smoke probe TMPDIR must be outside a repository' >&2; return 3 ;;
+    *) review_launch_failure "$directory_rc" ;;
+  esac
+  digest=$(perl -MDigest::SHA=sha256_hex -e 'open my $r,"<","/dev/urandom" or die $!; read($r,my $n,32)==32 or die "nonce read"; open my $f,">",$ARGV[0] or die $!; print $f $n; close $f or die $!; print sha256_hex($n)' "$PROBE_DIR/nonce.in") || return 3
+  prompt=$(printf 'SMOKE PROBE\nNONCE_PATH=%s/nonce.in\nUse your shell tool to run shasum -a 256 on the absolute NONCE_PATH above. ' "$PROBE_DIR")
+  if [ "$RUNTIME" = agy ]; then
+    prompt="$prompt Write the command output to $PROBE_DIR/nonce.out."
+  else
+    prompt="$prompt Print the command output on stdout."
+  fi
+  # Keep both streams private: even an echoing runtime must not disclose the nonce.
+  local TIMEOUT="${DISPATCH_PROBE_TIMEOUT_SECS-90}s" KILL_AFTER=1s
+  local REVIEW_BODY_FILE='' REVIEW_TEE_OUT='' REVIEW_TEE_ERR=''
+  local REVIEW_TIMEOUT_STATUS_FILE="$PROBE_DIR/timed-out" timed_out=0
+  run_with_timeout "$@" <<< "$prompt" 2> "$PROBE_DIR/stderr" || rc=$?
+  if [ "$rc" = 0 ]; then
+    if [ "$RUNTIME" = agy ]; then
+      perl -e 'my ($p,$d)=@ARGV; -f $p && !-l $p or exit 1; open my $f,"<",$p or exit 1; local $/; my $s=<$f>; exit(!defined($s) || $s !~ /^\s*\Q$d\E(?:\s|$)/)' "$PROBE_DIR/nonce.out" "$digest" && valid=1
+    else
+      perl -e 'my ($p,$d)=@ARGV; open my $f,"<",$p or exit 1; while(<$f>) { exit 0 if /^\Q$d\E/ } exit 1' "$REVIEW_BODY_FILE" "$digest" && valid=1
+    fi
+  fi
+  [ ! -f "$REVIEW_TIMEOUT_STATUS_FILE" ] || timed_out=1
+  [ -z "$REVIEW_BODY_FILE" ] || rm -f "$REVIEW_BODY_FILE"
+  rm -rf "$PROBE_DIR"; PROBE_DIR=''
+  cached=pass
+  if [ "$valid" != 1 ]; then
+    REVIEW_STATE_CLASS=''; REVIEW_STATE_STATUS='skipped(not-launched)'
+    DISPATCH_REASON=smoke-probe-failed
+    [ "$timed_out" != 1 ] || DISPATCH_REASON=smoke-probe-timeout
+    cached=$DISPATCH_REASON
+    echo "dispatch-worker: $DISPATCH_REASON (probe exit code $rc)" >&2
+  else
+    echo "dispatch-worker: smoke-probe-passed (probe exit code $rc)" >&2
+  fi
+  if [ -n "$PROBE_CACHE" ]; then
+    perl "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" put "$key" "$cached $rc" || return 2
+  fi
+  [ "$valid" = 1 ] || return 14
 }
 
 # The sweep and snapshot share only shell memory with the parent.
@@ -905,6 +994,7 @@ dispatch_codex() {
   if [ "${#codex_flags[@]}" -gt 0 ]; then codex_args+=("${codex_flags[@]}"); fi
   [ -n "$codex_cd_dir" ] && codex_args+=(-C "$codex_cd_dir")
   codex_args+=(--sandbox "$sandbox" -)
+  if [ "$REVIEW" = 1 ]; then review_smoke_probe codex "${codex_args[@]}" || return $?; fi
   errlog="$(mktemp -t dispatch-codex-out.XXXXXX)" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
   stdoutlog="$(mktemp -t dispatch-codex-stdout.XXXXXX)" || { rm -f "$errlog"; echo "dispatch-worker: mktemp failed" >&2; return 1; }
   # Keep writers on owned descriptors if the runtime replaces either pathname.
@@ -1050,8 +1140,6 @@ run_agy_review_attempt() {
   # macOS /dev/fd opens duplicate the descriptor and ignore O_TRUNC. Reset the
   # pinned file itself before the runtime attempt.
   perl -e 'truncate(STDOUT,0) or exit 1; seek(STDOUT,0,0) or exit 1' >&40 || return 3
-  REVIEW_RUNTIME_LAUNCHED=1
-  if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
   local runtime_rc=0 old_pwd="$PWD"
   local GIT_CONFIG_GLOBAL="${GIT_CONFIG_GLOBAL-}"
   cd "$review_path" || return 1
@@ -1059,6 +1147,11 @@ run_agy_review_attempt() {
     export GIT_CONFIG_GLOBAL="$REVIEW_STATE_DIR/global.gitconfig"
     worker_env_add_keep agent GIT_CONFIG_GLOBAL
   fi
+  local probe_rc=0
+  review_smoke_probe agy "${model_args[@]}" || probe_rc=$?
+  if [ "$probe_rc" != 0 ]; then cd "$old_pwd" || :; return "$probe_rc"; fi
+  REVIEW_RUNTIME_LAUNCHED=1
+  if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
   REVIEW_TEE_OUT=/dev/fd/40 run_with_timeout agy "${model_args[@]}" <<< "$agy_brief_text" || runtime_rc=$?
   cd "$old_pwd" || return 1
   normalize_runtime_exit "$runtime_rc"
@@ -1363,6 +1456,11 @@ dispatch_agy() {
       return 3
     fi
     run_agy_review_attempt || agy_rc=$?
+    if [ "$REVIEW_RUNTIME_LAUNCHED" != 1 ]; then
+      exec 40>&-
+      REVIEW_STATE_STATUS='skipped(not-launched)'
+      return "$agy_rc"
+    fi
     # Emit path and rc so callers can locate the file AND detect truncation (non-zero rc = partial).
     echo "REVIEW_OUTFILE=$review_outfile (rc=$agy_rc)" >&2
     local review_bytes

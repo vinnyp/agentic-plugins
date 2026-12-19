@@ -16,6 +16,7 @@ export CODING_DISPATCH_PASS_ENV="BOUND_MODE REAL_GIT SCN_REPO SCN_TMP REVIEW_FIX
 export BOUND_MODE=none
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 set -eu
 cat >/dev/null
 if [ "$BOUND_MODE" = compare ]; then
@@ -36,7 +37,7 @@ GIT
 chmod +x "$TMP/bin/"*
 for value in 0 00 abc '' 86401 999999 18446744073709551676; do
   rc=0
-  PATH="$TMP/bin:$PATH" DISPATCH_SNAPSHOT_TIMEOUT_SECS="$value" KILL_AFTER=1s     "$BIN/dispatch-worker" --runtime codex --review --workdir "$SCN_REPO" --brief "$TMP/brief" --timeout 5s > "$TMP/out" 2> "$TMP/err" || rc=$?
+  PATH="$TMP/bin:$BIN/lib:$PATH" DISPATCH_SNAPSHOT_TIMEOUT_SECS="$value" KILL_AFTER=1s     "$BIN/dispatch-worker" --runtime codex --review --workdir "$SCN_REPO" --brief "$TMP/brief" --timeout 5s > "$TMP/out" 2> "$TMP/err" || rc=$?
   [ "$rc" = 0 ] || { cat "$TMP/out" "$TMP/err"; fail "invalid limit worker status $rc"; }
   grep -Fxq 'dispatch-worker: invalid DISPATCH_SNAPSHOT_TIMEOUT_SECS; using 120' "$TMP/err"
 done

@@ -44,6 +44,7 @@ exec "$REAL_TEE" "$@"
 STUB
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   models)
@@ -67,6 +68,7 @@ cat
 STUB
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf '%s\n' "$*" > "$CODEX_ARGS_FILE"
 cat >/dev/null
 STUB
@@ -143,6 +145,7 @@ make_git_repo() {
 restore_default_agy_stub() {
   cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -163,6 +166,7 @@ STUB
 install_cfg_agy_stub() {
   cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   models)

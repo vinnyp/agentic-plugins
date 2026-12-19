@@ -761,7 +761,7 @@ Before runtime launch, stderr prints `DISPATCH_ENV env=<allowlist|inherit> pass_
 with names only. Review bodies remain on stdout.
 
 `--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before
-the brief is dispatched. A review makes exactly one runtime attempt.
+the brief is dispatched. After its smoke probe, a review makes exactly one runtime attempt.
 
 Reviews (agy, codex and claude only) default to a 15m bound. Empty `TIMEOUT` or
 `--timeout ''` means the default. Both `TIMEOUT` and `KILL_AFTER` use
@@ -908,7 +908,7 @@ workdir launch probe HEAD (empty if unavailable).
 | Exit | kind | reason |
 |---|---|---|
 | 0 | ok | review |
-| 14 | unavailable | smoke-probe-failed / smoke-probe-timeout (reserved; never emitted yet) |
+| 14 | unavailable | smoke-probe-failed / smoke-probe-timeout (review never launched) |
 | 7 | unavailable | agy-auth |
 | 9 | unavailable | model-not-offered |
 | 3 | unavailable | runtime-missing |
@@ -957,6 +957,35 @@ for the dispatcher and 60 for `repo-state-check`. The dispatcher uses
 `timeout -k`, `gtimeout -k`, or the bundled `perl` helper; bounded state operations
 also retain a watchdog fallback. Review runtime launches use the dedicated Perl supervisor.
 Group signals, including Ctrl-C, reach the agent on every path within `KILL_AFTER`.
+Agy and codex reviews run one shell-tool smoke probe after workspace allocation and before
+launching the review. Claude reviews are not probed. The probe uses the review command's
+model, agent, permissions, scrubbed environment and working directory (including non-hermetic
+agy). Its prompt starts with `SMOKE PROBE`, followed by `NONCE_PATH=<absolute path>`.
+It asks the shell tool to run `shasum -a 256` on a random private nonce file outside any
+repository. Codex keeps `--sandbox read-only` and must print a stdout line starting with
+the exact SHA-256 digest. Agy must write the hash output to `nonce.out` beside `nonce.in`;
+its first token must match. Echoing the prompt or path cannot pass. Probe output stays
+private and its mode-700 directory is removed on success, failure, timeout and interruption.
+Only the probe directory is read for agy's response.
+
+`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 90;
+invalid values exit 2). The review supervisor applies TERM then KILL to the probe group.
+Timeout exits 14 with `unavailable/smoke-probe-timeout`; a wrong or missing digest or
+nonzero runtime exit gives 14 with `unavailable/smoke-probe-failed`. Stderr reports the
+reason and probe exit code, never the nonce. A failed probe leaves the review not launched;
+it cannot satisfy the review floor or produce a successful review result.
+
+`--probe-cache <file>` optionally caches passes and failures by runtime, model and agent.
+Stderr reports hit or miss. A hit skips the probe; a cached failure returns 14 with its
+recorded reason. The cache must be a current-user-owned regular file, never a symlink;
+Invalid paths exit 2.
+New files use mode 600 and updates use a temporary file plus atomic rename. Omit the flag or choose a fresh file to force another probe.
+
+Stubbed reviews answer the probe as one numbered runtime step. Source
+`bin/lib/test-review-probe.sh` in a shell stub to hash the supplied path; the shared helper
+ignores auth/model/roster calls and preserves non-probe stdin. Conformance recordings mark
+that numbered step with a `probe` file; absent or mismatched steps still exit 97.
+
 Review runtimes join an anchor process group whose pgid stays reserved through final cleanup. At the bound the whole
 group receives TERM, then KILL after `KILL_AFTER` (default 30s). A worker INT or
 TERM sends TERM to its supervisor, which TERMs the runtime group; the worker reports 130 or 143. Output
@@ -1958,6 +1987,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `TIMEOUT` | `dispatch-worker` | `15m`; reviews require a finite bound; `0` or `none` disables it only for non-review runs |
 | `KILL_AFTER` | `dispatch-worker` | `30s` grace before SIGKILL (`timeout -k`) |
 | `REVIEW_OUTFILE` | `dispatch-worker` | where to tee the review. Supplying it means **you** own the file and it is retained. |
+| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker` | `90` — positive integer shell-tool probe bound in seconds |
 | `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |
 | `DISPATCH_REVIEW_REQUIRE_EVIDENCE` | `dispatch-worker` | exactly `0` disables the labelled-severity / `file:line` evidence gate |
 | `DISPATCH_REVIEW_WT_DIR` | `dispatch-worker` | preferred parent directory for private review clones; stale clones older than six hours may be reaped across sibling repos |

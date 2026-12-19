@@ -23,7 +23,9 @@ for row in rows:
         assert (root / 'scenarios' / row['scenario_id'] / 'scenario.sh').is_file(), row
 for path in (root / 'scenarios').glob('probe-*/scenario.sh'):
     text = path.read_text()
-    assert not re.search(r'^\s*(source|\.)\s', text, re.M), path
+    # Shell stubs may source the shared test-only nonce responder.
+    without_stub_helper = text.replace('. test-review-probe.sh\n', '')
+    assert not re.search(r'^\s*(source|\.)\s', without_stub_helper, re.M), path
     assert not re.search(r'\b(agy_auth_probe|agy_model_present|agy_print_form_probe|codex_exec_probe)\b', text), path
 for source in sources:
     assert not (root.parent.parent / source).exists(), source

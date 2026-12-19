@@ -17,11 +17,12 @@ fail() { echo "FAIL: $1"; exit 1; }
 
 mkdir -p "$TMP/bin" "$TMP/home"
 export HOME="$TMP/home"
-export PATH="$TMP/bin:$PATH"
+export PATH="$TMP/bin:$SELF_DIR/lib:$PATH"
 export AGY_CALL_LOG="$TMP/agy-calls"
 
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 printf '%s\n' "$*" >> "$AGY_CALL_LOG"
 case "${1:-}" in
   models)

@@ -6,6 +6,10 @@ no warnings 'exec';
 use POSIX qw(:sys_wait_h setpgid);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
 $SIG{__DIE__} = sub { print STDERR @_; POSIX::_exit(125) };
+my $timeout_status_file;
+if (@ARGV >= 2 && $ARGV[0] eq '--timeout-status-file') {
+    shift @ARGV; $timeout_status_file = shift @ARGV;
+}
 my $duration_pattern = '^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$';
 if (@ARGV == 1 && $ARGV[0] eq '--duration-pattern') { print "$duration_pattern\n"; exit 0; }
 sub duration {
@@ -86,6 +90,10 @@ while (!defined $status) {
     if ($done == $runtime || $done == -1) { $status = $done == -1 ? 125 << 8 : $?; last; }
     if (!defined($stop) && ($caught || now() >= $deadline)) {
         $expired = !$caught;
+        if ($expired && defined $timeout_status_file) {
+            open my $f, '>', $timeout_status_file or die "probe timeout status: $!\n";
+            print $f "timeout\n"; close $f or die $!;
+        }
         kill 'TERM', -$anchor;
         $stop = now() + $grace;
     }

@@ -39,7 +39,8 @@ def executable(name, body):
     p.write_text('#!/usr/bin/env bash\n'+body+'\n')
     p.chmod(0o755)
 for runtime in ('codex', 'agy', 'claude'):
-    executable(runtime, '''case "${1:-}" in
+    executable(runtime, '''. test-review-probe.sh
+case "${1:-}" in
 models) [ "$CASE" != agy-auth ] || { echo 'sign in to Antigravity' >&2; exit 1; }
         [ "$CASE" != model ] || { printf 'other\\tOther\\n'; exit 0; }
         printf 'fixture\\tFixture\\n'; exit 0 ;;

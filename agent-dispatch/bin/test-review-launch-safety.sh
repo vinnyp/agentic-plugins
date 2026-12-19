@@ -29,7 +29,7 @@ def check(ok, message):
     if not ok:
         print('FAIL: '+message, flush=True); failures.append(message)
 def stub(name, body):
-    path=bin/name; path.write_text('#!/usr/bin/env bash\n'+body+'\n'); path.chmod(0o755)
+    path=bin/name; path.write_text('#!/usr/bin/env bash\n'+('. test-review-probe.sh\n' if name in ('codex','agy') else '')+body+'\n'); path.chmod(0o755)
 stub('agy', 'case "${1:-}" in models) printf "%s\\tModel\\n" "${AGY_MODEL_REVIEW_DEFAULT:-gemini-3.1-pro-high}"; exit 0;; agent) exit 0;; esac\ncat >/dev/null\nprintf launched > "$LAUNCH_MARKER"\nprintf "Minor: src/main.sh:1 evidence\\n"')
 stub('mktemp', 'if [ "${1:-}" = -t ]; then shift; exec '+shutil.which('mktemp')+' "$TMPDIR/$1"; fi\nexec '+shutil.which('mktemp')+' "$@"')
 # Read the published default without duplicating its value.

@@ -72,5 +72,5 @@ run-long-gate.sh	exit	3	literal exit 3	bin/run-long-gate.sh
 run-long-gate.sh	exit	4	literal exit 4	bin/run-long-gate.sh
 wrap-merge-body.sh	exit	1	literal exit 1	bin/wrap-merge-body.sh
 wrap-merge-body.sh	exit	2	literal exit 2	bin/wrap-merge-body.sh
-dispatch-worker	exit	14	reserved smoke-probe failure or timeout	bin/dispatch-worker
+dispatch-worker	exit	14	emitted smoke-probe-failed or smoke-probe-timeout; review not launched	bin/dispatch-worker
 dispatch-worker	exit	15	normalized runtime failure including 137	bin/dispatch-worker

@@ -194,6 +194,7 @@ echo 'test 45 (source state and critical precedence) PASS'
 # Task 9: every review runtime checks the source, including fallback paths.
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 touch "$TMP/state-codex-launched"
 cat >/dev/null
 cat "$TMP/expected-body"

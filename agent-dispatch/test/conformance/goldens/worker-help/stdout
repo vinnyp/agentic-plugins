@@ -28,6 +28,11 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      review running against a tree missing the file it was briefed to
                      review. A dirty tree whose dirty files are NOT
                      named in the brief still only warns. See --allow-dirty to opt out.
+  --probe-cache FILE Cache review smoke probe results by runtime, model and agent.
+                     Owned regular file only; created mode 600, atomically replaced.
+                     Agy/codex reviews first hash a private nonce with their shell tool;
+                     claude reviews are not probed. DISPATCH_PROBE_TIMEOUT_SECS sets
+                     the positive integer bound in seconds (default 90).
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
                      uncommitted/untracked path in a dirty tree (--review, agy or codex).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.
@@ -83,8 +88,8 @@ from a real build failure and NOT retry it as a build):
     5 unavailable/codex-auth; 6 unavailable/codex-limit; 8 rejected/thin-review;
     124 hung/bound; 15 unavailable/runtime-exit; 1 error/internal;
     130,143 interrupted/signal; 2 error/usage or error/dirty-path; 10 rejected/source-drift;
-    other exits error/exit-<n>. Exit 14 is reserved for unavailable/
-    smoke-probe-failed or smoke-probe-timeout (not emitted yet).
+    other exits error/exit-<n>. Exit 14 is unavailable/
+    smoke-probe-failed or smoke-probe-timeout; the review never launched.
     Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
     every other nonzero runtime status becomes 15 (including 137, native 2 and 10).
     DISPATCH_REVIEW_COMMIT=<sha> accompanies DISPATCH_REVIEW_STATE.

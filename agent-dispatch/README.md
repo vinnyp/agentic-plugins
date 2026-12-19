@@ -411,7 +411,7 @@ Review kinds are the portable field; review exits do not follow coding-dispatchâ
 result-kinds table. Stdout is the review body. Runtime 124 stays 124; supervisor
 125 and exec failures 126/127 become 3; other nonzero statuses, including 137, become 15. See the [worker exit contract](docs/commands.md#dispatch-worker).
 
-Review dispatch makes one runtime attempt and requires an enforceable timeout
+After its smoke probe, review dispatch makes one review attempt and requires an enforceable timeout
 (default 15m). Empty `TIMEOUT` or `--timeout ''` means the default. Durations use
 `^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$`; zero or malformed `TIMEOUT` and
 `KILL_AFTER` return 2. Reviews support agy, codex and claude only. Missing readable
@@ -423,3 +423,12 @@ bound, then KILL after `KILL_AFTER` (default 30s). Output readers are abandoned
 after the grace so inherited pipes cannot keep a completed review open.
 
 A worker INT or TERM sends TERM to the supervisor, which TERMs the runtime group.
+
+Agy and codex reviews first prove their shell tool works by hashing a private nonce with
+the same runtime command, model, agent, environment and permissions as the review. This
+also applies to non-hermetic agy; claude reviews are not probed. Set
+`DISPATCH_PROBE_TIMEOUT_SECS` (positive integer, default 90) to bound the probe. Exit 14
+reports `unavailable/smoke-probe-failed` or `unavailable/smoke-probe-timeout` and leaves the
+review not launched. `--probe-cache <file>` caches results by runtime, model and agent;
+only owned regular files are accepted, with mode-600 creation and atomic updates. See
+[the probe contract](docs/commands.md#dispatch-worker) for prompts and stub steps.

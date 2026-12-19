@@ -79,26 +79,26 @@ assert read('agy-review', 'argv').splitlines()[0:2] == ['agy models', 'agy agent
 assert '--agent=fixture-reviewer --dangerously-skip-permissions' in read('agy-review', 'argv')
 assert '--dangerously-skip-permissions' not in read('agy-edit', 'argv')
 assert 'AUTONOMOUS-EXECUTION MODE' in read('agy-edit', 'stdin.agy.3')
-assert 'READ-ONLY REVIEW MODE' in read('agy-review', 'stdin.agy.3')
-codex_argv = shlex.split(read('codex-review', 'argv'))
+assert 'READ-ONLY REVIEW MODE' in read('agy-review', 'stdin.agy.4')
+codex_argv = shlex.split(read('codex-review', 'argv').splitlines()[-1])
 clone = codex_argv[codex_argv.index('-C') + 1]
 assert '/dispatch-review-state.' in clone and '/dispatch-review-wt.' in clone
 source = read('codex-review', 'scn_tmp').strip() + '/repo'
 assert clone != source
 commit = next(line.split('=', 1)[1] for line in read('codex-review', 'stderr').splitlines()
               if line.startswith('DISPATCH_REVIEW_COMMIT='))
-assert read('codex-review', 'stdin.codex.1') == (
+assert read('codex-review', 'stdin.codex.2') == (
     f'CODEX READ-ONLY REVIEW: work only inside the disposable clone {clone} at commit {commit}. '
     'No access to any other repository is granted. Output the review on stdout.\n'
     'Review tracked.txt.\n')
-assert source not in read('codex-review', 'stdin.codex.1')
+assert source not in read('codex-review', 'stdin.codex.2')
 assert read('claude-review', 'stdin.claude.1') == 'Review tracked.txt.\n'
 for name in ('agy-dirty', 'agy-allow-dirty', 'agy-allow-env'):
     assert ' M tracked.txt' in read(name, 'state'), name
 assert read('agy-dirty', 'argv').splitlines() == ['agy models', 'agy agent']
 assert 'brief names uncommitted files: tracked.txt' in read('agy-dirty', 'stderr')
 for name in ('agy-allow-dirty', 'agy-allow-env'):
-    assert len(read(name, 'argv').splitlines()) == 3
+    assert len(read(name, 'argv').splitlines()) == 4
 for runtime in ('codex', 'agy', 'claude'):
     assert 'config' in read(runtime+'-drift', 'stderr')
     assert 'critical(' in read(runtime+'-drift', 'stderr')
@@ -106,7 +106,7 @@ for runtime in ('codex', 'agy', 'claude'):
 assert len(read('agy-missing-model', 'argv').splitlines()) == 1
 assert len(read('agy-auth', 'argv').splitlines()) == 1
 for name in ('agy-no-retry', 'agy-bound-once', 'agy-timeout'):
-    assert len(read(name, 'argv').splitlines()) == 3, name
+    assert len(read(name, 'argv').splitlines()) == 4, name
     assert 'retrying ONCE' not in read(name, 'stderr')
     assert 'DISPATCH_RESULT kind=hung reason=bound' in read(name, 'stderr')
 assert read('agy-bound-once', 'stdout') != read('agy-no-retry', 'stdout')
@@ -135,9 +135,9 @@ assert 'MISSING promised dep' in read('codex-dep', 'stderr')
 assert 'dep present: example.invalid/required' in read('codex-dep-pass', 'stderr')
 assert read('pin-fail', 'argv') == ''
 for runtime in ('codex', 'agy', 'claude'):
-    call = read(runtime + '-review', 'call.' + runtime + ('.3' if runtime == 'agy' else '.1'))
+    call = read(runtime + '-review', 'call.' + runtime + ('.4' if runtime == 'agy' else '.2' if runtime == 'codex' else '.1'))
     assert 'source-review-pinned 1' in call
     assert 'review-pinned 0' in read(runtime + '-review', 'state')
-assert 'repository different-clone' in read('agy-review', 'call.agy.3')
-assert 'repository source' in read('codex-review', 'call.codex.1')
+assert 'repository different-clone' in read('agy-review', 'call.agy.4')
+assert 'repository source' in read('codex-review', 'call.codex.2')
 assert read('env', 'state').endswith('worktree-directories\n')

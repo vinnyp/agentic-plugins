@@ -18,6 +18,7 @@ for directory in "${path_dirs[@]}"; do
 done
 cat > "$TMP/agent" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 case "${1:-}" in
   models) printf '%s\tModel\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0 ;;
   agent) [ "${SIGNAL_ROSTER_HANG:-0}" != 1 ] || exec sleep 30; printf '%s\n' peer-code-reviewer; exit 0 ;;

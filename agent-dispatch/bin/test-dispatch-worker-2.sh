@@ -8,6 +8,7 @@ SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 R29="$TMP/repo29"; make_git_repo "$R29"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -36,6 +37,7 @@ echo "test 29 (concise review with severity passes) PASS"
 R30="$TMP/repo30"; make_git_repo "$R30"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -79,6 +81,7 @@ echo "test 31 (evidence gate can be disabled) PASS"
 R31E="$TMP/repo31e"; make_git_repo "$R31E"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -135,6 +138,7 @@ echo "test 31f (shared row-verdict examples) PASS"
 R32="$TMP/repo32"; make_git_repo "$R32"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -275,6 +279,7 @@ echo "test 36 (TMPDIR-contained source redirects outside TMPDIR) PASS"
 # number of dispatch calls without disturbing the existing multi-word --model checks.
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -340,6 +345,7 @@ export AGY_COUNT_FILE="$TMP/agy-agent-once-count"
 printf '0\n' > "$AGY_COUNT_FILE"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -373,6 +379,7 @@ for roster_mode in nonzero empty; do
   export AGY_ROSTER_MODE="$roster_mode"
   cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   agent)
@@ -406,6 +413,7 @@ echo "test 41 (agy persona roster failure/empty output fail closed) PASS"
 # on cat if the worker leaks its caller's still-open stdin into `agy agent`.
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 # PERSONA_ROSTER_STUB
 case "${1:-}" in
   models) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (High)\ncustom-id\tCustom Display\ngpt-oss\tGPT-OSS 120B (Medium)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0 ;;

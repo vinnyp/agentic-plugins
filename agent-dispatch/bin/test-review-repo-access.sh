@@ -8,7 +8,7 @@ root = pathlib.Path(sys.argv[1])
 files = ['dispatch-worker', 'review-pin.sh', 'lib/repo-state.sh', 'lib/review-clone.sh']
 # These are child entrypoints or their transitive helpers. Adding a repository
 # read to parent setup requires an explicit new bounded entrypoint here.
-bounded_worker = {'review_launch_probe', 'review_reap_unbounded', 'review_reap_prune_child', 'review_read_output_child'}
+bounded_worker = {'review_launch_probe', 'review_reap_unbounded', 'review_reap_prune_child', 'review_read_output_child', 'review_probe_directory_child'}
 bounded_library = {
     'lib/repo-state.sh': {
         '_repo_state_git', '_repo_state_configs', '_repo_state_hooks',

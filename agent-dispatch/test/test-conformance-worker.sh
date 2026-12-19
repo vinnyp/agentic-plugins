@@ -20,6 +20,10 @@ printf '0\n' > "$work/recording/codex/1/rc"
 rc=0
 SCN_TMP="$work" STUB_RECORDING="$work/recording" bash "$c/stubs/claude" </dev/null > "$work/out" 2> "$work/err" || rc=$?
 [ "$rc" = 97 ] && grep -q 'stub claude: missing recording' "$work/err" || { echo 'FAIL: missing runtime recording'; exit 1; }
+# A probe is a numbered step, never an automatic bypass of missing recordings.
+rc=0
+printf 'SMOKE PROBE\nNONCE_PATH=/unused\n' | SCN_TMP="$work" STUB_RECORDING="$work/recording" bash "$c/stubs/codex" exec > "$work/out" 2> "$work/err" || rc=$?
+[ "$rc" = 97 ] && grep -q 'missing probe recording step 1' "$work/err" || { echo 'FAIL: unrecorded probe accepted'; exit 1; }
 [ -d "$c/goldens/worker-agy-review" ] || { echo 'FAIL: worker goldens absent'; exit 1; }
 python3 "$c/worker-coverage.py" "$c"
 mkdir -p "$work/coverage/contract"

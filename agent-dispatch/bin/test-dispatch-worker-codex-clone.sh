@@ -21,6 +21,7 @@ physical=$(cd -P "$repo" && pwd -P)
 logical_normal=$(cd "$scratch/logical" && pwd -L)
 cat > "$scratch/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 set -eu
 printf '%s\n' "$@" > "$CAPTURE/argv"
 cat > "$CAPTURE/stdin"
@@ -38,6 +39,7 @@ cat "$VALID_REVIEW"
 STUB
 cat > "$scratch/bin/agy" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 set -eu
 # PERSONA_ROSTER_STUB
 case "${1:-}" in

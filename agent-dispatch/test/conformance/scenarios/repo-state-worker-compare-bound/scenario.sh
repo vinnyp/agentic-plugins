@@ -14,6 +14,7 @@ export CODING_DISPATCH_PASS_ENV="BOUND_MODE REAL_GIT SCN_REPO SCN_TMP"
 export BOUND_MODE=compare
 cat > "$TMP/bin/codex" <<'STUB'
 #!/usr/bin/env bash
+. test-review-probe.sh
 set -eu
 cat >/dev/null
 if [ "$BOUND_MODE" = compare ]; then
@@ -33,7 +34,7 @@ exec "$REAL_GIT" "$@"
 GIT
 chmod +x "$TMP/bin/"*
 rc=0
-PATH="$TMP/bin:$PATH" DISPATCH_SNAPSHOT_TIMEOUT_SECS=5 KILL_AFTER=1s   "$BIN/dispatch-worker" --runtime codex --review --workdir "$SCN_REPO" --brief "$TMP/brief" --timeout 5s > "$TMP/out" 2> "$TMP/err" || rc=$?
+PATH="$TMP/bin:$BIN/lib:$PATH" DISPATCH_SNAPSHOT_TIMEOUT_SECS=5 KILL_AFTER=1s   "$BIN/dispatch-worker" --runtime codex --review --workdir "$SCN_REPO" --brief "$TMP/brief" --timeout 5s > "$TMP/out" 2> "$TMP/err" || rc=$?
 [ "$rc" = 10 ] || { cat "$TMP/out" "$TMP/err"; fail "worker bound returned $rc"; }
 [ -f "$TMP/runtime-ran" ]
 grep -Eq 'critical|unreadable|could not complete' "$TMP/out" "$TMP/err"
