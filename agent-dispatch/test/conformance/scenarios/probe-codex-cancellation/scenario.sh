@@ -12,7 +12,10 @@ case "$1" in
 esac
 echo "$4" > "$PROBE_DIR_FILE"
 echo $$ > "$PROBE_PID_FILE"
-exec /bin/sleep 12
+/bin/sleep 12 &
+sleeper=$!
+trap 'trap "" TERM INT HUP; kill "$sleeper" 2>/dev/null || :; wait "$sleeper" 2>/dev/null || :; /bin/sleep 1; exit 143' TERM INT HUP
+wait "$sleeper"
 SH
 chmod +x "$SCN_TMP/tools/codex"
 for signal in INT TERM HUP; do

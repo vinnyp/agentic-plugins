@@ -12,7 +12,10 @@ case "$1" in
 esac
 echo "$4" > "$PROBE_DIR_FILE"
 echo $$ > "$PROBE_PID_FILE"
-exec /bin/sleep 30
+/bin/sleep 30 &
+sleeper=$!
+trap 'trap "" TERM INT HUP; kill "$sleeper" 2>/dev/null || :; wait "$sleeper" 2>/dev/null || :; /bin/sleep 1; exit 143' TERM INT HUP
+wait "$sleeper"
 SH
 chmod +x "$SCN_TMP/tools/codex"
 for signal in INT TERM HUP; do
@@ -59,4 +62,27 @@ for signal in INT TERM HUP; do
     [ ! -e "$output" ] || fail "$signal: probe output file survived cleanup"
   done
 done
-echo 'PASS: INT, TERM and HUP to the preflight PID alone stop the codex child and remove the probe directory (vinnyp/foundry#277)'
+# Interrupt before the background job's PID is assigned in the parent.
+rm -f "$PROBE_PID_FILE" "$PROBE_DIR_FILE"
+cat > "$SCN_TMP/early-signal-env" <<'SH'
+trap 'if [ "$BASH_COMMAND" = '\''probe_pid=$!'\'' ]; then kill -TERM $$; fi' DEBUG
+SH
+BASH_ENV="$SCN_TMP/early-signal-env" PATH="$SCN_TMP/tools:$PATH" CODEX_EXEC_PROBE_TIMEOUT=20s perl -e '$SIG{INT}="DEFAULT"; $SIG{HUP}=$SIG{TERM}="DEFAULT"; exec @ARGV' bash "$IMPL_BIN/coding-preflight.sh" codex </dev/null > "$SCN_TMP/out" 2> "$SCN_TMP/err" &
+pid=$!
+rc=0
+wait "$pid" 2>/dev/null || rc=$?
+[ "$rc" = 143 ] || fail "early: expected 143, got $rc"
+# Allow the probe subshell time to start and publish any surviving child.
+/bin/sleep 3
+if [ -s "$PROBE_PID_FILE" ]; then
+  stub=$(cat "$PROBE_PID_FILE")
+  ! kill -0 "$stub" 2>/dev/null || fail "early: child still alive after preflight exited"
+fi
+if [ -s "$PROBE_DIR_FILE" ]; then
+  probe_dir=$(cat "$PROBE_DIR_FILE")
+  [ ! -e "$probe_dir" ] || fail "early: probe directory survived cleanup"
+fi
+for output in "${TMPDIR:-/tmp}"/codex-probe-out.*; do
+  [ ! -e "$output" ] || fail "early: probe output file survived cleanup"
+done
+echo 'PASS: INT, TERM and HUP to the preflight PID, including an early signal, stop the codex child and remove the probe directory'
