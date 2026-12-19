@@ -484,3 +484,9 @@ BUILD mode can commit only its declared changes with `review-build-commit.sh`, l
 `review-gate pr-body`. Include that block in the PR body and confirm its presence with
 `review-gate pr-check --repo owner/name --pr <n>`. The presence check validates shape,
 not authenticity; a PR author can paste a block. See [commands](docs/commands.md).
+
+The peer-review skill now carries BUILD mode from declared-path commit through pinned
+cross-model review and PR outcome verification. Public human and agent PRs require a
+full-diff different-model attempt (code-free bot release bumps are exempt). Keep public
+review logs local and ignored; paste `review-gate pr-body` output into the PR and run
+`review-gate pr-check` before reporting completion. See [the skill](skills/running-the-peer-review-gate/SKILL.md).

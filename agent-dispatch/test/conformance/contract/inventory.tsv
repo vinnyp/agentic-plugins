@@ -2430,6 +2430,7 @@ review-gate	exit	15	| agy | 14, 7, 9, 3 only with trusted `runtime-missing`, 8, 
 review-gate	exit	15	| codex | 14, 3 only with trusted `runtime-missing`, 5, 6, 8, 124, 15, 1, and unlisted exits |	docs/commands.md
 review-gate	exit	16	**16** (`not-run`) and **17** (`error`). Usage/setup exits 1 and 2 emit no outcome lines.	docs/commands.md
 review-gate	exit	16	16 missing default outcome. An ERROR verdict holds the PR even though rendering exits 0.	docs/commands.md
+review-gate	exit	16	Before reporting a public PR done, run `pr-check`; exit 16 means	docs/commands.md
 review-gate	exit	16	and exit 16. A failure or timeout prints `PR_OUTCOME_CHECK result=error reason=gh-failed`	docs/commands.md
 review-gate	exit	16	case "$body_rc" in 0|16) ;; *) exit "$body_rc" ;; esac	docs/commands.md
 review-gate	exit	16	case "$review_rc" in 0|16) ;; *) exit "$review_rc" ;; esac	docs/commands.md
@@ -2463,7 +2464,7 @@ review-gate	exit	9	| agy | 14, 7, 9, 3 only with trusted `runtime-missing`, 8, 1
 review-gate	flag	--base	  --preexisting-file "$PREEXISTING_PATHS_FILE" --base origin/main > "$build_result"	docs/commands.md
 review-gate	flag	--body-file	# Use this file as --body-file when creating or updating the PR.	docs/commands.md
 review-gate	flag	--brief	                        [--codex-approved] [--probe-cache <file>] [--expect-head <sha>] --brief <path>...	docs/commands.md
-review-gate	flag	--brief	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" || review_rc=$?	docs/commands.md
+review-gate	flag	--brief	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" \	docs/commands.md
 review-gate	flag	--brief	**`cross-model`** runs each `--brief` through `dispatch-worker --runtime <agy|codex> --review`,	docs/commands.md
 review-gate	flag	--closing-template	                        [--repo-root <dir>] [--closing-template <path>]	docs/commands.md
 review-gate	flag	--codex-approved	                        [--codex-approved] [--probe-cache <file>] [--expect-head <sha>] --brief <path>...	docs/commands.md
@@ -2472,7 +2473,7 @@ review-gate	flag	--count	number of commits the PR head carries beyond it (`git r
 review-gate	flag	--design-round	                        [--project <slug>] [--design-round <label|none>] [--stdout] [--force]	docs/commands.md
 review-gate	flag	--design-round	`log-new --design-round <label|none>` records the design review round in the log header; `none` records a deviation for a measurement-shaped change.	docs/commands.md
 review-gate	flag	--expect-head	                        [--codex-approved] [--probe-cache <file>] [--expect-head <sha>] --brief <path>...	docs/commands.md
-review-gate	flag	--expect-head	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" || review_rc=$?	docs/commands.md
+review-gate	flag	--expect-head	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" \	docs/commands.md
 review-gate	flag	--expect-head	**`cross-model --expect-head <sha>`** accepts a full or abbreviated hexadecimal	docs/commands.md
 review-gate	flag	--for	"$review_gate" brief --persona peer-code-reviewer --mode build --for cross-model \	docs/commands.md
 review-gate	flag	--for	behaves like `design` (requires `--spec`). `--for cross-model` prepends	docs/commands.md
@@ -2484,6 +2485,7 @@ review-gate	flag	--force	without `--force`), `2` an I/O or system error, `3` for
 review-gate	flag	--jq	`gh repo view github.com/owner/name --json visibility --jq .visibility`, with a 30s context	docs/commands.md
 review-gate	flag	--json	`gh pr view <n> --repo github.com/<owner>/<name> --json body -q .body`, bounded to 30s,	docs/commands.md
 review-gate	flag	--json	`gh repo view github.com/owner/name --json visibility --jq .visibility`, with a 30s context	docs/commands.md
+review-gate	flag	--log	  --log "$REVIEW_LOG" || review_rc=$?	docs/commands.md
 review-gate	flag	--log	`--log <path>` appends one fenced `text` block headed by	docs/commands.md
 review-gate	flag	--log	review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>] [--log <path>]	docs/commands.md
 review-gate	flag	--message	"$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" --message 'feat: describe the change' \	docs/commands.md
@@ -2550,7 +2552,7 @@ review-gate	flag	--topic	unresolvable `--spec`/`--source`/`--range`, a `--topic`
 review-gate	flag	--visibility	                        [--pr-target <owner/name>] [--visibility <auto|private|unknown>]	docs/commands.md
 review-gate	flag	--visibility	timeouts and all other answers are unknown. `--visibility auto|private|unknown` defaults to	docs/commands.md
 review-gate	flag	--what	                        (--range <A..B> | --spec <path>...) [--source <path>]... [--what <text>]	docs/commands.md
-review-gate	flag	--workdir	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" || review_rc=$?	docs/commands.md
+review-gate	flag	--workdir	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" \	docs/commands.md
 review-gate	flag	--workdir	Pass `--workdir <dir>` to override every brief's checkout; otherwise each brief's `repo root:`	docs/commands.md
 review-gate	flag	--workdir	review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>] [--log <path>]	docs/commands.md
 review-gate	line	text	                        (--range <A..B> | --spec <path>...) [--source <path>]... [--what <text>]	docs/commands.md
@@ -2569,6 +2571,7 @@ review-gate	line	text	     move this runtime to the front of REVIEW_GATE_RUNTIME
 review-gate	line	text	     per-brief external timeout (default "15m")	help/review-gate.txt
 review-gate	line	text	     require this commit at preflight and in every worker report	help/review-gate.txt
 review-gate	line	text	     shared worker probe-cache file (default private temporary file)	help/review-gate.txt
+review-gate	line	text	  --log "$REVIEW_LOG" || review_rc=$?	docs/commands.md
 review-gate	line	text	  --preexisting-file "$PREEXISTING_PATHS_FILE" --base origin/main > "$build_result"	docs/commands.md
 review-gate	line	text	  --range "$review_range" --repo-root "$PWD" > "$brief"	docs/commands.md
 review-gate	line	text	  -brief value	help/review-gate.txt
@@ -2585,11 +2588,13 @@ review-gate	line	text	  -workdir string	help/review-gate.txt
 review-gate	line	text	"$plugin_root/bin/ensure-review-gate.sh"	docs/commands.md
 review-gate	line	text	"$plugin_root/bin/review-build-commit.sh" --paths-file "$TASK_PATHS_FILE" --message 'feat: describe the change' \	docs/commands.md
 review-gate	line	text	"$review_gate" brief --persona peer-code-reviewer --mode build --for cross-model \	docs/commands.md
-review-gate	line	text	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" || review_rc=$?	docs/commands.md
+review-gate	line	text	"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" \	docs/commands.md
 review-gate	line	text	"$review_gate" pr-body > "$pr_body" || body_rc=$?	docs/commands.md
 review-gate	line	text	"$review_gate" pr-check --repo "$PR_REPO" --pr "$PR_NUMBER"	docs/commands.md
 review-gate	line	text	# Add any verified fix commits, then render the final count beyond the review.	docs/commands.md
 review-gate	line	text	# After publication, confirm the block is actually present:	docs/commands.md
+review-gate	line	text	# Assemble the dispatch preamble using the skill's guarded snippet before launch.	docs/commands.md
+review-gate	line	text	# Scaffold or reuse the log before launch; set REVIEW_LOG to its emitted path.	docs/commands.md
 review-gate	line	text	# Use this file as --body-file when creating or updating the PR.	docs/commands.md
 review-gate	line	text	## `review-gate`	docs/commands.md
 review-gate	line	text	(`--model` for the first runtime only; backups use and record `default`); commas, colons and whitespace within fields become `-`. Commit metadata	docs/commands.md
@@ -2618,6 +2623,7 @@ review-gate	line	text	An explicit `--runtime` moves that runtime to the front; t
 review-gate	line	text	Attempts are comma-separated in runtime order, or `none` if no worker ran.	docs/commands.md
 review-gate	line	text	Because the brief is a promise that its targets are real, it **fails closed on a target it cannot	docs/commands.md
 review-gate	line	text	Before **any** brief runs, the gate snapshots brief bytes to private 0600 files, scans those	docs/commands.md
+review-gate	line	text	Before reporting a public PR done, run `pr-check`; exit 16 means	docs/commands.md
 review-gate	line	text	By default it is mode 0600 in a private temporary directory removed on exit.	docs/commands.md
 review-gate	line	text	CROSS_MODEL_RESULT aggregate=ran	docs/commands.md
 review-gate	line	text	CROSS_MODEL_RESULT outcome=ran runtime=agy reason=review commit=<sha|none> range=<a..b|none> attempts=ok:review:elapsed_s:bytes:default	docs/commands.md
@@ -2676,6 +2682,7 @@ review-gate	line	text	`<plugin>/.bin/review-gate` uses `<plugin>/bin/dispatch-wo
 review-gate	line	text	`CROSS_MODEL_RESULT` after optional whitespace receive a `| ` prefix to prevent forged outcomes.	docs/commands.md
 review-gate	line	text	`CROSS_MODEL_RESULT` lines, with no review prose or raw stderr. The log must already	docs/commands.md
 review-gate	line	text	`ERROR — <reason> (holds the PR)`. Every brief reports the reviewed commit and the	docs/commands.md
+review-gate	line	text	`NOT RUN (no-outcome)` and the PR is not done. Keep the public review log local	docs/commands.md
 review-gate	line	text	`PR_OUTCOME_CHECK result=present verdict=<ran|not-run|error> runtime=<agy|codex|none> reason=<token>`	docs/commands.md
 review-gate	line	text	`REVIEW_GATE_PERSONA_DIR` if set, then relative to `CLAUDE_PLUGIN_ROOT` (which covers the	docs/commands.md
 review-gate	line	text	`REVIEW_GATE_SETUP_HEADROOM_SECS` (default 1000 seconds). The seconds knobs require	docs/commands.md
@@ -2715,6 +2722,7 @@ review-gate	line	text	and `brief.<i>.path`, `.outcome`, `.runtime`,	docs/command
 review-gate	line	text	and `ssh://git@github.com/owner/name.git` URLs resolve to `owner/name`; other URLs are unknown.	docs/commands.md
 review-gate	line	text	and exit 16. A failure or timeout prints `PR_OUTCOME_CHECK result=error reason=gh-failed`	docs/commands.md
 review-gate	line	text	and exits 0. Absent or malformed blocks print `PR_OUTCOME_CHECK result=no-outcome`	docs/commands.md
+review-gate	line	text	and git-ignored, and carry the outcome into the PR with `pr-body`.	docs/commands.md
 review-gate	line	text	and reports `review-gate: outcome file <path>` on stderr. The slug is the first brief's	docs/commands.md
 review-gate	line	text	and the file:line requirement — one source for both routes.	docs/commands.md
 review-gate	line	text	and when the root is a git repo both `--range` endpoints must resolve there.	docs/commands.md

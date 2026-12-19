@@ -54,6 +54,69 @@ resolved persona version into every brief and log header, so any skew is visible
 The mode sets the brief preamble and which input is expected: `design` and `requirements` require
 `--spec`, `build` requires `--range`.
 
+### BUILD mode: commit the declared change before briefing
+
+Before starting the task, set the Bash array `DECLARED_PATHS` to the task's declared
+repo-relative files, then capture the dirty baseline in the reviewed checkout:
+
+```bash
+set -eu
+_tmp="${TMPDIR:-/tmp}"
+case "$_tmp" in /*) ;; *) echo "TMPDIR must be absolute" >&2; exit 1 ;; esac
+BUILD_INPUT_DIR="$(mktemp -d "${_tmp%/}/review-build-inputs.XXXXXX")"
+[ -n "$BUILD_INPUT_DIR" ] || exit 1
+PATHS_FILE="$BUILD_INPUT_DIR/declared-paths"
+PREEXISTING_FILE="$BUILD_INPUT_DIR/preexisting-paths"
+[ "${#DECLARED_PATHS[@]}" -gt 0 ] || exit 1
+printf '%s\n' "${DECLARED_PATHS[@]}" > "$PATHS_FILE"
+git status --porcelain=v1 -z --untracked-files=all > "$BUILD_INPUT_DIR/status"
+python3 - "$BUILD_INPUT_DIR/status" "$PREEXISTING_FILE" <<'PYBASELINE'
+import pathlib, sys
+entries = pathlib.Path(sys.argv[1]).read_bytes().split(b'\0')
+paths = []
+i = 0
+while i < len(entries) and entries[i]:
+    entry = entries[i]
+    paths.append(entry[3:])
+    if b'R' in entry[:2] or b'C' in entry[:2]:
+        i += 1
+        paths.append(entries[i])
+    i += 1
+if any(b'\n' in p or b'\t' in p for p in paths):
+    raise SystemExit('baseline has an unsupported path; stop before editing')
+pathlib.Path(sys.argv[2]).write_bytes(b''.join(p + b'\n' for p in paths))
+PYBASELINE
+printf 'PATHS_FILE=%s\nPREEXISTING_FILE=%s\n' "$PATHS_FILE" "$PREEXISTING_FILE"
+```
+
+Both files contain one repo-relative path per line, including both names of renames;
+an empty status means an empty preexisting file. Save the printed paths across Bash
+calls. Never reconstruct this baseline from status after editing. Do not add foreign
+changes to the declared list. Remove this run's input directory after the gate ends.
+
+After the build, run this from the reviewed checkout on a feature branch:
+
+```bash
+BUILD_RESULT="$("${CLAUDE_PLUGIN_ROOT}/bin/review-build-commit.sh" \
+  --paths-file "$PATHS_FILE" --preexisting-file "$PREEXISTING_FILE" \
+  --message "feat: describe the declared change")" || exit "$?"
+REVIEW_HEAD="$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_HEAD=//p')"
+REVIEW_RANGE="$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^REVIEW_RANGE=//p')"
+[ -n "$REVIEW_HEAD" ] && [ -n "$REVIEW_RANGE" ] || exit 1
+RANGE="$REVIEW_RANGE"
+```
+
+The helper stages and commits only declared changes, refuses preexisting dirty declared
+paths and undeclared changes, and never pushes. Pass `--base <rev>` if no default base
+resolves. Fix a refusal before reviewing; do not bypass it by editing a brief.
+Use `REVIEW_RANGE` for every build `brief --range` and `REVIEW_HEAD` for
+`cross-model --expect-head`. Save these values for subsequent Bash calls.
+Scaffold the log before dispatch with `"$RG" log-new --topic <slug> --mode build
+--persona peer-code-reviewer --persona peer-test-reviewer`; set `LOG` to its emitted path.
+On a public repo this log must be local and git-ignored. If a design round already
+created it, reuse that log instead. Assemble the briefs and their preambles below,
+then launch with `--log "$LOG"`; no hand edits to generated briefs are needed.
+
 ### 2. Select personas per the tier reference — and RECORD the choice
 
 Read [references/peer-review-tiers.md](references/peer-review-tiers.md) and select:
@@ -271,7 +334,7 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   also requires stopping and inspection. Exits 3/64 mean "check failed: stop and investigate",
   never clean; stop on snapshot failure too.
 
-- **Optional different-model pass (serialized)** for independence on load-bearing lenses (code,
+- **Different-model pass (serialized; required when the Tier-2 public-PR trigger fires)** for independence on load-bearing lenses (code,
   security and privacy are capability-confirmed on `agy`; standards and interface for public-bound
   specs). See [references/different-model-reviews.md](references/different-model-reviews.md).
 
@@ -294,29 +357,58 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   *before* dispatching. When in doubt, rebase first.
 
   ```bash
-  "$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 15m
+  "$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md \
+    --timeout 15m --expect-head "$REVIEW_HEAD" --log "$LOG"
   ```
+
+  For design/requirements rounds, omit `--expect-head` unless a committed target is pinned;
+  scaffold or reuse their log before dispatch too.
 
   `cross-model` runs `dispatch-worker` serialized (never concurrent) and captures the review from
   STDOUT. It prints each brief's review (framed by a `===== review: brief N =====` header) followed
   by a run summary listing **each brief's worker rc**, then trusted `CROSS_MODEL_RESULT` lines.
-  The default timeout is 15m. The process exits **0** for aggregate `ran`, **16** for `not-run`,
-  or **17** for `error`; read worker rc values from the summary for the actions below. Each worker rc has a defined
-  orchestrator action:
+  The default timeout is 15m. Read the gate's `CROSS_MODEL_RESULT` lines and its exit
+  (0/16/17), never worker rcs, to decide what happens next. Usage/setup validation
+  can exit 1/2 without outcomes: fix the invocation before proceeding.
 
-  - **10** — source repo changed during the review window: inspect and restore the named changes before committing; discard the review body unless every change is known concurrent work; re-run.
-  - **9** — agy model not offered → fix the pin or pass `--model` to `review-gate cross-model`, then re-run; do NOT fall back to a Claude reviewer.
-  - **5/6** — for a lens whose PRIMARY runtime is codex, auth or rate limit is **not a build failure**: fix auth/ratelimit and re-run.
-  - **Runtime-unavailable evidence** = rc **124**, rc **7**, or a body of **0 bytes at rc 0, 1 or 8, or at any rc not otherwise enumerated** (read `body_bytes` from the run summary). For an agy lens, if attended and the cause is rc 7, sign in to agy and re-run on agy first. Otherwise, for an AGY lens, re-run the lens ONCE on codex: `"$RG" cross-model --runtime codex --brief <same brief>`.
-    Codex egress is default DENY; explicit operator approval for this repo is required.
-    Only that approval permits sending this repo's content to codex's provider. An unattended run without explicit approval goes straight to the Claude fallback and logs why. If the one-shot codex substitute returns 124, 5, 6, an empty body, or an evidence-free body (rc 8), use the Claude fallback and record it; the substitute does not get fix-auth-and-re-run handling. A primary codex lens with runtime-unavailable evidence goes straight to Claude.
-  - **Content-deficient** = rc **8** with a non-empty body: use the Claude fallback. Do not retry blindly. Requirements-mode per-row ALIGN/OBJECT/ABSTAIN tables count as evidence.
-  - A short (non-empty) body at an unlisted rc → Claude fallback.
-  - A codex substitute is recorded as `codex (not capability-tested)` and does not count toward a capability-confirmed lens claim.
-  - Record the runtime that actually produced each lens's review in the **per-lens runtime block** under Reviewers, including substitutions, original runtime, rc, and reason even when there are no Blocker/Major findings.
-    A same-model Claude substitution must never be reported as a cross-model pass in the log or a PR body.
+  - **ran (0)** — record the runtime that produced the review.
+  - **not-run (16)** — record `NOT RUN — <reason>` in the log and PR body. The PR
+    still opens; the owner decides at the attended merge. A Claude review may be
+    added for coverage, recorded as a same-model review; it never changes the outcome.
+  - **error (17)** — the PR waits: fix source drift, head movement, refused brief,
+    outcome/log write failure or another reported cause and re-run. `error` is not `NOT RUN`.
+    Invalid usage may instead fail before outcomes with exit 1/2; that also holds the PR.
+  - agy rc 9 (model not offered): fix the model pin or pass `--model`.
+    agy rc 7 (sign-in): sign in to agy. These remain operator fixes, even if the
+    gate supplied coverage through its permitted handover.
 
-- **Fallback ownership — honor the dispatch gate and inspect the body.** The rc 2/3/9/10 rules take precedence regardless of body size: fix the invocation/tree for rc 2, environment for rc 3, model pin for rc 9, and inspect source changes for rc 10. Otherwise apply the runtime-unavailable rule before the content-deficient rule; use `body_bytes` from each brief's summary, including for unlisted exit codes. Run a Claude Agent-tool reviewer for a fallback lens. The one-shot codex substitute gets the handling above. rc 5/6 retain fix-auth/ratelimit-and-re-run handling only for a lens whose PRIMARY runtime is codex. rc 9 retains fix-the-model-pin-and-re-run handling. rc 10 requires source-repo inspection and restoration before re-running regardless of the body. rc 3 includes launch-time git timeout or inability to complete (including temporary storage failure): fix the environment; do not fall back to another reviewer on the same repo.
+  **Never re-run codex yourself after the gate**: the gate already decided the handover.
+  The sole exception is a private repo: the operator may re-run the gate with
+  `--codex-approved` after approving egress for this repo.
+  Codex egress is default DENY; explicit operator approval for this repo is required.
+  The gate permits public visibility automatically; private/unknown requires
+  `--codex-approved`. Its normal order is agy first; a codex backup additionally
+  needs `REVIEW_GATE_CODEX_BACKUP=enabled` and the R22 brief scan must pass.
+  Approval never bypasses that scan.
+
+  Record every lens in the **per-lens runtime block** under Reviewers, with the
+  runtime, gate outcome line, attempts and reason, even without Blocker/Major findings.
+  Label a codex review `codex (not capability-tested)` unless that lens has been
+  capability-confirmed on codex.
+  A same-model Claude substitution must never be reported as a cross-model pass in the log or a PR body.
+
+  A dirty-path refusal points back to the BUILD-mode commit step above. Use
+  `--allow-dirty` only for paths outside the reviewed change (R16), never to review
+  an uncommitted target as though it were in HEAD. `cross-model` does not expose this
+  worker flag; do not bypass its gate to force a reviewed dirty path through.
+
+### Public PR outcome
+
+Run `"$RG" pr-body` and paste its output into the public PR body, including a
+`NOT RUN — <reason>` outcome when applicable. Before reporting the PR done, run
+`review-gate pr-check --repo <owner/name> --pr <n>` (using `$RG` for the executable).
+Exit 16 means the PR is `NOT RUN (no-outcome)` and is not done; add the validated
+outcome block and re-check. An `error` holds the PR until its cause is fixed.
 
 ### 5. Verify-the-reviewer
 
@@ -429,7 +521,8 @@ sites, and a "caught" snapshot mutant had failed only because a message changed.
 In requirements mode, log-new runs only on round 1 — later rounds append to the recorded log (see
 Requirements-mode specifics).
 
-Scaffold the log in the caller repo, then fill it:
+Reuse the log scaffolded before dispatch; do not run `log-new` twice. If this is
+a same-model-only round without a log yet, scaffold it before dispatch, then fill it:
 
 ```bash
 "$RG" log-new --topic <slug> --mode build --persona peer-code-reviewer --persona peer-test-reviewer
@@ -443,6 +536,8 @@ Fill the scaffold with each reviewer's findings, the **verify-the-reviewer dispo
 After writing the log, and again after committing it, run
 `review-log-status --archive <log-path>`; the CLI handles an unset archive variable. Quote the CLI's
 first stdout word in the completion report. Only `committed` permits a shipped claim or repo link.
+On a public repo keep the log local and git-ignored; carry its outcome with `pr-body`.
+The following staging guidance applies only to non-public repos.
 `staged` means commit it, then re-run. For `untracked`, run `git add` and re-run unless the caller
 deliberately keeps the log uncommitted (for example, a design-mode draft); say so explicitly in the
 report. For `ignored`, use the archive or local-only PR wording in the convention. Correct `missing`

@@ -31,22 +31,30 @@ case "$_tmp" in /*) ;; *) echo "TMPDIR must be absolute" >&2; exit 1 ;; esac
 BRIEF_DIR="$(mktemp -d "${_tmp%/}/review-briefs.XXXXXX")" && [ -n "$BRIEF_DIR" ] || exit 1
 printf '%s\n' "$BRIEF_DIR"
 
+# BUILD: first run review-build-commit.sh with the task paths and pre-task dirty baseline;
+# take REVIEW_RANGE and REVIEW_HEAD from its output (see the skill for the full sequence).
+# Scaffold the existing local log before dispatch; set LOG to its emitted path.
+"$RG" log-new --topic json-flag --mode build \
+  --persona peer-code-reviewer --persona peer-test-reviewer
+
 # one brief per lens — paths, never pasted excerpts
 "$RG" brief --persona peer-code-reviewer --mode build --for claude \
-  --range main..HEAD --source internal/store/schema.go \
+  --range "$REVIEW_RANGE" --source internal/store/schema.go \
   --what "add a --json flag without changing the text output" > "$BRIEF_DIR"/brief-code.md
 
 # assemble the different-model brief in the same run directory
 "$RG" brief --persona peer-code-reviewer --mode build --for cross-model \
-  --range main..HEAD --source internal/store/schema.go \
+  --range "$REVIEW_RANGE" --source internal/store/schema.go \
   --what "add a --json flag without changing the text output" > "$BRIEF_DIR"/brief-code-xm.md
 
-# optionally run the same lens on a different model, serialized
-"$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md --timeout 15m
+# Assemble the dispatch preamble onto each brief using the skill's guarded snippet.
+# Required for public human/agent PRs, except code-free bot release bumps.
+"$RG" cross-model --runtime agy --brief "$BRIEF_DIR"/brief-code-xm.md \
+  --timeout 15m --expect-head "$REVIEW_HEAD" --log "$LOG"
 
-# scaffold the review log (a working record), then fill in findings + dispositions
-"$RG" log-new --topic json-flag --mode build \
-  --persona peer-code-reviewer --persona peer-test-reviewer
+# Paste this validated outcome into the PR body, then verify before reporting done:
+"$RG" pr-body
+"$RG" pr-check --repo <owner/name> --pr <n>
 ```
 
 Each Bash call is a fresh shell, so print `$BRIEF_DIR` and re-assign
@@ -63,18 +71,23 @@ review-log convention. The actual rule bodies live in
 [`peer-review-tiers.md`](../skills/running-the-peer-review-gate/references/peer-review-tiers.md);
 this overview intentionally points there instead of duplicating them.
 
-**Two things leave your machine, and one thing lands in your repo:**
+**Data flow and the local record:**
 
 - A **cross-model pass sends the brief — and the repo content it names — to the external model
   provider** behind the runtime you pick (`agy` → Google, `codex` → OpenAI), through
   `dispatch-worker`. Same disclosure as any other dispatch; see
   [Data flow](safety-and-data-flow.md#data-flow).
-- **`log-new` writes into the repo you are standing in.** Run `review-log-status --archive <path>`
-  to verify where the log landed. Only `committed` means it shipped; `staged` means commit it and
-  re-run. For an ignored log, report the gate summary in the PR body, whether archived or local-only.
-  The CLI only scaffolds an empty file — it never sees the findings, so it cannot scan or strip
-  anything. **On a public repo, redact any personal data a reviewer quoted before committing the
-  log.** That is authoring judgment, not a guarantee the tool provides.
+- **`log-new` writes into the repo you are standing in.** On a public repo the log
+  stays local and git-ignored. `cross-model --log` appends its validated outcome block;
+  `pr-body` carries that outcome to the PR. Run `review-log-status --archive <path>`
+  before claiming where a log landed. Record findings without quoted personal data.
+
+Read the gate outcomes and exits: `ran` (0) records the runtime; `not-run` (16)
+records `NOT RUN — <reason>` and the PR still opens for the owner's attended merge
+choice; `error` (17) holds the PR until fixed. Same-model Claude coverage cannot
+change the different-model outcome. Never re-run codex yourself after the gate;
+the private-repo operator may approve a gate re-run with `--codex-approved`.
+`pr-check` exit 16 means `NOT RUN (no-outcome)` and the PR is not done.
 
 `cross-model` defaults to a 15m timeout and resolves `bin/dispatch-worker` beside the plugin's
 `.bin/review-gate` executable after resolving symlinks; it never searches PATH. Each brief runs

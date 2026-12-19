@@ -1524,6 +1524,33 @@ marketplace install, a git checkout, or a symlink, with no environment set.
 Exit codes: `0` the binary is present and current (built if it was not), `2` no Go toolchain,
 missing sources, or a failed build.
 
+### Behaviour changes for direct callers
+
+- `dispatch-worker --review` refuses `--timeout 0`, `--timeout none` and the
+  unbounded path; its default bound moves from 14 to 15 minutes (`15m`).
+- Worker exit 124 means one bounded attempt, no longer "after one retry".
+  A thin codex review exits 8, not 0; worker evidence checks govern all runtimes.
+- Codex reviews committed HEAD in a minimal clone and refuses a dirty-path brief.
+  Commit the reviewed change first. Reserve `--allow-dirty` for paths outside it.
+- Every agy/codex review pays a shell-tool smoke probe unless an identical probe
+  result is cached; Claude reviews are not probed. The gate shares a per-run cache.
+- For `--review`, the verdict is the last `DISPATCH_RESULT` line on stderr, together
+  with the exit. Stdout never carries a trusted result footer; it carries the review
+  body, buffered until classification, with truncation framing on nonzero exits.
+- `cross-model` exits 0/16/17 for aggregate ran/not-run/error, instead of the worst
+  worker rc. Usage/setup failures still exit 1/2 without outcome lines. Flag value
+  errors exit 1. Error-class worker exit 3 is `not-run`, with no handover;
+  it is not aggregate `error` merely because its worker kind is `error`.
+- `--runtime` reorders rather than pins: `--runtime codex` may run agy when codex
+  is withheld or eligible for handover. The gate owns handover, not the caller.
+- Per-brief and aggregate `CROSS_MODEL_RESULT` lines, the `--log` outcome block and
+  the atomic per-checkout outcome file replace worker-rc inference.
+- `brief` writes full SHA ranges and treats an empty endpoint as HEAD.
+- Review bodies retain the `===== review: brief N (<path>) rc=<n> =====` header.
+  The gate's 400-byte backstop is removed: worker byte/evidence checks decide.
+  The former stop-on-10 behaviour is replaced by explicit `error/skipped-after-drift`
+  outcomes for remaining briefs, with persistence and aggregate exit 17.
+
 ## `review-gate`
 
 ```
@@ -1786,6 +1813,10 @@ and exit 16. A failure or timeout prints `PR_OUTCOME_CHECK result=error reason=g
 or `reason=gh-timeout`, exit 17. This checks presence and shape, **not authenticity**:
 a PR author can paste a block. A present NOT RUN or ERROR block remains that verdict.
 
+Before reporting a public PR done, run `pr-check`; exit 16 means
+`NOT RUN (no-outcome)` and the PR is not done. Keep the public review log local
+and git-ignored, and carry the outcome into the PR with `pr-body`.
+
 For an uncommitted BUILD change, keep the task path list and generated brief outside
 the checkout. Populate the list with only the task's declared paths before running:
 
@@ -1802,8 +1833,11 @@ review_head=$(sed -n 's/^REVIEW_HEAD=//p' "$build_result")
 review_range=$(sed -n 's/^REVIEW_RANGE=//p' "$build_result")
 "$review_gate" brief --persona peer-code-reviewer --mode build --for cross-model \
   --range "$review_range" --repo-root "$PWD" > "$brief"
+# Scaffold or reuse the log before launch; set REVIEW_LOG to its emitted path.
+# Assemble the dispatch preamble using the skill's guarded snippet before launch.
 review_rc=0
-"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" || review_rc=$?
+"$review_gate" cross-model --brief "$brief" --workdir "$PWD" --expect-head "$review_head" \
+  --log "$REVIEW_LOG" || review_rc=$?
 case "$review_rc" in 0|16) ;; *) exit "$review_rc" ;; esac
 # Add any verified fix commits, then render the final count beyond the review.
 pr_body=$(mktemp "${TMPDIR:-/tmp}/review-pr-body.XXXXXX")

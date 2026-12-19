@@ -30,6 +30,13 @@ In the PR body, report the verified state:
   reviewers, disposition counts) in the PR body; do not link or claim a repo log.
 - `missing`: fix the missing log before reporting completion.
 
+On a public repo the log stays local and git-ignored. Do not commit it or force-add it.
+Run `cross-model --log <log>` so the log carries the gate's fenced
+`<!-- review-gate cross-model outcome -->` block of validated outcome lines.
+Use `review-gate pr-body` to carry the outcome into the PR body and `review-gate pr-check`
+before reporting completion. A `NOT RUN` remains visible; an `error` holds the PR.
+The committed/staged guidance here applies to repos that publish their logs, not public repos.
+
 ## Shape
 
 A log contains:
@@ -40,8 +47,8 @@ A log contains:
   **`tier-rationale:`** line: which Tier-2 and Tier-3 lenses ran and why, or `none — <reason>`. A
   named line keeps the rationale present-or-absent-checkable, the way the disposition columns are.
 - **The per-lens runtime block** — under Reviewers, always include one line per persona:
-  `- <persona>: runtime=__ (agy | codex | claude; if substituted: from <runtime>, rc <N>, reason)`.
-  Record the runtime that actually produced each review here, even with no Blocker/Major findings.
+  `- <persona>: runtime=__ outcome=ran|not-run|error reason=__ attempts=__ (agy | codex | claude)`.
+  Include the gate outcome line alongside each lens. Record the runtime that actually produced each review here, even with no Blocker/Major findings.
   A substituted lens MUST say so here, including original runtime, rc, and reason. Record a codex
   substitute as `codex (not capability-tested)`; it does not count toward a capability-confirmed
   lens claim. A same-model Claude substitution must never be reported as a cross-model pass in the log or a PR body.
@@ -101,7 +108,7 @@ defined in [peer-review-tiers.md](peer-review-tiers.md) and is deliberately not 
 out here: if the gate ran, a log is required; if it did not, none is. There is deliberately no
 "purely mechanical change" exception, which would contradict the gate's own Tier-1 ALWAYS rule.
 
-When required, preserve the log in the reviewed repo's working tree. Commit it alongside the
+When required, preserve the log in the reviewed repo's working tree. On a non-public repo, commit it alongside the
 change when the path is trackable. When ignored, archive it if configured; otherwise keep it
 local-only and put the gate summary in the PR body. Never claim the log was shipped without a
 `committed` result from `review-log-status`. The briefs are reproducible from the persona and target,
