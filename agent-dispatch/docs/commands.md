@@ -14,7 +14,7 @@ start at the [README](../README.md); before pointing any of these at code you di
 | usable Perl with core `MIME::Base64` and `Digest::SHA` | every launcher, the probes and doctor, even under inherit | Shared resolver prefers `/usr/bin/perl`, then PATH. |
 | `jq` | `coding-dispatch.sh`, `dispatch-worker --runtime workflow` | `coding-dispatch.sh` exits 2 without it |
 | `python3` | `run-long-gate.sh` (launch mode) | used to detach the gate into its own session |
-| `timeout`, `gtimeout`, or `perl` | bounding agent runs | The bundled Perl helper supplies a bound without coreutils. Runs are unbounded only if none is usable. |
+| `timeout`, `gtimeout`, or `perl` | bounding agent runs | The bundled Perl helper supplies a bound without coreutils. Reviews refuse launch if none is usable; non-review runs warn and run unbounded. |
 | `codex` | codex dispatches | optional; the doctor WARNs if absent |
 | `agy` | agy dispatches and agy reviews | optional; the doctor WARNs if absent |
 | `claude` | `dispatch-worker --runtime claude` | optional |
@@ -761,7 +761,12 @@ Before runtime launch, stderr prints `DISPATCH_ENV env=<allowlist|inherit> pass_
 with names only. Review bodies remain on stdout.
 
 `--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before
-the brief is dispatched. The selected persona is retained on the one permitted review-timeout retry.
+the brief is dispatched. A review makes exactly one runtime attempt.
+
+Reviews default to a 15m bound. `--timeout 0`, `--timeout none`, and an empty
+`TIMEOUT` are usage errors (exit 2) for reviews. Without a usable timer, reviews
+exit 3 before runtime launch. Non-review runs retain unbounded operation with
+0/none or a warning when no timer is usable.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
 deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,
@@ -777,7 +782,7 @@ differ sharply by runtime — this is not a general `--review` contract:
   numbered/list, bold or bracket prefixes, and end with `:`, `]`, `**`, `|`, `)`, or a spaced
   dash (` — ` / ` - `). Explicit `Severity:` fields (including `**Severity:**`) may also end
   at the line boundary; prose such as “Low risk overall” does not count. Failing either is
-  exit 8 — **not** a pass. A single timeout is retried once internally; a second timeout is exit 124.
+  exit 8 — **not** a pass. A timeout returns exit 124 (`hung bound`) without an internal retry.
   And if the real tree is dirty *and* the brief names
   one of the uncommitted paths, it refuses (exit 2) before launching, because a review of a tree
   missing the file it was briefed on is worse than no review — a dirty tree whose dirty files are
@@ -862,7 +867,7 @@ review from the byte floor for either runtime; one separator is enough, and othe
 | `8` | review ran but output is below the byte floor or lacks evidence |
 | `9` | effective agy model missing from live `agy models`; update `bin/lib/agy-models.sh` or the override |
 | `10` | source repo changed during the review window or compare could not complete; inspect and restore named changes before committing, discard the body unless every change is known concurrent work, then re-run. Known residual: a review run can still execute a planted `filter.*.clean` during the after-snapshot's `git status`. |
-| `124` | blocked (timeout; after one internal retry for agy `--review`) |
+| `124` | blocked (review timeout; one runtime attempt) |
 | `15` | runtime failure; native nonzero exits are normalized at launch |
 
 Artifacts (agy `--review` only): the review is also tee'd to a file whose path is printed on
@@ -925,7 +930,7 @@ wall-clock bound, overridden with `DISPATCH_SNAPSHOT_TIMEOUT_SECS` (1-86400 deci
 seconds; anything else uses the default with a warning). The default is 120 seconds
 for the dispatcher and 60 for `repo-state-check`. The dispatcher uses
 `timeout -k`, `gtimeout -k`, or the bundled `perl` helper; bounded state operations
-also retain a watchdog fallback. Agent runs are unbounded only if no timer is usable.
+also retain a watchdog fallback. Reviews refuse launch if no timer is usable.
 Group signals, including Ctrl-C, reach the agent on every path within `KILL_AFTER`.
 On the codex and `agy --review` pipeline paths, a pid-only TERM waits for the time limit.
 Launch-time setup, including the before snapshot, fails closed with exit 3 on timeout
@@ -1920,7 +1925,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `DISPATCH_GATE_ADVISORY_TTL_SECS` | `coding-dispatch.sh` | `3600` — how long skipped gate-target advisories are deduplicated; partial-runner refusals are never deduplicated |
 | `DISPATCH_REVIEW_PIN_TTL_SECS` | `review-pin.sh` | `14400` — after this a pin is stale and auto-removed |
 | `RUNTIME`, `MODEL`, `WORKDIR`, `MODULE_DIR`, `CEREMONY`, `REVIEW` | `dispatch-worker` | env twins of the matching flags |
-| `TIMEOUT` | `dispatch-worker` | `15m`; `0` or `none` disables the external bound |
+| `TIMEOUT` | `dispatch-worker` | `15m`; reviews require a finite bound; `0` or `none` disables it only for non-review runs |
 | `KILL_AFTER` | `dispatch-worker` | `30s` grace before SIGKILL (`timeout -k`) |
 | `REVIEW_OUTFILE` | `dispatch-worker` | where to tee the review. Supplying it means **you** own the file and it is retained. |
 | `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |

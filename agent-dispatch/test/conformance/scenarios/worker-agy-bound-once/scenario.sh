@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 # shellcheck disable=SC2034 # Shared fixture inputs.
-id=worker-agy-retry
+id=worker-agy-bound-once
 # shellcheck disable=SC2034
 runtime=agy
 # shellcheck disable=SC2034

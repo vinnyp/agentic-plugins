@@ -159,7 +159,7 @@ The edit budgets total under 420 seconds, including the signal retry allowance.
 The worker slice runs with `bash agent-dispatch/test/test-conformance-worker.sh`
 (`IMPL_BIN` optionally selects another implementation). Its 47 scenarios use
 synthetic, numbered runtime recordings, including agy's models probe, persona
-roster, dispatch and retry. Short codex and Claude reviews preserve their ungated
+roster, and a single dispatch attempt. Short codex and Claude reviews preserve their ungated
 behavior; agy independently exercises the byte floor, evidence, each requirements
 row verdict, dirty brief refusal and opt-outs. Runtime wrappers create real
 source-config drift during review and sleep under the dispatcher's timeout.
@@ -169,7 +169,7 @@ Worker goldens were captured with `baseline-tree.sh` at the SHA in `BASELINE`.
 Literal scratch, run and implementation paths use the same placeholders as the
 edit slice; context-specific temporary review names are normalised too, including
 BSD `mktemp -t` prefixes, longer suffixes and trailing punctuation. Stdin is part
-of comparison, including the injected preambles and retry's unchanged brief.
+of comparison, including the injected preambles and the single attempt's brief.
 The suite also asserts intent independently of golden comparison, and rejects
 missing recordings for any runtime with exit 97.
 

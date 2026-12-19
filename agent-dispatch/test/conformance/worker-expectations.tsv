@@ -17,8 +17,8 @@ worker-agy-allow-dirty	0
 worker-agy-allow-env	0
 worker-agy-missing-model	9
 worker-agy-auth	7
-worker-agy-retry	0
-worker-agy-retry-blocked	124
+worker-agy-no-retry	124
+worker-agy-bound-once	124
 worker-agy-evidence-off	0
 worker-agy-floor-env	0
 worker-codex-drift	10

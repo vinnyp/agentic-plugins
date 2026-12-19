@@ -22,17 +22,17 @@ SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
 export WORKDIR="$TMP"
 
 # Missing review pin refuses dispatch; an offered override bypasses the dead pin.
-AGY_MISSING_REVIEW=1 TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" >"$TMP/missing" 2>&1; rc=$?
+AGY_MISSING_REVIEW=1 TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" >"$TMP/missing" 2>&1; rc=$?
 [ "$rc" -eq 9 ] || fail "missing review default expected rc9, got $rc"
 grep -qF "$AGY_MODEL_REVIEW_DEFAULT" "$TMP/missing" || fail "missing-model diagnostic lacks ID"
 [ -z "$(agy_exec_args)" ] || fail "missing model dispatched agy"
-AGY_MISSING_REVIEW=1 DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=0 "$DW" --runtime agy --review --model custom-id --brief "$BRIEF" >"$TMP/override" 2>&1; rc=$?
+AGY_MISSING_REVIEW=1 DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=60 "$DW" --runtime agy --review --model custom-id --brief "$BRIEF" >"$TMP/override" 2>&1; rc=$?
 [ "$rc" -eq 0 ] || fail "offered override should dispatch, got $rc"
 grep -qF -- '--model custom-id' "$AGY_ARGS_FILE" || fail "override did not reach dispatch"
 : > "$AGY_ARGS_FILE"
 
 # 1. agy --review → read-only preamble, no edit marker, no "IGNORED", brief preserved.
-OUT="$(TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$TMP" 2>/dev/null)"
+OUT="$(TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$TMP" 2>/dev/null)"
 grep -q "READ-ONLY REVIEW MODE" <<<"$OUT"  || fail "agy --review missing the read-only preamble"
 grep -q "_coding-result.json"   <<<"$OUT"  && fail "agy --review leaked the edit-mode marker"
 grep -q "IGNORED"               <<<"$OUT"  && fail "agy --review kept 'narration ... IGNORED'"
@@ -52,7 +52,7 @@ echo "test 2 (agy edit-mode regression) PASS"
 # This test is about the dep-gate, not review substantiveness, so disable both
 # review-content gates around the passthrough stub's short shared $BRIEF.
 mkdir -p "$TMP/mod"; printf 'module x\n\ngo 1.22\n' > "$TMP/mod/go.mod"
-if ! DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=0 "$DW" --runtime agy --review --require-dep nonexistent/dep \
+if ! DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=60 "$DW" --runtime agy --review --require-dep nonexistent/dep \
   --module-dir "$TMP/mod" --brief "$BRIEF" >/dev/null 2>&1; then
   fail "--review should skip the dep gate (expected rc 0)"
 fi
@@ -63,17 +63,17 @@ rc=$?
 echo "test 3 (dep-gate skip under --review) PASS"
 
 # 4. codex --review forces read-only sandbox even with --ceremony.
-TIMEOUT=0 "$DW" --runtime codex --review --ceremony --brief "$BRIEF" >/dev/null 2>&1
+TIMEOUT=60 "$DW" --runtime codex --review --ceremony --brief "$BRIEF" >/dev/null 2>&1
 grep -q -- "--sandbox read-only" "$CODEX_ARGS_FILE" \
   || fail "codex --review --ceremony did not force a read-only sandbox (got: $(cat "$CODEX_ARGS_FILE"))"
 echo "test 4 (codex --review forces read-only) PASS"
 
 # 4b. codex --review honors --workdir by threading it to `codex exec -C <dir>`.
 CODEX_WORKDIR="$TMP/codex-review-target"; mkdir -p "$CODEX_WORKDIR"
-TIMEOUT=0 "$DW" --runtime codex --review --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
+TIMEOUT=60 "$DW" --runtime codex --review --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
 grep -qF -- "-C $CODEX_WORKDIR" "$CODEX_ARGS_FILE" \
   || fail "codex --review did not thread --workdir as -C (got: $(cat "$CODEX_ARGS_FILE"))"
-TIMEOUT=0 "$DW" --runtime codex --review --model gpt-5.4-mini --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
+TIMEOUT=60 "$DW" --runtime codex --review --model gpt-5.4-mini --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
 grep -qF -- "-C $CODEX_WORKDIR" "$CODEX_ARGS_FILE" \
   || fail "codex --review with --model did not thread --workdir as -C (got: $(cat "$CODEX_ARGS_FILE"))"
 echo "test 4b (codex --review threads workdir via -C) PASS"
@@ -83,7 +83,7 @@ echo "test 4b (codex --review threads workdir via -C) PASS"
 echo "test 5 (--help) PASS"
 
 # 6. agy --review defaults to the review model (Neon/High), multi-word name intact.
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$TMP" >/dev/null 2>&1
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$TMP" >/dev/null 2>&1
 grep -qF -- "--model $AGY_MODEL_REVIEW_DEFAULT" <<<"$(agy_exec_args)" || fail "agy --review missing/!= review model (got: $(cat "$AGY_ARGS_FILE"))"
 echo "test 6 (agy review model default) PASS"
 
@@ -93,7 +93,7 @@ grep -qF -- "--model $AGY_MODEL_CODING_DEFAULT" <<<"$(agy_exec_args)" || fail "a
 echo "test 7 (agy edit model default) PASS"
 
 # 8. explicit --model overrides.
-TIMEOUT=0 "$DW" --runtime agy --review --model "GPT-OSS 120B (Medium)" --brief "$BRIEF" --workdir "$TMP" >/dev/null 2>&1
+TIMEOUT=60 "$DW" --runtime agy --review --model "GPT-OSS 120B (Medium)" --brief "$BRIEF" --workdir "$TMP" >/dev/null 2>&1
 grep -qF -- "--model GPT-OSS 120B (Medium)" <<<"$(agy_exec_args)" || fail "--model override ignored"
 echo "test 8 (--model override) PASS"
 
@@ -168,7 +168,7 @@ grep -q -- "--dangerously-skip-permissions" "$CLAUDE_ARGS_FILE" \
 echo "test 10 (claude --ceremony auto-approves) PASS"
 
 # 11. claude --review is read-only (plan mode) and IGNORES --ceremony's auto-approve.
-TIMEOUT=0 "$DW" --runtime claude --review --ceremony --brief "$BRIEF" >/dev/null 2>&1 </dev/null
+TIMEOUT=60 "$DW" --runtime claude --review --ceremony --brief "$BRIEF" >/dev/null 2>&1 </dev/null
 grep -q -- "--permission-mode plan" "$CLAUDE_ARGS_FILE" \
   || fail "claude --review not read-only (plan) (got: $(cat "$CLAUDE_ARGS_FILE"))"
 grep -q -- "--dangerously-skip-permissions" "$CLAUDE_ARGS_FILE" \
@@ -208,7 +208,7 @@ for i in $(seq 1 80); do
 done
 STUB
 chmod +x "$TMP/bin/codex"
-TIMEOUT=0 "$DW" --runtime codex --review --brief "$BRIEF" >"$TMP/t13b.out" 2>"$TMP/t13b.err"
+TIMEOUT=60 "$DW" --runtime codex --review --brief "$BRIEF" >"$TMP/t13b.out" 2>"$TMP/t13b.err"
 rc=$?
 [ "$rc" -ne 6 ] || fail "a review ABOUT rate limiting must not be misread as a usage limit (rc 6)"
 [ "$rc" -eq 0 ] || fail "codex review discussing rate limits should otherwise succeed, got rc $rc"
@@ -242,7 +242,7 @@ printf '%s\\n' "\$*" > "\$CODEX_ARGS_FILE"
 printf '%s\\n' "$banner" >&2
 STUB
   chmod +x "$TMP/bin/codex"
-  TIMEOUT=0 "$DW" --runtime codex --review --brief "$BRIEF" >/dev/null 2>&1
+  TIMEOUT=60 "$DW" --runtime codex --review --brief "$BRIEF" >/dev/null 2>&1
   [ "$?" -eq 6 ] || fail "real limit banner must return rc 6 in review mode: $banner"
   TIMEOUT=0 "$DW" --runtime codex --brief "$BRIEF" >/dev/null 2>&1
   [ "$?" -eq 6 ] || fail "real limit banner must return rc 6 in build mode: $banner"
@@ -409,7 +409,7 @@ case "$*" in *models*) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (Hi
 printf 'ok'
 STUB
 chmod +x "$TMP/bin/agy"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R14" >"$TMP/t14.out" 2>"$TMP/t14.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R14" >"$TMP/t14.out" 2>"$TMP/t14.err"
 rc=$?
 [ "$rc" -eq 8 ] || fail "short review should return rc 8, got $rc"
 grep -q "REVIEW FAILED" "$TMP/t14.err" || fail "short review rc 8 did not print REVIEW FAILED"
@@ -435,7 +435,7 @@ STUB
 chmod +x "$TMP/bin/agy"
 # A caller that wants the review file KEPT supplies REVIEW_OUTFILE itself; an unsupplied
 # (mktemp'd) file is a temp of ours and is deleted on exit (see test 15c).
-REVIEW_OUTFILE="$TMP/t15.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R15" >"$TMP/t15.out" 2>"$TMP/t15.err"
+REVIEW_OUTFILE="$TMP/t15.review.md" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R15" >"$TMP/t15.out" 2>"$TMP/t15.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "substantive review should return rc 0, got $rc"
 review_file="$(sed -n 's/^REVIEW_OUTFILE=\([^ ]*\).*/\1/p' "$TMP/t15.err" | tail -n 1)"
@@ -451,7 +451,7 @@ echo "test 15 (agy substantive review passes) PASS"
 # dispatch-worker promised that cleanup while nothing performed it. A stale
 # $TMPDIR/dispatch-review.*.md per review is a leak of the reviewed code's content.
 R15C="$TMP/repo15c"; make_git_repo "$R15C"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R15C" >"$TMP/t15c.out" 2>"$TMP/t15c.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R15C" >"$TMP/t15c.out" 2>"$TMP/t15c.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "15c substantive review should return rc 0, got $rc"
 tmp_review="$(sed -n 's/^REVIEW_OUTFILE=\([^ ]*\).*/\1/p' "$TMP/t15c.err" | tail -n 1)"
@@ -480,7 +480,7 @@ case "$*" in *models*) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (Hi
 printf 'I have completed the review. No issues found.'
 STUB
 chmod +x "$TMP/bin/agy"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R15B" >"$TMP/t15b.out" 2>"$TMP/t15b.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R15B" >"$TMP/t15b.out" 2>"$TMP/t15b.err"
 rc=$?
 [ "$rc" -eq 8 ] || fail "sign-off-shaped output under the default byte backstop should return rc 8, got $rc"
 grep -q "REVIEW FAILED" "$TMP/t15b.err" || fail "sign-off-shaped short review rc 8 did not print REVIEW FAILED"
@@ -503,7 +503,7 @@ case "$*" in *models*) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (Hi
 printf 'short'
 STUB
 chmod +x "$TMP/bin/agy"
-DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R16" >"$TMP/t16.out" 2>"$TMP/t16.err"
+DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R16" >"$TMP/t16.out" 2>"$TMP/t16.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "configurable review byte floor should allow tiny output, got rc $rc"
 echo "test 16 (agy min review bytes is configurable) PASS"
@@ -535,7 +535,7 @@ chmod +x "$TMP/bin/agy"
 : > "$AGY_ARGS_FILE"
 (
   cd "$TMP" || exit 1
-  TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R17" >"$TMP/t17.out" 2>"$TMP/t17.err"
+  TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R17" >"$TMP/t17.out" 2>"$TMP/t17.err"
 )
 rc=$?
 [ "$rc" -eq 0 ] || fail "hermetic mutating review should still return rc 0, got $rc"
@@ -602,7 +602,7 @@ for i in $(seq 1 60); do printf 'Minor: REVIEW LINE %s: non-git target reviewed.
 STUB
 chmod +x "$TMP/bin/agy"
 : > "$AGY_ARGS_FILE"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R18" >"$TMP/t18.out" 2>"$TMP/t18.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R18" >"$TMP/t18.out" 2>"$TMP/t18.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "non-git review should return rc 0, got $rc"
 grep -q "not a git work tree" "$TMP/t18.err" || fail "non-git review did not print non-hermetic warning"
@@ -617,7 +617,7 @@ echo "test 18 (agy non-git review warns and returns output) PASS"
 # for a private clone, exercising the separate live-workspace fallback.
 R18B="$TMP/non-hermetic-review"; make_git_repo "$R18B"
 git -C "$R18B" config filter.fixture.clean cat
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R18B" >"$TMP/t18b.out" 2>"$TMP/t18b.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R18B" >"$TMP/t18b.out" 2>"$TMP/t18b.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "unsuitable private-clone review should return rc 0, got $rc"
 grep -q "unsuitable for a private clone" "$TMP/t18b.err" || fail "unsuitable repo did not print private-clone warning"
@@ -644,7 +644,7 @@ printf 'ok'
 STUB
 chmod +x "$TMP/bin/agy"
 : > "$AGY_ARGS_FILE"   # reset so the assertion below cannot match an earlier test's argv
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R19" >"$TMP/t19.out" 2>"$TMP/t19.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R19" >"$TMP/t19.out" 2>"$TMP/t19.err"
 rc=$?
 [ "$rc" -eq 7 ] || fail "missing agy auth should return rc 7, got $rc"
 # Assert the verdict came from the LIVE probe, not a filesystem pre-check. Without this,
@@ -670,19 +670,14 @@ case "$*" in *models*) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (Hi
 for i in $(seq 1 60); do printf 'Minor: REVIEW LINE %s: reviewed committed HEAD.\n' "$i"; done
 STUB
 chmod +x "$TMP/bin/agy"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R20" >"$TMP/t20.out" 2>"$TMP/t20.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R20" >"$TMP/t20.out" 2>"$TMP/t20.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "dirty-tree review should still return rc 0, got $rc"
 grep -q "uncommitted changes that are NOT included" "$TMP/t20.err" \
   || fail "dirty-tree review did not warn that uncommitted changes were excluded"
 echo "test 20 (dirty real tree warns uncommitted excluded) PASS"
 
-# 21. agy --review timeout (rc=124) with an empty/short outfile retries the SAME
-# call ONCE before falling back — and if the retry ALSO times out empty/short, the
-# fallback hint is printed and dispatch-worker fails closed as rc 8 (the same
-# "fall back to a LOCAL reviewer" contract as the rc=0 byte-floor case).
-# (residual defect: the byte-floor/retry block was gated on
-# `[ "$agy_rc" -eq 0 ]`, so a TIMEOUT fell straight through with no retry.)
+# 21. A hanging review is bounded and invoked exactly once.
 R21="$TMP/repo21"; make_git_repo "$R21"
 export AGY_COUNT_FILE="$TMP/agy-count-21"
 : > "$AGY_COUNT_FILE"
@@ -698,23 +693,20 @@ case "${1:-}" in
     ;;
 esac
 case "$*" in *models*) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (High)\ncustom-id\tCustom Display\ngpt-oss\tGPT-OSS 120B (Medium)\n' "$AGY_TEST_CODING_PIN" "$AGY_TEST_REVIEW_PIN"; exit 0;; esac
-n=$(( $(cat "$AGY_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
-echo "$n" > "$AGY_COUNT_FILE"
+printf 'attempt\n' >> "$AGY_COUNT_FILE"
 printf 'x'
-exit 124
+exec sleep 3
 STUB
 chmod +x "$TMP/bin/agy"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R21" >"$TMP/t21.out" 2>"$TMP/t21.err"
+KILL_AFTER=1s TIMEOUT=1 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R21" >"$TMP/t21.out" 2>"$TMP/t21.err"
 rc=$?
-[ "$rc" -eq 124 ] || fail "timeout-exhausted-after-retry should return rc 124, got $rc"
-[ "$(cat "$AGY_COUNT_FILE")" -eq 2 ] || fail "expected exactly ONE retry (2 agy invocations total), got $(cat "$AGY_COUNT_FILE")"
-grep -q "retrying ONCE" "$TMP/t21.err" || fail "timeout retry did not announce the retry"
-grep -q "Re-run an agy lens once on codex if codex egress is approved, else use a Claude reviewer" "$TMP/t21.err" || fail "timeout-exhausted-after-retry did not print the fallback hint"
-echo "test 21 (agy review timeout retries once then falls back with hint) PASS"
+[ "$rc" -eq 124 ] || fail "single-attempt-timeout should return rc 124, got $rc"
+[ "$(wc -l < "$AGY_COUNT_FILE" | tr -d ' ')" -eq 1 ] || fail "expected one agy invocation"
+grep -qF "DISPATCH_RESULT kind=hung reason=bound" "$TMP/t21.err" || fail "missing bound result"
+grep -q "Re-run an agy lens once on codex if codex egress is approved, else use a Claude reviewer" "$TMP/t21.err" || fail "single-attempt-timeout did not print the fallback hint"
+echo "test 21 (agy review timeout returns bound with hint) PASS"
 
-# 22. Non-regression: an rc=0 short/empty outfile (a real completed short review,
-# not a hang) still fails closed as rc=8 WITHOUT retrying — retry is scoped to
-# 124/137 only.
+# 22. Completed short output still fails the byte floor after one attempt.
 R22="$TMP/repo22"; make_git_repo "$R22"
 export AGY_COUNT_FILE="$TMP/agy-count-22"
 : > "$AGY_COUNT_FILE"
@@ -735,7 +727,7 @@ echo "$n" > "$AGY_COUNT_FILE"
 printf 'ok'
 STUB
 chmod +x "$TMP/bin/agy"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R22" >"$TMP/t22.out" 2>"$TMP/t22.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R22" >"$TMP/t22.out" 2>"$TMP/t22.err"
 rc=$?
 [ "$rc" -eq 8 ] || fail "rc=0 short-output non-regression: expected rc 8, got $rc"
 [ "$(cat "$AGY_COUNT_FILE")" -eq 1 ] || fail "rc=0 short output should NOT retry (expected 1 agy invocation), got $(cat "$AGY_COUNT_FILE")"
@@ -743,14 +735,7 @@ grep -q "REVIEW FAILED" "$TMP/t22.err" || fail "rc=0 short-output non-regression
 echo "test 22 (rc=0 short-output non-regression: no retry) PASS"
 unset AGY_COUNT_FILE
 
-# 23. agy --review retry HAPPY path (peer-review follow-up):
-# test 21 only proves that when the retry ALSO times out, dispatch-worker falls
-# back to rc 8. Nothing previously proved that when the retry SUCCEEDS, the
-# review is actually ACCEPTED — if the retry scrambled the output, lost the
-# return code, or failed to recompute review_bytes, no test would notice. The
-# stub exits 124 with a tiny partial on its FIRST call and 0 with a long, valid
-# review on its SECOND call; we assert dispatch-worker exits 0 and that the
-# REVIEW_OUTFILE actually contains the retry's content (not the first attempt's).
+# 23. A would-be successful second attempt must never run.
 R23="$TMP/repo23"; make_git_repo "$R23"
 export AGY_COUNT_FILE="$TMP/agy-count-23"
 : > "$AGY_COUNT_FILE"
@@ -776,26 +761,17 @@ for i in $(seq 1 60); do printf 'Minor: REVIEW LINE %s: retry succeeded, no issu
 exit 0
 STUB
 chmod +x "$TMP/bin/agy"
-REVIEW_OUTFILE="$TMP/t23.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R23" >"$TMP/t23.out" 2>"$TMP/t23.err"
+REVIEW_OUTFILE="$TMP/t23.review.md" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R23" >"$TMP/t23.out" 2>"$TMP/t23.err"
 rc=$?
-[ "$rc" -eq 0 ] || fail "retry-succeeds should return rc 0, got $rc"
-[ "$(cat "$AGY_COUNT_FILE")" -eq 2 ] || fail "expected exactly TWO agy invocations (initial + retry), got $(cat "$AGY_COUNT_FILE")"
+[ "$rc" -eq 124 ] || fail "first timeout must return 124, got $rc"
+[ "$(cat "$AGY_COUNT_FILE")" -eq 1 ] || fail "expected one agy invocation, got $(cat "$AGY_COUNT_FILE")"
 review_file="$(sed -n 's/^REVIEW_OUTFILE=\([^ ]*\).*/\1/p' "$TMP/t23.err" | tail -n 1)"
-[ -n "$review_file" ] || fail "retry-succeeds did not emit REVIEW_OUTFILE"
-grep -q "retry succeeded, no issues found" "$review_file" || fail "retry-succeeds REVIEW_OUTFILE did not contain the retry's actual output"
-review_bytes="$(wc -c < "$review_file" | tr -d ' ')"
-[ "$review_bytes" -ge 1200 ] || fail "retry-succeeds REVIEW_OUTFILE too short: $review_bytes"
-echo "test 23 (agy review retry succeeds and accepts retry output) PASS"
+[ -n "$review_file" ] || fail "timeout did not emit REVIEW_OUTFILE"
+[ "$(cat "$review_file")" = x ] || fail "first partial output was replaced"
+echo "test 23 (second attempt never launched) PASS"
 unset AGY_COUNT_FILE
 
-# 24. FINDING 1 (interface-lens review follow-up): BOTH timeout branches used to
-# be gated on `review_bytes < MIN_REVIEW_BYTES`. A LONG partial review (>= the
-# floor) that then times out matched NEITHER branch — no retry, no fallback —
-# instead of retrying before returning BLOCKED rc=124
-# ("fall back to a LOCAL reviewer"). Byte count says nothing about whether a
-# timed-out review is COMPLETE. The stub always exits 124 but always prints a
-# long (>=2000B) partial, on every call, so this isolates the byte-gating bug
-# specifically (as opposed to test 21, whose stub prints a short partial).
+# 24. A long partial review cannot turn a timeout into success.
 R24="$TMP/repo24"; make_git_repo "$R24"
 export AGY_COUNT_FILE="$TMP/agy-count-24"
 : > "$AGY_COUNT_FILE"
@@ -817,13 +793,13 @@ for i in $(seq 1 60); do printf 'REVIEW LINE %s: long partial before the hang.\n
 exit 124
 STUB
 chmod +x "$TMP/bin/agy"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R24" >"$TMP/t24.out" 2>"$TMP/t24.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R24" >"$TMP/t24.out" 2>"$TMP/t24.err"
 rc=$?
 [ "$rc" -eq 124 ] || fail "long-partial timeout should return BLOCKED rc 124, got $rc"
-[ "$(cat "$AGY_COUNT_FILE")" -eq 2 ] || fail "long-partial timeout should still retry exactly once (2 invocations), got $(cat "$AGY_COUNT_FILE")"
-grep -q "retrying ONCE" "$TMP/t24.err" || fail "long-partial timeout did not retry (byte count wrongly gated the retry)"
+[ "$(cat "$AGY_COUNT_FILE")" -eq 1 ] || fail "long-partial timeout should run once, got $(cat "$AGY_COUNT_FILE")"
+! grep -q "retrying ONCE" "$TMP/t24.err" || fail "long partial retried"
 grep -q "a primary codex lens at rc 124 goes to Claude" "$TMP/t24.err" || fail "long-partial timeout did not print the fallback hint"
-echo "test 24 (long-partial timeout still retries+falls back to rc 124) PASS"
+echo "test 24 (long partial returns rc 124 without retry) PASS"
 unset AGY_COUNT_FILE
 
 # 25-28: a brief that NAMES an uncommitted/untracked path in a
@@ -839,7 +815,7 @@ BRIEF25="$TMP/brief25.md"
 printf 'PERSONA: peer-code-reviewer\nReview docs/plan.md for correctness.\n' > "$BRIEF25"
 restore_default_agy_stub
 : > "$AGY_ARGS_FILE"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF25" --workdir "$R25" >"$TMP/t25.out" 2>"$TMP/t25.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF25" --workdir "$R25" >"$TMP/t25.out" 2>"$TMP/t25.err"
 rc=$?
 [ "$rc" -eq 2 ] || fail "brief naming an untracked path should refuse with rc 2, got $rc"
 grep -q "brief names uncommitted files" "$TMP/t25.err" || fail "rc2 refusal did not print the expected message"
@@ -855,7 +831,7 @@ git -C "$R26" add docs/plan.md >/dev/null 2>&1
 git -C "$R26" -c user.email=test@example.com -c user.name='Test User' commit -m add-plan >/dev/null 2>&1
 printf 'more\n' >> "$R26/docs/plan.md"   # dirty a TRACKED file
 : > "$AGY_ARGS_FILE"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF25" --workdir "$R26" >"$TMP/t26.out" 2>"$TMP/t26.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF25" --workdir "$R26" >"$TMP/t26.out" 2>"$TMP/t26.err"
 rc=$?
 [ "$rc" -eq 2 ] || fail "brief naming a modified-tracked path should refuse with rc 2, got $rc"
 grep -q "docs/plan.md" "$TMP/t26.err" || fail "rc2 refusal (modified-tracked) did not list the offending path"
@@ -881,7 +857,7 @@ chmod +x "$TMP/bin/agy"
 
 # 27. Same as 26, but --allow-dirty keeps today's warn-and-proceed behavior.
 : > "$AGY_ARGS_FILE"
-TIMEOUT=0 "$DW" --runtime agy --review --allow-dirty --brief "$BRIEF25" --workdir "$R26" >"$TMP/t27.out" 2>"$TMP/t27.err"
+TIMEOUT=60 "$DW" --runtime agy --review --allow-dirty --brief "$BRIEF25" --workdir "$R26" >"$TMP/t27.out" 2>"$TMP/t27.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "--allow-dirty should proceed (rc 0) despite the named dirty path, got $rc"
 grep -q "uncommitted changes that are NOT included" "$TMP/t27.err" || fail "--allow-dirty run should still print the existing warning"
@@ -890,7 +866,7 @@ echo "test 27 (--allow-dirty keeps warn-and-proceed) PASS"
 
 # 27b. DISPATCH_ALLOW_DIRTY=1 env var does the same as --allow-dirty.
 : > "$AGY_ARGS_FILE"
-DISPATCH_ALLOW_DIRTY=1 TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF25" --workdir "$R26" >"$TMP/t27b.out" 2>"$TMP/t27b.err"
+DISPATCH_ALLOW_DIRTY=1 TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF25" --workdir "$R26" >"$TMP/t27b.out" 2>"$TMP/t27b.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "DISPATCH_ALLOW_DIRTY=1 should proceed (rc 0) despite the named dirty path, got $rc"
 grep -q "uncommitted changes that are NOT included" "$TMP/t27b.err" || fail "DISPATCH_ALLOW_DIRTY=1 run should still print the existing warning"
@@ -902,7 +878,7 @@ echo "test 27b (DISPATCH_ALLOW_DIRTY=1 keeps warn-and-proceed) PASS"
 R28="$TMP/repo28"; make_git_repo "$R28"
 printf 'uncommitted draft line\n' >> "$R28/README.md"   # dirty a file the brief never mentions
 : > "$AGY_ARGS_FILE"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R28" >"$TMP/t28.out" 2>"$TMP/t28.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R28" >"$TMP/t28.out" 2>"$TMP/t28.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "dirty file not named in brief should still return rc 0, got $rc"
 grep -q "uncommitted changes that are NOT included" "$TMP/t28.err" || fail "dirty-not-named should still warn"
@@ -927,7 +903,7 @@ case "$*" in *models*) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (Hi
 printf 'Major: concrete but deliberately short finding.'
 STUB
 chmod +x "$TMP/bin/agy"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31B" >"$TMP/t31b.out" 2>"$TMP/t31b.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31B" >"$TMP/t31b.out" 2>"$TMP/t31b.err"
 rc=$?
 [ "$rc" -eq 8 ] || fail "short severity-bearing review should return rc 8, got $rc"
 grep -q "output too short" "$TMP/t31b.err" || fail "short severity-bearing review did not hit byte-specific branch"
@@ -954,14 +930,14 @@ printf '%s\n' "$EVIDENCE_FIXTURE"
 for i in $(seq 1 30); do printf 'Concrete review analysis item %s explains behavior and verification. ' "$i"; done
 STUB
   chmod +x "$TMP/bin/agy"
-  TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31P" >"$TMP/t31-$evidence_case.out" 2>"$TMP/t31-$evidence_case.err"
+  TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31P" >"$TMP/t31-$evidence_case.out" 2>"$TMP/t31-$evidence_case.err"
   rc=$?
   [ "$rc" -eq 0 ] || fail "$evidence_case-only review should pass, got rc $rc"
 done
 while IFS="$(printf '\t')" read -r want evidence; do
   export EVIDENCE_FIXTURE="$evidence"
   # Reuse the file:line stub, placing the fixture at line start.
-  TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31P" >"$TMP/parity.out" 2>"$TMP/parity.err"
+  TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31P" >"$TMP/parity.out" 2>"$TMP/parity.err"
   rc=$?
   [ "$rc" -eq "$want" ] || fail "evidence parity '$evidence': rc $rc, want $want"
 done < "$SELF_DIR/../test/review-evidence.tsv"
@@ -984,6 +960,27 @@ chmod +x "$TMP/no-timer-case/perl"
 PATH="$TMP/no-timer-case" TIMEOUT=1 "$DW" --runtime codex --brief "$BRIEF" > "$TMP/unbounded.out" 2> "$TMP/unbounded.err"
 grep -q UNBOUNDED "$TMP/unbounded.err" || { echo 'FAIL: unbounded warning missing'; exit 1; }
 echo 'unusable helper warning PASS'
+for bound in 0 none ''; do
+  : > "$CODEX_ARGS_FILE"
+  TIMEOUT=60 "$DW" --review --runtime codex --timeout "$bound" --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
+  rc=$?
+  [ "$rc" = 2 ] || fail "review bound '$bound': expected 2, got $rc"
+  grep -qF 'DISPATCH_RESULT kind=error reason=usage' "$TMP/refused.err" || fail 'missing usage result'
+  grep -q -- '--timeout' "$TMP/refused.err" || fail 'missing flag diagnostic'
+  [ ! -s "$CODEX_ARGS_FILE" ] || fail 'invalid bound launched runtime'
+done
+: > "$CODEX_ARGS_FILE"
+TIMEOUT='' "$DW" --review --runtime codex --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
+[ "$?" = 2 ] || fail 'empty TIMEOUT accepted'
+grep -qF 'DISPATCH_RESULT kind=error reason=usage' "$TMP/refused.err" || fail 'empty TIMEOUT result'
+[ ! -s "$CODEX_ARGS_FILE" ] || fail 'empty TIMEOUT launched runtime'
+PATH="$TMP/no-timer-case" TIMEOUT=60 "$DW" --review --runtime codex --brief "$BRIEF" > "$TMP/refused.out" 2> "$TMP/refused.err"
+[ "$?" = 3 ] || fail 'missing timer review accepted'
+grep -qF 'DISPATCH_RESULT kind=error reason=environment' "$TMP/refused.err" || fail 'missing environment result'
+[ ! -s "$CODEX_ARGS_FILE" ] || fail 'missing timer launched runtime'
+TIMEOUT=60 "$DW" --runtime codex --timeout 0 --brief "$BRIEF" > "$TMP/unlimited.out" 2> "$TMP/unlimited.err"
+[ "$?" = 0 ] && [ -s "$CODEX_ARGS_FILE" ] || fail 'non-review timeout 0 did not run runtime'
+echo 'review bound refusals and non-review unlimited PASS'
 
 if [ "$FAILS" -ne 0 ]; then
   echo "$FAILS TEST(S) FAILED"

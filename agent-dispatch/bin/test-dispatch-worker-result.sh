@@ -145,7 +145,7 @@ for status in ('1', '2', '10', '14', '15', '42'):
 for runtime in ('agy', 'claude'):
     for status in ('2', '10'):
         check(status, 15, 'unavailable', 'runtime-exit', runtime)
-check('2', 15, 'unavailable', 'runtime-exit', extra=('--timeout', '0'))
+check('2', 15, 'unavailable', 'runtime-exit', extra=('--timeout', '60'))
 # Non-review runs retain native exits through both bounded and unbounded paths.
 for runtime in ('codex', 'agy', 'claude'):
     for status in ('2', '10'):

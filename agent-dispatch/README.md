@@ -388,3 +388,6 @@ Every `dispatch-worker --review` run ends stderr with
 exit code; the adjacent `DISPATCH_REVIEW_COMMIT` identifies the reviewed commit.
 Runtime failures are normalized at launch: timeout/kill to 124, timer failures to
 3, other nonzero statuses to 15. See the [worker exit contract](docs/commands.md#dispatch-worker).
+
+Review dispatch makes one runtime attempt and requires an enforceable timeout
+(default 15m). Unbounded review requests return 2; unavailable timers return 3.

@@ -102,6 +102,8 @@ AGENT=""                              # --agent NAME: flag-only; never inherit c
 REQUIRE_DEPS=()                       # --require-dep <module>, repeatable
 MODULE_DIR="${MODULE_DIR:-.}"         # where the go.mod to verify lives
 WORKDIR="${WORKDIR:-}"                # repo root the worker edits; used to pin agy's marker path
+REVIEW_TIMEOUT_EMPTY=0
+[ "${TIMEOUT+x}" != x ] || [ -n "$TIMEOUT" ] || REVIEW_TIMEOUT_EMPTY=1
 TIMEOUT="${TIMEOUT:-15m}"             # external wall-clock bound on a peer-agent exec
 KILL_AFTER="${KILL_AFTER:-30s}"       # SIGKILL grace after the soft timeout (timeout -k)
 MIN_REVIEW_BYTES="${DISPATCH_MIN_REVIEW_BYTES:-1200}" # measured: below the 1931B real-review floor and far above its 392B no-findings sign-off; evidence, not bytes, is the real discriminator
@@ -287,7 +289,7 @@ from a real build failure and NOT retry it as a build):
     Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;
     every other nonzero runtime status becomes 15 (including native 2 and 10).
     DISPATCH_REVIEW_COMMIT=<sha> accompanies DISPATCH_REVIEW_STATE.
-  124 blocked (timeout; after one internal retry for agy --review).
+  124 blocked (review timeout; one runtime attempt).
       Other runtimes/modes surface 124 on the first timeout.
   --module-dir D     Directory containing the go.mod to verify with --require-dep
                      (default: \$MODULE_DIR or the current dir).
@@ -301,7 +303,8 @@ from a real build failure and NOT retry it as a build):
                      hung 6.5h past a 15m setting, retry hung past 8m), so the
                      dispatch path imposes an EXTERNAL one. A timeout kill surfaces
                      as a blocked phase (exit 124), not a silent success.
-                     Env-var: TIMEOUT=15m. Set to \`0\` or \`none\` to disable.
+                     Env-var: TIMEOUT=15m (default). Review requires a finite bound.
+                     Set to \`0\` or \`none\` to disable for non-review runs.
                      Grace before SIGKILL: \$KILL_AFTER (default 30s).
   --recall-project P Deprecated no-op. Accepted for compatibility; emits a
                      deprecation notice because recall is retired.
@@ -337,13 +340,25 @@ while [ $# -gt 0 ]; do
     --require-dep) REQUIRE_DEPS+=("${2:-}"); shift 2 ;;
     --module-dir)  MODULE_DIR="${2:-.}"; shift 2 ;;
     --workdir)  WORKDIR="${2:-}"; shift 2 ;;
-    --timeout)  TIMEOUT="${2:-15m}"; shift 2 ;;
+    --timeout)  REVIEW_TIMEOUT_EMPTY=0; [ -n "${2-}" ] || REVIEW_TIMEOUT_EMPTY=1; TIMEOUT="${2:-15m}"; shift 2 ;;
     --recall-project) RECALL_PROJECT="${2:-}"; RECALL_PROJECT_EXPLICIT=1; printf 'dispatch-worker: recall is retired; the flag is accepted and ignored.\n' >&2; shift 2 ;;
     --no-recall) NO_RECALL=1; shift ;;
     --help|-h)  usage; exit 0 ;;
     *)          echo "dispatch-worker: unknown arg: ${1%%=*}" >&2; usage; exit 2 ;;
   esac
 done
+
+# Refuse unbounded reviews before probes or runtime launch.
+if [ "$REVIEW" = 1 ]; then
+  if [ "$REVIEW_TIMEOUT_EMPTY" = 1 ] || [ -z "$TIMEOUT" ] || [ "$TIMEOUT" = 0 ] || [ "$TIMEOUT" = none ]; then
+    echo 'dispatch-worker: --timeout requires a finite bound for --review' >&2
+    exit 2
+  fi
+  if ! dispatch_timeout_bin >/dev/null; then
+    echo 'dispatch-worker: --review requires a usable timer for --timeout (timeout, gtimeout, or portable-timeout with perl)' >&2
+    exit 3
+  fi
+fi
 
 # This launcher has no gate. Do not validate, report or forward gate-only passes.
 env_rc=0
@@ -859,7 +874,7 @@ $hit"
 
 run_agy_review_attempt() {
   # macOS /dev/fd opens duplicate the descriptor and ignore O_TRUNC. Reset the
-  # pinned file itself before each attempt, including the timeout retry.
+  # pinned file itself before the runtime attempt.
   perl -e 'truncate(STDOUT,0) or exit 1; seek(STDOUT,0,0) or exit 1' >&40 || return 3
   REVIEW_RUNTIME_LAUNCHED=1
   if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
@@ -1157,7 +1172,7 @@ dispatch_agy() {
         review_launch_failure "$config_rc"
       fi
     fi
-    local agy_rc=0 cmp_rc=0 retry_skipped=0 state_checked=0
+    local agy_rc=0 cmp_rc=0 state_checked=0
     if [ -z "$REPO_STATE_SRC" ]; then
       REVIEW_STATE_STATUS="skipped(not-a-git-repo)"
     elif review_state_snapshot_bounded "$REPO_STATE_SRC"; then
@@ -1190,10 +1205,6 @@ dispatch_agy() {
         0|1|2) ;;
         *) REVIEW_CHANGES="${REVIEW_CHANGES}"$'\nstate: drift check could not complete\n'; cmp_rc=2 ;;
       esac
-      if [ "$cmp_rc" = 2 ] && { [ "$agy_rc" = 124 ] || [ "$agy_rc" = 137 ]; }; then
-        retry_skipped=1
-        echo "dispatch-worker: critical source-repo drift after the first attempt — skipping the timeout retry." >&2
-      fi
     fi
     # Emit path and rc so callers can locate the file AND detect truncation (non-zero rc = partial).
     echo "REVIEW_OUTFILE=$review_outfile (rc=$agy_rc)" >&2
@@ -1201,26 +1212,6 @@ dispatch_agy() {
     review_read_output "$review_outfile"; review_text=$REPO_STATE_BOUND_OUT
     review_bytes="$(printf '%s' "$review_text" | wc -c | tr -d ' ')"
     review_bytes="${review_bytes:-0}"
-    # TIMEOUT RETRY (hardened after a peer review of the first fix): this
-    # used to also require `review_bytes <
-    # MIN_REVIEW_BYTES`, so a genuine TIMEOUT (rc=124 from the external
-    # run_with_timeout bound, or rc=137 on a SIGKILL) that happened to have
-    # written a LONG partial review before hanging fell straight through — no
-    # retry, no fallback. Byte count says nothing about whether a timed-out
-    # review is COMPLETE (a truncated mid-sentence review can still be long).
-    # ANY timeout/kill retries the SAME call ONCE before giving up, regardless
-    # of how many bytes were produced. Bounded to one retry (no loop): if the
-    # retry is ALSO a timeout, fall through to the rc check below, which blocks
-    # with rc 124 (BLOCKED).
-    if [ "$retry_skipped" = 0 ] && { [ "$agy_rc" -eq 124 ] || [ "$agy_rc" -eq 137 ]; }; then
-      echo "dispatch-worker: agy review timed out (rc=$agy_rc, ${review_bytes}B written before the kill) — retrying ONCE before falling back." >&2
-      agy_rc=0
-      run_agy_review_attempt || agy_rc=$?
-      echo "REVIEW_OUTFILE=$review_outfile (rc=$agy_rc) [retry]" >&2
-      review_read_output "$review_outfile"; review_text=$REPO_STATE_BOUND_OUT
-      review_bytes="$(printf '%s' "$review_text" | wc -c | tr -d ' ')"
-      review_bytes="${review_bytes:-0}"
-    fi
     exec 40>&-
     if [ "$state_checked" = 1 ]; then
       REVIEW_STATE_STATUS='critical(incomplete)'
@@ -1262,8 +1253,8 @@ dispatch_agy() {
         echo "dispatch-worker: REVIEW FAILED — review produced no labelled severity or file:line evidence (and no requirements-mode per-row ALIGN/OBJECT/ABSTAIN verdict) and is not a pass. Fall back to a LOCAL reviewer (Claude Agent-tool peer-*-reviewer, or Opus verify-the-reviewer) — do NOT retry the wedged agy." >&2
         agy_rc=8
       fi
-    elif [ "$retry_skipped" = 0 ] && { [ "$agy_rc" -eq 124 ] || [ "$agy_rc" -eq 137 ]; }; then
-      echo "dispatch-worker: REVIEW FAILED — agy timed out again (rc=$agy_rc, ${review_bytes}B written) after one retry (returning rc 124 BLOCKED). A timed-out review is TRUNCATED and NOT a pass regardless of byte count; do NOT accept it. Re-run an agy lens once on codex if codex egress is approved, else use a Claude reviewer; a primary codex lens at rc 124 goes to Claude." >&2
+    elif [ "$agy_rc" -eq 124 ] || [ "$agy_rc" -eq 137 ]; then
+      echo "dispatch-worker: REVIEW FAILED — agy timed out (rc=$agy_rc, ${review_bytes}B written) (returning rc 124 BLOCKED). A timed-out review is TRUNCATED and NOT a pass regardless of byte count; do NOT accept it. Re-run an agy lens once on codex if codex egress is approved, else use a Claude reviewer; a primary codex lens at rc 124 goes to Claude." >&2
       agy_rc=124
     fi
   else

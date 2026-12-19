@@ -76,7 +76,7 @@ from a real build failure and NOT retry it as a build):
     Runtime exits: 124/137 become 124; timer failures 125/126/127 become 3;
     every other nonzero runtime status becomes 15 (including native 2 and 10).
     DISPATCH_REVIEW_COMMIT=<sha> accompanies DISPATCH_REVIEW_STATE.
-  124 blocked (timeout; after one internal retry for agy --review).
+  124 blocked (review timeout; one runtime attempt).
       Other runtimes/modes surface 124 on the first timeout.
   --module-dir D     Directory containing the go.mod to verify with --require-dep
                      (default: $MODULE_DIR or the current dir).
@@ -90,7 +90,8 @@ from a real build failure and NOT retry it as a build):
                      hung 6.5h past a 15m setting, retry hung past 8m), so the
                      dispatch path imposes an EXTERNAL one. A timeout kill surfaces
                      as a blocked phase (exit 124), not a silent success.
-                     Env-var: TIMEOUT=15m. Set to `0` or `none` to disable.
+                     Env-var: TIMEOUT=15m (default). Review requires a finite bound.
+                     Set to `0` or `none` to disable for non-review runs.
                      Grace before SIGKILL: $KILL_AFTER (default 30s).
   --recall-project P Deprecated no-op. Accepted for compatibility; emits a
                      deprecation notice because recall is retired.

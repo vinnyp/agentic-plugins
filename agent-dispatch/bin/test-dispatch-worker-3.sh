@@ -110,7 +110,7 @@ sed '/^review_state_snapshot_bounded() {$/a\
   if [ "$REVIEW_RUNTIME_LAUNCHED" = 1 ]; then kill -TERM "$$"; fi
 ' "$DW" > "$TMP/sentinel/bin/dispatch-worker"
 actual=0
-TIMEOUT=0 "$TMP/sentinel/bin/dispatch-worker" --runtime agy --review --brief "$BRIEF" --workdir "$SRC" > "$TMP/sentinel.out" 2> "$TMP/sentinel.err" || actual=$?
+TIMEOUT=60 "$TMP/sentinel/bin/dispatch-worker" --runtime agy --review --brief "$BRIEF" --workdir "$SRC" > "$TMP/sentinel.out" 2> "$TMP/sentinel.err" || actual=$?
 [ "$actual" = 143 ] || fail "sentinel TERM expected 143, got $actual"
 grep -q 'DISPATCH_REVIEW_STATE=critical(incomplete)' "$TMP/sentinel.err" || fail 'after window status not critical'
 DISPATCH_SNAPSHOT_TIMEOUT_SECS=00 run_cfg_review "$SRC" || fail '00 default review failed'
@@ -152,20 +152,12 @@ check_state_run 10
 grep -qF '<unreadable after review>' "$TMP/cfg.err" || fail 'unreadable after missing'
 cp "$TMP/state-config.before" "$SRC/.git/config"
 export AGY_STUB_RC=124
-for call in 2 1; do
-  # shellcheck disable=SC2016 # Expanded by the generated action script.
-  printf '[ "$1" != %s ] || git -C "$SRC" config user.name x\n' "$call" > "$AGY_STUB_ACTIONS"
-  check_state_run 10
-  [ "$(cat "$AGY_STUB_COUNT_FILE")" = "$call" ] || fail 'drift retry count'
-  if [ "$call" = 2 ]; then
-    grep -qF 'original_rc=124' "$TMP/cfg.err" || fail 'retry original rc'
-  else
-    grep -qF 'original_rc=124' "$TMP/cfg.err" || fail 'skip original rc'
-    grep -qF 'skipping the timeout retry' "$TMP/cfg.err" || fail 'skip message absent'
-    ! grep -qF 'timed out again' "$TMP/cfg.err" || fail 'skip printed retry failure'
-  fi
-  cp "$TMP/state-config.before" "$SRC/.git/config"
-done
+# Critical drift after the sole timed-out attempt retains precedence.
+printf 'git -C "$SRC" config user.name x\n' > "$AGY_STUB_ACTIONS"
+check_state_run 10
+[ "$(cat "$AGY_STUB_COUNT_FILE")" = 1 ] || fail 'timeout drift retried'
+grep -qF 'original_rc=124' "$TMP/cfg.err" || fail 'timeout original rc'
+cp "$TMP/state-config.before" "$SRC/.git/config"
 # shellcheck disable=SC2016 # Expanded by the generated action script.
 printf '[ "$1" != 1 ] || printf "[core\\n bad" >> "$SRC/.git/config"\n' > "$AGY_STUB_ACTIONS"
 check_state_run 10
@@ -215,7 +207,7 @@ git -C "$SRC" config user.name changed || exit 99
 STUB
 run_state_runtime() {
   local runtime="$1" expected="$2" actual=0
-  TIMEOUT=0 "$DW" --runtime "$runtime" --review --brief "$BRIEF" --workdir "$SRC" > "$TMP/cfg.out" 2> "$TMP/cfg.err" || actual=$?
+  TIMEOUT=60 "$DW" --runtime "$runtime" --review --brief "$BRIEF" --workdir "$SRC" > "$TMP/cfg.out" 2> "$TMP/cfg.err" || actual=$?
   [ "$actual" -eq "$expected" ] || fail "$runtime state expected $expected, got $actual"
 }
 CODEX_STATE_DRIFT=1 CODEX_STATE_RC=124 run_state_runtime codex 10
@@ -240,7 +232,7 @@ cp "$TMP/state-config.before" "$SRC/.git/config"
 mkdir "$TMP/non-git"
 for runtime in codex agy; do
   actual=0
-  TIMEOUT=0 "$DW" --runtime "$runtime" --review --brief "$BRIEF" --workdir "$TMP/non-git" > "$TMP/cfg.out" 2> "$TMP/cfg.err" || actual=$?
+  TIMEOUT=60 "$DW" --runtime "$runtime" --review --brief "$BRIEF" --workdir "$TMP/non-git" > "$TMP/cfg.out" 2> "$TMP/cfg.err" || actual=$?
   [ "$actual" -eq 0 ] || fail "$runtime non-git review failed: $actual"
   grep -qF 'DISPATCH_REVIEW_STATE=skipped(not-a-git-repo)' "$TMP/cfg.err" || fail "$runtime non-git state absent"
 done

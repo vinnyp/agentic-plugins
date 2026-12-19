@@ -91,10 +91,10 @@ for runtime in ('codex', 'agy', 'claude'):
     assert 'drift = true' not in read(runtime+'-review', 'stderr')
 assert len(read('agy-missing-model', 'argv').splitlines()) == 1
 assert len(read('agy-auth', 'argv').splitlines()) == 1
-for name in ('agy-retry', 'agy-retry-blocked', 'agy-timeout'):
-    assert len(read(name, 'argv').splitlines()) == 4, name
-    assert read(name, 'stdin.agy.3') == read(name, 'stdin.agy.4'), name
-    assert 'retrying ONCE' in read(name, 'stderr')
+for name in ('agy-no-retry', 'agy-bound-once', 'agy-timeout'):
+    assert len(read(name, 'argv').splitlines()) == 3, name
+    assert 'retrying ONCE' not in read(name, 'stderr')
+    assert 'DISPATCH_RESULT kind=hung reason=bound' in read(name, 'stderr')
 assert 'output too short' in read('agy-floor', 'stderr')
 assert 'no labelled severity' in read('agy-evidence', 'stderr')
 assert 'DISPATCH_REVIEW_STATE=clean original_rc=0' in read('agy-spoof', 'stdout')
@@ -114,7 +114,7 @@ for name in ('row-align', 'row-object', 'row-abstain'):
     assert len(read('agy-'+name, 'stdout')) < 1200
 assert 'DISPATCH_REVIEW_STATE=clean original_rc=0' in read('agy-spoof-valid', 'stderr')
 
-assert read('agy-timeout', 'stdout').count('Minor: tracked.txt:1') == 2
+assert read('agy-timeout', 'stdout').count('Minor: tracked.txt:1') == 1
 
 assert 'MISSING promised dep' in read('codex-dep', 'stderr')
 assert 'dep present: example.invalid/required' in read('codex-dep-pass', 'stderr')

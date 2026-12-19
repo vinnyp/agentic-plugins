@@ -202,7 +202,7 @@ echo "test 4 (coding-preflight agy timeout proceeds) PASS"
 # shared $BRIEF, which the default 1200B floor would
 # otherwise fail closed.
 reset_calls
-AGY_STUB_MODE=healthy DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$REVIEW_WORKDIR" >"$TMP/dw-review-healthy.out" 2>"$TMP/dw-review-healthy.err"; rc=$?
+AGY_STUB_MODE=healthy DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$REVIEW_WORKDIR" >"$TMP/dw-review-healthy.out" 2>"$TMP/dw-review-healthy.err"; rc=$?
 [ "$rc" -eq 0 ] || fail "healthy review dispatch should exit 0, got $rc"
 grep -q 'READ-ONLY REVIEW MODE' "$TMP/dw-review-healthy.out" || fail "healthy review dispatch did not send review brief"
 assert_called "models"
@@ -214,7 +214,7 @@ echo "test 6 (dispatch_agy review healthy proceeds) PASS"
 # not review substantiveness.
 reset_calls
 ln -s "$DW" "$TMP/bin/dispatch-worker-symlink"
-AGY_STUB_MODE=healthy DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=0 "$TMP/bin/dispatch-worker-symlink" --runtime agy --review --brief "$BRIEF" --workdir "$REVIEW_WORKDIR" >"$TMP/dw-review-symlink.out" 2>"$TMP/dw-review-symlink.err"; rc=$?
+AGY_STUB_MODE=healthy DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=60 "$TMP/bin/dispatch-worker-symlink" --runtime agy --review --brief "$BRIEF" --workdir "$REVIEW_WORKDIR" >"$TMP/dw-review-symlink.out" 2>"$TMP/dw-review-symlink.err"; rc=$?
 [ "$rc" -eq 0 ] || fail "symlinked review dispatch should exit 0, got $rc: $(cat "$TMP/dw-review-symlink.err")"
 grep -q 'READ-ONLY REVIEW MODE' "$TMP/dw-review-symlink.out" || fail "symlinked review dispatch did not send review brief"
 grep -q 'agy-auth-probe.sh: No such file' "$TMP/dw-review-symlink.err" && fail "symlinked dispatch resolved helper from symlink dir"
@@ -295,7 +295,7 @@ unset AGY_MODELS_FILE
 # All review tests use this suite's isolated workdir.
 for mode in network unparseable review_missing healthy; do
   : >"$AGY_CALL_LOG"
-  AGY_STUB_MODE="$mode" AGY_MODEL_REVIEW_DEFAULT=bogus DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$REVIEW_WORKDIR" >"$TMP/review.out" 2>"$TMP/review.err"; rc=$?
+  AGY_STUB_MODE="$mode" AGY_MODEL_REVIEW_DEFAULT=bogus DISPATCH_MIN_REVIEW_BYTES=1 DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$REVIEW_WORKDIR" >"$TMP/review.out" 2>"$TMP/review.err"; rc=$?
   if [ "$mode" = review_missing ]; then
     [ "$rc" -eq 9 ] || fail "missing review pin should return 9: $rc"
     [ "$(wc -l <"$AGY_CALL_LOG" | tr -d ' ')" -eq 1 ] || fail "missing pin dispatched"

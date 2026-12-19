@@ -69,7 +69,7 @@ fifo_output=tmp/'swapped-review.md'; fifo_output.write_text('old')
 path=copy_worker('fifo-swap', lambda s:s.replace('    exec 40', '    rm -f "$review_outfile"\n    mkfifo "$review_outfile"\n    exec 40', 1))
 rc,err=run('agy',path,extra={'REVIEW_OUTFILE':str(fifo_output)})
 check(rc==3 and not (tmp/'launched').exists(), 'FIFO swapped before output open must refuse without blocking or launching')
-# Output must replace caller content and timed-out attempts on descriptor-based writers.
+# Descriptor-based writers replace stale caller content and preserve the sole timed-out attempt.
 original=(bin/'agy').read_text()
 outfile=tmp/'review.md'
 outfile.write_text('Blocker: src/x.sh:1 STALE '+('old '*600))
@@ -77,10 +77,9 @@ stub('agy', 'case "${1:-}" in models) printf "%s\\tModel\\n" "$AGY_MODEL_REVIEW_
 rc,err=run('agy',extra={'REVIEW_OUTFILE':str(outfile),'DISPATCH_MIN_REVIEW_BYTES':'1200'})
 check(rc==8 and outfile.read_text()=='', 'empty agy review must truncate stale caller output and exit 8')
 outfile.write_text('')
-retry='Minor: src/retry.sh:2 RETRY-BODY\n'
 stub('agy', 'case "${1:-}" in models) printf "%s\\tModel\\n" "$AGY_MODEL_REVIEW_DEFAULT"; exit 0;; esac\ncat >/dev/null\nif [ ! -f "$TMPDIR/attempt" ]; then touch "$TMPDIR/attempt"; printf FIRST-ATTEMPT; exit 124; fi\nprintf "Minor: src/retry.sh:2 RETRY-BODY\\n"')
 rc,err=run('agy',extra={'REVIEW_OUTFILE':str(outfile),'DISPATCH_MIN_REVIEW_BYTES':'1','DISPATCH_REVIEW_REQUIRE_EVIDENCE':'1'})
-check(rc==0 and outfile.read_text()==retry and '13B written before the kill' in err, 'agy retry must replace first attempt and validate only retry body: '+str(rc)+' '+repr(outfile.read_text()[:100])+' '+err)
+check(rc==124 and outfile.read_text()=='FIRST-ATTEMPT' and err.count('REVIEW_OUTFILE=')==1 and 'DISPATCH_RESULT kind=hung reason=bound' in err, 'agy timeout must preserve first attempt without consuming the successful second body: '+str(rc)+' '+repr(outfile.read_text()[:100])+' '+err)
 (bin/'agy').write_text(original)
 non_git=tmp/'non-git'; non_git.mkdir()
 rc,err=run('agy',cwd=non_git)

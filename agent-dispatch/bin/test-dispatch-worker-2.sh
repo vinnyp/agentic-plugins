@@ -21,7 +21,7 @@ case "$*" in *models*) printf '%s\tGemini 4 Neon (Medium)\n%s\tGemini 4 Neon (Hi
 for i in $(seq 1 40); do printf 'Major: finding %s concise evidence.\n' "$i"; done
 STUB
 chmod +x "$TMP/bin/agy"
-REVIEW_OUTFILE="$TMP/t29.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R29" >"$TMP/t29.out" 2>"$TMP/t29.err"
+REVIEW_OUTFILE="$TMP/t29.review.md" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R29" >"$TMP/t29.out" 2>"$TMP/t29.err"
 rc=$?
 review_file="$(sed -n 's/^REVIEW_OUTFILE=\([^ ]*\).*/\1/p' "$TMP/t29.err" | tail -n 1)"
 [ -n "$review_file" ] || fail "concise review did not emit REVIEW_OUTFILE"
@@ -50,14 +50,14 @@ printf '%s\n' '## Review summary' '- The change is internally consistent and the
 for i in $(seq 1 "${SIGNOFF_NOTES:-18}"); do printf 'Additional verification note %s confirms the same findings-free sign-off without a labelled item.\n' "$i"; done
 STUB
 chmod +x "$TMP/bin/agy"
-SIGNOFF_NOTES=3 DISPATCH_MIN_REVIEW_BYTES=1 REVIEW_OUTFILE="$TMP/t30-short.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R30" >"$TMP/t30-short.out" 2>"$TMP/t30-short.err"
+SIGNOFF_NOTES=3 DISPATCH_MIN_REVIEW_BYTES=1 REVIEW_OUTFILE="$TMP/t30-short.review.md" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R30" >"$TMP/t30-short.out" 2>"$TMP/t30-short.err"
 rc=$?
 [ "$rc" -eq 8 ] || fail "~550B findings-free sign-off should return rc 8, got $rc"
 review_file="$(sed -n 's/^REVIEW_OUTFILE=\([^ ]*\).*/\1/p' "$TMP/t30-short.err" | tail -n 1)"
 review_bytes="$(wc -c < "$review_file" | tr -d ' ')"
 [ "$review_bytes" -ge 450 ] && [ "$review_bytes" -le 700 ] || fail "short realistic sign-off fixture should remain ~550B, got ${review_bytes}B"
 grep -q "no labelled severity or file:line evidence" "$TMP/t30-short.err" || fail "~550B sign-off did not exercise evidence-specific rejection"
-REVIEW_OUTFILE="$TMP/t30.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R30" >"$TMP/t30.out" 2>"$TMP/t30.err"
+REVIEW_OUTFILE="$TMP/t30.review.md" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R30" >"$TMP/t30.out" 2>"$TMP/t30.err"
 rc=$?
 [ "$rc" -eq 8 ] || fail "long output without evidence should return rc 8, got $rc"
 review_file="$(sed -n 's/^REVIEW_OUTFILE=\([^ ]*\).*/\1/p' "$TMP/t30.err" | tail -n 1)"
@@ -65,7 +65,7 @@ review_file="$(sed -n 's/^REVIEW_OUTFILE=\([^ ]*\).*/\1/p' "$TMP/t30.err" | tail
 grep -q "no labelled severity or file:line evidence" "$TMP/t30.err" || fail "missing-evidence failure did not name its distinct cause"
 echo "test 30 (long review without evidence fails closed) PASS"
 
-DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R30" >"$TMP/t31.out" 2>"$TMP/t31.err"
+DISPATCH_REVIEW_REQUIRE_EVIDENCE=0 TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R30" >"$TMP/t31.out" 2>"$TMP/t31.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "disabled evidence gate should allow the same long output, got rc $rc"
 echo "test 31 (evidence gate can be disabled) PASS"
@@ -98,16 +98,16 @@ else
 fi
 STUB
 chmod +x "$TMP/bin/agy"
-REVIEW_OUTFILE="$TMP/t31e-table.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31E" >"$TMP/t31e-table.out" 2>"$TMP/t31e-table.err"
+REVIEW_OUTFILE="$TMP/t31e-table.review.md" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31E" >"$TMP/t31e-table.out" 2>"$TMP/t31e-table.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "short per-row disposition table should pass as requirements-mode evidence, got rc $rc"
 review_file="$(sed -n 's/^REVIEW_OUTFILE=\([^ ]*\).*/\1/p' "$TMP/t31e-table.err" | tail -n 1)"
 [ "$(wc -c < "$review_file" | tr -d ' ')" -lt 1200 ] || fail "row-verdict fixture must sit below the 1200B backstop to prove the exemption"
-ROWVERDICT_MODE=prose DISPATCH_MIN_REVIEW_BYTES=1 REVIEW_OUTFILE="$TMP/t31e-prose.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31E" >"$TMP/t31e-prose.out" 2>"$TMP/t31e-prose.err"
+ROWVERDICT_MODE=prose DISPATCH_MIN_REVIEW_BYTES=1 REVIEW_OUTFILE="$TMP/t31e-prose.review.md" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31E" >"$TMP/t31e-prose.out" 2>"$TMP/t31e-prose.err"
 rc=$?
 [ "$rc" -eq 8 ] || fail "row-free ALIGN prose should still fail closed as rc 8, got $rc"
 grep -q "no labelled severity or file:line evidence" "$TMP/t31e-prose.err" || fail "row-free ALIGN prose did not hit the evidence-specific rejection"
-ROWVERDICT_MODE=prose REVIEW_OUTFILE="$TMP/t31e-prose-short.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31E" >"$TMP/t31e-prose-short.out" 2>"$TMP/t31e-prose-short.err"
+ROWVERDICT_MODE=prose REVIEW_OUTFILE="$TMP/t31e-prose-short.review.md" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31E" >"$TMP/t31e-prose-short.out" 2>"$TMP/t31e-prose-short.err"
 rc=$?
 [ "$rc" -eq 8 ] || fail "row-free short prose must still hit the byte backstop, got rc $rc"
 grep -q "output too short" "$TMP/t31e-prose-short.err" || fail "row-free short prose did not hit the byte-specific branch"
@@ -121,7 +121,7 @@ while IFS="$(printf '\t')" read -r expected row_text; do
   case "$expected" in ''|'#'*) continue ;; esac
   case "$expected" in 0|1) ;; *) fail "invalid row-verdict example" ;; esac
   row_count=$((row_count + 1))
-  ROWVERDICT_MODE=example ROWVERDICT_TEXT="$row_text" REVIEW_OUTFILE="$TMP/row-case.review.md" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31E" >"$TMP/row-case.out" 2>"$TMP/row-case.err"
+  ROWVERDICT_MODE=example ROWVERDICT_TEXT="$row_text" REVIEW_OUTFILE="$TMP/row-case.review.md" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31E" >"$TMP/row-case.out" 2>"$TMP/row-case.err"
   rc=$?
   want=8
   [ "$expected" = 0 ] || want=0
@@ -155,7 +155,7 @@ for i in $(seq 1 40); do printf 'Minor: finding %s: worktree location checked.\n
 STUB
 chmod +x "$TMP/bin/agy"
 : > "$AGY_ARGS_FILE"
-TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R32" >"$TMP/t32.out" 2>"$TMP/t32.err"
+TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R32" >"$TMP/t32.out" 2>"$TMP/t32.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "default worktree-location review should pass, got rc $rc"
 review_pwd="$(sed -n 's/^PWD=//p' "$AGY_ARGS_FILE" | tail -n 1)"
@@ -171,7 +171,7 @@ echo "test 32 (review worktree is outside platform temp template and cleaned) PA
 R33="$TMP/repo33"; make_git_repo "$R33"
 WT_OVERRIDE="$TMP/review-wt-override"
 : > "$AGY_ARGS_FILE"
-DISPATCH_REVIEW_WT_DIR="$WT_OVERRIDE" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R33" >"$TMP/t33.out" 2>"$TMP/t33.err"
+DISPATCH_REVIEW_WT_DIR="$WT_OVERRIDE" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R33" >"$TMP/t33.out" 2>"$TMP/t33.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "worktree override review should pass, got rc $rc"
 review_pwd="$(sed -n 's/^PWD=//p' "$AGY_ARGS_FILE" | tail -n 1)"
@@ -185,7 +185,7 @@ echo "test 33 (review worktree directory override is honored) PASS"
 # 33b. A pre-existing empty operator-owned parent survives cleanup unchanged.
 WT_PREEXIST="$TMP/review-wt-preexisting"; mkdir -m 700 "$WT_PREEXIST"
 : > "$AGY_ARGS_FILE"
-DISPATCH_REVIEW_WT_DIR="$WT_PREEXIST" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R33" >"$TMP/t33b.out" 2>"$TMP/t33b.err"
+DISPATCH_REVIEW_WT_DIR="$WT_PREEXIST" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R33" >"$TMP/t33b.out" 2>"$TMP/t33b.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "pre-existing-parent review should pass, got rc $rc"
 [ -d "$WT_PREEXIST" ] || fail "cleanup removed the operator's pre-existing empty parent"
@@ -202,7 +202,7 @@ git clone --quiet --local "$R33" "$REAPER_PARENT/dispatch-review-wt.new" || fail
 mkdir "$REAPER_PARENT/other-dir"
 git -C "$REAPER_OTHER" worktree add --quiet --detach "$REAPER_PARENT/dispatch-review-wt.sib" HEAD || fail "V13 foreign setup"
 touch -t 202001010000 "$REAPER_PARENT/dispatch-review-wt.old1" "$REAPER_PARENT/dispatch-review-wt.old2" "$REAPER_PARENT/other-dir" "$REAPER_PARENT/dispatch-review-wt.sib"
-DISPATCH_REVIEW_WT_DIR="$REAPER_PARENT" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R33" >"$TMP/v13.out" 2>"$TMP/v13.err"
+DISPATCH_REVIEW_WT_DIR="$REAPER_PARENT" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R33" >"$TMP/v13.out" 2>"$TMP/v13.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "V13 preferred review failed"
 [ ! -e "$REAPER_PARENT/dispatch-review-wt.old1" ] || fail "V13 old clone survived"
@@ -215,7 +215,7 @@ REAPER_CACHE="$TMP/reaper-cache"
 mkdir -p "$REAPER_CACHE/dispatch-review-worktrees"
 git clone --quiet --local "$R33" "$REAPER_CACHE/dispatch-review-worktrees/dispatch-review-wt.old1" || fail "V13 cache clone setup"
 touch -t 202001010000 "$REAPER_CACHE/dispatch-review-worktrees/dispatch-review-wt.old1"
-DISPATCH_REVIEW_WT_DIR="$TMPDIR/reaper-rejected" XDG_CACHE_HOME="$REAPER_CACHE" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R33" >"$TMP/v13-cache.out" 2>"$TMP/v13-cache.err"
+DISPATCH_REVIEW_WT_DIR="$TMPDIR/reaper-rejected" XDG_CACHE_HOME="$REAPER_CACHE" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R33" >"$TMP/v13-cache.out" 2>"$TMP/v13-cache.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "V13 cache review failed"
 [ ! -e "$REAPER_CACHE/dispatch-review-worktrees/dispatch-review-wt.old1" ] || fail "V13 cache old clone survived"
@@ -227,7 +227,7 @@ WT_SHARED="$TMP/review-wt-shared"; mkdir -p "$WT_SHARED"
 SIBLING_WT="$WT_SHARED/concurrent-review"
 git -C "$R34" worktree add --quiet --detach "$SIBLING_WT" HEAD || fail "could not create concurrent sibling fixture"
 : > "$AGY_ARGS_FILE"
-DISPATCH_REVIEW_WT_DIR="$WT_SHARED" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R34" >"$TMP/t34.out" 2>"$TMP/t34.err"
+DISPATCH_REVIEW_WT_DIR="$WT_SHARED" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R34" >"$TMP/t34.out" 2>"$TMP/t34.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "shared-parent cleanup review should pass, got rc $rc"
 review_pwd="$(sed -n 's/^PWD=//p' "$AGY_ARGS_FILE" | tail -n 1)"
@@ -244,7 +244,7 @@ pre_head="$(git -C "$R35" rev-parse HEAD)"
 WT_DENIED="$TMP/review-wt-denied"; mkdir "$WT_DENIED"; chmod 555 "$WT_DENIED"
 XDG35="$(mktemp -d /tmp/dispatch-cache-test.XXXXXX)"
 : > "$AGY_ARGS_FILE"
-DISPATCH_REVIEW_WT_DIR="$WT_DENIED" XDG_CACHE_HOME="$XDG35" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R35" >"$TMP/t35.out" 2>"$TMP/t35.err"
+DISPATCH_REVIEW_WT_DIR="$WT_DENIED" XDG_CACHE_HOME="$XDG35" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R35" >"$TMP/t35.out" 2>"$TMP/t35.err"
 rc=$?
 chmod 755 "$WT_DENIED"
 [ "$rc" -eq 0 ] || fail "fallback review should still pass, got rc $rc"
@@ -262,7 +262,7 @@ TMP36="$(mktemp -d /tmp/dispatch-platform-test.XXXXXX)"
 R36="$TMP36/repos/repo36"; make_git_repo "$R36"
 XDG36="$(mktemp -d /tmp/dispatch-outside-cache.XXXXXX)"
 : > "$AGY_ARGS_FILE"
-TMPDIR="$TMP36" XDG_CACHE_HOME="$XDG36" TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R36" >"$TMP/t36.out" 2>"$TMP/t36.err"
+TMPDIR="$TMP36" XDG_CACHE_HOME="$XDG36" TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R36" >"$TMP/t36.out" 2>"$TMP/t36.err"
 rc=$?
 [ "$rc" -eq 0 ] || fail "TMPDIR-contained source review should pass via cache, got rc $rc"
 review_pwd="$(sed -n 's/^PWD=//p' "$AGY_ARGS_FILE" | tail -n 1)"
@@ -335,8 +335,8 @@ unset AGENT
   || fail "ambient AGENT was incorrectly treated as an explicit --agent flag"
 echo "test 39b (ambient AGENT cannot select an agy persona) PASS"
 
-# 40. Review first attempt and its one timeout retry both retain the persona.
-export AGY_COUNT_FILE="$TMP/agy-agent-retry-count"
+# 40. The sole review attempt retains the persona and never retries.
+export AGY_COUNT_FILE="$TMP/agy-agent-once-count"
 printf '0\n' > "$AGY_COUNT_FILE"
 cat > "$TMP/bin/agy" <<'STUB'
 #!/usr/bin/env bash
@@ -360,12 +360,13 @@ for i in $(seq 1 40); do printf 'Major: security review evidence at src/auth.sh:
 STUB
 chmod +x "$TMP/bin/agy"
 : > "$AGY_ARGS_FILE"
-TIMEOUT=0 "$DW" --runtime agy --review --agent peer-security-reviewer --brief "$BRIEF" --workdir "$R33" >"$TMP/t40.out" 2>"$TMP/t40.err"
+TIMEOUT=60 "$DW" --runtime agy --review --agent peer-security-reviewer --brief "$BRIEF" --workdir "$R33" >"$TMP/t40.out" 2>"$TMP/t40.err"
 rc=$?
-[ "$rc" -eq 0 ] || fail "persona review timeout retry should succeed, got rc $rc"
-[ "$(grep -c -- '--agent=peer-security-reviewer' "$AGY_ARGS_FILE")" -eq 2 ] \
-  || fail "review first attempt and retry did not both carry persona: $(cat "$AGY_ARGS_FILE")"
-echo "test 40 (agy review first attempt and retry both carry --agent) PASS"
+[ "$rc" -eq 124 ] || fail "persona review timeout should return 124, got rc $rc"
+[ "$(grep -c -- '--agent=peer-security-reviewer' "$AGY_ARGS_FILE")" -eq 1 ] \
+  || fail "sole review attempt did not carry persona: $(cat "$AGY_ARGS_FILE")"
+[ "$(cat "$AGY_COUNT_FILE")" = 1 ] || fail "persona review retried"
+echo "test 40 (agy review sole attempt carries --agent) PASS"
 
 # 41. Persona-roster failures are fail-closed and never reach review dispatch.
 for roster_mode in nonzero empty; do

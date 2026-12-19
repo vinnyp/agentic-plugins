@@ -195,5 +195,5 @@ export AGY_STUB_COUNT_FILE="$TMP/cfg-count" AGY_STUB_ACTIONS="$TMP/cfg-actions"
 run_cfg_review() {
   echo 0 > "$AGY_STUB_COUNT_FILE"
   : > "$AGY_ARGS_FILE"
-  TIMEOUT=0 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$1" > "$TMP/cfg.out" 2> "$TMP/cfg.err"
+  TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$1" > "$TMP/cfg.out" 2> "$TMP/cfg.err"
 }
