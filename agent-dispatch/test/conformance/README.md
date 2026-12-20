@@ -326,7 +326,8 @@ binary errors replace the private probes' advisory return codes. Empty model
 parser inputs, cached shell variables, and caller traps are explicitly dropped
 with reasons. Public INT, TERM and HUP cancellation is retained in
 `probe-codex-cancellation` by signalling the process group.
-`probe-codex-pid-signal` preserves parent-only cancellation (vinnyp/foundry#277).
+`probe-codex-pid-signal` checks parent-only cancellation and signals before both
+background PID assignments.
 The default form timeout is observed at the timer
 boundary and with a real eleven-second synthetic reply. Codex bounds include
 invalid inputs and all accepted integer units. No real agent or long gate runs.
@@ -409,13 +410,22 @@ exist before signalling. It proves process-group cancellation runs probe cleanup
 but does not prove that signalling only the preflight PID reaches the probe's
 cancellation traps. Its launcher restores default INT, TERM and HUP handling.
 
-`probe-codex-pid-signal` signals only the preflight PID with INT, TERM and HUP
-(vinnyp/foundry#277). It requires exits 130/143/129, child disappearance and probe
-directory removal within five seconds, and no remaining probe output file.
+`probe-codex-pid-signal` signals only the preflight PID with INT, TERM and HUP.
+Both cancellation scenarios arm their stubs' signal traps before publishing PIDs
+and delay stub exit by one second. The PID-only case requires the child to be
+dead, the probe directory removed, and stderr empty when preflight exits.
+Its early-signal case interrupts at `probe_pid=$!`, checks the recorded probe job
+and any published stub immediately, then watches three seconds for a late stub
+or leaked output/cache directory. A second DEBUG trigger interrupts the probe
+subshell at `child=$!` after the stub is armed; the timeout job and stub must both
+be dead immediately when preflight reports the probe's termination (exit 1).
+Both triggers assert they fired and are coupled to those literal statements.
+On an assertion failure, an EXIT trap terminates the recorded test processes;
+a passing run signals none of them, since their PIDs may already be reused.
 The probe timeout is twenty seconds, so it cannot mask failed cancellation.
 The launcher restores default INT, TERM and HUP handling without creating a
-process group. Both scenarios use the stub's published PID only for liveness
-checks, never for signalling.
+process group. The process-group scenario uses deadline polling rather than
+asserting state at the instant preflight exits.
 
 ### Default-model substitution
 
