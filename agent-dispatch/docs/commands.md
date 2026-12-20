@@ -1526,6 +1526,13 @@ missing sources, or a failed build.
 
 ### Behaviour changes for direct callers
 
+- After an agy failure eligible for handover, codex backup now runs by default for
+  public repos. Opt out with `REVIEW_GATE_CODEX_BACKUP=disabled`, or use
+  `--visibility private` without `--codex-approved`.
+- Every default run now looks up visibility with `gh repo view` before agy starts,
+  bounded at 30 seconds. A failed lookup only withholds codex.
+- The smoke-probe bound defaults to 35 seconds. On slow machines, raise
+  `DISPATCH_PROBE_TIMEOUT_SECS`.
 - `dispatch-worker --review` refuses `--timeout 0`, `--timeout none` and the
   unbounded path; its default bound moves from 14 to 15 minutes (`15m`).
 - Worker exit 124 means one bounded attempt, no longer "after one retry".
@@ -1656,21 +1663,27 @@ and `ssh://git@github.com/owner/name.git` URLs resolve to `owner/name`; other UR
 The gate looks up each distinct repo once using
 `gh repo view github.com/owner/name --json visibility --jq .visibility`, with a 30s context
 timeout, kill on expiry, null stdin and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.
-Owners and names starting with `-` or `.` are refused. Lookup is lazy: codex must occur in the
-order and be first or have its backup enabled (unset or `enabled`; all other values disable it). An explicit visibility cap
-skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`
+Owners and names starting with `-` or `.` are refused. Lookup runs on every default run,
+before agy starts: codex occurs in the default order and its backup is enabled by default.
+With an explicit order, lookup runs only if codex is first or its backup is enabled
+(unset, empty or `enabled`). An explicit visibility cap skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`
 or `no-remote` (`not-needed` when codex cannot run), and are printed before any codex attempt.
 Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,
 timeouts and all other answers are unknown. `--visibility auto|private|unknown` defaults to
 `auto`; the other values cap the answer and cannot assert public visibility. Before any worker
 call, stderr reports `review-gate: brief N visibility=public|private|unknown repo=owner/name|none why=<cause>`.
+Immediately before each codex attempt (first or backup), stderr also reports
+`review-gate: brief N codex egress head=<short sha> pushed=yes|no|unknown`.
+The pushed state comes from `git merge-base --is-ancestor HEAD @{push}`: exit 0 means yes,
+exit 1 means no, and any other result (including no push ref) means unknown.
+This notice is informational and changes no decision.
 
 Codex, whether first or backup, requires public visibility or `--codex-approved` (operator
 approval for this run), and a cleared brief scan. Private without approval is withheld as
 `codex-not-approved`; unknown without approval is `visibility-unknown`. Approval does not
 bypass the scan. If first-choice codex is withheld, the next runtime may run without a codex
-attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;
-`disabled` and every other value disable it. Withholding precedence is
+attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset, empty or `enabled`;
+`disabled` disables it; any other value exits 1 before a worker runs. Withholding precedence is
 `codex-backup-disabled`, then `codex-not-approved` / `visibility-unknown`, then
 `brief-cites-outside`. A withheld backup yields `not-run` with that reason and retains the
 first attempt and the last runtime that actually ran (`none` when no runtime ran); a backup that runs supplies the final outcome, runtime, reason and commit.
@@ -1689,9 +1702,13 @@ The gate's brief path scan exempts the preamble only when its Never-touch clause
 (with only blank lines before it), through the first blank line. Only the first `repo root:`
 line with a single path token is exempt. The closing template is exempt from the LAST line
 starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.
-Persona bodies are scanned. Slash-only tokens and bare, unanchored names of untracked
-directories inside the repo are treated as prose; untracked files and paths containing
-a slash remain subject to refusal. Tokens include backtick spans, Markdown link targets `](…)`,
+Persona bodies are scanned. Slash-only tokens and bare, unanchored names of non-ignored
+untracked directories inside the repo are treated as prose only when their raw whitespace
+field contains no backtick, `](` or `[[`. Explicit citations never receive these exemptions.
+Before skipping a bare directory, `git check-ignore -q -- <rel>` must exit 1; ignored
+directories and lookup errors withhold codex. A non-ignored `docs` containing only ignored
+`docs/agent-reviews/` still qualifies as prose. Untracked files and paths containing a slash
+remain subject to refusal. Tokens include backtick spans, Markdown link targets `](…)`,
 wiki targets `[[…]]`, bare whitespace tokens and the part after the first `=`. The scanner trims
 surrounding quotes/brackets/parens/angle brackets, trailing `.,;:?!`, and `:line` / `:line-line`.
 It strips `file://`, skips other `scheme://` URLs, expands `~`, `~/`, `$HOME` and `${HOME}`,
@@ -2261,7 +2278,8 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `TIMEOUT` | `dispatch-worker` | `15m`; reviews require a finite bound; `0` or `none` disables it only for non-review runs |
 | `KILL_AFTER` | `dispatch-worker` | `30s` grace before SIGKILL (`timeout -k`) |
 | `REVIEW_OUTFILE` | `dispatch-worker` | where to tee the review. Supplying it means **you** own the file and it is retained. |
-| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker` | `35` — positive integer shell-tool probe bound in seconds |
+| `REVIEW_GATE_CODEX_BACKUP` | `review-gate cross-model` | Unset or empty = enabled; `enabled` enables, `disabled` disables; other values exit 1 |
+| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker`, `review-gate` | `35` — positive integer shell-tool probe bound in seconds |
 | `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |
 | `DISPATCH_REVIEW_REQUIRE_EVIDENCE` | `dispatch-worker` | exactly `0` disables the labelled-severity / `file:line` evidence gate |
 | `DISPATCH_REVIEW_WT_DIR` | `dispatch-worker` | preferred parent directory for private review clones; stale clones older than six hours may be reaped across sibling repos |

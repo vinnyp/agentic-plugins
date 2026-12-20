@@ -390,13 +390,27 @@ func TestE3Interrupt(t *testing.T) {
 }
 func TestE3LazyVisibility(t *testing.T) {
 	root, _, calls := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
-	for _, tc := range []struct{ order, backup, cap string }{{"agy", "enabled", "auto"}, {"agy,codex", "disabled", "auto"}, {"agy,codex", "yes", "auto"}, {"codex", "enabled", "private"}, {"codex", "enabled", "unknown"}} {
+	for _, tc := range []struct {
+		order, backup, cap string
+		unset              bool
+		lookups            int
+	}{
+		{"agy", "enabled", "auto", false, 0},
+		{"agy,codex", "disabled", "auto", false, 0},
+		{"agy,codex", "yes", "auto", false, 0},
+		{"codex", "enabled", "private", false, 0},
+		{"codex", "enabled", "unknown", false, 0},
+		{"agy,codex", "", "auto", true, 1},
+	} {
 		t.Setenv("REVIEW_GATE_RUNTIME_ORDER", tc.order)
 		t.Setenv("REVIEW_GATE_CODEX_BACKUP", tc.backup)
+		if tc.unset {
+			os.Unsetenv("REVIEW_GATE_CODEX_BACKUP")
+		}
 		before := *calls
 		runCapt(t, "cross-model", "--brief", safetyBrief(t, root), "--visibility", tc.cap)
-		if *calls != before {
-			t.Fatalf("unnecessary lookup %+v", tc)
+		if *calls != before+tc.lookups {
+			t.Fatalf("visibility lookups=%d want %d: %+v", *calls-before, tc.lookups, tc)
 		}
 	}
 	for _, raw := range []string{"https://github.com/-owner/repo", "https://github.com/.owner/repo", "https://github.com/owner/-repo", "https://github.com/owner/.repo"} {

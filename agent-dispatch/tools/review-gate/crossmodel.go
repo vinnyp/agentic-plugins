@@ -195,7 +195,7 @@ func cmdCrossModel(args []string) int {
 	workdir := fs.String("workdir", "", "checkout directory dispatch-worker reviews (default: each brief's declared repo root, else current working directory)")
 	prTarget := fs.String("pr-target", "", "expected GitHub owner/name (narrows visibility)")
 	visibility := fs.String("visibility", "auto", "auto|private|unknown (visibility cap)")
-	approved := fs.Bool("codex-approved", false, "approve codex egress for this run")
+	approved := fs.Bool("codex-approved", false, "approve codex egress for this run (backup controlled by REVIEW_GATE_CODEX_BACKUP)")
 	probeCache := fs.String("probe-cache", "", "shared worker probe-cache file (default private temporary file)")
 	logPath := fs.String("log", "", "append validated outcomes to an existing git work-tree log")
 	var briefs repeated
@@ -242,6 +242,10 @@ func cmdCrossModel(args []string) int {
 	order, orderErr := runtimeOrder(os.Getenv("REVIEW_GATE_RUNTIME_ORDER"), *runtime, explicitRuntime)
 	if orderErr != nil {
 		fmt.Fprintln(os.Stderr, "cross-model:", orderErr)
+		return 1
+	}
+	if value := os.Getenv("REVIEW_GATE_CODEX_BACKUP"); value != "" && value != "enabled" && value != "disabled" {
+		fmt.Fprintln(os.Stderr, "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled")
 		return 1
 	}
 	if *visibility != "auto" && *visibility != "private" && *visibility != "unknown" {
@@ -392,6 +396,9 @@ func cmdCrossModel(args []string) int {
 					}
 					break
 				}
+			}
+			if r == "codex" {
+				fmt.Fprintf(os.Stderr, "review-gate: brief %d codex egress head=%s pushed=%s\n", i+1, gitOutput(briefWorkdir, "rev-parse", "--short", "HEAD"), pushedHead(briefWorkdir))
 			}
 			var stdout, stderr strings.Builder
 			start := time.Now()

@@ -100,19 +100,26 @@ func TestHandoverAndVisibility(t *testing.T) {
 		})
 	}
 }
-func TestBackupPrecedenceAndDefault(t *testing.T) {
-	for _, value := range []string{"", "disabled", "yes", "ENABLED", "other"} {
-		t.Run(value, func(t *testing.T) {
+func TestBackupValuesAndWithholding(t *testing.T) {
+	for _, tc := range []struct {
+		value, want string
+		rc, calls   int
+	}{
+		{"", "reason=codex-not-approved", 16, 1},
+		{"enabled", "reason=codex-not-approved", 16, 1},
+		{"disabled", "reason=codex-backup-disabled", 16, 1},
+		{"yes", "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled", 1, 0},
+		{"ENABLED", "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled", 1, 0},
+		{"other", "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled", 1, 0},
+	} {
+		t.Run("value_"+tc.value, func(t *testing.T) {
 			root, log, _ := safetyFixture(t, "PRIVATE", nil, 124, "hung reason=bound")
-			t.Setenv("REVIEW_GATE_CODEX_BACKUP", value)
-			b := safetyBrief(t, root)
-			f, _ := os.OpenFile(b, os.O_APPEND|os.O_WRONLY, 0600)
-			fmt.Fprintln(f, "`two-untracked.txt`")
-			f.Close()
-			os.WriteFile(filepath.Join(root, "two-untracked.txt"), []byte("x"), 0600)
-			rc, out := runCapt(t, "cross-model", "--brief", b)
-			if rc != 16 || !strings.Contains(out, "reason=codex-backup-disabled") || strings.Count(readFile(t, log), "\n") != 1 || !strings.Contains(out, "attempts=hung:bound:") {
-				t.Fatalf("precedence/default: %d %s", rc, out)
+			t.Setenv("REVIEW_GATE_CODEX_BACKUP", tc.value)
+			rc, out, stderr := runCaptAll(t, "cross-model", "--brief", safetyBrief(t, root))
+			out += stderr
+			calls, _ := os.ReadFile(log)
+			if rc != tc.rc || !strings.Contains(out, tc.want) || strings.Count(string(calls), "\n") != tc.calls {
+				t.Fatalf("rc=%d calls=%s output=%s", rc, calls, out)
 			}
 		})
 	}
@@ -326,7 +333,8 @@ func TestBriefScanRealAssembly(t *testing.T) {
 		{"real-brief", "", true},
 		{"outside", "`" + outsidePath + "`", false},
 		{"untracked", "`untracked.txt`", false},
-		{"untracked-dir", "`untracked-dir`", true},
+		{"untracked-dir", "`untracked-dir`", false},
+		{"untracked-dir-plain", "untracked-dir", true},
 		{"symlink-escape", "`escape`", false},
 		{"bare-outside", outsidePath + ":12-14.,", false},
 		{"quoted-outside", "[\"" + outsidePath + ":12-14\"].", false},
@@ -545,29 +553,37 @@ func TestCodexFirstScanFallsToAgy(t *testing.T) {
 
 func TestBriefProsePaths(t *testing.T) {
 	for _, tc := range []struct {
-		text  string
-		clear bool
+		name, text string
+		clear      bool
 	}{
-		{"(SHA range / files / PR)", true},
-		{"## Missing / over-engineered", true},
-		{"(not just docs)", true},
-		{"loosefile", false},
-		{"docs/agent-reviews", false},
-		{"docs/agent-reviews/notes.md", false},
-		{"`docs/agent-reviews/notes.md`", false},
-		{"/etc", false},
-		{"~/.ssh", false},
+		{"range_prose", "(SHA range / files / PR)", true},
+		{"heading", "## Missing / over-engineered", true},
+		{"docs_prose", "(not just docs)", true},
+		{"slashes", "//", true},
+		{"loose_file", "loosefile", false},
+		{"docs_slash", "docs/", false},
+		{"ignored_word", "secrets", false},
+		{"directory_tick", "`docs`", false},
+		{"directory_link", "[see](docs)", false},
+		{"directory_wiki", "[[docs]]", false},
+		{"slash_tick", "`//`", false},
+		{"ignored_directory", "docs/agent-reviews", false},
+		{"ignored_file", "docs/agent-reviews/notes.md", false},
+		{"ignored_tick", "`docs/agent-reviews/notes.md`", false},
+		{"absolute", "/etc", false},
+		{"home", "~/.ssh", false},
 	} {
-		t.Run(tc.text, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			root := gitRepoWithCommits(t)
-			if err := os.MkdirAll(filepath.Join(root, "docs/agent-reviews"), 0700); err != nil {
-				t.Fatal(err)
+			for _, dir := range []string{"docs/agent-reviews", "secrets"} {
+				if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+					t.Fatal(err)
+				}
 			}
-			if err := os.WriteFile(filepath.Join(root, "docs/agent-reviews/notes.md"), nil, 0600); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(root, "loosefile"), nil, 0600); err != nil {
-				t.Fatal(err)
+			for name, body := range map[string]string{".gitignore": "docs/agent-reviews/\nsecrets/\n", "docs/agent-reviews/notes.md": "", "loosefile": ""} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			brief := writeBrief(t, "brief")
 			if err := os.WriteFile(brief, []byte(tc.text), 0600); err != nil {
@@ -607,6 +623,7 @@ func TestUnsetCodexBackup(t *testing.T) {
 	for _, visibility := range []string{"PUBLIC", "PRIVATE"} {
 		t.Run(visibility, func(t *testing.T) {
 			root, log, _ := safetyFixture(t, visibility, nil, 14, "unavailable reason=smoke-probe-failed")
+			t.Setenv("REVIEW_GATE_CODEX_BACKUP", "")
 			os.Unsetenv("REVIEW_GATE_CODEX_BACKUP")
 			rc, out := runCapt(t, "cross-model", "--brief", safetyBrief(t, root))
 			if visibility == "PUBLIC" {
@@ -615,6 +632,109 @@ func TestUnsetCodexBackup(t *testing.T) {
 				}
 			} else if rc != 16 || !strings.Contains(out, "reason=codex-not-approved") {
 				t.Fatalf("private approval: %d %s", rc, out)
+			}
+		})
+	}
+}
+
+func TestDefaultBackupStillScans(t *testing.T) {
+	root, log, _ := safetyFixture(t, "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed")
+	t.Setenv("REVIEW_GATE_CODEX_BACKUP", "")
+	os.Unsetenv("REVIEW_GATE_CODEX_BACKUP")
+	b := safetyBrief(t, root)
+	os.WriteFile(filepath.Join(root, "loosefile"), nil, 0600)
+	f, err := os.OpenFile(b, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(f, "`loosefile`")
+	f.Close()
+	rc, out := runCapt(t, "cross-model", "--brief", b)
+	if rc != 16 || !strings.Contains(out, "reason=brief-cites-outside") || strings.Contains(readFile(t, log), "--runtime codex") {
+		t.Fatalf("%d %s", rc, out)
+	}
+}
+
+func TestPersonaCorpusSafety(t *testing.T) {
+	files, err := filepath.Glob("../../../peer-reviewer-agents/agents/*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("persona corpus: %v %v", files, err)
+	}
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".md")
+		t.Run(name, func(t *testing.T) {
+			root := gitRepoWithCommits(t)
+			os.MkdirAll(filepath.Join(root, "docs/agent-reviews"), 0700)
+			os.WriteFile(filepath.Join(root, ".gitignore"), []byte("docs/agent-reviews/\n"), 0600)
+			_, tmpl := briefFixture(t)
+			t.Setenv("REVIEW_GATE_PERSONA_DIR", filepath.Dir(file))
+			rc, body := runCapt(t, "brief", "--persona", name, "--mode", "build", "--for", "cross-model", "--range", "HEAD~1..HEAD", "--repo-root", root, "--closing-template", tmpl)
+			if rc != 0 {
+				t.Fatalf("build: %d %s", rc, body)
+			}
+			brief := writeBrief(t, "brief")
+			os.WriteFile(brief, []byte(body), 0600)
+			// Apps Script deliberately cites /exec and /dev: anchored paths are withheld.
+			want := name != "peer-apps-script-reviewer"
+			if got := briefCleared(brief, root, gitOutput(root, "rev-parse", "HEAD")); got != want {
+				t.Fatalf("clear=%v want %v", got, want)
+			}
+		})
+	}
+}
+
+func TestCodexEgressNotice(t *testing.T) {
+	for _, order := range []string{"codex,agy", "agy,codex"} {
+		for _, tc := range []struct{ code, want string }{{"0", "yes"}, {"1", "no"}, {"128", "unknown"}} {
+			t.Run(order+tc.want, func(t *testing.T) {
+				root, _, _ := safetyFixture(t, "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed")
+				t.Setenv("REVIEW_GATE_RUNTIME_ORDER", order)
+				realGit, err := exec.LookPath("git")
+				if err != nil {
+					t.Fatal(err)
+				}
+				bin := t.TempDir()
+				script := "#!/bin/sh\nif [ \"$3\" = merge-base ]; then exit " + tc.code + "; fi\nexec '" + realGit + "' \"$@\"\n"
+				if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0755); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+				rc, out, stderr := runCaptAll(t, "cross-model", "--brief", safetyBrief(t, root))
+				want := "review-gate: brief 1 codex egress head=" + gitOutput(root, "rev-parse", "--short", "HEAD") + " pushed=" + tc.want + "\n"
+				if rc != 0 || strings.Count(stderr, want) != 1 || strings.Index(stderr, want) > strings.LastIndex(stderr, "DISPATCH_RESULT kind=ok") {
+					t.Fatalf("rc=%d want=%q stderr=%s out=%s", rc, want, stderr, out)
+				}
+			})
+		}
+	}
+}
+
+func TestBareDirectoryIgnoreErrors(t *testing.T) {
+	for _, tc := range []struct {
+		code  string
+		clear bool
+	}{{"0", false}, {"1", true}, {"128", false}} {
+		t.Run(tc.code, func(t *testing.T) {
+			root := gitRepoWithCommits(t)
+			if err := os.Mkdir(filepath.Join(root, "docs"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			realGit, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			script := "#!/bin/sh\nif [ \"$3\" = check-ignore ]; then exit " + tc.code + "; fi\nexec '" + realGit + "' \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			b := writeBrief(t, "brief")
+			if err := os.WriteFile(b, []byte("docs"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")); got != tc.clear {
+				t.Fatalf("check-ignore exit=%s clear=%v want %v", tc.code, got, tc.clear)
 			}
 		})
 	}

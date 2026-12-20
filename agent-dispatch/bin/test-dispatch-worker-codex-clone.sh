@@ -86,6 +86,12 @@ run() {
   if [ "$rc" != "$expected" ]; then cat "$scratch/err"; echo "FAIL runtime=$runtime expected=$expected actual=$rc"; exit 1; fi
 }
 printf 'repo root: %s\nReview %s/tracked.txt and %s/tracked.txt and %s/tracked.txt\n' "$scratch/logical" "$physical" "$scratch/logical" "$logical_normal" > "$scratch/brief"
+# Exercise every punctuation boundary and home-relative spelling under a fixture HOME.
+export HOME="$scratch"
+# shellcheck disable=SC2088 # literal ~ and $HOME spellings are the rewrite inputs under test
+for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' '~/logical' '$HOME/logical' '${HOME}/logical'; do
+  printf '%s. %s, %s: %s; %s\n' "$root" "$root" "$root" "$root" "$root" >> "$scratch/brief"
+done
 run 0 codex
 clone=$(cat "$CAPTURE/clone")
 [ ! -e "$clone" ]
@@ -99,6 +105,11 @@ grep -F "DISPATCH_REVIEW_COMMIT=$(cat "$CAPTURE/head")" "$scratch/err" >/dev/nul
 ! grep -q "$unrelated_blob\|$stash_blob" "$CAPTURE/objects" || { echo 'FAIL clone imported unrelated or stash blob'; exit 1; }
 [ -s "$CAPTURE/parent" ] || { echo 'FAIL HEAD history missing'; exit 1; }
 [ "$(cat "$CAPTURE/cwd")" = "$clone" ] || { echo 'FAIL codex process cwd'; exit 1; }
+# shellcheck disable=SC2088 # literal ~ and $HOME spellings are the rewrite inputs under test
+for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' '~/logical' '$HOME/logical' '${HOME}/logical'; do
+  ! grep -F "$root" "$CAPTURE/stdin" || { echo 'FAIL punctuation/home root rewrite'; exit 1; }
+done
+grep -F "$clone. $clone, $clone: $clone; $clone" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL rewritten boundaries'; exit 1; }
 echo 'PASS codex clone argv, contents, brief rewrite and commit'
 # Root replacement requires a path boundary and preserves the supplied spelling.
 for work in "$scratch/logical/sub" "$scratch//logical"; do

@@ -169,20 +169,30 @@ func systemPath(path string) bool {
 	}
 	return false
 }
-func scanTokens(line string) []string {
-	tokens := strings.Fields(line)
+
+type scanToken struct {
+	text  string
+	plain bool
+}
+
+func scanTokens(line string) []scanToken {
+	var tokens []scanToken
+	for _, field := range strings.Fields(line) {
+		plain := !strings.Contains(field, "`") && !strings.Contains(field, "](") && !strings.Contains(field, "[[")
+		tokens = append(tokens, scanToken{field, plain})
+	}
 	for _, m := range backtickToken.FindAllStringSubmatch(line, -1) {
-		tokens = append(tokens, m[1])
+		tokens = append(tokens, scanToken{m[1], false})
 	}
 	for _, m := range linkToken.FindAllStringSubmatch(line, -1) {
-		tokens = append(tokens, m[1], m[2])
+		tokens = append(tokens, scanToken{m[1], false}, scanToken{m[2], false})
 	}
-	var result []string
-	for _, t := range tokens {
-		if _, value, ok := strings.Cut(t, "="); ok {
-			result = append(result, value)
+	var result []scanToken
+	for _, token := range tokens {
+		if _, value, ok := strings.Cut(token.text, "="); ok {
+			result = append(result, scanToken{value, token.plain})
 		}
-		result = append(result, t)
+		result = append(result, token)
 	}
 	return result
 }
@@ -237,12 +247,12 @@ func briefCleared(brief, root, head string) bool {
 				continue
 			}
 		}
-		for _, token := range scanTokens(line) {
-			token = strings.Trim(token, "`\"'[]()<>")
+		for _, scanned := range scanTokens(line) {
+			token := strings.Trim(scanned.text, "`\"'[]()<>")
 			token = strings.TrimRight(token, "`\"'[]()<>.,;:?!")
 			token = lineSuffix.ReplaceAllString(token, "")
 			token = strings.TrimPrefix(token, "file://")
-			if token == "" || strings.Trim(token, "/") == "" || strings.Contains(token, "://") {
+			if token == "" || (scanned.plain && strings.Trim(token, "/") == "") || strings.Contains(token, "://") {
 				continue
 			}
 			home, err := os.UserHomeDir()
@@ -291,8 +301,12 @@ func briefCleared(brief, root, head string) bool {
 			}
 			if _, err := gitBytes(top, "cat-file", "-e", head+":"+filepath.ToSlash(rel)); err != nil {
 				// Bare untracked directory names can be ordinary prose.
-				if !anchored && !strings.Contains(token, "/") && info.IsDir() {
-					continue
+				if scanned.plain && !anchored && !strings.Contains(token, "/") && info.IsDir() {
+					_, ignoredErr := gitBytes(top, "check-ignore", "-q", "--", filepath.ToSlash(rel))
+					// Only exit 1 proves the directory is not ignored. Errors fail closed.
+					if exitErr, ok := ignoredErr.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
+						continue
+					}
 				}
 				return false
 			}
@@ -325,8 +339,8 @@ func runtimeOrder(value, selected string, explicit bool) ([]string, error) {
 	return order, nil
 }
 func codexBackupEnabled() bool {
-	value, present := os.LookupEnv("REVIEW_GATE_CODEX_BACKUP")
-	return !present || value == "enabled"
+	value := os.Getenv("REVIEW_GATE_CODEX_BACKUP")
+	return value == "" || value == "enabled"
 }
 
 func codexWithheld(s briefSafety, approved, backup bool) string {
@@ -353,4 +367,16 @@ func handover(rc int, kind string) bool {
 	default:
 		return true
 	}
+}
+
+// pushedHead is informational; lookup failures must never imply publication.
+func pushedHead(root string) string {
+	_, err := gitBytes(root, "merge-base", "--is-ancestor", "HEAD", "@{push}")
+	if err == nil {
+		return "yes"
+	}
+	if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
+		return "no"
+	}
+	return "unknown"
 }

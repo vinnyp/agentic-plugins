@@ -467,8 +467,9 @@ private to the dispatcher, outside the directory named in the prompt. A failed
 agy probe still checks source drift. Setup refusals report `skipped(not-launched)`.
 
 `review-gate cross-model` supports ordered agy/codex handover with per-brief visibility
-checks and a path scan before codex egress. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;
-`disabled` and every other value disable it. See
+checks and a path scan before codex egress. Codex backup is enabled when
+`REVIEW_GATE_CODEX_BACKUP` is unset, empty or `enabled`; `disabled` disables it.
+Any other value exits 1 before a worker runs. See
 [the command contract](docs/commands.md#review-gate) for approval, visibility caps,
 runtime ordering and shared probe caches.
 

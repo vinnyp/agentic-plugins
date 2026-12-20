@@ -52,7 +52,7 @@ require "$tiers" 'is required for any human or agent PR on a public repository, 
 require "$tiers" 'When unsure whether this trigger applies, it fires.'
 require "$tiers" 'Code-free bot release PRs (version and changelog bumps only) are exempt.'
 require "$plugin_dir/skills/running-the-peer-review-gate/references/different-model-reviews.md" '[SKILL.md § Dispatch](../SKILL.md#4-dispatch) is the authority for gate outcomes and the private-repo approval exception'
-require "$skill" 'Codex egress is default DENY; explicit operator approval for this repo is required.'
+require "$skill" 'Codex egress needs public visibility or `--codex-approved`.'
 require "$skill" 'codex (not capability-tested)'
 require "$skill" 'per-lens runtime block'
 require "$convention" 'per-lens runtime block'

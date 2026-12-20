@@ -114,7 +114,7 @@ For a public human or agent PR, run one different-model pass over the full diff.
 Use `review-gate cross-model` with agy first, a 15m bound, `--expect-head` from
 `review-build-commit.sh`, and `--log` pointing to the existing log. The gate owns
 one codex handover: public visibility or operator `--codex-approved` and the gate's brief path scan govern whether it can run.
-Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`; `disabled` and every other value disable it.
+Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset, empty or `enabled`; `disabled` disables it; any other value exits 1 before a worker runs.
 When neither runtime can complete, record `NOT RUN — <reason>`; a Claude review
 can add same-model coverage but cannot turn this outcome into a cross-model pass.
 An `error` holds the PR until fixed. Never launch a manual codex retry afterward;
