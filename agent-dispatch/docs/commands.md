@@ -804,11 +804,11 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   Codex is given only the clone through cwd, `-C` and rewritten brief, and is told
   to stay inside it. This removes the live tree from what codex is pointed at;
   `--sandbox read-only` limits writes and is not a filesystem read boundary.
-  Rewrite roots include the validated `repo root:` value, workdir spellings and
+  Rewrite roots include the validated `repo root:` value only when absolute (`/` prefix), workdir spellings and
   physical source root. Every root loses trailing slashes before replacement, preserving
-  the slash before hidden components such as `.claude-plugin`. HOME likewise loses
-  trailing slashes; both logical and physical HOME spellings support home prefixes.
-  Immediately before the codex review launch, `OLDPWD` is unset.
+  the slash before hidden components such as `.claude-plugin`. Relative declared roots resolve
+  against the clone and add no rewrite spelling; empty spellings are skipped.
+  Immediately after entering the clone, before the smoke probe, `OLDPWD` is unset.
   A `repo root:` line must identify the source top-level, and each range endpoint
   must resolve to an ancestor of HEAD; violations exit 2 before cloning. Ranges
   become full SHAs; only HEAD history exists and symbolic refs do not. Setup
@@ -1722,31 +1722,46 @@ untracked directories inside the repo are treated as prose only when their raw w
 field contains no backtick, `](` or `[[` and is outside a backtick span on that line.
 A `file://` token is always a citation, including `file:///`.
 Explicit citations never receive these exemptions.
-For a plain slash-free word, a case-folded root entry supplies its on-disk name for
-both the tracked check and `git check-ignore -q -- <disk name>`. Thus `license`
-can cite tracked `LICENSE` and `Docs` can cite tracked `docs/`; ignored `secrets/`
-withholds codex even when spelled `Secrets`, under either `core.ignorecase` setting.
+For a plain slash-free word, an exact root entry wins; otherwise a case-folded entry
+supplies its on-disk name. The resulting path resolves symlinks before the tracked
+and ignore checks, both relative to the real Git root. Thus `license` can cite
+tracked `LICENSE` when no exact `license` exists, and ignored `secrets/` withholds
+codex even when spelled `Secrets`, under either `core.ignorecase` setting.
 A bare untracked directory qualifies as prose only when the ignore check exits 1.
 Explicit citations, including words inside single- or double-backtick spans, never
 receive that directory exemption; the opening backtick-run length determines the close.
 Tokens include Markdown link targets `](…)`, wiki targets `[[…]]`, whitespace fields
-and the part after the first `=`. Before punctuation trimming, any field containing
-`//` outside `://`, `/./`, or `/../` refuses, including prefixed and relative prose.
-Terminal `/.` and `/..` also refuse after stripping trailing ASCII sentence punctuation
-`.,;:?!)"'` and backticks while preserving the terminal dot element.
-The scanner trims surrounding quotes/brackets/parens/angle brackets, trailing
-`.,;:?!`, and `:line` / `:line-line`. It strips `file://` and skips other scheme URLs.
+and the part after the first `=`. Every field is searched for path candidates beginning
+with `/`, `~`, `$HOME` or `${HOME` at its start or after a character other than
+`[A-Za-z0-9._~$-/]`. Candidates include local URL paths: the case-insensitive `file`
+scheme, or any scheme with empty, `localhost` or `file` authority. URLs with real
+hosts are excluded. Trailing ASCII and Unicode closing punctuation is trimmed.
+Within path candidates, `//`, `/./` and `/../` refuse; plain slash-only `/` and `//`
+remain prose. A final path element exactly `.` or `..` refuses after stripping
+non-dot trailing punctuation; three or more dots, such as `go test ./...`, are prose.
+The scanner also strips `:line` / `:line-line` suffixes.
 Anchored tokens start with `/`, `~`, `$HOME` or `${HOME`; `~` followed by a digit
 (such as `~35`) is prose. Anchored glob characters, `~user`, and HOME default-value
-forms refuse. HOME expansion removes trailing slashes from HOME first.
-An expanded anchored token resolving inside the repo clears only when its literal
-spelling equals or starts with `<root spelling>/`: the declared `repo root:`,
-workdir, or physical root, each stripped of trailing slashes. Symlink identity alone
-does not authorize another spelling. A `.git` element refuses in every token,
-including relative paths and the bare word. Existing symlinks resolve before identity checks.
+forms refuse. HOME expansion uses both logical and symlink-resolved HOME paths,
+with trailing slashes removed.
+A candidate starting the field after the leading quote/bracket trim keeps the
+anchored rules: outside-root paths refuse even when nonexistent, except for the
+system exemptions below. Embedded candidates (after a prefix, or the path of a
+local-file URL) are judged by their longest existing ancestor: after HOME expansion
+and trailing-punctuation removal, walk upward until `os.Lstat` succeeds, then
+resolve symlinks on that ancestor. An ancestor of `/` or a system path is ignored.
+An ancestor outside the repo otherwise refuses. For an ancestor inside the repo,
+the expanded candidate as written must equal or start with `<root spelling>/`:
+the absolute declared `repo root:`, workdir, or physical root, each stripped of
+trailing slashes. Empty spellings are excluded; symlink identity alone does not
+authorize another spelling, even for a nonexistent suffix. With a literal spelling,
+the full candidate receives the existing in-root tracked and ignored checks.
+The same literal-prefix rule applies to field-start candidates inside the repo.
+A `.git` element refuses case-insensitively, including relative paths and the bare
+word. Glob, `~user`, `//`, `/./` and `/../` refusals also apply to embedded candidates.
+Existing symlinks resolve before identity checks.
 Only `/dev/`, `/tmp/` (including resolved `/private/tmp/`), `/proc/` and absolute cleaned
 `$TMPDIR` other than `/` are system exemptions, comparing resolved forms.
-Absolute or home-anchored paths outside the root withhold codex even when nonexistent.
 Relative paths resolve against the workdir; nonexistent relative paths are ignored. Existing
 relative paths outside the root or absent from the reviewed commit withhold codex as
 `brief-cites-outside`. The tracked check uses paths relative to Git's top-level checkout,

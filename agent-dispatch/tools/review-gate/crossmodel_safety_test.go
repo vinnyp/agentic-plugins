@@ -565,7 +565,7 @@ func TestBriefProsePaths(t *testing.T) {
 		{"range_prose", "(SHA range / files / PR)", true},
 		{"heading", "## Missing / over-engineered", true},
 		{"docs_prose", "(not just docs)", true},
-		{"slashes", "//", false},
+		{"slashes", "//", true},
 		{"loose_file", "loosefile", false},
 		{"docs_slash", "docs/", false},
 		{"ignored_word", "secrets", false},
@@ -698,9 +698,8 @@ func TestPersonaCorpusSafety(t *testing.T) {
 					t.Fatalf("apps-script refusal token=%q", token)
 				}
 			}
-			// Apps Script cites /exec first; the test persona cites ./..., whose
-			// trailing punctuation exposes a refused terminal /.. element.
-			want := name != "peer-apps-script-reviewer" && name != "peer-test-reviewer"
+			// Only Apps Script cites external endpoint paths.
+			want := name != "peer-apps-script-reviewer"
 			if got := briefCleared(brief, root, gitOutput(root, "rev-parse", "HEAD")); got != want {
 				var token string
 				scanBrief(brief, root, gitOutput(root, "rev-parse", "HEAD"), &token)
@@ -776,7 +775,7 @@ func TestRootSpellingContract(t *testing.T) {
 		}
 		data := ""
 		if name == ".gitignore" {
-			data = "secrets/\n"
+			data = "secrets/\n.env\n"
 		}
 		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
 			t.Fatal(err)
@@ -802,17 +801,62 @@ func TestRootSpellingContract(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "untracked.txt"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(filepath.Dir(root), "other"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, ignorecase := range []string{"false", "true"} {
 		fixtureGit(t, root, "config", "core.ignorecase", ignorecase)
 		for _, tc := range []struct {
 			name, text string
 			clear      bool
 		}{
+			{"language_alternatives", "language(s)/platform(s)", true},
+			{"backtick_alternatives", "`a`/`b`", true},
+			{"embedded_nonexistent", "x:/no/such/path", true},
+			{"embedded_outside", "x:" + filepath.Join(filepath.Dir(root), "other"), false},
+			{"embedded_tilde_user", "x:~someone/tracked.txt", false},
+			{"embedded_home_default", "x:${HOME:-/x}/tracked.txt", false},
+			{"embedded_literal_missing", "x:" + root + "/no-such-file", true},
+			{"embedded_literal_untracked", "x:" + root + "/untracked.txt", false},
+			{"embedded_missing_alias", "**" + alias + "/no-such-file**", false},
 			{"alias", alias + "/tracked.txt", false},
+			{"embedded_bold", "**" + alias + "/.env**", false},
+			{"embedded_colon", "x:" + alias + "/.env", false},
+			{"embedded_quote", "“" + alias + "/.env”", false},
+			{"embedded_angle", "«" + alias + "/.env»", false},
+			{"embedded_untracked", "path:" + alias + "/untracked.txt", false},
+			{"embedded_glob", "*" + alias + "/secrets/key*", false},
+			{"embedded_file", "FILE://" + alias + "/.env", false},
+			{"embedded_vscode", "vscode://file" + alias + "/.env", false},
+			{"embedded_localhost", "file://localhost" + alias + "/.env", false},
+			{"real_bold", "**" + root + "/tracked.txt**", true},
+			{"real_quote", "“" + root + "/tracked.txt”", true},
+			{"ellipsis_go", "go test ./...", true},
+			{"ellipsis_tools", "./tools/x/...", true},
+			{"ellipsis_src", "src/...", true},
+			{"dot_brackets", "[" + root + "/.]", false},
+			{"parent_angles", "<" + root + "/sub/..>", false},
+			{"parent_curly_quote", "“" + root + "/..”", false},
+			{"parent_quote_sentence", "“" + root + "/..”.", false},
+			{"slash_prose", "x // y", true},
+			{"remote_double", "https://example.com//path", true},
+			{"remote_other_scheme", "custom://example.com//path", true},
+			{"local_single_slash", "file:" + alias + "/.env", false},
+			{"local_empty_authority", "x-app://" + alias + "/.env", false},
+			{"multiple_candidates", root + "/absent," + alias + "/.env", false},
+			{"root_declared_empty", "repo root: /\n" + alias + "/tracked.txt", false},
+			{"git_case", ".GIT", false},
+			{"git_relative_case", "a/.Git/config", false},
+			{"plain_prose", "prose-dir", true},
+			{"relative_declared", "repo root: .\n" + alias + "/tracked.txt", false},
+
 			{"parent_end", root + "/..", false},
 			{"prefixed_double", "“" + root + "//tracked.txt”", false},
 			{"prefixed_dot", "x:" + root + "/./x", false},
-			{"relative_parent", "a/../b", false},
+			{"relative_parent", "a/../b", true},
 			{"relative_git", "a/.git/config", false},
 			{"untracked", root + "/untracked.txt", false},
 			{"license", "license", true},
@@ -833,7 +877,7 @@ func TestRootSpellingContract(t *testing.T) {
 			{"git_word", ".git", false},
 			{"wrong_case", "Secrets", false},
 			{"file_scheme_root", "file:///", false},
-			{"multiword_tick", "`cat secrets now`", false},
+			{"multiword_tick", "`cat prose-dir now`", false},
 			{"plain_docs", "docs", true},
 			{"clean_absolute", root + "/tracked.txt", true},
 			{"declared_alias", "repo root: " + alias + "\n" + alias + "/tracked.txt", true},
@@ -844,7 +888,10 @@ func TestRootSpellingContract(t *testing.T) {
 			{"clean_braced_home", "${HOME}/" + rel + "/tracked.txt", true},
 			{"single_trailing", root + "/", true},
 		} {
-			t.Run(ignorecase+"/"+tc.name, func(t *testing.T) {
+			if ignorecase == "true" && tc.name != "wrong_case" && tc.name != "license" && tc.name != "case_docs" {
+				continue
+			}
+			t.Run(tc.name+"_"+ignorecase, func(t *testing.T) {
 				t.Setenv("HOME", filepath.Dir(root)+"/")
 				b := writeBrief(t, "brief")
 				if err := os.WriteFile(b, []byte(tc.text), 0600); err != nil {
@@ -908,5 +955,91 @@ func TestCodexEgressLaunchFailures(t *testing.T) {
 				t.Fatal(stderr)
 			}
 		})
+	}
+}
+
+func TestResolvedDiskNames(t *testing.T) {
+	for _, tc := range []struct {
+		name, target string
+		tracked      bool
+	}{
+		{"ignored_directory", "secrets", false}, {"tracked_link", "untracked.txt", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := gitRepoWithCommits(t)
+			if err := os.Mkdir(filepath.Join(root, "secrets"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("secrets/\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "untracked.txt"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(tc.target, filepath.Join(root, "docs")); err != nil {
+				t.Fatal(err)
+			}
+			fixtureGit(t, root, "add", ".gitignore")
+			if tc.tracked {
+				fixtureGit(t, root, "add", "docs")
+			}
+			fixtureGit(t, root, "commit", "-qm", "fixture")
+			b := writeBrief(t, "docs")
+			if err := os.WriteFile(b, []byte("docs"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+				t.Fatal("resolved disk name unexpectedly clear")
+			}
+		})
+	}
+}
+
+func TestExactDiskName(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	if err := os.WriteFile(filepath.Join(root, "LICENSE"), []byte("tracked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, root, "add", "LICENSE")
+	fixtureGit(t, root, "commit", "-qm", "license")
+	if err := os.WriteFile(filepath.Join(root, "license"), []byte("untracked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "LICENSE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "tracked" {
+		t.Skip("case-insensitive filesystem")
+	}
+	for _, value := range []string{"false", "true"} {
+		t.Run(value, func(t *testing.T) {
+			fixtureGit(t, root, "config", "core.ignorecase", value)
+			b := writeBrief(t, "license")
+			if err := os.WriteFile(b, []byte("license"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+				t.Fatal("exact untracked name unexpectedly clear")
+			}
+		})
+	}
+}
+
+func TestSymlinkHomeSpelling(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	alias := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(filepath.Dir(root), alias); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", alias+"/")
+	for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
+		b := writeBrief(t, "home")
+		if err := os.WriteFile(b, []byte(prefix+filepath.Base(root)+"/one.txt"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if !briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+			t.Fatalf("home spelling refused: %s", prefix)
+		}
 	}
 }

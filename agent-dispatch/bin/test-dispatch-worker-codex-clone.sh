@@ -35,7 +35,7 @@ printf 'secret\n' > "$repo/.env"
 ln -s "$repo" "$scratch/logical"
 physical=$(cd -P "$repo" && pwd -P)
 logical_normal=$(cd "$scratch/logical" && pwd -L)
-cat > "$scratch/bin/codex" <<'STUB'
+cat > "$scratch/bin/codex-body" <<'STUB'
 #!/usr/bin/env bash
 . test-review-probe.sh
 set -eu
@@ -56,6 +56,17 @@ git -C "$clone" rev-parse HEAD > "$CAPTURE/head"
 [ ! -e "$clone/.git/objects/info/alternates" ] || touch "$CAPTURE/alternates"
 [ ! -e "$clone/.env" ] || touch "$CAPTURE/env"
 cat "$VALID_REVIEW"
+STUB
+# Capture before Bash starts: Bash 3.2 clears inherited OLDPWD on startup.
+cat > "$scratch/bin/codex" <<'STUB'
+#!/usr/bin/perl
+use strict;
+use warnings;
+open my $out, '>>', "$ENV{CAPTURE}/probe-environment" or die $!;
+print $out "$_=$ENV{$_}\n" for sort keys %ENV;
+close $out or die $!;
+(my $body = $0) =~ s{codex$}{codex-body};
+exec 'bash', $body, @ARGV or die $!;
 STUB
 cat > "$scratch/bin/agy" <<'STUB'
 #!/usr/bin/env bash
@@ -95,7 +106,11 @@ export HOME="$scratch"
 for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' '~/logical' '$HOME/logical' '${HOME}/logical'; do
   printf '%s. %s, %s: %s; %s\n' "$root" "$root" "$root" "$root" "$root" >> "$scratch/brief"
 done
+# Pass OLDPWD through the allowlist so only the worker's own unset can remove it.
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW OLDPWD'
 run 0 codex
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW'
+grep -F 'pass_env=' "$scratch/err" | grep -F OLDPWD >/dev/null || { echo 'FAIL OLDPWD not passed through'; exit 1; }
 clone=$(cat "$CAPTURE/clone")
 [ ! -e "$clone" ]
 [ "$(cat "$CAPTURE/head")" = "$(git -C "$repo" rev-parse HEAD)" ]
@@ -113,8 +128,16 @@ for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' 
   ! grep -F "$root" "$CAPTURE/stdin" || { echo 'FAIL punctuation/home root rewrite'; exit 1; }
 done
 grep -F "$clone. $clone, $clone: $clone; $clone" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL rewritten boundaries'; exit 1; }
-! grep '^OLDPWD=' "$CAPTURE/environment" || { echo 'FAIL OLDPWD exposes live checkout'; exit 1; }
+[ "$(grep -c '^CAPTURE=' "$CAPTURE/probe-environment")" = 2 ] || { echo 'FAIL expected probe and review environments'; exit 1; }
+! grep '^OLDPWD=' "$CAPTURE/probe-environment" "$CAPTURE/environment" || { echo 'FAIL OLDPWD exposes live checkout'; exit 1; }
 echo 'PASS codex clone argv, contents, brief rewrite and commit'
+printf 'repo root: .\nSentence ends.\n' > "$scratch/brief"
+run 0 codex
+grep -Fx 'Sentence ends.' "$CAPTURE/stdin" >/dev/null || { echo 'FAIL relative declared root rewrites periods'; exit 1; }
+printf 'Review %s/sub/x\n' "$scratch/logical" > "$scratch/brief"
+run 0 codex --workdir "$scratch/logical/sub/"
+clone=$(cat "$CAPTURE/clone")
+grep -F "Review $clone/sub/x" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL trailing subdirectory slash'; exit 1; }
 # Strip root slashes before substitution, including hidden path components.
 printf 'repo root: %s/\nReview %s/.claude-plugin/x\n' "$scratch/logical" "$scratch/logical" > "$scratch/brief"
 run 0 codex --workdir "$scratch/logical/"
