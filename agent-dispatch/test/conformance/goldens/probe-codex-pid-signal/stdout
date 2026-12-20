@@ -1,1 +1,1 @@
-PASS: INT, TERM and HUP to the preflight PID, including an early signal, stop the codex child and remove the probe directory
+PASS: INT, TERM and HUP to the preflight PID, including the early probe_pid=$! window and TERM/HUP at the probe's child=$! window, stop the codex child and remove the probe directory

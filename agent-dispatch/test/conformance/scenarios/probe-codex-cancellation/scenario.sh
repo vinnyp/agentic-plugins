@@ -10,10 +10,11 @@ case "$1" in
   --version) echo 'codex stub'; exit 0 ;;
   login) echo 'Logged in'; exit 0 ;;
 esac
-# Delay exit for parity with the pid-signal stub; these checks poll with deadlines.
 /bin/sleep 12 &
 sleeper=$!
-trap 'trap "" TERM INT HUP; kill "$sleeper" 2>/dev/null || :; wait "$sleeper" 2>/dev/null || :; /bin/sleep 1; exit 143' TERM INT HUP
+trap 'trap "" TERM INT HUP; kill "$sleeper" 2>/dev/null || :; wait "$sleeper" 2>/dev/null || :
+# Delay exit for parity with the pid-signal stub; these checks poll with deadlines.
+/bin/sleep 1; exit 143' TERM INT HUP
 echo "$4" > "$PROBE_DIR_FILE"
 echo $$ > "$PROBE_PID_FILE"
 wait "$sleeper"

@@ -415,12 +415,15 @@ Both cancellation scenarios arm their stubs' signal traps before publishing PIDs
 and delay stub exit by one second. The PID-only case requires the child to be
 dead, the probe directory removed, and stderr empty when preflight exits.
 Its early-signal case interrupts at `probe_pid=$!`, checks the recorded probe job
-and any published stub immediately, then watches three seconds for a late stub
-or leaked output/cache directory. A second DEBUG trigger interrupts the probe
-subshell at `child=$!` after the stub is armed; the timeout job and stub must both
-be dead immediately when preflight reports the probe's termination (exit 1).
+and any published stub immediately, then watches three seconds for a newly
+appearing or changed stub PID or leaked output/cache directory. A second DEBUG trigger interrupts the probe
+subshell at `child=$!` with TERM and HUP after the stub is armed (INT is inert
+in this background job). The timeout job and stub must both be dead immediately
+when preflight reports the probe's termination (exit 1), and stderr must contain
+exactly its single preflight failure line (rc=143 for TERM, rc=129 for HUP).
 Both triggers assert they fired and are coupled to those literal statements.
-On an assertion failure, an EXIT trap terminates the recorded test processes;
+Reaped PIDs are cleared and dead-process PID files removed immediately, so
+the EXIT trap signals only processes a failing assertion left behind;
 a passing run signals none of them, since their PIDs may already be reused.
 The probe timeout is twenty seconds, so it cannot mask failed cancellation.
 The launcher restores default INT, TERM and HUP handling without creating a
