@@ -408,7 +408,10 @@ func TestE3LazyVisibility(t *testing.T) {
 			os.Unsetenv("REVIEW_GATE_CODEX_BACKUP")
 		}
 		before := *calls
-		runCapt(t, "cross-model", "--brief", safetyBrief(t, root), "--visibility", tc.cap)
+		rc, out := runCapt(t, "cross-model", "--brief", safetyBrief(t, root), "--visibility", tc.cap)
+		if tc.backup == "yes" && rc != 1 {
+			t.Fatalf("invalid backup rc=%d %s", rc, out)
+		}
 		if *calls != before+tc.lookups {
 			t.Fatalf("visibility lookups=%d want %d: %+v", *calls-before, tc.lookups, tc)
 		}

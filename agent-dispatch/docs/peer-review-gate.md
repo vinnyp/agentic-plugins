@@ -115,8 +115,8 @@ and can only narrow, never declare a repo public.
 
 Codex requires public visibility or operator `--codex-approved` for this run, plus a cleared
 brief scan. Without approval, private yields `codex-not-approved`, unknown yields
-`visibility-unknown`. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset, empty or `enabled`;
-`disabled` disables it; any other value exits 1 before a worker runs. Withholding precedence is
+`visibility-unknown`. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;
+`disabled` disables it; empty or any other value exits 1 before a worker runs. Withholding precedence is
 `codex-backup-disabled`, then visibility/approval, then `brief-cites-outside`. If codex first
 is withheld, agy can still run. If a backup is withheld, the brief is `not-run` with the
 withheld reason, its first attempt preserved and the last runtime that actually ran. A running backup supplies the final

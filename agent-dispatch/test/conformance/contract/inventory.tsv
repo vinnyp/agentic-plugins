@@ -1314,12 +1314,14 @@ dispatch-worker	line	text	  `<repo>/../.worktrees/dispatch-review-wt.XXXXXX` (fa
 dispatch-worker	line	text	  `DISPATCH_REVIEW_COMMIT` identifies that commit. The original brief's logical and	docs/commands.md
 dispatch-worker	line	text	  after auth/limit checks. Reviews run in a minimal private clone of the reviewed	docs/commands.md
 dispatch-worker	line	text	  and evidence gate apply when the runtime otherwise succeeds.	docs/commands.md
+dispatch-worker	line	text	  and physical HOME paths are included.	docs/commands.md
 dispatch-worker	line	text	  at the line boundary; prose such as “Low risk overall” does not count. Failing either is	docs/commands.md
 dispatch-worker	line	text	  become full SHAs; only HEAD history exists and symbolic refs do not. Setup	docs/commands.md
 dispatch-worker	line	text	  clone timeouts explicitly name the bound. If isolation cannot be built (including LFS or a	docs/commands.md
 dispatch-worker	line	text	  commit's history, with detached HEAD, no branches, tags, remotes, object alternates,	docs/commands.md
 dispatch-worker	line	text	  dash (` — ` / ` - `). Explicit `Severity:` fields (including `**Severity:**`) may also end	docs/commands.md
 dispatch-worker	line	text	  exit 8 — **not** a pass. A timeout returns exit 124 (`hung/bound`) without an internal retry.	docs/commands.md
+dispatch-worker	line	text	  followed by `[A-Za-z0-9_-]`. A trailing slash on HOME is ignored, and both logical	docs/commands.md
 dispatch-worker	line	text	  gate is enabled) and an evidence gate requiring a case-insensitive severity label	docs/commands.md
 dispatch-worker	line	text	  gates decide whether the review counts: a byte backstop (`DISPATCH_MIN_REVIEW_BYTES`, default	docs/commands.md
 dispatch-worker	line	text	  missing the file it was briefed on is worse than no review — a dirty tree whose dirty files are	docs/commands.md
@@ -1329,11 +1331,12 @@ dispatch-worker	line	text	  non-work-tree target), exit 3 `no-isolated-clone` oc
 dispatch-worker	line	text	  not named in the brief only warns, and `--allow-dirty` (`DISPATCH_ALLOW_DIRTY=1`) opts out.	docs/commands.md
 dispatch-worker	line	text	  numbered/list, bold or bracket prefixes, and end with `:`, `]`, `**`, `|`, `)`, or a spaced	docs/commands.md
 dispatch-worker	line	text	  one of the uncommitted paths, it refuses (exit 2) before launching, because a review of a tree	docs/commands.md
-dispatch-worker	line	text	  physical repository roots are replaced at path boundaries with the clone path.	docs/commands.md
+dispatch-worker	line	text	  physical repository roots, plus their `~/`, `$HOME/` and `${HOME}/` spellings	docs/commands.md
 dispatch-worker	line	text	  refusals report `skipped(not-launched)`. Clone failures retain Git diagnostics;	docs/commands.md
 dispatch-worker	line	text	  so) and the post-dispatch dep gate is skipped. The same byte floor and evidence gate apply	docs/commands.md
 dispatch-worker	line	text	  submodule checkouts or live-tree ignored files. Codex receives `-C <clone>` and	docs/commands.md
 dispatch-worker	line	text	  to stay inside it. This removes the live tree from what codex is pointed at;	docs/commands.md
+dispatch-worker	line	text	  when under `$HOME`, are replaced with the clone path wherever the root is not	docs/commands.md
 dispatch-worker	line	text	## `dispatch-worker`	docs/commands.md
 dispatch-worker	line	text	### Limits	docs/commands.md
 dispatch-worker	line	text	* **agy** — the full treatment. The review runs in a disposable private clone, detached at the pinned HEAD, at	docs/commands.md
@@ -2399,8 +2402,8 @@ review-gate	env	PATH	`<plugin>/.bin/review-gate` uses `<plugin>/bin/dispatch-wor
 review-gate	env	PATH	`ensure-review-gate.sh`; not installed on `PATH` by the doctor.	docs/commands.md
 review-gate	env	PRIVATE	Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,	docs/commands.md
 review-gate	env	PUBLIC	Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,	docs/commands.md
-review-gate	env	REVIEW_GATE_CODEX_BACKUP	attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset, empty or `enabled`;	docs/commands.md
-review-gate	env	REVIEW_GATE_CODEX_BACKUP	| `REVIEW_GATE_CODEX_BACKUP` | `review-gate cross-model` | Unset or empty = enabled; `enabled` enables, `disabled` disables; other values exit 1 |	docs/commands.md
+review-gate	env	REVIEW_GATE_CODEX_BACKUP	attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;	docs/commands.md
+review-gate	env	REVIEW_GATE_CODEX_BACKUP	| `REVIEW_GATE_CODEX_BACKUP` | `review-gate cross-model` | Unset = enabled; `enabled` enables, `disabled` disables; empty or other values exit 1 |	docs/commands.md
 review-gate	env	REVIEW_GATE_PERSONA_DIR	`REVIEW_GATE_PERSONA_DIR` if set, then relative to `CLAUDE_PLUGIN_ROOT` (which covers the	docs/commands.md
 review-gate	env	REVIEW_GATE_PERSONA_DIR	| `REVIEW_GATE_PERSONA_DIR` | an `agents/` directory to use verbatim; highest priority |	docs/commands.md
 review-gate	env	REVIEW_GATE_PERSONA_MARKETPLACE	| `REVIEW_GATE_PERSONA_MARKETPLACE` | marketplace owning the personas (default `agentic-plugins`) |	docs/commands.md
@@ -2425,12 +2428,12 @@ review-gate	exit	0	persona provenance is `UNRESOLVED`. `cross-model` uses the ag
 review-gate	exit	0	pr-body rendered any verdict; pr-check block present with parsable verdict; verb help	tools/review-gate/proutcome.go
 review-gate	exit	0	with `skipped:runtime-wedged:0:0:<model>` and a stderr diagnostic. A worker that exits	docs/commands.md
 review-gate	exit	0600	By default it is mode 0600 in a private temporary directory removed on exit.	docs/commands.md
+review-gate	exit	1	(case-only matches refuse), and `git check-ignore -q -- <rel>` must exit 1; ignored	docs/commands.md
 review-gate	exit	1	**16** (`not-run`) and **17** (`error`). Usage/setup exits 1 and 2 emit no outcome lines.	docs/commands.md
 review-gate	exit	1	All briefs must resolve to one checkout; mixed checkouts are a validation error (exit 1). The key=value record contains	docs/commands.md
-review-gate	exit	1	Before skipping a bare directory, `git check-ignore -q -- <rel>` must exit 1; ignored	docs/commands.md
 review-gate	exit	1	Exit codes: `0` ok, `1` a validation failure (unknown persona, wrong flags for the mode, an	docs/commands.md
 review-gate	exit	1	`agy,codex`) of distinct `agy` / `codex` entries; invalid lists exit 1 before any brief runs.	docs/commands.md
-review-gate	exit	1	`disabled` disables it; any other value exits 1 before a worker runs. Withholding precedence is	docs/commands.md
+review-gate	exit	1	`disabled` disables it; empty or any other value exits 1 before a worker runs. Withholding precedence is	docs/commands.md
 review-gate	exit	1	`pr-body --help` and `pr-check --help` print usage with exit 0; stray arguments exit 1.	docs/commands.md
 review-gate	exit	1	a preflight mismatch exit 1. A worker reporting a different commit records	docs/commands.md
 review-gate	exit	1	as a positive integer (exit 1 on invalid input). It runs	docs/commands.md
@@ -2624,8 +2627,9 @@ review-gate	line	text	# Scaffold or reuse the log before launch; set REVIEW_LOG 
 review-gate	line	text	# Use this file as --body-file when creating or updating the PR.	docs/commands.md
 review-gate	line	text	## `review-gate`	docs/commands.md
 review-gate	line	text	(`--model` for the first runtime only; backups use and record `default`); commas, colons and whitespace within fields become `-`. Commit metadata	docs/commands.md
+review-gate	line	text	(case-only matches refuse), and `git check-ignore -q -- <rel>` must exit 1; ignored	docs/commands.md
 review-gate	line	text	(default 35 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +	docs/commands.md
-review-gate	line	text	(unset, empty or `enabled`). An explicit visibility cap skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`	docs/commands.md
+review-gate	line	text	(unset or `enabled`). An explicit visibility cap skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`	docs/commands.md
 review-gate	line	text	(with only blank lines before it), through the first blank line. Only the first `repo root:`	docs/commands.md
 review-gate	line	text	**16** (`not-run`) and **17** (`error`). Usage/setup exits 1 and 2 emit no outcome lines.	docs/commands.md
 review-gate	line	text	**Different-model review:** RAN (different model, agy)	docs/commands.md
@@ -2638,6 +2642,7 @@ review-gate	line	text	**`pr-check`** confirms the published PR body carries the 
 review-gate	line	text	- brief 1: RAN (different model, agy) on `<12-hex commit>` — 1 commit beyond it	docs/commands.md
 review-gate	line	text	16 missing default outcome. An ERROR verdict holds the PR even though rendering exits 0.	docs/commands.md
 review-gate	line	text	<!-- cross-model-outcome -->	docs/commands.md
+review-gate	line	text	A `file://` token is always a citation, including `file:///`.	docs/commands.md
 review-gate	line	text	A `none` commit prints `no reviewed commit`; a commit outside HEAD's ancestry prints	docs/commands.md
 review-gate	line	text	A missing, non-executable or unstartable sibling yields `error/worker-missing`, rc `-1`,	docs/commands.md
 review-gate	line	text	A non-ancestor reviewed commit sets the headline to	docs/commands.md
@@ -2653,7 +2658,7 @@ review-gate	line	text	BUILD_RESULT=$("$plugin_root/bin/review-build-commit.sh" -
 review-gate	line	text	Because the brief is a promise that its targets are real, it **fails closed on a target it cannot	docs/commands.md
 review-gate	line	text	Before **any** brief runs, the gate snapshots brief bytes to private 0600 files, scans those	docs/commands.md
 review-gate	line	text	Before reporting a public PR done, run `pr-check`; exit 16 means	docs/commands.md
-review-gate	line	text	Before skipping a bare directory, `git check-ignore -q -- <rel>` must exit 1; ignored	docs/commands.md
+review-gate	line	text	Before skipping a bare directory, its name must match an on-disk parent entry exactly	docs/commands.md
 review-gate	line	text	By default it is mode 0600 in a private temporary directory removed on exit.	docs/commands.md
 review-gate	line	text	CROSS_MODEL_RESULT aggregate=ran	docs/commands.md
 review-gate	line	text	CROSS_MODEL_RESULT outcome=ran runtime=agy reason=review commit=<sha|none> range=<a..b|none> attempts=ok:review:elapsed_s:bytes:default	docs/commands.md
@@ -2665,10 +2670,11 @@ review-gate	line	text	Empty endpoints (`A..`, `..B`, `A...`) mean `HEAD`; a bare
 review-gate	line	text	Every worker receives the same `--probe-cache` file, so each runtime probes once per run.	docs/commands.md
 review-gate	line	text	Exit codes: `0` ok, `1` a validation failure (unknown persona, wrong flags for the mode, an	docs/commands.md
 review-gate	line	text	Exits 2 and 10 yield outcome `error`; all remaining worker exits yield `not-run`.	docs/commands.md
+review-gate	line	text	Explicit citations never receive these exemptions.	docs/commands.md
 review-gate	line	text	For an uncommitted BUILD change, keep the task path list and generated brief outside	docs/commands.md
 review-gate	line	text	Handover rows (only to the second runtime, never a retry):	docs/commands.md
 review-gate	line	text	Immediately before each codex attempt (first or backup), stderr also reports	docs/commands.md
-review-gate	line	text	It strips `file://`, skips other `scheme://` URLs, expands `~`, `~/`, `$HOME` and `${HOME}`,	docs/commands.md
+review-gate	line	text	It strips `file://` and skips other `scheme://` URLs. Anchored tokens (starting with	docs/commands.md
 review-gate	line	text	Multiple successful runtimes are all named, for example `RAN (different model, agy, codex)`.	docs/commands.md
 review-gate	line	text	Never hand over on 0, 2, 10, error-class 3, 130 or 143. The worker's trusted result remains	docs/commands.md
 review-gate	line	text	Obsidian vault (a `.obsidian/` directory at its root) the scaffold grows a YAML frontmatter block so	docs/commands.md
@@ -2693,6 +2699,7 @@ review-gate	line	text	The exit number determines kind; only the last `DISPATCH_R
 review-gate	line	text	The external runtime still needs to be available and authenticated. Keep any additional	docs/commands.md
 review-gate	line	text	The gate looks up each distinct repo once using	docs/commands.md
 review-gate	line	text	The gate's brief path scan exempts the preamble only when its Never-touch clause opens the brief	docs/commands.md
+review-gate	line	text	The head is the short SHA, or `unknown` when lookup returns empty. The notice is	docs/commands.md
 review-gate	line	text	The log append precedes the final aggregate and the single outcome-file write; append or close	docs/commands.md
 review-gate	line	text	The mechanical half of the [peer-review gate](peer-review-gate.md). Built by	docs/commands.md
 review-gate	line	text	The persona *set* is read by glob, never from a hardcoded list, so a lens added to the plugin is	docs/commands.md
@@ -2712,6 +2719,7 @@ review-gate	line	text	`--probe-cache <file>` overrides this cache; the caller ow
 review-gate	line	text	`--repo` as GitHub owner/name (neither component may start with `-` or `.`) and `--pr`	docs/commands.md
 review-gate	line	text	`--topic` for a genuinely separate pass. `--topic` must be a single path segment matching	docs/commands.md
 review-gate	line	text	`.reason`, `.commit`, `.range`, `.attempts` for each 1-based brief. Values match the	docs/commands.md
+review-gate	line	text	`/`, `~`, `$HOME` or `${HOME`) refuse glob characters `*`, `?` or `[`, `~` forms other than `~/`,	docs/commands.md
 review-gate	line	text	`15m`. The worker is resolved relative to the symlink-resolved gate executable:	docs/commands.md
 review-gate	line	text	`<!-- review-gate cross-model outcome -->`, containing exactly the final validated	docs/commands.md
 review-gate	line	text	`<plugin>/.bin/review-gate` uses `<plugin>/bin/dispatch-worker`, never `PATH`.	docs/commands.md
@@ -2736,7 +2744,7 @@ review-gate	line	text	`brief-cites-outside`. A withheld backup yields `not-run` 
 review-gate	line	text	`brief-cites-outside`. The tracked check uses paths relative to Git's top-level checkout,	docs/commands.md
 review-gate	line	text	`codex-backup-disabled`, then `codex-not-approved` / `visibility-unknown`, then	docs/commands.md
 review-gate	line	text	`codex-not-approved`; unknown without approval is `visibility-unknown`. Approval does not	docs/commands.md
-review-gate	line	text	`disabled` disables it; any other value exits 1 before a worker runs. Withholding precedence is	docs/commands.md
+review-gate	line	text	`disabled` disables it; empty or any other value exits 1 before a worker runs. Withholding precedence is	docs/commands.md
 review-gate	line	text	`dispatch-worker`; the gate trusts its exit and validated result rather than reclassifying bodies.	docs/commands.md
 review-gate	line	text	`docs/agent-reviews/` still qualifies as prose. Untracked files and paths containing a slash	docs/commands.md
 review-gate	line	text	`ensure-review-gate.sh`; not installed on `PATH` by the doctor.	docs/commands.md
@@ -2750,7 +2758,7 @@ review-gate	line	text	`interrupted/signal`, skip remaining work, persist results
 review-gate	line	text	`log-new --design-round <label|none>` records the design review round in the log header; `none` records a deviation for a measurement-shaped change.	docs/commands.md
 review-gate	line	text	`pr-body --help` and `pr-check --help` print usage with exit 0; stray arguments exit 1.	docs/commands.md
 review-gate	line	text	`range must be A..B or A...B`. The brief pins each endpoint to a full commit SHA, preserving `..` or `...`, so ref-less review	docs/commands.md
-review-gate	line	text	`review-gate: brief N codex egress head=<short sha> pushed=yes|no|unknown`.	docs/commands.md
+review-gate	line	text	`review-gate: brief N codex egress head=<sha> pushed=yes|no|unknown`.	docs/commands.md
 review-gate	line	text	`reviewed commit is not an ancestor of HEAD`. A missing default file renders the block	docs/commands.md
 review-gate	line	text	`templates/review-brief-closing.md`, which carries the "return exactly this structure" instruction	docs/commands.md
 review-gate	line	text	`~/.claude/plugins/cache/<marketplace>/<plugin>/`, then a `~/Projects/<plugin>/agents` checkout as a	docs/commands.md
@@ -2760,6 +2768,7 @@ review-gate	line	text	above; its worker exit numbers remain visible in the run s
 review-gate	line	text	aggregate result:	docs/commands.md
 review-gate	line	text	aggregate to `error` and exits 17, while still printing all outcome lines last on stdout.	docs/commands.md
 review-gate	line	text	allowed set and matches `[a-z0-9-]+`. Otherwise the reason is `no-result`. Exit 3 is unavailable	docs/commands.md
+review-gate	line	text	and `$` forms other than `$HOME/` or `${HOME}/`. It expands those home prefixes and	docs/commands.md
 review-gate	line	text	and `brief.<i>.path`, `.outcome`, `.runtime`,	docs/commands.md
 review-gate	line	text	and `ssh://git@github.com/owner/name.git` URLs resolve to `owner/name`; other URLs are unknown.	docs/commands.md
 review-gate	line	text	and exit 16. A failure or timeout prints `PR_OUTCOME_CHECK result=error reason=gh-failed`	docs/commands.md
@@ -2770,8 +2779,9 @@ review-gate	line	text	and the file:line requirement — one source for both rout
 review-gate	line	text	and when the root is a git repo both `--range` endpoints must resolve there.	docs/commands.md
 review-gate	line	text	any brief runs. The append uses `O_APPEND`, starts on its own line, and checks close errors.	docs/commands.md
 review-gate	line	text	approval for this run), and a cleared brief scan. Private without approval is withheld as	docs/commands.md
+review-gate	line	text	are resolved before prefix checks.	docs/commands.md
 review-gate	line	text	as a positive integer (exit 1 on invalid input). It runs	docs/commands.md
-review-gate	line	text	attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset, empty or `enabled`;	docs/commands.md
+review-gate	line	text	attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;	docs/commands.md
 review-gate	line	text	authored outside one is never failed for a check that could not run. `--mode design`	docs/commands.md
 review-gate	line	text	authoritative for these exits; a missing worker is an error rather than a handover.	docs/commands.md
 review-gate	line	text	available without rebuilding this CLI.	docs/commands.md
@@ -2789,6 +2799,7 @@ review-gate	line	text	can supply a reason, and only when its kind matches the ex
 review-gate	line	text	case "$body_rc" in 0|16) ;; *) exit "$body_rc" ;; esac	docs/commands.md
 review-gate	line	text	case "$review_rc" in 0|16) ;; *) exit "$review_rc" ;; esac	docs/commands.md
 review-gate	line	text	checkout HEAD to equal the resolved commit before launching a worker. Invalid names or	docs/commands.md
+review-gate	line	text	checks. A `.git` path element and the bare word `.git` refuse. Existing symlinks	docs/commands.md
 review-gate	line	text	clones can resolve the range. A brief naming a moved spec or a	docs/commands.md
 review-gate	line	text	commit name. It invalidates the previous outcome first, then requires every brief's	docs/commands.md
 review-gate	line	text	derived from branch names and issue titles, so an unconstrained topic would be an arbitrary file	docs/commands.md
@@ -2797,7 +2808,7 @@ review-gate	line	text	duplicate keys, malformed lines or invalid values exit 1. 
 review-gate	line	text	exist as a regular, non-symlink file inside a git work tree; invalid paths exit 2 before	docs/commands.md
 review-gate	line	text	exit 1 means no, and any other result (including no push ref) means unknown.	docs/commands.md
 review-gate	line	text	failure makes the stdout and persisted aggregate `error` (exit 17).	docs/commands.md
-review-gate	line	text	field contains no backtick, `](` or `[[`. Explicit citations never receive these exemptions.	docs/commands.md
+review-gate	line	text	field contains no backtick, `](` or `[[` and is outside a backtick span on that line.	docs/commands.md
 review-gate	line	text	first attempt and the last runtime that actually ran (`none` when no runtime ran); a backup that runs supplies the final outcome, runtime, reason and commit.	docs/commands.md
 review-gate	line	text	gate. Partial stdout retains the `review` header; the worker marks truncated bodies.	docs/commands.md
 review-gate	line	text	has not run. Exits: 0 rendered (including ERROR or NOT RUN), 1 validation, 2 I/O,	docs/commands.md
@@ -2822,6 +2833,7 @@ review-gate	line	text	personas living in a different marketplace than this plugi
 review-gate	line	text	plugin_root=${CLAUDE_PLUGIN_ROOT:?set to the agent-dispatch plugin directory}	docs/commands.md
 review-gate	line	text	positive integers; review and kill bounds accept positive integer or decimal durations	docs/commands.md
 review-gate	line	text	pr_body=$(mktemp "${TMPDIR:-/tmp}/review-pr-body.XXXXXX")	docs/commands.md
+review-gate	line	text	printed only after the worker path resolves.	docs/commands.md
 review-gate	line	text	rc and body byte count. The last stdout lines are one result per brief in input order, then an	docs/commands.md
 review-gate	line	text	relative only, and refuses to overwrite an existing dated log without `--force` — prefer a new	docs/commands.md
 review-gate	line	text	relative paths outside the root or absent from the reviewed commit withhold codex as	docs/commands.md
@@ -2829,6 +2841,7 @@ review-gate	line	text	remain subject to refusal. Tokens include backtick spans, 
 review-gate	line	text	remote is `branch.<current>.pushRemote`, then `remote.pushDefault`, then	docs/commands.md
 review-gate	line	text	replaced by `-`; otherwise it is `local-` plus the first 12 SHA-256 hex characters of	docs/commands.md
 review-gate	line	text	requires `--spec` and forbids `--range`; `--mode build` is the reverse; `--mode requirements`	docs/commands.md
+review-gate	line	text	requires the expanded path to already equal `filepath.Clean`, allowing one trailing	docs/commands.md
 review-gate	line	text	resolve**: every `--spec` and `--source` must exist (tried against `--repo-root`, then your cwd),	docs/commands.md
 review-gate	line	text	resolved push remote `owner__name`, lowercased with characters outside `[a-z0-9._-]`	docs/commands.md
 review-gate	line	text	review-gate brief       --persona <peer-X-reviewer> --mode <design|build|requirements> --for <claude|cross-model>	docs/commands.md
@@ -2845,6 +2858,7 @@ review-gate	line	text	root, `-`, and the current branch sanitised to `[a-z0-9._-
 review-gate	line	text	sent TERM then KILL to the worker group`.	docs/commands.md
 review-gate	line	text	serialized, at most once per runtime. `REVIEW_GATE_RUNTIME_ORDER` is a comma list (default	docs/commands.md
 review-gate	line	text	set -eu	docs/commands.md
+review-gate	line	text	slash. Repeated slashes, `/./` and parent traversals refuse before in-repo/tracked	docs/commands.md
 review-gate	line	text	snapshots and passes the same snapshot to every attempt. It resolves each checkout's HEAD.	docs/commands.md
 review-gate	line	text	stale range otherwise renders byte-identically to a correct one, and the only thing left to catch it	docs/commands.md
 review-gate	line	text	starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.	docs/commands.md
@@ -2857,7 +2871,6 @@ review-gate	line	text	the environment order. The default `--timeout` is	docs/com
 review-gate	line	text	the full persona body (another runtime cannot auto-load it); `--for claude` omits it. Both append	docs/commands.md
 review-gate	line	text	the symlink-resolved checkout root. The checkout key is the first 12 SHA-256 hex characters of the symlink-resolved checkout	docs/commands.md
 review-gate	line	text	the target are refused. After validation, the previous record is removed before workers run.	docs/commands.md
-review-gate	line	text	then applies `filepath.Clean` before prefix checks and resolves existing symlinks.	docs/commands.md
 review-gate	line	text	timeout, kill on expiry, null stdin and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.	docs/commands.md
 review-gate	line	text	timeouts and all other answers are unknown. `--visibility auto|private|unknown` defaults to	docs/commands.md
 review-gate	line	text	truncation removed, so it yields a consistency check on the brief rather than a review of the code.	docs/commands.md

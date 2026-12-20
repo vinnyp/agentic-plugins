@@ -244,7 +244,7 @@ func cmdCrossModel(args []string) int {
 		fmt.Fprintln(os.Stderr, "cross-model:", orderErr)
 		return 1
 	}
-	if value := os.Getenv("REVIEW_GATE_CODEX_BACKUP"); value != "" && value != "enabled" && value != "disabled" {
+	if value, set := os.LookupEnv("REVIEW_GATE_CODEX_BACKUP"); set && value != "enabled" && value != "disabled" {
 		fmt.Fprintln(os.Stderr, "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled")
 		return 1
 	}
@@ -397,15 +397,19 @@ func cmdCrossModel(args []string) int {
 					break
 				}
 			}
-			if r == "codex" {
-				fmt.Fprintf(os.Stderr, "review-gate: brief %d codex egress head=%s pushed=%s\n", i+1, gitOutput(briefWorkdir, "rev-parse", "--short", "HEAD"), pushedHead(briefWorkdir))
-			}
 			var stdout, stderr strings.Builder
 			start := time.Now()
 			path, launchErr := workerPath()
 			rc := -1
 			deadlineHit, interrupted := false, false
 			if launchErr == nil {
+				if r == "codex" {
+					head := gitOutput(briefWorkdir, "rev-parse", "--short", "HEAD")
+					if head == "" {
+						head = "unknown"
+					}
+					fmt.Fprintf(os.Stderr, "review-gate: brief %d codex egress head=%s pushed=%s\n", i+1, head, pushedHead(briefWorkdir))
+				}
 				ctx, cancel := context.WithTimeout(signalCtx, attemptDeadline(bound))
 				cmd := exec.CommandContext(ctx, path, "--runtime", r, "--review", "--brief", snapshots[i], "--timeout", *timeout, "--workdir", briefWorkdir, "--probe-cache", *probeCache)
 				if index == 0 && *model != "" {

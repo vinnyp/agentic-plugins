@@ -797,7 +797,10 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   commit's history, with detached HEAD, no branches, tags, remotes, object alternates,
   submodule checkouts or live-tree ignored files. Codex receives `-C <clone>` and
   `DISPATCH_REVIEW_COMMIT` identifies that commit. The original brief's logical and
-  physical repository roots are replaced at path boundaries with the clone path.
+  physical repository roots, plus their `~/`, `$HOME/` and `${HOME}/` spellings
+  when under `$HOME`, are replaced with the clone path wherever the root is not
+  followed by `[A-Za-z0-9_-]`. A trailing slash on HOME is ignored, and both logical
+  and physical HOME paths are included.
   Codex is given only the clone through cwd, `-C` and rewritten brief, and is told
   to stay inside it. This removes the live tree from what codex is pointed at;
   `--sandbox read-only` limits writes and is not a filesystem read boundary.
@@ -1526,6 +1529,12 @@ missing sources, or a failed build.
 
 ### Behaviour changes for direct callers
 
+- 2.x treated every `REVIEW_GATE_CODEX_BACKUP` value other than `enabled` as
+  disabled. 3.0 exits 1 for any set value except `enabled` or `disabled`, including
+  empty. Use `disabled` to opt out; leaving it unset enables backup.
+- Immediately before launching codex, stderr reports
+  `review-gate: brief N codex egress head=<sha> pushed=yes|no|unknown`.
+
 - After an agy failure eligible for handover, codex backup now runs by default for
   public repos. Opt out with `REVIEW_GATE_CODEX_BACKUP=disabled`, or use
   `--visibility private` without `--codex-approved`.
@@ -1666,14 +1675,16 @@ timeout, kill on expiry, null stdin and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOK
 Owners and names starting with `-` or `.` are refused. Lookup runs on every default run,
 before agy starts: codex occurs in the default order and its backup is enabled by default.
 With an explicit order, lookup runs only if codex is first or its backup is enabled
-(unset, empty or `enabled`). An explicit visibility cap skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`
+(unset or `enabled`). An explicit visibility cap skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`
 or `no-remote` (`not-needed` when codex cannot run), and are printed before any codex attempt.
 Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,
 timeouts and all other answers are unknown. `--visibility auto|private|unknown` defaults to
 `auto`; the other values cap the answer and cannot assert public visibility. Before any worker
 call, stderr reports `review-gate: brief N visibility=public|private|unknown repo=owner/name|none why=<cause>`.
 Immediately before each codex attempt (first or backup), stderr also reports
-`review-gate: brief N codex egress head=<short sha> pushed=yes|no|unknown`.
+`review-gate: brief N codex egress head=<sha> pushed=yes|no|unknown`.
+The head is the short SHA, or `unknown` when lookup returns empty. The notice is
+printed only after the worker path resolves.
 The pushed state comes from `git merge-base --is-ancestor HEAD @{push}`: exit 0 means yes,
 exit 1 means no, and any other result (including no push ref) means unknown.
 This notice is informational and changes no decision.
@@ -1682,8 +1693,8 @@ Codex, whether first or backup, requires public visibility or `--codex-approved`
 approval for this run), and a cleared brief scan. Private without approval is withheld as
 `codex-not-approved`; unknown without approval is `visibility-unknown`. Approval does not
 bypass the scan. If first-choice codex is withheld, the next runtime may run without a codex
-attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset, empty or `enabled`;
-`disabled` disables it; any other value exits 1 before a worker runs. Withholding precedence is
+attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;
+`disabled` disables it; empty or any other value exits 1 before a worker runs. Withholding precedence is
 `codex-backup-disabled`, then `codex-not-approved` / `visibility-unknown`, then
 `brief-cites-outside`. A withheld backup yields `not-run` with that reason and retains the
 first attempt and the last runtime that actually ran (`none` when no runtime ran); a backup that runs supplies the final outcome, runtime, reason and commit.
@@ -1704,15 +1715,23 @@ line with a single path token is exempt. The closing template is exempt from the
 starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.
 Persona bodies are scanned. Slash-only tokens and bare, unanchored names of non-ignored
 untracked directories inside the repo are treated as prose only when their raw whitespace
-field contains no backtick, `](` or `[[`. Explicit citations never receive these exemptions.
-Before skipping a bare directory, `git check-ignore -q -- <rel>` must exit 1; ignored
+field contains no backtick, `](` or `[[` and is outside a backtick span on that line.
+A `file://` token is always a citation, including `file:///`.
+Explicit citations never receive these exemptions.
+Before skipping a bare directory, its name must match an on-disk parent entry exactly
+(case-only matches refuse), and `git check-ignore -q -- <rel>` must exit 1; ignored
 directories and lookup errors withhold codex. A non-ignored `docs` containing only ignored
 `docs/agent-reviews/` still qualifies as prose. Untracked files and paths containing a slash
 remain subject to refusal. Tokens include backtick spans, Markdown link targets `](…)`,
 wiki targets `[[…]]`, bare whitespace tokens and the part after the first `=`. The scanner trims
 surrounding quotes/brackets/parens/angle brackets, trailing `.,;:?!`, and `:line` / `:line-line`.
-It strips `file://`, skips other `scheme://` URLs, expands `~`, `~/`, `$HOME` and `${HOME}`,
-then applies `filepath.Clean` before prefix checks and resolves existing symlinks.
+It strips `file://` and skips other `scheme://` URLs. Anchored tokens (starting with
+`/`, `~`, `$HOME` or `${HOME`) refuse glob characters `*`, `?` or `[`, `~` forms other than `~/`,
+and `$` forms other than `$HOME/` or `${HOME}/`. It expands those home prefixes and
+requires the expanded path to already equal `filepath.Clean`, allowing one trailing
+slash. Repeated slashes, `/./` and parent traversals refuse before in-repo/tracked
+checks. A `.git` path element and the bare word `.git` refuse. Existing symlinks
+are resolved before prefix checks.
 Only `/dev/`, `/tmp/` (including resolved `/private/tmp/`), `/proc/` and absolute cleaned
 `$TMPDIR` other than `/` are system exemptions, comparing resolved forms.
 Absolute or home-anchored paths outside the root withhold codex even when nonexistent.
@@ -2278,7 +2297,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `TIMEOUT` | `dispatch-worker` | `15m`; reviews require a finite bound; `0` or `none` disables it only for non-review runs |
 | `KILL_AFTER` | `dispatch-worker` | `30s` grace before SIGKILL (`timeout -k`) |
 | `REVIEW_OUTFILE` | `dispatch-worker` | where to tee the review. Supplying it means **you** own the file and it is retained. |
-| `REVIEW_GATE_CODEX_BACKUP` | `review-gate cross-model` | Unset or empty = enabled; `enabled` enables, `disabled` disables; other values exit 1 |
+| `REVIEW_GATE_CODEX_BACKUP` | `review-gate cross-model` | Unset = enabled; `enabled` enables, `disabled` disables; empty or other values exit 1 |
 | `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker`, `review-gate` | `35` — positive integer shell-tool probe bound in seconds |
 | `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |
 | `DISPATCH_REVIEW_REQUIRE_EVIDENCE` | `dispatch-worker` | exactly `0` disables the labelled-severity / `file:line` evidence gate |

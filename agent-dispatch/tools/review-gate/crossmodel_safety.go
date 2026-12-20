@@ -177,9 +177,13 @@ type scanToken struct {
 
 func scanTokens(line string) []scanToken {
 	var tokens []scanToken
+	inTick := false
 	for _, field := range strings.Fields(line) {
-		plain := !strings.Contains(field, "`") && !strings.Contains(field, "](") && !strings.Contains(field, "[[")
+		plain := !inTick && !strings.Contains(field, "`") && !strings.Contains(field, "](") && !strings.Contains(field, "[[")
 		tokens = append(tokens, scanToken{field, plain})
+		if strings.Count(field, "`")%2 != 0 {
+			inTick = !inTick
+		}
 	}
 	for _, m := range backtickToken.FindAllStringSubmatch(line, -1) {
 		tokens = append(tokens, scanToken{m[1], false})
@@ -197,6 +201,11 @@ func scanTokens(line string) []scanToken {
 	return result
 }
 func briefCleared(brief, root, head string) bool {
+	return scanBrief(brief, root, head, nil)
+}
+
+// refusing receives the current token, so callers can explain a refusal.
+func scanBrief(brief, root, head string, refusing *string) bool {
 	b, err := os.ReadFile(brief)
 	if err != nil {
 		return false
@@ -251,12 +260,31 @@ func briefCleared(brief, root, head string) bool {
 			token := strings.Trim(scanned.text, "`\"'[]()<>")
 			token = strings.TrimRight(token, "`\"'[]()<>.,;:?!")
 			token = lineSuffix.ReplaceAllString(token, "")
-			token = strings.TrimPrefix(token, "file://")
+			if strings.HasPrefix(token, "file://") {
+				scanned.plain = false
+				token = strings.TrimPrefix(token, "file://")
+			}
+			if refusing != nil {
+				*refusing = token
+			}
 			if token == "" || (scanned.plain && strings.Trim(token, "/") == "") || strings.Contains(token, "://") {
 				continue
 			}
 			home, err := os.UserHomeDir()
-			anchored := filepath.IsAbs(token) || token == "~" || strings.HasPrefix(token, "~/") || strings.HasPrefix(token, "$HOME") || strings.HasPrefix(token, "${HOME}")
+			anchored := filepath.IsAbs(token) || strings.HasPrefix(token, "~") || strings.HasPrefix(token, "$HOME") || strings.HasPrefix(token, "${HOME")
+			if token == ".git" {
+				return false
+			}
+			if anchored {
+				if strings.ContainsAny(token, "*?[") || (strings.HasPrefix(token, "~") && !strings.HasPrefix(token, "~/")) || (strings.HasPrefix(token, "$") && !strings.HasPrefix(token, "$HOME/") && !strings.HasPrefix(token, "${HOME}/")) {
+					return false
+				}
+				for _, element := range strings.Split(token, "/") {
+					if element == ".git" {
+						return false
+					}
+				}
+			}
 			for _, prefix := range []string{"${HOME}", "$HOME", "~"} {
 				if token == prefix || strings.HasPrefix(token, prefix+"/") {
 					if err != nil {
@@ -266,12 +294,35 @@ func briefCleared(brief, root, head string) bool {
 					break
 				}
 			}
+			if anchored {
+				cleanCandidate := token
+				if cleanCandidate != "/" {
+					cleanCandidate = strings.TrimSuffix(cleanCandidate, "/")
+				}
+				if cleanCandidate != filepath.Clean(cleanCandidate) {
+					return false
+				}
+			}
 			path := token
 			if !filepath.IsAbs(path) {
 				path = filepath.Join(realRoot, path)
 			}
 			path = filepath.Clean(path)
 			info, statErr := os.Stat(path)
+			if scanned.plain && !anchored && !strings.Contains(token, "/") {
+				entries, readErr := os.ReadDir(filepath.Dir(path))
+				if readErr != nil {
+					return false
+				}
+				exact, folded := false, false
+				for _, entry := range entries {
+					exact = exact || entry.Name() == token
+					folded = folded || strings.EqualFold(entry.Name(), token)
+				}
+				if !exact && (statErr == nil || folded) {
+					return false
+				}
+			}
 			if statErr == nil {
 				path, err = filepath.EvalSymlinks(path)
 				if err != nil {
@@ -339,8 +390,8 @@ func runtimeOrder(value, selected string, explicit bool) ([]string, error) {
 	return order, nil
 }
 func codexBackupEnabled() bool {
-	value := os.Getenv("REVIEW_GATE_CODEX_BACKUP")
-	return value == "" || value == "enabled"
+	value, set := os.LookupEnv("REVIEW_GATE_CODEX_BACKUP")
+	return !set || value == "enabled"
 }
 
 func codexWithheld(s briefSafety, approved, backup bool) string {

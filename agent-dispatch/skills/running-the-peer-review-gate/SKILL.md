@@ -386,8 +386,8 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   Codex egress needs public visibility or `--codex-approved`.
   For private or unknown repos it is denied unless the operator approves this repo.
   On a public repo the gate's codex backup runs by default after an agy failure
-  (opt out with `REVIEW_GATE_CODEX_BACKUP=disabled`). Unset, empty or `enabled`
-  enables backup; `disabled` disables it; any other value exits 1 before a worker runs.
+  (opt out with `REVIEW_GATE_CODEX_BACKUP=disabled`). Unset or `enabled`
+  enables backup; `disabled` disables it; empty or any other value exits 1 before a worker runs.
   The gate's brief path scan must pass.
   Approval never bypasses that scan.
 

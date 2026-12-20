@@ -100,7 +100,7 @@ bash -x "$SELF_DIR/dispatch-worker" --review --runtime codex --model fixture --b
 residue=$(find "$TMPDIR" \( -name 'dispatch-review-body.*' -o -name 'dispatch-smoke-probe.*' -o -name 'dispatch-review-state.*' -o -name 'dispatch-review-wt.*' \) -print)
 [ -z "$residue" ] || fail "review residue: $residue"
 # Assert the supervisor argument rather than a shell variable's implementation name.
-grep -E 'lib/review-runtime .*35s 1s ' "$scratch/default-bound" >/dev/null || fail 'default probe bound is not 35 seconds'
+grep -E 'lib/review-runtime .* 35s 1s ' "$scratch/default-bound" >/dev/null || fail 'default probe bound is not 35 seconds'
 clean_capture
 assert_reason() { grep -qx "DISPATCH_RESULT kind=unavailable reason=$1" "$scratch/err" || fail "result $1"; }
 assert_no_review() { [ ! -e "$scratch/capture/review.argv" ] || fail 'review launched after failed probe'; }

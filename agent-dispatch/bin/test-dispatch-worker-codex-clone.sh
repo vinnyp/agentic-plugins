@@ -111,6 +111,20 @@ for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' 
 done
 grep -F "$clone. $clone, $clone: $clone; $clone" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL rewritten boundaries'; exit 1; }
 echo 'PASS codex clone argv, contents, brief rewrite and commit'
+# HOME spellings must survive a trailing slash and a logical HOME alias.
+ln -s "$scratch" "$scratch/home-alias"
+for fixture_home in "$scratch/" "$scratch/home-alias"; do
+  export HOME="$fixture_home"
+  printf '%s\n' 'Review ~/repo/tracked.txt $HOME/repo/tracked.txt ${HOME}/repo/tracked.txt' > "$scratch/brief"
+  run 0 codex
+  clone=$(cat "$CAPTURE/clone")
+  # shellcheck disable=SC2088 # literal home spellings are rewrite inputs
+  for spelling in '~/repo' '$HOME/repo' '${HOME}/repo'; do
+    ! grep -F "$spelling" "$CAPTURE/stdin" >/dev/null || { echo "FAIL HOME root rewrite: $fixture_home"; exit 1; }
+  done
+  grep -F "Review $clone/tracked.txt $clone/tracked.txt $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL HOME clone paths'; exit 1; }
+done
+export HOME="$scratch"
 # Root replacement requires a path boundary and preserves the supplied spelling.
 for work in "$scratch/logical/sub" "$scratch//logical"; do
   printf 'Review %s/tracked.txt and %s/sub/x and %s-old/tracked.txt and %s/normal.txt\n' "${work%/sub}" "$physical" "${work%/sub}" "$logical_normal" > "$scratch/brief"

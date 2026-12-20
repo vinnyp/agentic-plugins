@@ -100,7 +100,7 @@ func TestGateDeadline(t *testing.T) {
 			waitDelayMargin = 30 * time.Millisecond
 			defer func() { waitDelayMargin = oldMargin }()
 			old := attemptDeadline
-			attemptDeadline = func(time.Duration) time.Duration { return 150 * time.Millisecond }
+			attemptDeadline = func(time.Duration) time.Duration { return time.Second }
 			defer func() { attemptDeadline = old }()
 			// TERM-resistant descendants exercise the final group SIGKILL. WaitDelay is
 			// deliberately small here through the real grace knob (still includes 10s).
