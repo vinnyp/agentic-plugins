@@ -936,8 +936,8 @@ dispatch-worker	env	DISPATCH_CLONE_TIMEOUT_SECS	`DISPATCH_CLONE_TIMEOUT_SECS` bo
 dispatch-worker	env	DISPATCH_LIMIT_NOOP_BYTES	| `DISPATCH_LIMIT_NOOP_BYTES` | `dispatch-worker` | `200` — stdout below this, plus a rate-limit signature, is read as a limit no-op (exit 6) |	docs/commands.md
 dispatch-worker	env	DISPATCH_MIN_REVIEW_BYTES	  gates decide whether the review counts: a byte backstop (`DISPATCH_MIN_REVIEW_BYTES`, default	docs/commands.md
 dispatch-worker	env	DISPATCH_MIN_REVIEW_BYTES	| `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |	docs/commands.md
-dispatch-worker	env	DISPATCH_PROBE_TIMEOUT_SECS	`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 90;	docs/commands.md
-dispatch-worker	env	DISPATCH_PROBE_TIMEOUT_SECS	| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker` | `90` — positive integer shell-tool probe bound in seconds |	docs/commands.md
+dispatch-worker	env	DISPATCH_PROBE_TIMEOUT_SECS	`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 35;	docs/commands.md
+dispatch-worker	env	DISPATCH_PROBE_TIMEOUT_SECS	| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker` | `35` — positive integer shell-tool probe bound in seconds |	docs/commands.md
 dispatch-worker	env	DISPATCH_RESULT	`[END TRUNCATED]` on the last line. The reason matches the final `DISPATCH_RESULT`, including	docs/commands.md
 dispatch-worker	env	DISPATCH_REVIEW_COMMIT	  `DISPATCH_REVIEW_COMMIT` identifies that commit. The original brief's logical and	docs/commands.md
 dispatch-worker	env	DISPATCH_REVIEW_REQUIRE_EVIDENCE	| `DISPATCH_REVIEW_REQUIRE_EVIDENCE` | `dispatch-worker` | exactly `0` disables the labelled-severity / `file:line` evidence gate |	docs/commands.md
@@ -1236,7 +1236,7 @@ dispatch-worker	line	text	                     review. A dirty tree whose dirty 
 dispatch-worker	line	text	                     silently fall back to agy's general assistant.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     template starting <!-- Review-brief closing.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     the build first or use --allow-dirty. Exempt: dispatch clauses	help/dispatch-worker.txt
-dispatch-worker	line	text	                     the positive integer bound in seconds (default 90).	help/dispatch-worker.txt
+dispatch-worker	line	text	                     the positive integer bound in seconds (default 35).	help/dispatch-worker.txt
 dispatch-worker	line	text	                     the preferred parent for isolated review workspaces.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     through their first blank line, repo root:, and the closing	help/dispatch-worker.txt
 dispatch-worker	line	text	                     to full SHAs before cloning, or exit 2 usage. Refusals are not-launched.	help/dispatch-worker.txt
@@ -1416,7 +1416,7 @@ dispatch-worker	line	text	`--pass-env NAME` (or `--pass-env=NAME`) passes an add
 dispatch-worker	line	text	`--probe-cache <file>` optionally caches passes and ordinary failures by the full	docs/commands.md
 dispatch-worker	line	text	`--timeout ''` means the default. Both `TIMEOUT` and `KILL_AFTER` use	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_CLONE_TIMEOUT_SECS` bounds the entire clone operation (default 600 seconds;	docs/commands.md
-dispatch-worker	line	text	`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 90;	docs/commands.md
+dispatch-worker	line	text	`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 35;	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_RESULT kind=<kind> reason=<reason>`, and the exit code. Kinds are the	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_REVIEW_COMMIT=<sha>` beside the state line: the private clone commit	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n>`:	docs/commands.md
@@ -2392,12 +2392,13 @@ review-gate	env	GH_HOST	with stdin from /dev/null and `GH_REPO`, `GH_HOST`, `GH_
 review-gate	env	GH_REPO	timeout, kill on expiry, null stdin and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.	docs/commands.md
 review-gate	env	GH_REPO	with stdin from /dev/null and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.	docs/commands.md
 review-gate	env	INTERNAL	Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,	docs/commands.md
-review-gate	env	KILL_AFTER	(default 90 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +	docs/commands.md
+review-gate	env	KILL_AFTER	(default 35 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +	docs/commands.md
 review-gate	env	O_APPEND	any brief runs. The append uses `O_APPEND`, starts on its own line, and checks close errors.	docs/commands.md
 review-gate	env	PATH	`<plugin>/.bin/review-gate` uses `<plugin>/bin/dispatch-worker`, never `PATH`.	docs/commands.md
 review-gate	env	PATH	`ensure-review-gate.sh`; not installed on `PATH` by the doctor.	docs/commands.md
 review-gate	env	PRIVATE	Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,	docs/commands.md
 review-gate	env	PUBLIC	Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,	docs/commands.md
+review-gate	env	REVIEW_GATE_CODEX_BACKUP	attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;	docs/commands.md
 review-gate	env	REVIEW_GATE_PERSONA_DIR	`REVIEW_GATE_PERSONA_DIR` if set, then relative to `CLAUDE_PLUGIN_ROOT` (which covers the	docs/commands.md
 review-gate	env	REVIEW_GATE_PERSONA_DIR	| `REVIEW_GATE_PERSONA_DIR` | an `agents/` directory to use verbatim; highest priority |	docs/commands.md
 review-gate	env	REVIEW_GATE_PERSONA_MARKETPLACE	| `REVIEW_GATE_PERSONA_MARKETPLACE` | marketplace owning the personas (default `agentic-plugins`) |	docs/commands.md
@@ -2561,7 +2562,7 @@ review-gate	flag	--spec	requires `--spec` and forbids `--range`; `--mode build` 
 review-gate	flag	--spec	resolve**: every `--spec` and `--source` must exist (tried against `--repo-root`, then your cwd),	docs/commands.md
 review-gate	flag	--spec	unresolvable `--spec`/`--source`/`--range`, a `--topic` that is not a bare slug, an existing log	docs/commands.md
 review-gate	flag	--stdout	                        [--project <slug>] [--design-round <label|none>] [--stdout] [--force]	docs/commands.md
-review-gate	flag	--timeout	(default 90 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +	docs/commands.md
+review-gate	flag	--timeout	(default 35 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +	docs/commands.md
 review-gate	flag	--timeout	review-gate cross-model [--runtime <agy|codex>] [--timeout <dur>] [--workdir <dir>] [--log <path>]	docs/commands.md
 review-gate	flag	--timeout	the environment order. The default `--timeout` is	docs/commands.md
 review-gate	flag	--topic	`--topic` for a genuinely separate pass. `--topic` must be a single path segment matching	docs/commands.md
@@ -2616,7 +2617,7 @@ review-gate	line	text	# Scaffold or reuse the log before launch; set REVIEW_LOG 
 review-gate	line	text	# Use this file as --body-file when creating or updating the PR.	docs/commands.md
 review-gate	line	text	## `review-gate`	docs/commands.md
 review-gate	line	text	(`--model` for the first runtime only; backups use and record `default`); commas, colons and whitespace within fields become `-`. Commit metadata	docs/commands.md
-review-gate	line	text	(default 90 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +	docs/commands.md
+review-gate	line	text	(default 35 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +	docs/commands.md
 review-gate	line	text	(with only blank lines before it), through the first blank line. Only the first `repo root:`	docs/commands.md
 review-gate	line	text	**16** (`not-run`) and **17** (`error`). Usage/setup exits 1 and 2 emit no outcome lines.	docs/commands.md
 review-gate	line	text	**Different-model review:** RAN (different model, agy)	docs/commands.md
@@ -2668,7 +2669,7 @@ review-gate	line	text	PR narrative in the body file alongside the generated bloc
 review-gate	line	text	Pass `--repo-root` when the review targets a worktree other than your cwd — `agy` does not load	docs/commands.md
 review-gate	line	text	Pass `--workdir <dir>` to override every brief's checkout; otherwise each brief's `repo root:`	docs/commands.md
 review-gate	line	text	Persona bodies are resolved from the installed `peer-reviewer-agents` plugin, in this order:	docs/commands.md
-review-gate	line	text	Persona bodies are scanned. Tokens include backtick spans, Markdown link targets `](…)`,	docs/commands.md
+review-gate	line	text	Persona bodies are scanned. Slash-only tokens and bare, unanchored names of untracked	docs/commands.md
 review-gate	line	text	Record-level log append/close errors carry `aggregate_reason` and render	docs/commands.md
 review-gate	line	text	Relative `XDG_STATE_HOME` is ignored. Missing directories are created 0700; existing shared	docs/commands.md
 review-gate	line	text	Relative paths resolve against the workdir; nonexistent relative paths are ignored. Existing	docs/commands.md
@@ -2722,6 +2723,7 @@ review-gate	line	text	`brief-cites-outside`. A withheld backup yields `not-run` 
 review-gate	line	text	`brief-cites-outside`. The tracked check uses paths relative to Git's top-level checkout,	docs/commands.md
 review-gate	line	text	`codex-backup-disabled`, then `codex-not-approved` / `visibility-unknown`, then	docs/commands.md
 review-gate	line	text	`codex-not-approved`; unknown without approval is `visibility-unknown`. Approval does not	docs/commands.md
+review-gate	line	text	`disabled` and every other value disable it. Withholding precedence is	docs/commands.md
 review-gate	line	text	`dispatch-worker`; the gate trusts its exit and validated result rather than reclassifying bodies.	docs/commands.md
 review-gate	line	text	`ensure-review-gate.sh`; not installed on `PATH` by the doctor.	docs/commands.md
 review-gate	line	text	`error/head-moved`, holds the PR, prevents runtime handover, and skips later briefs as	docs/commands.md
@@ -2739,6 +2741,7 @@ review-gate	line	text	`templates/review-brief-closing.md`, which carries the "re
 review-gate	line	text	`~/.claude/plugins/cache/<marketplace>/<plugin>/`, then a `~/Projects/<plugin>/agents` checkout as a	docs/commands.md
 review-gate	line	text	a PR author can paste a block. A present NOT RUN or ERROR block remains that verdict.	docs/commands.md
 review-gate	line	text	a preflight mismatch exit 1. A worker reporting a different commit records	docs/commands.md
+review-gate	line	text	a slash remain subject to refusal. Tokens include backtick spans, Markdown link targets `](…)`,	docs/commands.md
 review-gate	line	text	above; its worker exit numbers remain visible in the run summary.	docs/commands.md
 review-gate	line	text	aggregate result:	docs/commands.md
 review-gate	line	text	aggregate to `error` and exits 17, while still printing all outcome lines last on stdout.	docs/commands.md
@@ -2754,7 +2757,7 @@ review-gate	line	text	and when the root is a git repo both `--range` endpoints m
 review-gate	line	text	any brief runs. The append uses `O_APPEND`, starts on its own line, and checks close errors.	docs/commands.md
 review-gate	line	text	approval for this run), and a cleared brief scan. Private without approval is withheld as	docs/commands.md
 review-gate	line	text	as a positive integer (exit 1 on invalid input). It runs	docs/commands.md
-review-gate	line	text	attempt. A codex backup additionally requires `REVIEW_GATE_CODEX_BACKUP=enabled`; the default	docs/commands.md
+review-gate	line	text	attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;	docs/commands.md
 review-gate	line	text	authored outside one is never failed for a check that could not run. `--mode design`	docs/commands.md
 review-gate	line	text	authoritative for these exits; a missing worker is an error rather than a handover.	docs/commands.md
 review-gate	line	text	available without rebuilding this CLI.	docs/commands.md
@@ -2774,6 +2777,7 @@ review-gate	line	text	checkout HEAD to equal the resolved commit before launchin
 review-gate	line	text	clones can resolve the range. A brief naming a moved spec or a	docs/commands.md
 review-gate	line	text	commit name. It invalidates the previous outcome first, then requires every brief's	docs/commands.md
 review-gate	line	text	derived from branch names and issue titles, so an unconstrained topic would be an arbitrary file	docs/commands.md
+review-gate	line	text	directories inside the repo are treated as prose; untracked files and paths containing	docs/commands.md
 review-gate	line	text	duplicate keys, malformed lines or invalid values exit 1. Review prose and stderr are	docs/commands.md
 review-gate	line	text	exist as a regular, non-symlink file inside a git work tree; invalid paths exit 2 before	docs/commands.md
 review-gate	line	text	failure makes the stdout and persisted aggregate `error` (exit 17).	docs/commands.md
@@ -2782,7 +2786,6 @@ review-gate	line	text	gate. Partial stdout retains the `review` header; the work
 review-gate	line	text	has not run. Exits: 0 rendered (including ERROR or NOT RUN), 1 validation, 2 I/O,	docs/commands.md
 review-gate	line	text	in: a header stamped with the resolved persona version, a section per `--persona`, and the empty	docs/commands.md
 review-gate	line	text	including when the workdir is a subdirectory.	docs/commands.md
-review-gate	line	text	is `disabled`, and every other value also disables it. Withholding precedence is	docs/commands.md
 review-gate	line	text	is accepted only as a 40-hex `DISPATCH_REVIEW_COMMIT` value; range comes from the brief's	docs/commands.md
 review-gate	line	text	is the reviewer's own self-report. The probe is skipped when the root is not a git repo, so a brief	docs/commands.md
 review-gate	line	text	is used, falling back to the current directory.	docs/commands.md
@@ -2795,7 +2798,7 @@ review-gate	line	text	number of commits the PR head carries beyond it (`git rev-
 review-gate	line	text	only for valid `unavailable/runtime-missing`, otherwise kind `error` with outcome `not-run` and no handover. Exit 124 records	docs/commands.md
 review-gate	line	text	or `no-remote` (`not-needed` when codex cannot run), and are printed before any codex attempt.	docs/commands.md
 review-gate	line	text	or `reason=gh-timeout`, exit 17. This checks presence and shape, **not authenticity**:	docs/commands.md
-review-gate	line	text	order and be first or have `REVIEW_GATE_CODEX_BACKUP=enabled`. An explicit visibility cap	docs/commands.md
+review-gate	line	text	order and be first or have its backup enabled (unset or `enabled`; all other values disable it). An explicit visibility cap	docs/commands.md
 review-gate	line	text	parents retain their modes. The file is 0600; symlinks at any state-directory component or	docs/commands.md
 review-gate	line	text	persona provenance is `UNRESOLVED`. `cross-model` uses the aggregate exits 0/16/17 described	docs/commands.md
 review-gate	line	text	personal data out of what you paste in is the author's job, not the CLI's. If the target repo is an	docs/commands.md

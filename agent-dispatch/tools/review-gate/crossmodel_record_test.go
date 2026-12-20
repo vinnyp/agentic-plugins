@@ -38,8 +38,11 @@ func TestAttemptBounds(t *testing.T) {
 		os.Unsetenv(key)
 	}
 	b, g, e := attemptBounds("15m")
-	if e != nil || b != 2020*time.Second || g != 30*time.Second {
+	if e != nil || b != 1965*time.Second || g != 30*time.Second {
 		t.Fatalf("defaults %v %v %v", b, g, e)
+	}
+	if probe := b - 15*time.Minute - g - 1000*time.Second; probe != 35*time.Second {
+		t.Fatalf("default budgeted probe bound: %v want 35s", probe)
 	}
 	t.Setenv("DISPATCH_PROBE_TIMEOUT_SECS", "2")
 	t.Setenv("KILL_AFTER", ".5m")

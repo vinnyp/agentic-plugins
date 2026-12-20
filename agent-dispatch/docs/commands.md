@@ -976,7 +976,7 @@ its first token must match. Echoing the prompt or path cannot pass. Probe output
 private and its mode-700 directory is removed on success, failure, timeout and interruption.
 Only the probe directory is read for agy's response.
 
-`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 90;
+`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 35;
 invalid values exit 2). The review supervisor applies TERM then KILL to the probe group.
 Timeout exits 14 with `unavailable/smoke-probe-timeout`; a wrong or missing digest or
 nonzero runtime exit gives 14 (codex auth/config and usage-limit classifiers retain
@@ -1603,7 +1603,7 @@ Pass `--workdir <dir>` to override every brief's checkout; otherwise each brief'
 is used, falling back to the current directory.
 
 Each worker attempt has an end-to-end deadline: `DISPATCH_PROBE_TIMEOUT_SECS`
-(default 90 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +
+(default 35 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +
 `REVIEW_GATE_SETUP_HEADROOM_SECS` (default 1000 seconds). The seconds knobs require
 positive integers; review and kill bounds accept positive integer or decimal durations
 with optional `s`, `m`, `h`, or `d` suffix. Invalid or explicitly empty values exit 1 before any brief runs.
@@ -1657,7 +1657,7 @@ The gate looks up each distinct repo once using
 `gh repo view github.com/owner/name --json visibility --jq .visibility`, with a 30s context
 timeout, kill on expiry, null stdin and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.
 Owners and names starting with `-` or `.` are refused. Lookup is lazy: codex must occur in the
-order and be first or have `REVIEW_GATE_CODEX_BACKUP=enabled`. An explicit visibility cap
+order and be first or have its backup enabled (unset or `enabled`; all other values disable it). An explicit visibility cap
 skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`
 or `no-remote` (`not-needed` when codex cannot run), and are printed before any codex attempt.
 Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,
@@ -1669,8 +1669,8 @@ Codex, whether first or backup, requires public visibility or `--codex-approved`
 approval for this run), and a cleared brief scan. Private without approval is withheld as
 `codex-not-approved`; unknown without approval is `visibility-unknown`. Approval does not
 bypass the scan. If first-choice codex is withheld, the next runtime may run without a codex
-attempt. A codex backup additionally requires `REVIEW_GATE_CODEX_BACKUP=enabled`; the default
-is `disabled`, and every other value also disables it. Withholding precedence is
+attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;
+`disabled` and every other value disable it. Withholding precedence is
 `codex-backup-disabled`, then `codex-not-approved` / `visibility-unknown`, then
 `brief-cites-outside`. A withheld backup yields `not-run` with that reason and retains the
 first attempt and the last runtime that actually ran (`none` when no runtime ran); a backup that runs supplies the final outcome, runtime, reason and commit.
@@ -1689,7 +1689,9 @@ The gate's brief path scan exempts the preamble only when its Never-touch clause
 (with only blank lines before it), through the first blank line. Only the first `repo root:`
 line with a single path token is exempt. The closing template is exempt from the LAST line
 starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.
-Persona bodies are scanned. Tokens include backtick spans, Markdown link targets `](…)`,
+Persona bodies are scanned. Slash-only tokens and bare, unanchored names of untracked
+directories inside the repo are treated as prose; untracked files and paths containing
+a slash remain subject to refusal. Tokens include backtick spans, Markdown link targets `](…)`,
 wiki targets `[[…]]`, bare whitespace tokens and the part after the first `=`. The scanner trims
 surrounding quotes/brackets/parens/angle brackets, trailing `.,;:?!`, and `:line` / `:line-line`.
 It strips `file://`, skips other `scheme://` URLs, expands `~`, `~/`, `$HOME` and `${HOME}`,
@@ -2259,7 +2261,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `TIMEOUT` | `dispatch-worker` | `15m`; reviews require a finite bound; `0` or `none` disables it only for non-review runs |
 | `KILL_AFTER` | `dispatch-worker` | `30s` grace before SIGKILL (`timeout -k`) |
 | `REVIEW_OUTFILE` | `dispatch-worker` | where to tee the review. Supplying it means **you** own the file and it is retained. |
-| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker` | `90` — positive integer shell-tool probe bound in seconds |
+| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker` | `35` — positive integer shell-tool probe bound in seconds |
 | `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |
 | `DISPATCH_REVIEW_REQUIRE_EVIDENCE` | `dispatch-worker` | exactly `0` disables the labelled-severity / `file:line` evidence gate |
 | `DISPATCH_REVIEW_WT_DIR` | `dispatch-worker` | preferred parent directory for private review clones; stale clones older than six hours may be reaped across sibling repos |

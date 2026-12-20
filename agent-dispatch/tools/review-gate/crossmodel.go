@@ -293,7 +293,7 @@ func cmdCrossModel(args []string) int {
 	summary.WriteString("# cross-model run summary\n\n")
 	safety := make([]briefSafety, 0, len(briefs))
 	visibilityCache := map[string]string{}
-	canCodex := contains(order, "codex") && (order[0] == "codex" || os.Getenv("REVIEW_GATE_CODEX_BACKUP") == "enabled")
+	canCodex := contains(order, "codex") && (order[0] == "codex" || codexBackupEnabled())
 	for _, b := range snapshots {
 		briefWorkdir := reviewWorkdir
 		if !explicitWorkdir {

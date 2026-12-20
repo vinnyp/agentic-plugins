@@ -242,7 +242,7 @@ func briefCleared(brief, root, head string) bool {
 			token = strings.TrimRight(token, "`\"'[]()<>.,;:?!")
 			token = lineSuffix.ReplaceAllString(token, "")
 			token = strings.TrimPrefix(token, "file://")
-			if token == "" || strings.Contains(token, "://") {
+			if token == "" || strings.Trim(token, "/") == "" || strings.Contains(token, "://") {
 				continue
 			}
 			home, err := os.UserHomeDir()
@@ -261,7 +261,7 @@ func briefCleared(brief, root, head string) bool {
 				path = filepath.Join(realRoot, path)
 			}
 			path = filepath.Clean(path)
-			_, statErr := os.Stat(path)
+			info, statErr := os.Stat(path)
 			if statErr == nil {
 				path, err = filepath.EvalSymlinks(path)
 				if err != nil {
@@ -290,6 +290,10 @@ func briefCleared(brief, root, head string) bool {
 				rel = ""
 			}
 			if _, err := gitBytes(top, "cat-file", "-e", head+":"+filepath.ToSlash(rel)); err != nil {
+				// Bare untracked directory names can be ordinary prose.
+				if !anchored && !strings.Contains(token, "/") && info.IsDir() {
+					continue
+				}
 				return false
 			}
 		}
@@ -320,8 +324,13 @@ func runtimeOrder(value, selected string, explicit bool) ([]string, error) {
 	}
 	return order, nil
 }
+func codexBackupEnabled() bool {
+	value, present := os.LookupEnv("REVIEW_GATE_CODEX_BACKUP")
+	return !present || value == "enabled"
+}
+
 func codexWithheld(s briefSafety, approved, backup bool) string {
-	if backup && os.Getenv("REVIEW_GATE_CODEX_BACKUP") != "enabled" {
+	if backup && !codexBackupEnabled() {
 		return "codex-backup-disabled"
 	}
 	if s.visibility != "public" && !approved {

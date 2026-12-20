@@ -303,7 +303,7 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      Agy/codex reviews first hash a private nonce with their shell tool;
                      Coding runs and claude reviews ignore both probe options.
                      DISPATCH_PROBE_TIMEOUT_SECS sets
-                     the positive integer bound in seconds (default 90).
+                     the positive integer bound in seconds (default 35).
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
                      uncommitted/untracked path in a dirty tree (--review, agy or codex).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.
@@ -456,10 +456,10 @@ if [ "$REVIEW" = 1 ]; then
 fi
 
 if [ "$REVIEW" = 1 ] && { [ "$RUNTIME" = agy ] || [ "$RUNTIME" = codex ]; }; then
-  case "${DISPATCH_PROBE_TIMEOUT_SECS-90}" in
+  case "${DISPATCH_PROBE_TIMEOUT_SECS-35}" in
     ''|*[!0-9]*|0) echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2 ;;
   esac
-  [[ "${DISPATCH_PROBE_TIMEOUT_SECS-90}" =~ [1-9] ]] || { echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2; }
+  [[ "${DISPATCH_PROBE_TIMEOUT_SECS-35}" =~ [1-9] ]] || { echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2; }
   if [ -n "$PROBE_CACHE" ]; then
     cache_validation_rc=0
     "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" validate || cache_validation_rc=$?
@@ -735,7 +735,7 @@ review_smoke_probe() {
     prompt="$prompt Print the command output on stdout."
   fi
   # Keep both streams private: even an echoing runtime must not disclose the nonce.
-  local TIMEOUT="${DISPATCH_PROBE_TIMEOUT_SECS-90}s" KILL_AFTER=1s
+  local TIMEOUT="${DISPATCH_PROBE_TIMEOUT_SECS-35}s" KILL_AFTER=1s
   local REVIEW_BODY_FILE='' REVIEW_TEE_OUT='' REVIEW_TEE_ERR=''
   local REVIEW_TIMEOUT_STATUS_FILE="$REVIEW_STATE_DIR/probe-timeout" timed_out=0
   REVIEW_PROBE_LAUNCHED=1

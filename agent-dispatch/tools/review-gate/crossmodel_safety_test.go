@@ -101,7 +101,7 @@ func TestHandoverAndVisibility(t *testing.T) {
 	}
 }
 func TestBackupPrecedenceAndDefault(t *testing.T) {
-	for _, value := range []string{"", "disabled", "ENABLED", "other"} {
+	for _, value := range []string{"", "disabled", "yes", "ENABLED", "other"} {
 		t.Run(value, func(t *testing.T) {
 			root, log, _ := safetyFixture(t, "PRIVATE", nil, 124, "hung reason=bound")
 			t.Setenv("REVIEW_GATE_CODEX_BACKUP", value)
@@ -326,7 +326,7 @@ func TestBriefScanRealAssembly(t *testing.T) {
 		{"real-brief", "", true},
 		{"outside", "`" + outsidePath + "`", false},
 		{"untracked", "`untracked.txt`", false},
-		{"untracked-dir", "`untracked-dir`", false},
+		{"untracked-dir", "`untracked-dir`", true},
 		{"symlink-escape", "`escape`", false},
 		{"bare-outside", outsidePath + ":12-14.,", false},
 		{"quoted-outside", "[\"" + outsidePath + ":12-14\"].", false},
@@ -540,5 +540,82 @@ func TestCodexFirstScanFallsToAgy(t *testing.T) {
 	rc, out := runCapt(t, "cross-model", "--brief", b, "--codex-approved")
 	if rc != 0 || !strings.Contains(out, "outcome=ran runtime=agy") || strings.Contains(readFile(t, log), "--runtime codex") {
 		t.Fatalf("codex first scan: %d %s", rc, out)
+	}
+}
+
+func TestBriefProsePaths(t *testing.T) {
+	for _, tc := range []struct {
+		text  string
+		clear bool
+	}{
+		{"(SHA range / files / PR)", true},
+		{"## Missing / over-engineered", true},
+		{"(not just docs)", true},
+		{"loosefile", false},
+		{"docs/agent-reviews", false},
+		{"docs/agent-reviews/notes.md", false},
+		{"`docs/agent-reviews/notes.md`", false},
+		{"/etc", false},
+		{"~/.ssh", false},
+	} {
+		t.Run(tc.text, func(t *testing.T) {
+			root := gitRepoWithCommits(t)
+			if err := os.MkdirAll(filepath.Join(root, "docs/agent-reviews"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "docs/agent-reviews/notes.md"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "loosefile"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			brief := writeBrief(t, "brief")
+			if err := os.WriteFile(brief, []byte(tc.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := briefCleared(brief, root, gitOutput(root, "rev-parse", "HEAD")); got != tc.clear {
+				t.Fatalf("briefCleared(%q)=%v want %v", tc.text, got, tc.clear)
+			}
+		})
+	}
+}
+
+func TestPersonaProseReachesCodex(t *testing.T) {
+	root, log, _ := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "codex,agy")
+	if err := os.MkdirAll(filepath.Join(root, "docs/agent-reviews"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	persona := "(SHA range / files / PR)\n## Missing / over-engineered\n(not just docs)\n"
+	personaDir, tmpl := briefFixture(t)
+	writePersona(t, personaDir, "peer-code-reviewer", persona)
+	rc, body := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "build", "--for", "cross-model", "--range", "HEAD~1..HEAD", "--repo-root", root, "--closing-template", tmpl)
+	if rc != 0 {
+		t.Fatalf("build brief: %d %s", rc, body)
+	}
+	brief := writeBrief(t, "brief")
+	if err := os.WriteFile(brief, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rc, out := runCapt(t, "cross-model", "--brief", brief)
+	if rc != 0 || !strings.Contains(out, "outcome=ran runtime=codex") || strings.Contains(out, "brief-cites-outside") || !strings.Contains(readFile(t, log), "--runtime codex") {
+		t.Fatalf("persona: rc=%d %s", rc, out)
+	}
+}
+
+func TestUnsetCodexBackup(t *testing.T) {
+	for _, visibility := range []string{"PUBLIC", "PRIVATE"} {
+		t.Run(visibility, func(t *testing.T) {
+			root, log, _ := safetyFixture(t, visibility, nil, 14, "unavailable reason=smoke-probe-failed")
+			os.Unsetenv("REVIEW_GATE_CODEX_BACKUP")
+			rc, out := runCapt(t, "cross-model", "--brief", safetyBrief(t, root))
+			if visibility == "PUBLIC" {
+				if rc != 0 || !strings.Contains(readFile(t, log), "--runtime codex") {
+					t.Fatalf("default backup: %d %s", rc, out)
+				}
+			} else if rc != 16 || !strings.Contains(out, "reason=codex-not-approved") {
+				t.Fatalf("private approval: %d %s", rc, out)
+			}
+		})
 	}
 }

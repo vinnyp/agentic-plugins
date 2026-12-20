@@ -448,7 +448,7 @@ A worker INT or TERM sends TERM to the supervisor, which TERMs the runtime group
 Agy and codex reviews first prove their shell tool works by hashing a private nonce with
 the same runtime command, model, agent, environment and permissions as the review. This
 also applies to non-hermetic agy; claude reviews are not probed. Set
-`DISPATCH_PROBE_TIMEOUT_SECS` (positive integer, default 90) to bound the probe. Exit 14
+`DISPATCH_PROBE_TIMEOUT_SECS` (positive integer, default 35) to bound the probe. Exit 14
 reports `unavailable/smoke-probe-failed` or `unavailable/smoke-probe-timeout` and leaves the
 review not launched. `--probe-cache <file>` caches passes and ordinary failures by full probe argv and clone/non-clone cwd kind;
 the generated clone path is normalized in the key. Timeouts and codex auth/limit failures
@@ -467,7 +467,8 @@ private to the dispatcher, outside the directory named in the prompt. A failed
 agy probe still checks source drift. Setup refusals report `skipped(not-launched)`.
 
 `review-gate cross-model` supports ordered agy/codex handover with per-brief visibility
-checks and a path scan before codex egress. Codex backup defaults to disabled; see
+checks and a path scan before codex egress. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;
+`disabled` and every other value disable it. See
 [the command contract](docs/commands.md#review-gate) for approval, visibility caps,
 runtime ordering and shared probe caches.
 

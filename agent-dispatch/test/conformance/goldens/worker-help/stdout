@@ -36,7 +36,7 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      Agy/codex reviews first hash a private nonce with their shell tool;
                      Coding runs and claude reviews ignore both probe options.
                      DISPATCH_PROBE_TIMEOUT_SECS sets
-                     the positive integer bound in seconds (default 90).
+                     the positive integer bound in seconds (default 35).
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
                      uncommitted/untracked path in a dirty tree (--review, agy or codex).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.

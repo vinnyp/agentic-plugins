@@ -384,9 +384,10 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   The sole exception is a private repo: the operator may re-run the gate with
   `--codex-approved` after approving egress for this repo.
   Codex egress is default DENY; explicit operator approval for this repo is required.
-  The gate permits public visibility automatically; private/unknown requires
-  `--codex-approved`. Its normal order is agy first; a codex backup additionally
-  needs `REVIEW_GATE_CODEX_BACKUP=enabled` and the gate's brief path scan must pass.
+  A public repo counts as approved for the gate's own handover; private/unknown requires
+  `--codex-approved`. Its normal order is agy first; codex backup is enabled when
+  `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`; `disabled` and every other value disable it.
+  The gate's brief path scan must pass.
   Approval never bypasses that scan.
 
   Record every lens in the **per-lens runtime block** under Reviewers, with the

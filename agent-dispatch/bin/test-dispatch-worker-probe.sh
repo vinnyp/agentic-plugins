@@ -93,6 +93,10 @@ run() {
   [ -z "$residue" ] || fail "review residue: $residue"
   [ "$rc" = "$expected" ] || { cat "$scratch/err" >&2; fail "$runtime: expected $expected got $rc"; }
 }
+# Trace the actual bound passed to the probe without waiting for it to expire.
+bash -x "$SELF_DIR/dispatch-worker" --review --runtime codex --model fixture --brief "$scratch/brief" --workdir "$scratch/repo" > "$scratch/out" 2> "$scratch/default-bound"
+grep -q 'TIMEOUT=35s' "$scratch/default-bound" || fail 'default probe bound is not 35 seconds'
+clean_capture
 assert_reason() { grep -qx "DISPATCH_RESULT kind=unavailable reason=$1" "$scratch/err" || fail "result $1"; }
 assert_no_review() { [ ! -e "$scratch/capture/review.argv" ] || fail 'review launched after failed probe'; }
 assert_private() {

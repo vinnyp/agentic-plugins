@@ -390,7 +390,7 @@ func TestE3Interrupt(t *testing.T) {
 }
 func TestE3LazyVisibility(t *testing.T) {
 	root, _, calls := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
-	for _, tc := range []struct{ order, backup, cap string }{{"agy", "enabled", "auto"}, {"agy,codex", "disabled", "auto"}, {"codex", "enabled", "private"}, {"codex", "enabled", "unknown"}} {
+	for _, tc := range []struct{ order, backup, cap string }{{"agy", "enabled", "auto"}, {"agy,codex", "disabled", "auto"}, {"agy,codex", "yes", "auto"}, {"codex", "enabled", "private"}, {"codex", "enabled", "unknown"}} {
 		t.Setenv("REVIEW_GATE_RUNTIME_ORDER", tc.order)
 		t.Setenv("REVIEW_GATE_CODEX_BACKUP", tc.backup)
 		before := *calls
