@@ -177,12 +177,26 @@ type scanToken struct {
 
 func scanTokens(line string) []scanToken {
 	var tokens []scanToken
-	inTick := false
+	tickRun := 0
 	for _, field := range strings.Fields(line) {
-		plain := !inTick && !strings.Contains(field, "`") && !strings.Contains(field, "](") && !strings.Contains(field, "[[")
+		plain := tickRun == 0 && !strings.Contains(field, "`") && !strings.Contains(field, "](") && !strings.Contains(field, "[[")
 		tokens = append(tokens, scanToken{field, plain})
-		if strings.Count(field, "`")%2 != 0 {
-			inTick = !inTick
+		for i := 0; i < len(field); {
+			if field[i] != '`' {
+				i++
+				continue
+			}
+			end := i
+			for end < len(field) && field[end] == '`' {
+				end++
+			}
+			n := end - i
+			if tickRun == 0 {
+				tickRun = n
+			} else if tickRun == n {
+				tickRun = 0
+			}
+			i = end
 		}
 	}
 	for _, m := range backtickToken.FindAllStringSubmatch(line, -1) {
@@ -226,7 +240,17 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 	if err != nil {
 		return false
 	}
+	spellings := []string{strings.TrimRight(root, "/"), strings.TrimRight(realRoot, "/")}
 	lines := strings.Split(string(b), "\n")
+	for _, line := range lines {
+		if rest, ok := strings.CutPrefix(line, "repo root:"); ok {
+			value := strings.Trim(strings.TrimSpace(rest), "`\"'")
+			if len(strings.Fields(value)) == 1 {
+				spellings = append(spellings, strings.TrimRight(value, "/"))
+			}
+			break
+		}
+	}
 	closing := len(lines)
 	for i, line := range lines {
 		if strings.HasPrefix(line, "<!-- Review-brief closing") {
@@ -257,6 +281,20 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			}
 		}
 		for _, scanned := range scanTokens(line) {
+			raw := scanned.text
+			if refusing != nil {
+				*refusing = raw
+			}
+			suffix := raw
+			for len(suffix) > 0 && strings.ContainsRune(".,;:?!)\"'`", rune(suffix[len(suffix)-1])) {
+				if strings.HasSuffix(suffix, "/.") || strings.HasSuffix(suffix, "/..") {
+					break
+				}
+				suffix = suffix[:len(suffix)-1]
+			}
+			if strings.Contains(strings.ReplaceAll(raw, "://", ":"), "//") || strings.Contains(raw, "/./") || strings.Contains(raw, "/../") || strings.HasSuffix(suffix, "/.") || strings.HasSuffix(suffix, "/..") {
+				return false
+			}
 			token := strings.Trim(scanned.text, "`\"'[]()<>")
 			token = strings.TrimRight(token, "`\"'[]()<>.,;:?!")
 			token = lineSuffix.ReplaceAllString(token, "")
@@ -267,22 +305,21 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			if refusing != nil {
 				*refusing = token
 			}
+			for _, element := range strings.Split(token, "/") {
+				if element == ".git" {
+					return false
+				}
+			}
 			if token == "" || (scanned.plain && strings.Trim(token, "/") == "") || strings.Contains(token, "://") {
 				continue
 			}
 			home, err := os.UserHomeDir()
-			anchored := filepath.IsAbs(token) || strings.HasPrefix(token, "~") || strings.HasPrefix(token, "$HOME") || strings.HasPrefix(token, "${HOME")
-			if token == ".git" {
-				return false
-			}
+			home = strings.TrimRight(home, "/")
+			tildeProse := len(token) > 1 && token[0] == '~' && token[1] >= '0' && token[1] <= '9'
+			anchored := filepath.IsAbs(token) || (strings.HasPrefix(token, "~") && !tildeProse) || strings.HasPrefix(token, "$HOME") || strings.HasPrefix(token, "${HOME")
 			if anchored {
 				if strings.ContainsAny(token, "*?[") || (strings.HasPrefix(token, "~") && !strings.HasPrefix(token, "~/")) || (strings.HasPrefix(token, "$") && !strings.HasPrefix(token, "$HOME/") && !strings.HasPrefix(token, "${HOME}/")) {
 					return false
-				}
-				for _, element := range strings.Split(token, "/") {
-					if element == ".git" {
-						return false
-					}
 				}
 			}
 			for _, prefix := range []string{"${HOME}", "$HOME", "~"} {
@@ -294,33 +331,25 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 					break
 				}
 			}
-			if anchored {
-				cleanCandidate := token
-				if cleanCandidate != "/" {
-					cleanCandidate = strings.TrimSuffix(cleanCandidate, "/")
-				}
-				if cleanCandidate != filepath.Clean(cleanCandidate) {
-					return false
-				}
-			}
 			path := token
 			if !filepath.IsAbs(path) {
 				path = filepath.Join(realRoot, path)
 			}
 			path = filepath.Clean(path)
 			info, statErr := os.Stat(path)
+			diskName := ""
 			if scanned.plain && !anchored && !strings.Contains(token, "/") {
 				entries, readErr := os.ReadDir(filepath.Dir(path))
 				if readErr != nil {
 					return false
 				}
-				exact, folded := false, false
 				for _, entry := range entries {
-					exact = exact || entry.Name() == token
-					folded = folded || strings.EqualFold(entry.Name(), token)
-				}
-				if !exact && (statErr == nil || folded) {
-					return false
+					if strings.EqualFold(entry.Name(), token) {
+						diskName = entry.Name()
+						path = filepath.Join(realRoot, diskName)
+						info, statErr = os.Stat(path)
+						break
+					}
 				}
 			}
 			if statErr == nil {
@@ -331,7 +360,19 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			} else if !os.IsNotExist(statErr) {
 				return false
 			}
-			if systemPath(path) && anchored {
+			if anchored && inside(realRoot, path) {
+				matched := false
+				for _, spelling := range spellings {
+					if token == spelling || strings.HasPrefix(token, spelling+"/") {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					return false
+				}
+			}
+			if systemPath(path) && anchored && !inside(realRoot, path) {
 				continue
 			}
 			if !inside(realRoot, path) {
@@ -344,6 +385,9 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 				continue
 			}
 			rel, err := filepath.Rel(top, path)
+			if diskName != "" {
+				rel, err = filepath.Rel(top, filepath.Join(realRoot, diskName))
+			}
 			if err != nil || head == "" {
 				return false
 			}

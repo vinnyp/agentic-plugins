@@ -39,6 +39,7 @@ cat > "$scratch/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 . test-review-probe.sh
 set -eu
+env > "$CAPTURE/environment"
 printf '%s\n' "$@" > "$CAPTURE/argv"
 cat > "$CAPTURE/stdin"
 while [ "$#" -gt 0 ]; do
@@ -75,6 +76,8 @@ chmod +x "$scratch/bin/codex" "$scratch/bin/agy"
 export PATH="$scratch/bin:$PATH" CAPTURE="$scratch/capture" VALID_REVIEW="$SELF_DIR/../test/fixtures/review-valid.txt"
 export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW'
 export DISPATCH_REVIEW_WT_DIR="$scratch/reviews"
+# Ensure Bash preserves the exported attribute when cd updates OLDPWD.
+export OLDPWD="$repo"
 run() {
   expected=$1; runtime=$2; shift 2
   rm -f "$CAPTURE/argv" "$CAPTURE/agy-launched"
@@ -110,7 +113,18 @@ for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' 
   ! grep -F "$root" "$CAPTURE/stdin" || { echo 'FAIL punctuation/home root rewrite'; exit 1; }
 done
 grep -F "$clone. $clone, $clone: $clone; $clone" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL rewritten boundaries'; exit 1; }
+! grep '^OLDPWD=' "$CAPTURE/environment" || { echo 'FAIL OLDPWD exposes live checkout'; exit 1; }
 echo 'PASS codex clone argv, contents, brief rewrite and commit'
+# Strip root slashes before substitution, including hidden path components.
+printf 'repo root: %s/\nReview %s/.claude-plugin/x\n' "$scratch/logical" "$scratch/logical" > "$scratch/brief"
+run 0 codex --workdir "$scratch/logical/"
+clone=$(cat "$CAPTURE/clone")
+grep -F "Review $clone/.claude-plugin/x" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL trailing root slash'; exit 1; }
+ln -s "$repo" "$scratch/brief-alias"
+printf 'repo root: %s\nReview %s/tracked.txt\n' "$scratch/brief-alias" "$scratch/brief-alias" > "$scratch/brief"
+run 0 codex
+clone=$(cat "$CAPTURE/clone")
+grep -F "Review $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL declared alias root'; exit 1; }
 # HOME spellings must survive a trailing slash and a logical HOME alias.
 ln -s "$scratch" "$scratch/home-alias"
 for fixture_home in "$scratch/" "$scratch/home-alias"; do
@@ -124,6 +138,11 @@ for fixture_home in "$scratch/" "$scratch/home-alias"; do
   done
   grep -F "Review $clone/tracked.txt $clone/tracked.txt $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL HOME clone paths'; exit 1; }
 done
+export HOME="$scratch/home-alias/"
+printf '%s\n' 'Review ~/logical/tracked.txt $HOME/logical/tracked.txt ${HOME}/logical/tracked.txt' > "$scratch/brief"
+run 0 codex --workdir "$scratch/home-alias/logical"
+clone=$(cat "$CAPTURE/clone")
+grep -F "Review $clone/tracked.txt $clone/tracked.txt $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL logical HOME trailing slash'; exit 1; }
 export HOME="$scratch"
 # Root replacement requires a path boundary and preserves the supplied spelling.
 for work in "$scratch/logical/sub" "$scratch//logical"; do

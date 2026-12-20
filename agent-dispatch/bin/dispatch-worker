@@ -979,7 +979,7 @@ review_codex_prepare() {
   if [ -n "$suffix" ]; then logical=${logical%"$suffix"}; logical_normal=${logical_normal%"$suffix"}; fi
   {
     printf 'CODEX READ-ONLY REVIEW: work only inside the disposable clone %s at commit %s. Only HEAD history is present; symbolic refs do not exist. You are given only this clone through cwd, -C and this rewritten brief; stay inside it. The read-only sandbox limits writes, not filesystem reads. Output the review on stdout.\n' "$REVIEW_WT" "$REVIEW_CLONE_SHA"
-    REVIEW_REWRITE_DEST="$REVIEW_WT" "$DISPATCH_PERL" -e 'my $path=shift @ARGV; open my $fh,"<",$path or die $!; local $/; my $text=<$fh>; use Cwd qw(abs_path); my @roots=@ARGV; my $home=$ENV{HOME} // ""; $home =~ s{/+$}{}; my @homes=length($home) ? ($home) : (); my $physical_home=length($home) ? abs_path($home) : undef; push @homes, $physical_home if defined($physical_home) && $physical_home ne $home; for my $root (@ARGV) { for my $base (@homes) { if (index($root,$base."/")==0) { my $rel=substr($root,length($base)+1); push @roots, "~/".$rel, q{$HOME/}.$rel, q{${HOME}/}.$rel } } } for my $root (sort {length($b)<=>length($a)} @roots) { next unless length $root; $text =~ s/\Q$root\E(?![A-Za-z0-9_-])/$ENV{REVIEW_REWRITE_DEST}/g } print $text' "$REVIEW_STATE_DIR/resolved-brief" "$REVIEW_SRC_TOP" "$physical" "$logical" "$logical_normal"
+    REVIEW_REWRITE_DEST="$REVIEW_WT" "$DISPATCH_PERL" -e 'my $path=shift @ARGV; open my $fh,"<",$path or die $!; local $/; my $text=<$fh>; use Cwd qw(abs_path); my @roots=@ARGV; if ($text =~ /^repo root:[ \t]*(.+?)[ \t]*$/m) { my $declared=$1; $declared =~ s/^[`"\x27]|[`"\x27]$//g; push @roots,$declared } s{/+$}{} for @roots; my $home=$ENV{HOME} // ""; $home =~ s{/+$}{}; my @homes=length($home) ? ($home) : (); my $physical_home=length($home) ? abs_path($home) : undef; push @homes, $physical_home if defined($physical_home) && $physical_home ne $home; my @literal_roots=@roots; for my $root (@literal_roots) { for my $base (@homes) { if (index($root,$base."/")==0) { my $rel=substr($root,length($base)+1); push @roots, "~/".$rel, q{$HOME/}.$rel, q{${HOME}/}.$rel } } } for my $root (sort {length($b)<=>length($a)} @roots) { next unless length $root; $text =~ s/\Q$root\E(?![A-Za-z0-9_-])/$ENV{REVIEW_REWRITE_DEST}/g } print $text' "$REVIEW_STATE_DIR/resolved-brief" "$REVIEW_SRC_TOP" "$physical" "$logical" "$logical_normal"
   } > "$REVIEW_STATE_DIR/codex-brief" || { DISPATCH_REASON=no-isolated-clone; return 3; }
   BRIEF=$REVIEW_STATE_DIR/codex-brief
 }
@@ -1103,6 +1103,7 @@ dispatch_codex() {
   REVIEW_RUNTIME_LAUNCHED=1
   if [ "$REVIEW_STATE_STATUS" = 'skipped(not-launched)' ]; then REVIEW_STATE_STATUS='skipped(not-checked)'; fi
   if [ "$REVIEW" = 1 ]; then
+    unset OLDPWD
     REVIEW_TEE_OUT=/dev/fd/42 REVIEW_TEE_ERR=/dev/fd/41 run_with_timeout codex "${codex_args[@]}" < "$BRIEF" || rc=$?
   else
     { run_with_timeout codex "${codex_args[@]}" < "$BRIEF" 2>&1 1>&3 3>&- 40>&- 41>&- 42>&- \
