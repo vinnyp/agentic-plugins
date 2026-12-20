@@ -64,6 +64,7 @@ case "$agent" in
       probe_out=""
       _probe_cancel() {
         trap '' INT TERM HUP
+        [ -n "$probe_pid" ] || probe_pid=$(jobs -p)
         [ -z "$probe_pid" ] || { kill -TERM "$probe_pid" 2>/dev/null; wait "$probe_pid" 2>/dev/null; }
         [ -z "$probe_out" ] || rm -f "$probe_out"
         exit "$1"
