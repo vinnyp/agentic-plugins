@@ -38,9 +38,9 @@ _codex_exec_probe_run() {
   fi
   trap '[ -z "${dir:-}" ] || rm -rf "$dir"' EXIT
   # Bash 3.2 can unwind locals before EXIT on a signal: clean up here too.
-  trap 'trap "" INT TERM HUP; [ -n "${child:-}" ] || child=$(jobs -p); [ -z "${child:-}" ] || { kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; }; [ -z "${dir:-}" ] || rm -rf "$dir"; exit 130' INT
-  trap 'trap "" INT TERM HUP; [ -n "${child:-}" ] || child=$(jobs -p); [ -z "${child:-}" ] || { kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; }; [ -z "${dir:-}" ] || rm -rf "$dir"; exit 143' TERM
-  trap 'trap "" INT TERM HUP; [ -n "${child:-}" ] || child=$(jobs -p); [ -z "${child:-}" ] || { kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; }; [ -z "${dir:-}" ] || rm -rf "$dir"; exit 129' HUP
+  trap 'trap "" INT TERM HUP; [ -n "${child:-}" ] || child=$(jobs -r -p); [ -z "${child:-}" ] || { kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; }; [ -z "${dir:-}" ] || rm -rf "$dir"; exit 130' INT
+  trap 'trap "" INT TERM HUP; [ -n "${child:-}" ] || child=$(jobs -r -p); [ -z "${child:-}" ] || { kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; }; [ -z "${dir:-}" ] || rm -rf "$dir"; exit 143' TERM
+  trap 'trap "" INT TERM HUP; [ -n "${child:-}" ] || child=$(jobs -r -p); [ -z "${child:-}" ] || { kill -TERM "$child" 2>/dev/null; wait "$child" 2>/dev/null; }; [ -z "${dir:-}" ] || rm -rf "$dir"; exit 129' HUP
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
   if ! command -v "$codex_bin" >/dev/null 2>&1; then
