@@ -1,4 +1,13 @@
 # shellcheck shell=bash
+# Local sandbox probes never consume a model request or stdin.
+if [ "${1:-}" = sandbox ]; then
+  [ -z "${CAPTURE:-}" ] || printf '%s\n' "$@" > "$CAPTURE/sandbox-argv"
+  case "${CODEX_TEST_SANDBOX:-deny}" in
+    deny) echo 'cat: tracked file: Operation not permitted' >&2; exit 1 ;;
+    allow) exit 0 ;;
+    usage) echo 'unsupported sandbox usage' >&2; exit 2 ;;
+  esac
+fi
 # Source once at a runtime stub's entry. Auth/roster calls do not consume stdin.
 case "${1:-}" in models|agent) return 0 ;; esac
 _dispatch_probe_first=''

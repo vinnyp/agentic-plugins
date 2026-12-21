@@ -51,7 +51,7 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s\n' "$clone" > "$CAPTURE/clone"
 git -C "$clone" cat-file --batch-all-objects --batch-check > "$CAPTURE/objects"
-git -C "$clone" rev-parse --verify HEAD~1 > "$CAPTURE/parent"
+git -C "$clone" rev-parse --verify HEAD~1 > "$CAPTURE/parent" 2>/dev/null || :
 pwd -P > "$CAPTURE/cwd"
 git -C "$clone" for-each-ref > "$CAPTURE/refs"
 git -C "$clone" remote > "$CAPTURE/remotes"
@@ -68,6 +68,14 @@ use warnings;
 open my $out, '>>', "$ENV{CAPTURE}/probe-environment" or die $!;
 print $out "$_=$ENV{$_}\n" for sort keys %ENV;
 close $out or die $!;
+open my $call, '>', "$ENV{CAPTURE}/$ARGV[0]-policy" or die $!;
+print $call "$_=", ($ENV{$_} // '<unset>'), "\n"
+    for qw(HOME CODEX_HOME CODEX_READ_ENV_SENTINEL);
+for my $i (0 .. $#ARGV - 1) {
+    print $call "$ARGV[$i + 1]\n"
+        if $ARGV[$i] eq '-c' && $ARGV[$i + 1] =~ /^(?:permissions\.|default_permissions=)/;
+}
+close $call or die $!;
 (my $body = $0) =~ s{codex$}{codex-body};
 exec 'bash', $body, @ARGV or die $!;
 STUB
@@ -88,7 +96,7 @@ cat "$VALID_REVIEW"
 STUB
 chmod +x "$scratch/bin/codex" "$scratch/bin/agy"
 export PATH="$scratch/bin:$PATH" CAPTURE="$scratch/capture" VALID_REVIEW="$SELF_DIR/../test/fixtures/review-valid.txt"
-export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW'
+export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX'
 export DISPATCH_REVIEW_WT_DIR="$scratch/reviews"
 # Ensure Bash preserves the exported attribute when cd updates OLDPWD.
 export OLDPWD="$repo"
@@ -110,9 +118,14 @@ for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' 
   printf '%s. %s, %s: %s; %s\n' "$root" "$root" "$root" "$root" "$root" >> "$scratch/brief"
 done
 # Pass OLDPWD through the allowlist so only the worker's own unset can remove it.
-CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW OLDPWD'
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX OLDPWD'
+export CODEX_HOME="$scratch/runtime-codex-home" CODEX_READ_ENV_SENTINEL=foreign
 run 0 codex
-CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW'
+cmp "$CAPTURE/sandbox-policy" "$CAPTURE/exec-policy" || { echo 'FAIL sandbox/exec policy environment or argv differs'; cat "$CAPTURE/sandbox-policy" "$CAPTURE/exec-policy"; exit 1; }
+grep -Fx "CODEX_HOME=$CODEX_HOME" "$CAPTURE/sandbox-policy" >/dev/null
+grep -Fx 'CODEX_READ_ENV_SENTINEL=<unset>' "$CAPTURE/sandbox-policy" >/dev/null
+unset CODEX_HOME CODEX_READ_ENV_SENTINEL
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX'
 # Bash 3.2 clears OLDPWD before the worker can pass it through.
 host_bash_version=$(bash -c 'printf "%s" "$BASH_VERSION"')
 if [ "${host_bash_version#3.2.}" = "$host_bash_version" ]; then
@@ -135,9 +148,36 @@ for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' 
   ! grep -F "$root" "$CAPTURE/stdin" || { echo 'FAIL punctuation/home root rewrite'; exit 1; }
 done
 grep -F "$clone. $clone, $clone: $clone; $clone" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL rewritten boundaries'; exit 1; }
-[ "$(grep -c '^CAPTURE=' "$CAPTURE/probe-environment")" = 2 ] || { echo 'FAIL expected probe and review environments'; exit 1; }
+[ "$(grep -c '^CAPTURE=' "$CAPTURE/probe-environment")" = 3 ] || { echo 'FAIL expected sandbox, probe and review environments'; exit 1; }
 ! grep '^OLDPWD=' "$CAPTURE/probe-environment" "$CAPTURE/environment" || { echo 'FAIL OLDPWD exposes live checkout'; exit 1; }
+grep -Fx 'permissions.agent_dispatch_review.extends=":read-only"' "$CAPTURE/argv"
+grep -Fx 'default_permissions="agent_dispatch_review"' "$CAPTURE/argv"
+grep -F "\"$physical\"=\"deny\"" "$CAPTURE/argv"
+grep -F "\"$HOME/.ssh\"=\"deny\"" "$CAPTURE/argv"
+! grep -Fx -- --sandbox "$CAPTURE/argv"
 echo 'PASS codex clone argv, contents, brief rewrite and commit'
+# These failures must happen before a smoke probe or model exec.
+for mode in allow usage; do
+  export CODEX_TEST_SANDBOX=$mode
+  run 2 codex
+  [ ! -e "$CAPTURE/argv" ]
+  if [ "$mode" = allow ]; then reason=review-read-unenforced; else reason=review-read-probe-failed; fi
+  grep -F "reason=$reason" "$scratch/err"
+  grep -F 'skipped(not-launched)' "$scratch/err"
+done
+unset CODEX_TEST_SANDBOX
+export CODEX_HOME="$scratch/codex-config"
+mkdir "$CODEX_HOME"
+for config in config.toml example.config.toml; do
+  printf '[profiles.example]\nsandbox_mode = "read-only"\n' > "$CODEX_HOME/$config"
+  rm -f "$CAPTURE/probe-environment"
+  run 2 codex
+  [ ! -e "$CAPTURE/argv" ] && [ ! -e "$CAPTURE/probe-environment" ]
+  grep -F 'reason=review-read-config' "$scratch/err"
+  printf '# sandbox_mode = "read-only"\n' > "$CODEX_HOME/$config"
+  run 0 codex
+done
+unset CODEX_HOME
 printf 'repo root: .\nSentence ends.\n' > "$scratch/brief"
 run 0 codex
 grep -Fx 'Sentence ends.' "$CAPTURE/stdin" >/dev/null || { echo 'FAIL relative declared root rewrites periods'; exit 1; }
@@ -297,6 +337,7 @@ export TMPDIR="$repo/tmp"
 run 0 codex --probe-cache "$scratch/nested-probe-cache"
 clone=$(cat "$CAPTURE/clone")
 case "$clone" in "$repo/tmp/dispatch-review-state."*/dispatch-review-wt.*) ;; *) echo 'FAIL state not nested'; exit 1 ;; esac
+grep -F "\"$clone\"=\"read\"" "$CAPTURE/argv" >/dev/null
 grep -F "Review $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL nested clone path rewritten more than once'; exit 1; }
 printf 'Review _%s/.env_\n' "$alias" > "$scratch/brief"
 rm -f "$CAPTURE/probe-environment"
@@ -355,3 +396,19 @@ BRIEF
   done
   echo "PASS $runtime dirty body, exemptions, persona, untracked and override"
 done
+
+# An empty committed tree still supplies a denied read probe from the live git dir.
+empty_repo="$scratch/empty-repo"
+mkdir "$empty_repo"
+git -C "$empty_repo" init -q
+git -C "$empty_repo" -c user.name=Test -c user.email=test@example.invalid commit --allow-empty -qm empty
+printf 'Review committed code.\n' > "$scratch/brief"
+run 0 codex --workdir "$empty_repo"
+[ -e "$CAPTURE/argv" ] || { echo 'FAIL empty repo review not launched'; exit 1; }
+[ "$(cat "$CAPTURE/head")" = "$(git -C "$empty_repo" rev-parse HEAD)" ]
+empty_common=$(git -C "$empty_repo" rev-parse --git-common-dir)
+empty_common=$(cd "$empty_repo/$empty_common" && pwd -P)
+printf '/bin/cat\n%s/HEAD\n' "$empty_common" > "$scratch/expected-probe"
+tail -n 2 "$CAPTURE/sandbox-argv" > "$scratch/actual-probe"
+cmp "$scratch/expected-probe" "$scratch/actual-probe" || { echo 'FAIL empty repo HEAD read probe'; exit 1; }
+echo 'PASS empty repo HEAD read probe and review'

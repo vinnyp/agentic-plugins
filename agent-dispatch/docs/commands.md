@@ -771,6 +771,22 @@ Reviews require readable `lib/review-runtime`, resolved Perl loading POSIX and
 Time::HiRes, and `tee`; missing dependencies exit 3 before launch. Non-review runs retain unbounded operation with
 0/none or a warning when no timer is usable.
 
+Codex review runs use the `agent_dispatch_review` permission profile, extending
+`:read-only`, with OS read restrictions for the physical live checkout, an external
+common Git directory, and home secret paths. The deny list lives in
+`review_read_denied_paths`: `.ssh`, `.aws`, `.azure`, `.config/gcloud`, `.config/gh`,
+`.docker`, `.kube`, `.gnupg`, `.password-store`, `.claude`, `.netrc`,
+`.git-credentials`, `.npmrc`, `.pypirc`, and `Library/Keychains` under HOME.
+Nested review clones and state directories receive explicit read exceptions.
+A bounded local `codex sandbox` self-test must deny reading a tracked live file, or the repository's `HEAD` file when nothing is tracked,
+before any model call. This is verified on macOS; Linux launches proceed only
+when the self-test passes. Coding runs keep their existing `--sandbox` flags.
+Loaded `sandbox_mode` keys refuse launch as exit 2 `review-read-config`;
+a self-test that allows the read refuses as `review-read-unenforced`, and a
+usage error, timeout or unsupported sandbox refuses as `review-read-probe-failed`.
+All three report `skipped(not-launched)`. Existing Go scans, brief rewrites and
+identity checks remain a second layer; these text checks are not a security boundary.
+
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
 deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,
 differ by runtime. The byte floor and evidence gate apply to agy, codex and claude:
@@ -791,7 +807,7 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   one of the uncommitted paths, it refuses (exit 2) before launching, because a review of a tree
   missing the file it was briefed on is worse than no review — a dirty tree whose dirty files are
   not named in the brief only warns, and `--allow-dirty` (`DISPATCH_ALLOW_DIRTY=1`) opts out.
-* **codex** — `--sandbox read-only` is forced (an explicit `--ceremony` is overridden, and it says
+* **codex** — a permission profile extending `:read-only` is forced (an explicit `--ceremony` is overridden, and it says
   so) and the post-dispatch dep gate is skipped. The same byte floor and evidence gate apply
   after auth/limit checks. Reviews run in a minimal private clone of the reviewed
   commit's history, with detached HEAD, no branches, tags, remotes, object alternates,
@@ -802,16 +818,14 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   followed by `[A-Za-z0-9_-]`. A trailing slash on HOME is ignored, and both logical
   and physical HOME paths are included.
   Codex is given only the clone through cwd, `-C` and rewritten brief, and is told
-  to stay inside it. This reduces accidental live-checkout references;
-  `--sandbox read-only` limits writes and is not a filesystem read boundary.
+  to stay inside it. The review permission profile enforces the OS read restriction described above.
   Rewrite roots include the validated `repo root:` value only when absolute (`/` prefix), workdir spellings and
   physical source root. Every root loses trailing slashes before replacement, preserving
   the slash before hidden components such as `.claude-plugin`. Relative declared roots resolve
   against the clone and add no rewrite spelling; empty spellings are skipped.
   After rewriting, a bounded identity check scans the final brief before any codex
   smoke probe or launch. It guards against accidentally naming the live checkout (home
-  secrets are checked only by the review-gate scan); it is not a security boundary. Codex's read-only sandbox
-  does not restrict reads. The check decodes `\/` and `%XX`, caps candidates at 1024
+  secrets are checked only by the review-gate scan); it is not a security boundary. The OS permission profile supplies the read restriction described above. The check decodes `\/` and `%XX`, caps candidates at 1024
   bytes, de-duplicates candidates and caches each path's judgement (also breaking symlink cycles). Its bound
   uses `repo_state_snapshot_limit dispatch-worker 120`.
   Candidates include embedded absolute paths, `./` and `../` anywhere, and relative
@@ -1014,7 +1028,7 @@ launching the review. Claude reviews are not probed. The probe uses the review c
 model, agent, permissions, scrubbed environment and working directory (including non-hermetic
 agy). Its prompt starts with `SMOKE PROBE`, followed by `NONCE_PATH=<absolute path>`.
 It asks the shell tool to run `shasum -a 256` on a random private nonce file outside any
-repository. Codex keeps `--sandbox read-only` and must print a stdout line starting with
+repository. Codex keeps its review permission profile and must print a stdout line starting with
 the exact SHA-256 digest. Agy must write the hash output to `nonce.out` beside `nonce.in`;
 its first token must match. Echoing the prompt or path cannot pass. Probe output stays
 private and its mode-700 directory is removed on success, failure, timeout and interruption.
@@ -1035,7 +1049,9 @@ it cannot satisfy the review floor or produce a successful review result.
 
 `--probe-cache <file>` optionally caches passes and ordinary failures by the full
 probe argv (including runtime, model, agent, permissions and sandbox flags) plus
-clone/non-clone cwd kind. Generated clone paths are normalized. Timeouts and auth/limit
+clone/non-clone cwd kind. Generated clone paths and temporary clone/state read
+exceptions are normalized; permission-profile deny entries remain in the key.
+The local OS read self-test runs even on cache hits. Timeouts and auth/limit
 failures are never cached. Coding runs and claude reviews ignore both probe settings.
 Stderr reports hit or miss. A hit skips the probe; a cached failure returns 14 with its
 recorded reason. The cache must be a current-user-owned regular file, never a symlink
@@ -1752,7 +1768,7 @@ Never hand over on 0, 2, 10, error-class 3, 130 or 143. The worker's trusted res
 authoritative for these exits; a missing worker is an error rather than a handover.
 
 The gate's brief path scan guards against accidentally naming the live checkout or home
-secrets in a brief. It is not a security boundary: codex's read-only sandbox does not restrict
+secrets in a brief. It is not a security boundary: the text checks do not restrict
 reads. Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
 The scan exempts the preamble only when its Never-touch clause opens the brief
 (with only blank lines before it), through the first blank line. Only the first `repo root:`

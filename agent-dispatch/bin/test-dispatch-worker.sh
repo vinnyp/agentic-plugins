@@ -68,8 +68,12 @@ CODEX_WORKDIR="$TMP/codex-review-target"; make_git_repo "$CODEX_WORKDIR"
 
 # 4. codex --review forces read-only sandbox even with --ceremony.
 TIMEOUT=60 "$DW" --runtime codex --review --workdir "$CODEX_WORKDIR" --ceremony --brief "$BRIEF" >/dev/null 2>&1
-grep -q -- "--sandbox read-only" "$CODEX_ARGS_FILE" \
-  || fail "codex --review --ceremony did not force a read-only sandbox (got: $(cat "$CODEX_ARGS_FILE"))"
+grep -q -- 'permissions.agent_dispatch_review.extends=":read-only"' "$CODEX_ARGS_FILE" \
+  || fail "codex --review --ceremony did not force the read-only profile (got: $(cat "$CODEX_ARGS_FILE"))"
+! grep -q -- '--sandbox' "$CODEX_ARGS_FILE" || fail 'codex review overrides the permission profile with --sandbox'
+TIMEOUT=0 "$DW" --runtime codex --brief "$BRIEF" >/dev/null 2>&1
+grep -q -- '--sandbox read-only' "$CODEX_ARGS_FILE" || fail 'coding dispatch lost --sandbox read-only'
+! grep -q 'agent_dispatch_review' "$CODEX_ARGS_FILE" || fail 'coding dispatch inherited review permissions'
 echo "test 4 (codex --review forces read-only) PASS"
 
 # 4b. codex --review replaces the requested workdir with its private clone.

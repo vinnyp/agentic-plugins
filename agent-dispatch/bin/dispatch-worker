@@ -703,7 +703,21 @@ review_probe_directory_child() {
 # One shell-tool challenge, with precisely the prepared review command.
 review_smoke_probe() {
   local key cached='' cached_rc='' rc=0 digest prompt valid=0 directory_rc=0
-  key=$(printf '%s\0' "$REVIEW_HERMETIC" "$@" | "$DISPATCH_PERL" -MDigest::SHA=sha256_hex -0777 -e 'my $clone=shift; local $/; my $argv=<STDIN>; $argv =~ s/\Q$clone\E/<review-clone>/g if length $clone; print sha256_hex($argv)' "$REVIEW_WT") || return 3
+  # Clone/state read exceptions are ephemeral, like -C; keep deny entries in
+  # the cache identity. The OS self-test still runs on every review launch.
+  key=$(printf '%s\0' "$REVIEW_HERMETIC" "$@" | "$DISPATCH_PERL" -MDigest::SHA=sha256_hex -MJSON::PP=decode_json,encode_json -0777 -e '
+    my $clone=shift; local $/; my $argv=<STDIN>;
+    my @args=split /\0/, $argv, -1;
+    for (@args) {
+      next unless s/^permissions\.agent_dispatch_review\.filesystem=//;
+      s/("(?:\\.|[^"\\])*")=("(?:\\.|[^"\\])*")/$1:$2/g;
+      my $policy=decode_json($_);
+      delete $policy->{$_} for grep { $policy->{$_} eq "read" } keys %$policy;
+      $_="permissions.agent_dispatch_review.filesystem=" . JSON::PP->new->canonical->utf8->encode($policy);
+    }
+    $argv=join "\0", @args;
+    $argv =~ s/\Q$clone\E/<review-clone>/g if length $clone;
+    print sha256_hex($argv)' "$REVIEW_WT") || return 3
   if [ -n "$PROBE_CACHE" ]; then
     cached=$("$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" get "$key") || return 3
     if [ -n "$cached" ]; then
@@ -1114,6 +1128,43 @@ while ($text =~ m{(?=(/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9
 IDENTITY
 }
 
+# One permission policy for both the local OS probe and the model run.
+review_codex_read_permissions() {
+  local policy_rc=0 policy probe_path
+  worker_env_prefix agent --runtime codex || return "$?"
+  policy=$(${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-codex-read-policy" "$REVIEW_SRC_TOP" "$REVIEW_GIT_COMMON_DIR" "$REVIEW_WT" "$REVIEW_STATE_DIR") || policy_rc=$?
+  if [ "$policy_rc" != 0 ]; then
+    DISPATCH_REASON=review-read-config
+    echo 'dispatch-worker: review read policy/config refused; no reviewer was launched' >&2
+    return 2
+  fi
+  probe_path=${policy#*$'\n'}
+  policy=${policy%%$'\n'*}
+  REVIEW_CODEX_PERMISSION_ARGS=(-c 'permissions.agent_dispatch_review.extends=":read-only"'
+    -c "permissions.agent_dispatch_review.filesystem=$policy"
+    -c 'default_permissions="agent_dispatch_review"')
+  local probe_rc=0
+  local REPO_STATE_BOUND_VARS="${REPO_STATE_BOUND_VARS:-} WORKER_ENV_PREFIX"
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_codex_read_probe_child "$REVIEW_WT" "$REVIEW_STATE_DIR" "$probe_path" "${REVIEW_CODEX_PERMISSION_ARGS[@]}" || probe_rc=$?
+  if [ "$probe_rc" = 0 ]; then
+    DISPATCH_REASON=review-read-unenforced
+    echo 'dispatch-worker: review read self-test allowed the live file; no reviewer was launched' >&2
+    return 2
+  fi
+  if [ "$probe_rc" = 1 ] && grep -Eq 'Operation not permitted|Permission denied' "$REVIEW_STATE_DIR/read-probe.stderr"; then
+    return 0
+  fi
+  DISPATCH_REASON=review-read-probe-failed
+  echo 'dispatch-worker: review read self-test failed (timeout, setup or unsupported sandbox); no reviewer was launched' >&2
+  return 2
+}
+
+review_codex_read_probe_child() {
+  local clone=$1 state=$2 probe_path=$3
+  shift 3
+  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} codex sandbox -P agent_dispatch_review "$@" -C "$clone" /bin/cat "$probe_path" > /dev/null 2> "$state/read-probe.stderr"
+}
+
 review_codex_prepare() {
   if [ "$REVIEW_PROBE_INSIDE" = true ] && { [ "$_review_dirty_rc" != 0 ] || [ "$_review_dirty_seen" != 1 ]; }; then
     echo "dispatch-worker: dirty status probe failed; no reviewer was launched" >&2
@@ -1277,7 +1328,13 @@ dispatch_codex() {
   local -a codex_args=(exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"})
   if [ "${#codex_flags[@]}" -gt 0 ]; then codex_args+=("${codex_flags[@]}"); fi
   [ -n "$codex_cd_dir" ] && codex_args+=(-C "$codex_cd_dir")
-  codex_args+=(--sandbox "$sandbox" -)
+  if [ "$REVIEW" = 1 ]; then
+    local -a REVIEW_CODEX_PERMISSION_ARGS=()
+    review_codex_read_permissions || return $?
+    codex_args+=("${REVIEW_CODEX_PERMISSION_ARGS[@]}" -)
+  else
+    codex_args+=(--sandbox "$sandbox" -)
+  fi
   if [ "$REVIEW" = 1 ]; then review_smoke_probe codex "${codex_args[@]}" || return $?; fi
   errlog="$(mktemp -t dispatch-codex-out.XXXXXX)" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
   stdoutlog="$(mktemp -t dispatch-codex-stdout.XXXXXX)" || { rm -f "$errlog"; echo "dispatch-worker: mktemp failed" >&2; return 1; }

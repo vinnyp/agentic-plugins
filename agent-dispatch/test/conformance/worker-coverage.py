@@ -68,7 +68,8 @@ def read(name, file):
 
 
 for runtime in ('codex', 'claude'):
-    assert '--sandbox read-only' in read('codex-review', 'argv')
+    assert 'permissions.agent_dispatch_review.extends=' in read('codex-review', 'argv')
+    assert '--sandbox' not in read('codex-review', 'argv')
     assert '--permission-mode plan' in read('claude-review', 'argv')
     assert '--dangerously-skip-permissions' in read('claude-edit', 'argv')
     assert '--sandbox danger-full-access' in read('codex-edit', 'argv')
