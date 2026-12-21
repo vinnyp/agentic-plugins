@@ -23,12 +23,13 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     brief = base/'brief'
     env = dict(os.environ, HOME=str(base), USER=base.name, LOGNAME=base.name, TMPDIR=str(base), PWD=str(clone), OLDPWD=str(live))
     failures = []
-    def row(name, text, want, overrides=None, shown=None, program=None, paths=None):
+    def row(name, text, want, overrides=None, shown=None, program=None, paths=None, limit=5):
         brief.write_bytes(text if isinstance(text, bytes) else text.encode())
         started = time.monotonic()
         try:
-            p = subprocess.run(['perl', '-', str(brief), *map(str, paths or (live, clone, state))], input=(program or check).encode(), cwd=clone, env={k:v for k,v in dict(env, **(overrides or {})).items() if v is not None}, capture_output=True, timeout=5)
+            p = subprocess.run(['perl', '-', str(brief), *map(str, paths or (live, clone, state))], input=(program or check).encode(), cwd=clone, env={k:v for k,v in dict(env, **(overrides or {})).items() if v is not None}, capture_output=True, timeout=limit)
             elapsed = time.monotonic()-started
+            if elapsed >= limit: failures.append(f'{name}: exceeded {limit}s')
             expected_error = b'dispatch-worker: final brief identity check failed\n' if want == 3 else b'dispatch-worker: codex brief names the live checkout: '
             if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
                 failures.append(f'{name}: rc={p.returncode} want={want} stderr={p.stderr!r}')
@@ -36,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
                 failures.append(f'{name}: diagnostic byte slice differs: {p.stderr!r}')
             if name.startswith('large'): print(f'{name}: {elapsed:.3f}s', flush=True)
         except subprocess.TimeoutExpired:
-            failures.append(f'{name}: exceeded 5s')
+            failures.append(f'{name}: exceeded {limit}s')
     for index, root in enumerate((alias, live, pathlib.Path(str(live).replace("/private/var/", "/var/")))):
         for suffix in ('.', '_', ',', '—dirty', "'s .env", ':42', '(live)', ','+str(base), '|x', '#readme', '@HEAD', '=x', '+x', '\\x', '"x', '…'):
             row(f'W2 root {index} '+suffix, 'see:'+str(root)+suffix, 2)
@@ -115,12 +116,15 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     for lens in ('code','security','test'):
         persona = pathlib.Path(sys.argv[1]).resolve().parents[2]/'peer-reviewer-agents'/'agents'/('peer-'+lens+'-reviewer.md')
         row('W8 persona '+lens, persona.read_bytes(), 0)
+    deep = base.joinpath(*('d'+str(i) for i in range(12)))
+    deep.mkdir(parents=True)
+    row('large distinct outside prefix', '\n'.join(str(deep/('f'+str(i))) for i in range(2000)), 0, limit=20)
     row('large JSON', '{"x":"'+'ab\\/'*4200+'"}', 0)
     row('large deep', '/'+ 'ab/'*2000, 0)
     if shutil.which('go') is None:
         print('SKIP persona availability: go not installed', flush=True)
     else:
-        # Availability covers every shipped persona, including Apps Script (Go alone withholds it).
+        # Availability covers every shipped persona, including Apps Script.
         plugin = pathlib.Path(sys.argv[1]).resolve().parents[2]
         personas = plugin/'peer-reviewer-agents'/'agents'
         print('Availability uses repository persona bodies read-only (fixture HOME has no installed plugin).', flush=True)

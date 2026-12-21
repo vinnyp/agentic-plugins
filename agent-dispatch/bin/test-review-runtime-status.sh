@@ -10,6 +10,12 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/review-runtime-status.XXXXXX")
 [ -n "$scratch" ] || exit 1
 export TMPDIR="$scratch"
 trap 'rm -rf "$scratch"' EXIT
+rc=0
+"$timer" -k 1 8 "$DISPATCH_PERL" -MPOSIX -e 'defined(POSIX::setsid()) or die "setsid: $!"; exec @ARGV' "$DISPATCH_PERL" "$SELF_DIR/lib/review-runtime" 1 .2 - - sh -c 'echo continued' > "$scratch/session.out" 2> "$scratch/session.err" || rc=$?
+if [ "$rc" != 125 ] || ! grep -q 'review supervisor setpgid:' "$scratch/session.err" || grep -q continued "$scratch/session.out"; then
+  echo "FAIL session leader supervisor setpgid did not fail closed ($rc)"; exit 1
+fi
+echo 'PASS session leader supervisor setpgid fails closed'
 for kind in fifo directory file symlink; do
   case "$kind" in
     fifo) mkfifo "$scratch/$kind" ;;

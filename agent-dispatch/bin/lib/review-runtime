@@ -4,6 +4,7 @@ use strict;
 use warnings;
 no warnings 'exec';
 use Fcntl qw(:DEFAULT);
+use Errno qw(EACCES ESRCH);
 use POSIX qw(:sys_wait_h setpgid);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
 $SIG{__DIE__} = sub { print STDERR @_; POSIX::_exit(125) };
@@ -32,7 +33,7 @@ my $err = shift @ARGV;
 my $caught = 0;
 $SIG{INT} = sub { $caught = 130 };
 $SIG{TERM} = $SIG{HUP} = sub { $caught = 143 };
-setpgid(0,0) == 0 or die "review supervisor setpgid: $!\n";
+defined(setpgid(0,0)) or die "review supervisor setpgid: $!\n";
 # Reserve the pgid until the last group signal, even after the runtime is reaped.
 pipe(my $anchor_read, my $anchor_write) or die "anchor pipe: $!\n";
 my $anchor = fork(); die "anchor fork: $!\n" unless defined $anchor;
@@ -42,12 +43,12 @@ if (!$anchor) {
     close $anchor_write;
     close STDIN; close STDOUT; close STDERR;
     POSIX::close($_) for (40,41,42);
-    setpgid(0,0) == 0 or POSIX::_exit(125);
+    defined(setpgid(0,0)) or POSIX::_exit(125);
     my $byte;
     1 while sysread($anchor_read, $byte, 1);
     POSIX::_exit(0);
 }
-setpgid($anchor,$anchor) == 0 or die "anchor setpgid: $!\n";
+defined(setpgid($anchor,$anchor)) || $! == EACCES || $! == ESRCH or die "anchor setpgid: $!\n";
 close $anchor_read;
 my (@readers, @writers);
 for my $spec ([$out, 1], [$err, 2]) {
@@ -72,7 +73,7 @@ my $runtime = fork(); die "review fork: $!\n" unless defined $runtime;
 if (!$runtime) {
     $SIG{__DIE__} = sub { print STDERR @_; POSIX::_exit(125) };
     close $anchor_write;
-    setpgid(0,$anchor) == 0 or POSIX::_exit(125);
+    defined(setpgid(0,$anchor)) or POSIX::_exit(125);
     $SIG{INT} = $SIG{TERM} = $SIG{HUP} = 'DEFAULT';
     open STDOUT, '>&', $writers[0] or die $!;
     open STDERR, '>&', $writers[1] or die $!;

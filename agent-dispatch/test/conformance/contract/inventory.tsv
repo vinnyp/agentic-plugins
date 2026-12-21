@@ -2674,6 +2674,7 @@ review-gate	line	text	# Scaffold or reuse the log before launch; set REVIEW_LOG 
 review-gate	line	text	# Use this file as --body-file when creating or updating the PR.	docs/commands.md
 review-gate	line	text	## `review-gate`	docs/commands.md
 review-gate	line	text	(`--model` for the first runtime only; backups use and record `default`); commas, colons and whitespace within fields become `-`. Commit metadata	docs/commands.md
+review-gate	line	text	(after any dispatch preamble and blank lines). Changed bodies and text from the header	docs/commands.md
 review-gate	line	text	(default 35 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +	docs/commands.md
 review-gate	line	text	(such as `~35`) is prose. Anchored glob characters, `~user`, and HOME default-value	docs/commands.md
 review-gate	line	text	(unset or `enabled`). An explicit visibility cap skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`	docs/commands.md
@@ -2739,7 +2740,6 @@ review-gate	line	text	PR narrative in the body file alongside the generated bloc
 review-gate	line	text	Pass `--repo-root` when the review targets a worktree other than your cwd — `agy` does not load	docs/commands.md
 review-gate	line	text	Pass `--workdir <dir>` to override every brief's checkout; otherwise each brief's `repo root:`	docs/commands.md
 review-gate	line	text	Persona bodies are resolved from the installed `peer-reviewer-agents` plugin, in this order:	docs/commands.md
-review-gate	line	text	Persona bodies are scanned. Slash-only tokens and bare, unanchored names of non-ignored	docs/commands.md
 review-gate	line	text	Record-level log append/close errors carry `aggregate_reason` and render	docs/commands.md
 review-gate	line	text	Relative `XDG_STATE_HOME` is ignored. Missing directories are created 0700; existing shared	docs/commands.md
 review-gate	line	text	Relative scan paths resolve against the workdir; nonexistent relative paths are ignored. Existing	docs/commands.md
@@ -2759,6 +2759,7 @@ review-gate	line	text	The log append precedes the final aggregate and the single
 review-gate	line	text	The mechanical half of the [peer-review gate](peer-review-gate.md). Built by	docs/commands.md
 review-gate	line	text	The persona *set* is read by glob, never from a hardcoded list, so a lens added to the plugin is	docs/commands.md
 review-gate	line	text	The pushed state comes from `git merge-base --is-ancestor HEAD @{push}`: exit 0 means yes,	docs/commands.md
+review-gate	line	text	The scan exempts the exact installed persona	docs/commands.md
 review-gate	line	text	The scan exempts the preamble only when its Never-touch clause opens the brief	docs/commands.md
 review-gate	line	text	The scanner also strips `:line` / `:line-line` suffixes.	docs/commands.md
 review-gate	line	text	The worker starts in its own process group. On deadline the gate sends group SIGTERM,	docs/commands.md
@@ -2852,6 +2853,7 @@ review-gate	line	text	before a pipe-holding descendant drains keeps its trusted 
 review-gate	line	text	before agy starts: codex occurs in the default order and its backup is enabled by default.	docs/commands.md
 review-gate	line	text	before publishing; re-render after fix commits so the count reflects the PR head.	docs/commands.md
 review-gate	line	text	behaves like `design` (requires `--spec`). `--for cross-model` prepends	docs/commands.md
+review-gate	line	text	body only when followed by the standard separator and its matching review header	docs/commands.md
 review-gate	line	text	body_rc=0	docs/commands.md
 review-gate	line	text	bounds pipe draining by kill grace + 10 seconds, then sends group SIGKILL. This produces	docs/commands.md
 review-gate	line	text	brackets, angle brackets, quotes or backticks, so a glued local path is scanned separately. Trailing ASCII and Unicode closing punctuation is trimmed.	docs/commands.md
@@ -2898,6 +2900,7 @@ review-gate	line	text	never copied. Output is:	docs/commands.md
 review-gate	line	text	non-dot trailing punctuation and a `:line` / `:line-line` suffix; three or more dots, such as `go test ./...`, are prose.	docs/commands.md
 review-gate	line	text	number of commits the PR head carries beyond it (`git rev-list --count <commit>..HEAD`).	docs/commands.md
 review-gate	line	text	only for valid `unavailable/runtime-missing`, otherwise kind `error` with outcome `not-run` and no handover. Exit 124 records	docs/commands.md
+review-gate	line	text	onward receive the full scan. Slash-only tokens and bare, unanchored names of non-ignored	docs/commands.md
 review-gate	line	text	or `no-remote` (`not-needed` when codex cannot run), and are printed before any codex attempt.	docs/commands.md
 review-gate	line	text	or `reason=gh-timeout`, exit 17. This checks presence and shape, **not authenticity**:	docs/commands.md
 review-gate	line	text	parents retain their modes. The file is 0600; symlinks at any state-directory component or	docs/commands.md

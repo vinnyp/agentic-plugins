@@ -421,8 +421,45 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			closing = i
 		}
 	}
+	// Trust only the exact installed body immediately before the first brief header.
+	personaStart, personaEnd := -1, -1
+	start, inPreamble, sawPreamble := 0, false, false
+	for i, line := range lines {
+		if strings.HasPrefix(line, "# Review brief - ") {
+			name, _, ok := strings.Cut(strings.TrimPrefix(line, "# Review brief - "), " (")
+			if ok {
+				if dir, _, err := resolvePersonaDir(); err == nil {
+					if names, err := validPersonas(dir); err == nil {
+						for _, valid := range names {
+							if name == valid {
+								if body, err := readPersonaBody(dir, name); err == nil {
+									prefix := strings.Join(lines[start:i], "\n") + "\n"
+									if strings.TrimLeft(prefix, "\n") == body+"\n\n---\n\n" {
+										personaStart, personaEnd = start, i
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+			break
+		}
+		if !sawPreamble && i == start && strings.HasPrefix(line, "- **Never touch a file you did not create.**") {
+			inPreamble, sawPreamble = true, true
+		}
+		if inPreamble || (i == start && strings.TrimSpace(line) == "") {
+			start = i + 1
+			if strings.TrimSpace(line) == "" {
+				inPreamble = false
+			}
+		}
+	}
 	preamble, opening, sawRoot := false, true, false
 	for i, line := range lines {
+		if i >= personaStart && i < personaEnd {
+			continue
+		}
 		if i >= closing {
 			break
 		}
