@@ -18,6 +18,9 @@ git -C "$repo" -c user.name=Test -c user.email=test@example.invalid commit -qm f
 printf 'second\n' >> "$repo/tracked.txt"
 mkdir "$repo/sub"
 printf 'sub\n' > "$repo/sub/x"
+ln -s "$repo" "$repo/live"
+ln -s "$scratch/absent" "$repo/dangling"
+ln -s "$scratch" "$repo/extlink"
 git -C "$repo" add .
 git -C "$repo" -c user.name=Test -c user.email=test@example.invalid commit -qm second
 main_branch=$(git -C "$repo" symbolic-ref --short HEAD)
@@ -35,10 +38,11 @@ printf 'secret\n' > "$repo/.env"
 ln -s "$repo" "$scratch/logical"
 physical=$(cd -P "$repo" && pwd -P)
 logical_normal=$(cd "$scratch/logical" && pwd -L)
-cat > "$scratch/bin/codex" <<'STUB'
+cat > "$scratch/bin/codex-body" <<'STUB'
 #!/usr/bin/env bash
 . test-review-probe.sh
 set -eu
+env > "$CAPTURE/environment"
 printf '%s\n' "$@" > "$CAPTURE/argv"
 cat > "$CAPTURE/stdin"
 while [ "$#" -gt 0 ]; do
@@ -55,6 +59,17 @@ git -C "$clone" rev-parse HEAD > "$CAPTURE/head"
 [ ! -e "$clone/.git/objects/info/alternates" ] || touch "$CAPTURE/alternates"
 [ ! -e "$clone/.env" ] || touch "$CAPTURE/env"
 cat "$VALID_REVIEW"
+STUB
+# Capture before Bash starts: Bash 3.2 clears inherited OLDPWD on startup.
+cat > "$scratch/bin/codex" <<'STUB'
+#!/usr/bin/perl
+use strict;
+use warnings;
+open my $out, '>>', "$ENV{CAPTURE}/probe-environment" or die $!;
+print $out "$_=$ENV{$_}\n" for sort keys %ENV;
+close $out or die $!;
+(my $body = $0) =~ s{codex$}{codex-body};
+exec 'bash', $body, @ARGV or die $!;
 STUB
 cat > "$scratch/bin/agy" <<'STUB'
 #!/usr/bin/env bash
@@ -75,6 +90,8 @@ chmod +x "$scratch/bin/codex" "$scratch/bin/agy"
 export PATH="$scratch/bin:$PATH" CAPTURE="$scratch/capture" VALID_REVIEW="$SELF_DIR/../test/fixtures/review-valid.txt"
 export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW'
 export DISPATCH_REVIEW_WT_DIR="$scratch/reviews"
+# Ensure Bash preserves the exported attribute when cd updates OLDPWD.
+export OLDPWD="$repo"
 run() {
   expected=$1; runtime=$2; shift 2
   rm -f "$CAPTURE/argv" "$CAPTURE/agy-launched"
@@ -86,7 +103,21 @@ run() {
   if [ "$rc" != "$expected" ]; then cat "$scratch/err"; echo "FAIL runtime=$runtime expected=$expected actual=$rc"; exit 1; fi
 }
 printf 'repo root: %s\nReview %s/tracked.txt and %s/tracked.txt and %s/tracked.txt\n' "$scratch/logical" "$physical" "$scratch/logical" "$logical_normal" > "$scratch/brief"
+# Exercise every punctuation boundary and home-relative spelling under a fixture HOME.
+export HOME="$scratch"
+# shellcheck disable=SC2088 # literal ~ and $HOME spellings are the rewrite inputs under test
+for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' '~/logical' '$HOME/logical' '${HOME}/logical'; do
+  printf '%s. %s, %s: %s; %s\n' "$root" "$root" "$root" "$root" "$root" >> "$scratch/brief"
+done
+# Pass OLDPWD through the allowlist so only the worker's own unset can remove it.
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW OLDPWD'
 run 0 codex
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW'
+# Bash 3.2 clears OLDPWD before the worker can pass it through.
+host_bash_version=$(bash -c 'printf "%s" "$BASH_VERSION"')
+if [ "${host_bash_version#3.2.}" = "$host_bash_version" ]; then
+  grep -F 'pass_env=' "$scratch/err" | grep -F OLDPWD >/dev/null || { echo 'FAIL OLDPWD not passed through'; exit 1; }
+fi
 clone=$(cat "$CAPTURE/clone")
 [ ! -e "$clone" ]
 [ "$(cat "$CAPTURE/head")" = "$(git -C "$repo" rev-parse HEAD)" ]
@@ -99,7 +130,50 @@ grep -F "DISPATCH_REVIEW_COMMIT=$(cat "$CAPTURE/head")" "$scratch/err" >/dev/nul
 ! grep -q "$unrelated_blob\|$stash_blob" "$CAPTURE/objects" || { echo 'FAIL clone imported unrelated or stash blob'; exit 1; }
 [ -s "$CAPTURE/parent" ] || { echo 'FAIL HEAD history missing'; exit 1; }
 [ "$(cat "$CAPTURE/cwd")" = "$clone" ] || { echo 'FAIL codex process cwd'; exit 1; }
+# shellcheck disable=SC2088 # literal ~ and $HOME spellings are the rewrite inputs under test
+for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' '~/logical' '$HOME/logical' '${HOME}/logical'; do
+  ! grep -F "$root" "$CAPTURE/stdin" || { echo 'FAIL punctuation/home root rewrite'; exit 1; }
+done
+grep -F "$clone. $clone, $clone: $clone; $clone" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL rewritten boundaries'; exit 1; }
+[ "$(grep -c '^CAPTURE=' "$CAPTURE/probe-environment")" = 2 ] || { echo 'FAIL expected probe and review environments'; exit 1; }
+! grep '^OLDPWD=' "$CAPTURE/probe-environment" "$CAPTURE/environment" || { echo 'FAIL OLDPWD exposes live checkout'; exit 1; }
 echo 'PASS codex clone argv, contents, brief rewrite and commit'
+printf 'repo root: .\nSentence ends.\n' > "$scratch/brief"
+run 0 codex
+grep -Fx 'Sentence ends.' "$CAPTURE/stdin" >/dev/null || { echo 'FAIL relative declared root rewrites periods'; exit 1; }
+printf 'Review %s/sub/x\n' "$scratch/logical" > "$scratch/brief"
+run 0 codex --workdir "$scratch/logical/sub/"
+clone=$(cat "$CAPTURE/clone")
+grep -F "Review $clone/sub/x" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL trailing subdirectory slash'; exit 1; }
+# Strip root slashes before substitution, including hidden path components.
+printf 'repo root: %s/\nReview %s/.claude-plugin/x\n' "$scratch/logical" "$scratch/logical" > "$scratch/brief"
+run 0 codex --workdir "$scratch/logical/"
+clone=$(cat "$CAPTURE/clone")
+grep -F "Review $clone/.claude-plugin/x" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL trailing root slash'; exit 1; }
+ln -s "$repo" "$scratch/brief-alias"
+printf 'repo root: %s\nReview %s/tracked.txt\n' "$scratch/brief-alias" "$scratch/brief-alias" > "$scratch/brief"
+run 0 codex
+clone=$(cat "$CAPTURE/clone")
+grep -F "Review $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL declared alias root'; exit 1; }
+# HOME spellings must survive a trailing slash and a logical HOME alias.
+ln -s "$scratch" "$scratch/home-alias"
+for fixture_home in "$scratch/" "$scratch/home-alias"; do
+  export HOME="$fixture_home"
+  printf '%s\n' 'Review ~/repo/tracked.txt $HOME/repo/tracked.txt ${HOME}/repo/tracked.txt' > "$scratch/brief"
+  run 0 codex
+  clone=$(cat "$CAPTURE/clone")
+  # shellcheck disable=SC2088 # literal home spellings are rewrite inputs
+  for spelling in '~/repo' '$HOME/repo' '${HOME}/repo'; do
+    ! grep -F "$spelling" "$CAPTURE/stdin" >/dev/null || { echo "FAIL HOME root rewrite: $fixture_home"; exit 1; }
+  done
+  grep -F "Review $clone/tracked.txt $clone/tracked.txt $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL HOME clone paths'; exit 1; }
+done
+export HOME="$scratch/home-alias/"
+printf '%s\n' 'Review ~/logical/tracked.txt $HOME/logical/tracked.txt ${HOME}/logical/tracked.txt' > "$scratch/brief"
+run 0 codex --workdir "$scratch/home-alias/logical"
+clone=$(cat "$CAPTURE/clone")
+grep -F "Review $clone/tracked.txt $clone/tracked.txt $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL logical HOME trailing slash'; exit 1; }
+export HOME="$scratch"
 # Root replacement requires a path boundary and preserves the supplied spelling.
 for work in "$scratch/logical/sub" "$scratch//logical"; do
   printf 'Review %s/tracked.txt and %s/sub/x and %s-old/tracked.txt and %s/normal.txt\n' "${work%/sub}" "$physical" "${work%/sub}" "$logical_normal" > "$scratch/brief"
@@ -135,6 +209,107 @@ run 0 codex --brief "$scratch/payload |"
 [ ! -e "$scratch/shell-ran" ] || { echo 'FAIL pipe brief executed a shell command'; exit 1; }
 printf 'Review tracked.txt\n' > "$scratch/brief"
 echo 'PASS subdirectory, non-normalized roots, boundaries, range and root refusals, pipe filename'
+# The final brief must not retain any spelling of the live checkout.
+ln -s "$repo" "$scratch/identity-alias"
+alias=$scratch/identity-alias
+escaped=$(printf '%s' "$alias" | sed 's|/|\\/|g')
+percent=$(printf '%s' "$alias" | sed 's|/|%2F|g')
+# shellcheck disable=SC2088 # literal ~ spellings are the inputs under test
+for citation in "${alias}—dirty" "${alias}'s .env" "see:${alias}:42" "${alias}(live)" "${alias},/tmp" "${alias}|x" "${alias}#readme" "${alias}@HEAD" "${alias}=x" "${alias}+x" "${alias}\x" "\"${alias}\"x" "${alias}…" "${alias}/dangling" "$alias/extlink/x" 'see:live/.env' '"$HOME"/identity-alias/.env' '${HOME%/}/identity-alias/.env' '$(echo ~)/identity-alias/.env' "{\"root\":\"$alias\",\"b\":1}" "{\"root\":\"$escaped\",\"b\":1}" "PATH=$alias:/usr/bin" "<a href=\"$alias\">x</a>" "_${alias}/.env_" "__${alias}/x__" "-${alias}/x" "a${alias}/x" "$escaped/x" "$percent/x" "$scratch/rep*/.env" "$scratch/{repo,x}/.env" "$scratch/\"repo\"/.env" "$scratch'/repo'/.env" "$scratch/re\\po/.env" "${physical}_" '~/identity-alias/nope' '$HOME/identity-alias/nope' '${HOME}/identity-alias/nope'; do
+  printf 'Review %s\n' "$citation" > "$scratch/brief"
+  rm -f "$CAPTURE/probe-environment"
+  run 2 codex
+  grep -F 'dispatch-worker: codex brief names the live checkout:' "$scratch/err" >/dev/null
+  grep -F 'reason=brief-names-live' "$scratch/err" >/dev/null
+  grep -F 'skipped(not-launched)' "$scratch/err" >/dev/null
+  [ ! -e "$CAPTURE/argv" ] && [ ! -e "$CAPTURE/probe-environment" ] || { echo 'FAIL live path launched codex'; exit 1; }
+done
+# Exact original-byte diagnostics, including escaped and truncated candidates.
+percent_lower=$(printf '%s' "$alias" | sed 's|/|%2f|g')
+partial_percent=$(printf '%s' "$alias" | sed 's|/|%2F|')
+partial_json=$(printf '%s' "$alias" | sed 's|/|\\/|')
+long_candidate=$(python3 - "$alias" <<'PYLONG'
+import sys
+prefix = sys.argv[1] + '/'
+print(prefix + 'x' * (250 - len(prefix.encode())))
+PYLONG
+)
+# shellcheck disable=SC1111 # literal Unicode closers exercise diagnostic trimming
+for citation in "$percent/x" "$percent_lower/x" "$partial_percent/x" "$partial_json/x" "$long_candidate" "${alias}/tracked.txt”" "${alias}/nope】"; do
+  printf 'Review %s\n' "$citation" > "$scratch/brief"
+  rm -f "$CAPTURE/probe-environment"
+  run 2 codex
+  python3 - "$citation" "$scratch/err" <<'PYDIAG'
+import pathlib, sys
+candidate = sys.argv[1].removesuffix('”').removesuffix('】').encode()[:200]
+expected = b'dispatch-worker: codex brief names the live checkout: ' + candidate
+lines = pathlib.Path(sys.argv[2]).read_bytes().splitlines()
+if expected not in lines:
+    raise SystemExit('FAIL exact candidate diagnostic: ' + repr(lines))
+PYDIAG
+  [ ! -e "$CAPTURE/argv" ] && [ ! -e "$CAPTURE/probe-environment" ]
+done
+# An outside symlink loop walks to its existing parent and remains available.
+ln -s identity-loop "$scratch/identity-loop"
+printf 'Review %s/identity-loop/.env\n' "$scratch" > "$scratch/brief"
+run 0 codex
+[ -e "$CAPTURE/argv" ] || { echo 'FAIL outside symlink loop blocked codex'; exit 1; }
+echo 'PASS exact candidate diagnostics and outside symlink loop launch'
+case_root=$scratch/REPO
+if [ -d "$case_root" ]; then
+  printf 'Review %s/nope\n' "$case_root" > "$scratch/brief"
+  run 2 codex
+  grep -F 'reason=brief-names-live' "$scratch/err" >/dev/null
+  [ ! -e "$CAPTURE/argv" ]
+else
+  echo 'SKIP case variant: case-sensitive filesystem'
+fi
+printf 'Review %s/tracked.txt\n#!/usr/bin/env bash\n/tmp/output.log agent-dispatch/bin/x\n' "$physical" > "$scratch/brief"
+run 0 codex
+[ -e "$CAPTURE/argv" ]
+printf 'Review src/*.go and {a,b} in prose\nReview ./src/x\n$TMPDIR/x\nC:/Users/foo\n^/api/(v1|v2)/.*$\nhttps://example.com/a/b\n' > "$scratch/brief"
+run 0 codex
+if command -v go >/dev/null 2>&1; then
+  (cd "$SELF_DIR/../tools/review-gate" && go build -o "$scratch/review-gate" .)
+  # Use repository persona bodies read-only: installed plugin bodies are not required.
+  for persona_file in "$SELF_DIR/../../peer-reviewer-agents/agents/"*.md; do
+    persona=$(basename "$persona_file" .md)
+    REVIEW_GATE_PERSONA_DIR="$SELF_DIR/../../peer-reviewer-agents/agents" "$scratch/review-gate" brief --persona "$persona" --mode build --for cross-model --range HEAD~1..HEAD --repo-root "$repo" --closing-template "$SELF_DIR/../templates/review-brief-closing.md" > "$scratch/brief"
+    cp "$scratch/brief" "$scratch/persona-body"
+    sed -n '/<!-- PREAMBLE:START -->/,/<!-- PREAMBLE:END -->/p' "$SELF_DIR/../docs/dispatch-preamble.md" | sed '1d;$d;s/{{DIRTY_PATHS}}/none/g' > "$scratch/brief"
+    cat "$scratch/persona-body" >> "$scratch/brief"
+    run 0 codex
+    [ -e "$CAPTURE/argv" ]
+    echo "PASS preamble persona $persona"
+  done
+else
+  echo 'SKIP stock persona launches: go not installed'
+fi
+echo 'PASS final brief identity refusals and outside paths'
+# A private state directory nested in the live tree remains a separate clone.
+mkdir "$repo/tmp"
+old_tmpdir=$TMPDIR
+printf 'Review %s/tracked.txt\n' "$physical" > "$scratch/brief"
+# Warm the capability cache outside Git: nonce probes intentionally reject an
+# in-repository TMPDIR, independently of the final-brief identity check.
+run 0 codex --probe-cache "$scratch/nested-probe-cache"
+export TMPDIR="$repo/tmp"
+run 0 codex --probe-cache "$scratch/nested-probe-cache"
+clone=$(cat "$CAPTURE/clone")
+case "$clone" in "$repo/tmp/dispatch-review-state."*/dispatch-review-wt.*) ;; *) echo 'FAIL state not nested'; exit 1 ;; esac
+grep -F "Review $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL nested clone path rewritten more than once'; exit 1; }
+printf 'Review _%s/.env_\n' "$alias" > "$scratch/brief"
+rm -f "$CAPTURE/probe-environment"
+run 2 codex
+grep -F 'reason=brief-names-live' "$scratch/err" >/dev/null
+[ ! -e "$CAPTURE/argv" ] && [ ! -e "$CAPTURE/probe-environment" ]
+printf 'Also read ../../../.env\n' > "$scratch/brief"
+run 2 codex --probe-cache "$scratch/nested-probe-cache"
+grep -F 'reason=brief-names-live' "$scratch/err" >/dev/null
+[ ! -e "$CAPTURE/argv" ]
+export TMPDIR="$old_tmpdir"
+echo 'PASS nested clone permits rewritten paths and refuses live sibling'
+printf 'Review tracked.txt\n' > "$scratch/brief"
 mkdir "$repo/.git/lfs"
 run 3 codex
 grep -F 'reason=no-isolated-clone' "$scratch/err" >/dev/null

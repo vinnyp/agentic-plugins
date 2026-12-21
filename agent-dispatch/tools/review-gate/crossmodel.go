@@ -53,7 +53,7 @@ func rcMeaning(rc int) string {
 	case 1:
 		return "internal worker error; inspect worker diagnostics"
 	case 2:
-		return "usage error or dirty-path refusal; fix invocation or checkout"
+		return "usage/dirty-path error, or brief-names-live/brief-check-failed refusal before launch"
 	case 3:
 		return "runtime binary missing or environment/isolated clone setup failed"
 	case 5:
@@ -141,7 +141,7 @@ func trustedResult(rc int, stderr string) (kind, reason, outcome string) {
 	case 130, 143:
 		kind, allowed = "interrupted", []string{"signal"}
 	case 2:
-		allowed = []string{"usage", "dirty-path"}
+		allowed = []string{"usage", "dirty-path", "brief-names-live", "brief-check-failed"}
 	case 10:
 		kind, allowed = "rejected", []string{"source-drift"}
 	}
@@ -153,7 +153,7 @@ func trustedResult(rc int, stderr string) (kind, reason, outcome string) {
 	if rc == 0 && reason == "review" {
 		outcome = "ran"
 	}
-	if rc == 2 || rc == 10 {
+	if (rc == 2 && reason != "brief-names-live" && reason != "brief-check-failed") || rc == 10 {
 		outcome = "error"
 	}
 	return
@@ -195,7 +195,7 @@ func cmdCrossModel(args []string) int {
 	workdir := fs.String("workdir", "", "checkout directory dispatch-worker reviews (default: each brief's declared repo root, else current working directory)")
 	prTarget := fs.String("pr-target", "", "expected GitHub owner/name (narrows visibility)")
 	visibility := fs.String("visibility", "auto", "auto|private|unknown (visibility cap)")
-	approved := fs.Bool("codex-approved", false, "approve codex egress for this run")
+	approved := fs.Bool("codex-approved", false, "approve codex egress for this run (backup controlled by REVIEW_GATE_CODEX_BACKUP)")
 	probeCache := fs.String("probe-cache", "", "shared worker probe-cache file (default private temporary file)")
 	logPath := fs.String("log", "", "append validated outcomes to an existing git work-tree log")
 	var briefs repeated
@@ -242,6 +242,10 @@ func cmdCrossModel(args []string) int {
 	order, orderErr := runtimeOrder(os.Getenv("REVIEW_GATE_RUNTIME_ORDER"), *runtime, explicitRuntime)
 	if orderErr != nil {
 		fmt.Fprintln(os.Stderr, "cross-model:", orderErr)
+		return 1
+	}
+	if value, set := os.LookupEnv("REVIEW_GATE_CODEX_BACKUP"); set && value != "enabled" && value != "disabled" {
+		fmt.Fprintln(os.Stderr, "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled")
 		return 1
 	}
 	if *visibility != "auto" && *visibility != "private" && *visibility != "unknown" {
@@ -293,7 +297,7 @@ func cmdCrossModel(args []string) int {
 	summary.WriteString("# cross-model run summary\n\n")
 	safety := make([]briefSafety, 0, len(briefs))
 	visibilityCache := map[string]string{}
-	canCodex := contains(order, "codex") && (order[0] == "codex" || os.Getenv("REVIEW_GATE_CODEX_BACKUP") == "enabled")
+	canCodex := contains(order, "codex") && (order[0] == "codex" || codexBackupEnabled())
 	for _, b := range snapshots {
 		briefWorkdir := reviewWorkdir
 		if !explicitWorkdir {
@@ -399,6 +403,13 @@ func cmdCrossModel(args []string) int {
 			rc := -1
 			deadlineHit, interrupted := false, false
 			if launchErr == nil {
+				if r == "codex" {
+					head := gitOutput(briefWorkdir, "rev-parse", "--short", "HEAD")
+					if head == "" {
+						head = "unknown"
+					}
+					fmt.Fprintf(os.Stderr, "review-gate: brief %d codex egress head=%s pushed=%s\n", i+1, head, pushedHead(briefWorkdir))
+				}
 				ctx, cancel := context.WithTimeout(signalCtx, attemptDeadline(bound))
 				cmd := exec.CommandContext(ctx, path, "--runtime", r, "--review", "--brief", snapshots[i], "--timeout", *timeout, "--workdir", briefWorkdir, "--probe-cache", *probeCache)
 				if index == 0 && *model != "" {

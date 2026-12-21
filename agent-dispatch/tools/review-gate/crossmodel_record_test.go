@@ -33,18 +33,21 @@ func recordRepo(t *testing.T) string {
 	}
 	return root
 }
-func TestAttemptBounds(t *testing.T) {
+func TestAttemptBoundsDefaults(t *testing.T) {
 	for _, key := range []string{"DISPATCH_PROBE_TIMEOUT_SECS", "KILL_AFTER", "REVIEW_GATE_SETUP_HEADROOM_SECS"} {
+		t.Setenv(key, "")
 		os.Unsetenv(key)
 	}
 	b, g, e := attemptBounds("15m")
-	if e != nil || b != 2020*time.Second || g != 30*time.Second {
-		t.Fatalf("defaults %v %v %v", b, g, e)
+	if e != nil || b != 35*time.Second+15*time.Minute+30*time.Second+1000*time.Second || g != 30*time.Second {
+		t.Fatalf("defaults (35s probe) %v %v %v", b, g, e)
 	}
+}
+func TestAttemptBounds(t *testing.T) {
 	t.Setenv("DISPATCH_PROBE_TIMEOUT_SECS", "2")
 	t.Setenv("KILL_AFTER", ".5m")
 	t.Setenv("REVIEW_GATE_SETUP_HEADROOM_SECS", "3")
-	b, g, e = attemptBounds("1.d")
+	b, g, e := attemptBounds("1.d")
 	if e != nil || b != 24*time.Hour+35*time.Second || g != 30*time.Second {
 		t.Fatalf("formula %v %v %v", b, g, e)
 	}
@@ -97,7 +100,7 @@ func TestGateDeadline(t *testing.T) {
 			waitDelayMargin = 30 * time.Millisecond
 			defer func() { waitDelayMargin = oldMargin }()
 			old := attemptDeadline
-			attemptDeadline = func(time.Duration) time.Duration { return 150 * time.Millisecond }
+			attemptDeadline = func(time.Duration) time.Duration { return time.Second }
 			defer func() { attemptDeadline = old }()
 			// TERM-resistant descendants exercise the final group SIGKILL. WaitDelay is
 			// deliberately small here through the real grace knob (still includes 10s).
@@ -132,10 +135,12 @@ func TestDeadlineHandover(t *testing.T) {
 	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy,codex")
 	t.Setenv("REVIEW_GATE_CODEX_BACKUP", "enabled")
 	old := attemptDeadline
-	attemptDeadline = func(time.Duration) time.Duration { return 100 * time.Millisecond }
+	// Leave startup headroom so the shell can record its call under test load.
+	attemptDeadline = func(time.Duration) time.Duration { return time.Second }
 	defer func() { attemptDeadline = old }()
 	log := stubDispatchWorkerScript(t, `#!/bin/bash
-echo "$*" >> 'CALLLOG'
+# Record synchronously before the sleeping agy attempt can hit its deadline.
+printf '%s\n' "$*" >> 'CALLLOG'
 if [ "$2" = agy ]; then exec sleep 30; fi
 echo 'DISPATCH_RESULT kind=ok reason=review' >&2
 `)

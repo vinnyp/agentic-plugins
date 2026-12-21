@@ -303,7 +303,7 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      Agy/codex reviews first hash a private nonce with their shell tool;
                      Coding runs and claude reviews ignore both probe options.
                      DISPATCH_PROBE_TIMEOUT_SECS sets
-                     the positive integer bound in seconds (default 90).
+                     the positive integer bound in seconds (default 35).
   --allow-dirty      Keep the old warn-and-proceed behavior even when the brief names an
                      uncommitted/untracked path in a dirty tree (--review, agy or codex).
                      Env-var: DISPATCH_ALLOW_DIRTY=1.
@@ -456,10 +456,10 @@ if [ "$REVIEW" = 1 ]; then
 fi
 
 if [ "$REVIEW" = 1 ] && { [ "$RUNTIME" = agy ] || [ "$RUNTIME" = codex ]; }; then
-  case "${DISPATCH_PROBE_TIMEOUT_SECS-90}" in
+  case "${DISPATCH_PROBE_TIMEOUT_SECS-35}" in
     ''|*[!0-9]*|0) echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2 ;;
   esac
-  [[ "${DISPATCH_PROBE_TIMEOUT_SECS-90}" =~ [1-9] ]] || { echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2; }
+  [[ "${DISPATCH_PROBE_TIMEOUT_SECS-35}" =~ [1-9] ]] || { echo 'dispatch-worker: DISPATCH_PROBE_TIMEOUT_SECS requires a positive integer' >&2; exit 2; }
   if [ -n "$PROBE_CACHE" ]; then
     cache_validation_rc=0
     "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" validate || cache_validation_rc=$?
@@ -735,7 +735,7 @@ review_smoke_probe() {
     prompt="$prompt Print the command output on stdout."
   fi
   # Keep both streams private: even an echoing runtime must not disclose the nonce.
-  local TIMEOUT="${DISPATCH_PROBE_TIMEOUT_SECS-90}s" KILL_AFTER=1s
+  local TIMEOUT="${DISPATCH_PROBE_TIMEOUT_SECS-35}s" KILL_AFTER=1s
   local REVIEW_BODY_FILE='' REVIEW_TEE_OUT='' REVIEW_TEE_ERR=''
   local REVIEW_TIMEOUT_STATUS_FILE="$REVIEW_STATE_DIR/probe-timeout" timed_out=0
   REVIEW_PROBE_LAUNCHED=1
@@ -942,6 +942,178 @@ review_codex_brief_child() {
   "$1" "$2" "$3" "$4" "$5" "$6" > "$7"
 }
 
+review_codex_identity_child() {
+  "$1" - "$2" "$3" "$4" "$5" <<'IDENTITY'
+use strict;
+use warnings;
+use Cwd qw(abs_path);
+use File::Basename qw(dirname);
+use Errno qw(ENOENT ENOTDIR ENAMETOOLONG EACCES EPERM ELOOP);
+use Fcntl qw(S_ISLNK);
+use File::Glob qw(bsd_glob GLOB_BRACE GLOB_QUOTE GLOB_NOSORT GLOB_LIMIT);
+# Work in bytes: decoded offsets always index the original byte buffer.
+my ($brief, $root, $workdir, $state) = @ARGV;
+sub failed { print STDERR "dispatch-worker: final brief identity check failed\n"; exit 3 }
+$SIG{__DIE__} = sub { failed() };
+open my $fh, '<', $brief or failed();
+local $/;
+my $original = <$fh>;
+failed() unless defined $original && close($fh);
+my (%lst, %st, %judged, %candidates, %ancestors);
+sub info {
+    my ($path, $follow, $required) = @_;
+    my $cache = $follow ? \%st : \%lst;
+    return $cache->{$path} if exists $cache->{$path};
+    my @value = $follow ? stat($path) : lstat($path);
+    # Denied candidates cannot be the stat-able root or its ancestors. Walking
+    # parents still reaches the root for an unsearchable directory inside it.
+    failed() if !@value && ($required ||
+        ($! != ENOENT && $! != ENOTDIR && $! != ENAMETOOLONG &&
+         $! != EACCES && $! != EPERM && $! != ELOOP));
+    return $cache->{$path} = \@value;
+}
+my $root_id = info($root, 1, 1);
+my @private = map { info($_, 1, 1) } ($workdir, $state);
+failed() unless @$root_id && !grep { !@$_ } @private;
+sub same { $_[0][0] == $_[1][0] && $_[0][1] == $_[1][1] }
+sub chain {
+    my ($path, $follow) = @_;
+    while (1) {
+        my $id = info($path, $follow);
+        last unless @$id;
+        return 0 if grep { same($id, $_) } @private;
+        return 1 if same($id, $root_id);
+        if (!$follow) {
+            my $target_id = info($path, 1);
+            return 1 if @$target_id && same($target_id, $root_id);
+        }
+        my $parent = dirname($path);
+        last if $parent eq $path;
+        $path = $parent;
+    }
+    return 0;
+}
+sub existing {
+    my ($path) = @_;
+    my @missing;
+    while (!exists($ancestors{$path}) && !@{info($path, 0)}) {
+        push @missing, $path;
+        my $parent = dirname($path);
+        last if $parent eq $path;
+        $path = $parent;
+    }
+    $path = $ancestors{$path} if exists $ancestors{$path};
+    $ancestors{$_} = $path for @missing;
+    return $path;
+}
+sub judge {
+    my ($path) = @_;
+    return $judged{$path} if exists $judged{$path};
+    # Break symlink cycles. Lexical ancestry is still checked for each link.
+    $judged{$path} = 0;
+    my $ancestor = existing($path);
+    return 0 unless @{info($ancestor, 0)};
+    return $judged{$path} = 1 if chain($ancestor, 0);
+    my $resolved = abs_path($ancestor);
+    return $judged{$path} = 1 if defined($resolved) && chain($resolved, 1);
+    if (S_ISLNK(info($ancestor, 0)->[2])) {
+        my $target = readlink($ancestor);
+        failed() unless defined $target;
+        $target = dirname($ancestor) . '/' . $target unless $target =~ m{^/};
+        return $judged{$path} = judge($target);
+    }
+    failed() unless defined $resolved;
+    return 0;
+}
+# Interpret shell punctuation without invoking a shell or running substitutions.
+# Expand existing prefixes, since the named child itself may not exist.
+my %shell_judged;
+sub shell_path {
+    my ($path) = @_;
+    return $shell_judged{$path} if exists $shell_judged{$path};
+    $shell_judged{$path} = 0;
+    return 0 unless $path =~ /[*?\[\]{}"'\\]/;
+    my $unquoted = $path;
+    $unquoted =~ s/["']//g;
+    $unquoted =~ s/\\(.)/$1/sg;
+    return $shell_judged{$path} = 1 if judge($unquoted);
+    while ($unquoted =~ m{/|\z}g) {
+        my $prefix = substr($unquoted, 0, $-[0]);
+        next unless $prefix =~ /[*?\[\]{}]/;
+        my @expanded = bsd_glob($prefix, GLOB_BRACE | GLOB_QUOTE | GLOB_NOSORT | GLOB_LIMIT);
+        next if File::Glob::GLOB_ERROR();
+        for my $expanded (@expanded) {
+            return $shell_judged{$path} = 1 if judge($expanded);
+        }
+    }
+    return 0;
+}
+my ($text, @starts, @ends) = ('');
+while ($original =~ m{\\/|%[0-9a-fA-F]{2}|.}sg) {
+    my ($unit, $start, $end) = ($&, $-[0], $+[0]);
+    $unit = '/' if $unit eq '\\/';
+    $unit = chr(hex(substr($unit, 1))) if $unit =~ /^%[0-9a-fA-F]{2}$/;
+    $text .= $unit;
+    push @starts, $start;
+    push @ends, $end;
+}
+sub normalize {
+    my ($path) = @_;
+    $path =~ s{\$\{HOME(?:%/|:-[^\}]*|)\}}{\$HOME}g;
+    $path =~ s{^["'](\$HOME)["'](?=/)}{$1};
+    if ($path =~ m{^(?:~/|\$HOME/)}) {
+        return undef unless defined($ENV{HOME}) && length($ENV{HOME});
+        $path =~ s{^(?:~|\$HOME)(?=/)}{$ENV{HOME}};
+    }
+    if ($path =~ m{^~([^/]+)/}) {
+        my $home = (getpwnam($1))[7];
+        $path =~ s{^~[^/]+}{$home} if defined $home;
+    }
+    $path =~ s{\$\{(USER|LOGNAME|TMPDIR|PWD|OLDPWD)\}|\$(USER|LOGNAME|TMPDIR|PWD|OLDPWD)\b}{defined($ENV{$1 // $2}) ? $ENV{$1 // $2} : $&}ge;
+    $path = $workdir . '/' . $path unless $path =~ m{^/|^~|^\$};
+    return $path;
+}
+while ($text =~ m{(?=(/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.-]+/))}g) {
+    my $start = pos($text);
+    my $candidate = substr($text, $start, 1024);
+    $candidate =~ s/[`\r\n].*\z//s;
+    # Trim UTF-8 closing quote/bracket bytes before mapping back to the brief.
+    # Keep byte offsets intact, including invalid UTF-8 elsewhere in the input.
+    $candidate =~ s/(?:\xE2\x80\x9D|\xE3\x80\x91)+\z//;
+    next if $candidates{$candidate}++;
+    my $bad = $candidate =~ m{\$\([^\n]*?\)/};
+    my $path = normalize($candidate);
+    $bad = 1 unless defined $path;
+    if (defined($path) && $path =~ m{^/}) {
+        $bad ||= judge($path);
+        $bad ||= shell_path($path);
+        my $trimmed = $path;
+        $trimmed =~ s/[.,;:?!\)\]\}>"'`*_]+\z//;
+        $bad ||= judge($trimmed) if length($trimmed) && $trimmed ne $path;
+        # At a missing component, punctuation may be prose glued to a root.
+        # Keep spaces: a real directory name can contain them.
+        unless (@{info($path, 0)}) {
+            my $ancestor = existing($path);
+            while ($path =~ /[^A-Za-z0-9._-]/g) {
+                my $end = $-[0];
+                next unless $end > length($ancestor);
+                my $prefix = substr($path, 0, $end);
+                $bad ||= judge($prefix) if @{info($prefix, 0)};
+            }
+        }
+    }
+    if ($bad) {
+        my $shown = substr($original, $starts[$start], $ends[$start + length($candidate) - 1] - $starts[$start]);
+        $shown = substr($shown, 0, 200);
+        $shown =~ s/[\r\n]/ /g;
+        print STDERR "dispatch-worker: codex brief names the live checkout: $shown\n";
+        exit 2;
+    }
+}
+
+IDENTITY
+}
+
 review_codex_prepare() {
   if [ "$REVIEW_PROBE_INSIDE" = true ] && { [ "$_review_dirty_rc" != 0 ] || [ "$_review_dirty_seen" != 1 ]; }; then
     echo "dispatch-worker: dirty status probe failed; no reviewer was launched" >&2
@@ -973,14 +1145,26 @@ review_codex_prepare() {
   physical=$(cd -P "$REVIEW_SRC_TOP" && pwd -P) || return 3
   logical=${WORKDIR:-$PWD}
   case "$logical" in /*) ;; *) logical=$(cd "$logical" && pwd -L) || return 3 ;; esac
+  while [ "$logical" != / ] && [ "${logical%/}" != "$logical" ]; do logical=${logical%/}; done
   logical_normal=$(cd "$logical" && pwd -L) || return 3
   physical_work=$(cd -P "$logical" && pwd -P) || return 3
   suffix=${physical_work#"$physical"}
   if [ -n "$suffix" ]; then logical=${logical%"$suffix"}; logical_normal=${logical_normal%"$suffix"}; fi
   {
     printf 'CODEX READ-ONLY REVIEW: work only inside the disposable clone %s at commit %s. Only HEAD history is present; symbolic refs do not exist. You are given only this clone through cwd, -C and this rewritten brief; stay inside it. The read-only sandbox limits writes, not filesystem reads. Output the review on stdout.\n' "$REVIEW_WT" "$REVIEW_CLONE_SHA"
-    REVIEW_REWRITE_DEST="$REVIEW_WT" "$DISPATCH_PERL" -e 'my $path=shift @ARGV; open my $fh,"<",$path or die $!; local $/; my $text=<$fh>; for my $root (sort {length($b)<=>length($a)} @ARGV) { next unless length $root; $text =~ s/\Q$root\E(?=[\/\s"\x27`\]\)}>]|$)/$ENV{REVIEW_REWRITE_DEST}/g } print $text' "$REVIEW_STATE_DIR/resolved-brief" "$REVIEW_SRC_TOP" "$physical" "$logical" "$logical_normal"
+    REVIEW_REWRITE_DEST="$REVIEW_WT" "$DISPATCH_PERL" -e 'my $path=shift @ARGV; open my $fh,"<",$path or die $!; local $/; my $text=<$fh>; use Cwd qw(abs_path); my @roots=@ARGV; if ($text =~ /^repo root:[ \t]*(.+?)[ \t]*$/m) { my $declared=$1; $declared =~ s/^[`"\x27]|[`"\x27]$//g; push @roots,$declared if $declared =~ m{^/} } s{/+$}{} for @roots; my $home=$ENV{HOME} // ""; $home =~ s{/+$}{}; my @homes=length($home) ? ($home) : (); my $physical_home=length($home) ? abs_path($home) : undef; push @homes, $physical_home if defined($physical_home) && $physical_home ne $home; my @literal_roots=@roots; for my $root (@literal_roots) { for my $base (@homes) { if (index($root,$base."/")==0) { my $rel=substr($root,length($base)+1); push @roots, "~/".$rel, q{$HOME/}.$rel, q{${HOME}/}.$rel } } } my %seen; my @patterns = map { quotemeta($_) } grep { length($_) && !$seen{$_}++ } sort {length($b)<=>length($a)} @roots; if (@patterns) { my $pattern = join("|", @patterns); $text =~ s/(?:$pattern)(?![A-Za-z0-9_-])/$ENV{REVIEW_REWRITE_DEST}/g } print $text' "$REVIEW_STATE_DIR/resolved-brief" "$REVIEW_SRC_TOP" "$physical" "$logical" "$logical_normal"
   } > "$REVIEW_STATE_DIR/codex-brief" || { DISPATCH_REASON=no-isolated-clone; return 3; }
+  # Check the final bytes, including paths that no textual rewrite recognizes.
+  local identity_rc=0
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_codex_identity_child "$DISPATCH_PERL" "$REVIEW_STATE_DIR/codex-brief" "$REVIEW_SRC_TOP" "$REVIEW_WT" "$REVIEW_STATE_DIR" || identity_rc=$?
+  if [ "$identity_rc" != 0 ]; then
+    if [ "$identity_rc" = 2 ]; then DISPATCH_REASON='brief-names-live'; return 2; fi
+    case "$identity_rc" in
+      124) printf '%s\n' 'dispatch-worker: final brief identity check failed (timeout)' >&2 ;;
+      125) printf '%s\n' 'dispatch-worker: final brief identity check failed (setup)' >&2 ;;
+    esac
+    DISPATCH_REASON='brief-check-failed'; return 2
+  fi
   BRIEF=$REVIEW_STATE_DIR/codex-brief
 }
 
@@ -1088,6 +1272,7 @@ dispatch_codex() {
     review_codex_prepare || { local prepare_rc=$?; REVIEW_STATE_CLASS=''; REVIEW_STATE_STATUS='skipped(not-launched)'; return "$prepare_rc"; }
     codex_cd_dir=$REVIEW_WT
     cd "$REVIEW_WT" || return 3
+    unset OLDPWD
   fi
   local -a codex_args=(exec ${WORKER_ENV_CODEX_ARGS[@]+"${WORKER_ENV_CODEX_ARGS[@]}"})
   if [ "${#codex_flags[@]}" -gt 0 ]; then codex_args+=("${codex_flags[@]}"); fi

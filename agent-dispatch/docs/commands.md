@@ -797,10 +797,54 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   commit's history, with detached HEAD, no branches, tags, remotes, object alternates,
   submodule checkouts or live-tree ignored files. Codex receives `-C <clone>` and
   `DISPATCH_REVIEW_COMMIT` identifies that commit. The original brief's logical and
-  physical repository roots are replaced at path boundaries with the clone path.
+  physical repository roots, plus their `~/`, `$HOME/` and `${HOME}/` spellings
+  when under `$HOME`, are replaced with the clone path wherever the root is not
+  followed by `[A-Za-z0-9_-]`. A trailing slash on HOME is ignored, and both logical
+  and physical HOME paths are included.
   Codex is given only the clone through cwd, `-C` and rewritten brief, and is told
-  to stay inside it. This removes the live tree from what codex is pointed at;
+  to stay inside it. This reduces accidental live-checkout references;
   `--sandbox read-only` limits writes and is not a filesystem read boundary.
+  Rewrite roots include the validated `repo root:` value only when absolute (`/` prefix), workdir spellings and
+  physical source root. Every root loses trailing slashes before replacement, preserving
+  the slash before hidden components such as `.claude-plugin`. Relative declared roots resolve
+  against the clone and add no rewrite spelling; empty spellings are skipped.
+  After rewriting, a bounded identity check scans the final brief before any codex
+  smoke probe or launch. It guards against accidentally naming the live checkout (home
+  secrets are checked only by the review-gate scan); it is not a security boundary. Codex's read-only sandbox
+  does not restrict reads. The check decodes `\/` and `%XX`, caps candidates at 1024
+  bytes, de-duplicates candidates and memoises filesystem identity lookups. Its bound
+  uses `repo_state_snapshot_limit dispatch-worker 120`.
+  Candidates include embedded absolute paths, `./` and `../` anywhere, and relative
+  symlink paths resolved against the clone workdir. At the first missing component,
+  existing prefixes before characters outside `[A-Za-z0-9._-]` are checked through
+  end of line within the cap, including spaces in roots and roots glued to prose,
+  compact JSON, attributes or PATH values. Both lexical ancestry and resolved targets
+  are checked; dangling links include their parent and target's longest existing ancestor.
+  Private clone/state ancestry is exempt, including nested state directories.
+  Candidate stat errors ENOENT, ENOTDIR, ENAMETOOLONG, EACCES, EPERM and ELOOP
+  walk to the parent; denied paths inside the live root still refuse at that root.
+  The live root, clone workdir and state directory must stat successfully; other
+  stat errors end with `brief-check-failed`.
+  Shell spellings include quoted `$HOME`, `${HOME%/}`, `${HOME:-...}`, real `~user/`
+  homes and environment expansions of USER, LOGNAME, TMPDIR, PWD and OLDPWD (also
+  braced). Unknown variables stay literal; home forms without HOME and `$(...)`
+  substitutions ending immediately before `/` refuse because they cannot be judged.
+  Backticks delimit Markdown candidates; quoted braced HOME forms are normalised
+  before quotes are stripped.
+  Shell metacharacter paths check existing glob/brace prefixes and quote/backslash
+  spellings without invoking a shell; matching live ancestors refuse. Glob errors
+  mean no expansion for that prefix. Relative
+  `src/*.go`, `{a,b}` prose and private clone/state paths remain available.
+  Adjacent Markdown code spans separated by `/` remain prose.
+  Refusal prints `dispatch-worker: codex brief names the live checkout: <candidate>`
+  on stderr, trimming terminal `”` / `】` then slicing the original bytes up to 200 bytes without UTF-8 re-encoding,
+  and exits 2 with reason `brief-names-live` and `skipped(not-launched)`.
+  A timeout or internal check error instead exits 2 with `brief-check-failed` and
+  `skipped(not-launched)`; it never launches codex. Bound statuses 124 and 125 print
+  `dispatch-worker: final brief identity check failed (timeout)` and
+  `dispatch-worker: final brief identity check failed (setup)`, respectively.
+  Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
+  Immediately after entering the clone, before the smoke probe, `OLDPWD` is unset.
   A `repo root:` line must identify the source top-level, and each range endpoint
   must resolve to an ancestor of HEAD; violations exit 2 before cloning. Ranges
   become full SHAs; only HEAD history exists and symbolic refs do not. Setup
@@ -887,7 +931,7 @@ review from the byte floor for every review runtime; one separator is enough, an
 | Exit | Meaning |
 |---|---|
 | `0` | the runtime returned success |
-| `2` | usage error, unreadable brief, unknown runtime, or the dirty-tree review refusal |
+| `2` | usage error, unreadable brief, unknown runtime, dirty-tree refusal, or pre-launch `brief-names-live` / `brief-check-failed` refusal |
 | `3` | runtime binary unavailable, isolated workspace allocation failed, or launch-time git setup timed out/could not complete (including a bound’s `mktemp` failure); no reviewer launched for setup failures. Fix the environment; do not fall back on the same repo. |
 | `4` | `--require-dep` gate failed — a promised module is missing from `go.mod` |
 | `5` | codex rejected every model at the auth/config layer. Fix auth; **do not** retry as a build. |
@@ -928,7 +972,7 @@ workdir launch probe HEAD (empty if unavailable).
 | 15 | unavailable | runtime-exit |
 | 1 | error | internal |
 | 130, 143 | interrupted | signal |
-| 2 | error | usage / dirty-path |
+| 2 | error | usage / dirty-path / brief-names-live / brief-check-failed |
 | 10 | rejected | source-drift |
 | other | error | exit-<n> |
 
@@ -976,7 +1020,7 @@ its first token must match. Echoing the prompt or path cannot pass. Probe output
 private and its mode-700 directory is removed on success, failure, timeout and interruption.
 Only the probe directory is read for agy's response.
 
-`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 90;
+`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 35;
 invalid values exit 2). The review supervisor applies TERM then KILL to the probe group.
 Timeout exits 14 with `unavailable/smoke-probe-timeout`; a wrong or missing digest or
 nonzero runtime exit gives 14 (codex auth/config and usage-limit classifiers retain
@@ -1526,6 +1570,18 @@ missing sources, or a failed build.
 
 ### Behaviour changes for direct callers
 
+- 2.x treated every `REVIEW_GATE_CODEX_BACKUP` value other than `enabled` as
+  disabled. 3.0 exits 1 for any set value except `enabled` or `disabled`, including
+  empty. Use `disabled` to opt out; leaving it unset enables backup.
+- Immediately before launching codex, stderr reports
+  `review-gate: brief N codex egress head=<sha> pushed=yes|no|unknown`.
+- After an agy failure eligible for handover, codex backup now runs by default for
+  public repos. Opt out with `REVIEW_GATE_CODEX_BACKUP=disabled`, or use
+  `--visibility private` without `--codex-approved`.
+- Every default run now looks up visibility with `gh repo view` before agy starts,
+  bounded at 30 seconds. A failed lookup only withholds codex.
+- The smoke-probe bound defaults to 35 seconds. On slow machines, raise
+  `DISPATCH_PROBE_TIMEOUT_SECS`.
 - `dispatch-worker --review` refuses `--timeout 0`, `--timeout none` and the
   unbounded path; its default bound moves from 14 to 15 minutes (`15m`).
 - Worker exit 124 means one bounded attempt, no longer "after one retry".
@@ -1603,7 +1659,7 @@ Pass `--workdir <dir>` to override every brief's checkout; otherwise each brief'
 is used, falling back to the current directory.
 
 Each worker attempt has an end-to-end deadline: `DISPATCH_PROBE_TIMEOUT_SECS`
-(default 90 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +
+(default 35 seconds) + `--timeout` (default 15m) + `KILL_AFTER` (default 30s) +
 `REVIEW_GATE_SETUP_HEADROOM_SECS` (default 1000 seconds). The seconds knobs require
 positive integers; review and kill bounds accept positive integer or decimal durations
 with optional `s`, `m`, `h`, or `d` suffix. Invalid or explicitly empty values exit 1 before any brief runs.
@@ -1656,21 +1712,29 @@ and `ssh://git@github.com/owner/name.git` URLs resolve to `owner/name`; other UR
 The gate looks up each distinct repo once using
 `gh repo view github.com/owner/name --json visibility --jq .visibility`, with a 30s context
 timeout, kill on expiry, null stdin and `GH_REPO`, `GH_HOST`, `GH_ENTERPRISE_TOKEN` removed.
-Owners and names starting with `-` or `.` are refused. Lookup is lazy: codex must occur in the
-order and be first or have `REVIEW_GATE_CODEX_BACKUP=enabled`. An explicit visibility cap
-skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`
+Owners and names starting with `-` or `.` are refused. Lookup runs on every default run,
+before agy starts: codex occurs in the default order and its backup is enabled by default.
+With an explicit order, lookup runs only if codex is first or its backup is enabled
+(unset or `enabled`). An explicit visibility cap skips lookup. Diagnostics identify `lookup`, `lookup-failed`, `pr-target-mismatch`, `capped`
 or `no-remote` (`not-needed` when codex cannot run), and are printed before any codex attempt.
 Only exactly `PUBLIC` after trimming is public; `PRIVATE` is private; `INTERNAL`, errors,
 timeouts and all other answers are unknown. `--visibility auto|private|unknown` defaults to
 `auto`; the other values cap the answer and cannot assert public visibility. Before any worker
 call, stderr reports `review-gate: brief N visibility=public|private|unknown repo=owner/name|none why=<cause>`.
+Immediately before each codex attempt (first or backup), stderr also reports
+`review-gate: brief N codex egress head=<sha> pushed=yes|no|unknown`.
+The head is the short SHA, or `unknown` when lookup returns empty. The notice is
+printed only after the worker path resolves.
+The pushed state comes from `git merge-base --is-ancestor HEAD @{push}`: exit 0 means yes,
+exit 1 means no, and any other result (including no push ref) means unknown.
+This notice is informational and changes no decision.
 
 Codex, whether first or backup, requires public visibility or `--codex-approved` (operator
 approval for this run), and a cleared brief scan. Private without approval is withheld as
 `codex-not-approved`; unknown without approval is `visibility-unknown`. Approval does not
 bypass the scan. If first-choice codex is withheld, the next runtime may run without a codex
-attempt. A codex backup additionally requires `REVIEW_GATE_CODEX_BACKUP=enabled`; the default
-is `disabled`, and every other value also disables it. Withholding precedence is
+attempt. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;
+`disabled` disables it; empty or any other value exits 1 before a worker runs. Withholding precedence is
 `codex-backup-disabled`, then `codex-not-approved` / `visibility-unknown`, then
 `brief-cites-outside`. A withheld backup yields `not-run` with that reason and retains the
 first attempt and the last runtime that actually ran (`none` when no runtime ran); a backup that runs supplies the final outcome, runtime, reason and commit.
@@ -1682,24 +1746,78 @@ Handover rows (only to the second runtime, never a retry):
 | agy | 14, 7, 9, 3 only with trusted `runtime-missing`, 8, 124, 15, 1, and unlisted exits |
 | codex | 14, 3 only with trusted `runtime-missing`, 5, 6, 8, 124, 15, 1, and unlisted exits |
 
+A worker refusal with exit 2 `brief-names-live` or `brief-check-failed` records `not-run`
+with that distinct reason: codex never reached its probe or review launch. Other exit 2 reasons remain errors.
 Never hand over on 0, 2, 10, error-class 3, 130 or 143. The worker's trusted result remains
 authoritative for these exits; a missing worker is an error rather than a handover.
 
-The gate's brief path scan exempts the preamble only when its Never-touch clause opens the brief
+The gate's brief path scan guards against accidentally naming the live checkout or home
+secrets in a brief. It is not a security boundary: codex's read-only sandbox does not restrict
+reads. Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
+The scan exempts the preamble only when its Never-touch clause opens the brief
 (with only blank lines before it), through the first blank line. Only the first `repo root:`
 line with a single path token is exempt. The closing template is exempt from the LAST line
 starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.
-Persona bodies are scanned. Tokens include backtick spans, Markdown link targets `](…)`,
-wiki targets `[[…]]`, bare whitespace tokens and the part after the first `=`. The scanner trims
-surrounding quotes/brackets/parens/angle brackets, trailing `.,;:?!`, and `:line` / `:line-line`.
-It strips `file://`, skips other `scheme://` URLs, expands `~`, `~/`, `$HOME` and `${HOME}`,
-then applies `filepath.Clean` before prefix checks and resolves existing symlinks.
-Only `/dev/`, `/tmp/` (including resolved `/private/tmp/`), `/proc/` and absolute cleaned
-`$TMPDIR` other than `/` are system exemptions, comparing resolved forms.
-Absolute or home-anchored paths outside the root withhold codex even when nonexistent.
-Relative paths resolve against the workdir; nonexistent relative paths are ignored. Existing
+Persona bodies are scanned. Slash-only tokens and bare, unanchored names of non-ignored
+untracked directories inside the repo are treated as prose only when their raw whitespace
+field contains no backtick, `](` or `[[` and is outside a backtick span on that line.
+Local `file:` URLs, including single-slash `file:/etc/passwd`, refuse after trimming
+quotes, brackets, parentheses, angle brackets and `**` / `__` emphasis.
+Explicit citations never receive these exemptions.
+For a plain slash-free word, an exact root entry wins; otherwise a case-folded entry
+supplies its on-disk name. The resulting path resolves symlinks before the tracked
+and ignore checks, both relative to the real Git root. Thus `license` can cite
+tracked `LICENSE` when no exact `license` exists, and ignored `secrets/` withholds
+codex even when spelled `Secrets`, under either `core.ignorecase` setting.
+A bare untracked directory qualifies as prose only when the ignore check exits 1.
+Explicit citations, including words inside single- or double-backtick spans, never
+receive that directory exemption; the opening backtick-run length determines the close.
+Tokens include Markdown link targets `](…)`, wiki targets `[[…]]`, whitespace fields
+and the part after the first `=`. Every field is searched for path candidates beginning
+with `/`, `~`, `$HOME` or `${HOME` at its start or after a character other than
+`[A-Za-z0-9._~$-/]`. Candidates include local URL paths: the case-insensitive `file`
+scheme, or any scheme with empty, `localhost` or `file` authority. Remote URL matches end at whitespace or comma, semicolon, parentheses, square
+brackets, angle brackets, quotes or backticks, so a glued local path is scanned separately. Trailing ASCII and Unicode closing punctuation is trimmed.
+Within path candidates, `//`, `/./` and `/../` refuse; plain slash-only `/` and `//`
+remain prose. A final path element exactly `.` or `..` refuses after stripping
+non-dot trailing punctuation and a `:line` / `:line-line` suffix; three or more dots, such as `go test ./...`, are prose.
+The scanner also strips `:line` / `:line-line` suffixes.
+Anchored tokens start with `/`, `~`, `$HOME` or `${HOME`; `~` followed by a digit
+(such as `~35`) is prose. Anchored glob characters, `~user`, and HOME default-value
+forms refuse. HOME expansion uses both logical and symlink-resolved HOME paths,
+with trailing slashes removed.
+A field-start candidate is judged after trimming backticks, quotes, brackets and
+closing `**` / `__`; sentence punctuation after emphasis is removed first.
+Trailing sentence punctuation is stripped before `:line` suffixes, and `**` / `__`
+emphasis with following punctuation is removed before judging terminal `/..` or `/.`.
+Field-start and embedded candidates both use the longest existing ancestor:
+after HOME expansion and delimiter removal, walk upward until `os.Lstat` succeeds,
+then resolve symlinks. Root membership compares directory identities with
+`os.SameFile` up the parent chain, including case variants and filesystem aliases.
+Explicit field-start `file://` citations keep the field-start rules.
+Embedded candidates outside the root refuse when their longest existing ancestor is
+neither `/`, a system path nor a strict ancestor of logical or physical HOME.
+Thus embedded home-secret paths and existing outside directories refuse, while
+shebangs, regex prose, system-temp paths and Windows-style paths whose ancestor
+is a strict HOME ancestor remain prose.
+For an ancestor inside the repo, the expanded candidate as written must equal or
+start with `<root spelling>/`: the absolute declared `repo root:`, Git toplevel derived from the workdir (including a subdirectory), or
+physical Git toplevel, each stripped of trailing slashes. Empty spellings are excluded;
+identity alone does not authorize another spelling, even for a nonexistent suffix.
+With a literal spelling, the full candidate receives the in-root tracked and
+ignored checks. This rule also applies to field-start candidates, so an alias
+with a missing child refuses. Outside-root field-start paths still refuse except
+for the system exemptions below. A `.git` element refuses case-insensitively,
+including relative paths and the bare word. Glob, `~user`, `//`, `/./` and `/../`
+refusals apply to embedded candidates whose ancestor is inside the root.
+Only `/dev/`, `/tmp/` (including resolved `/private/tmp/`), `/proc/` and absolute
+cleaned `$TMPDIR` other than `/` are system exemptions, comparing resolved forms.
+Root identity is checked before those exemptions, so a case variant of a root
+under a temporary directory cannot be exempted. HOME and its resolved form, and
+the root directory entries, are read once per scan.
+Relative scan paths resolve against the workdir; nonexistent relative paths are ignored. Existing
 relative paths outside the root or absent from the reviewed commit withhold codex as
-`brief-cites-outside`. The tracked check uses paths relative to Git's top-level checkout,
+`brief-cites-outside`. Root identity, rewrite spellings and the tracked check use Git's top-level checkout,
 including when the workdir is a subdirectory.
 
 Every worker receives the same `--probe-cache` file, so each runtime probes once per run.
@@ -1727,7 +1845,8 @@ can supply a reason, and only when its kind matches the exit and its reason is i
 allowed set and matches `[a-z0-9-]+`. Otherwise the reason is `no-result`. Exit 3 is unavailable
 only for valid `unavailable/runtime-missing`, otherwise kind `error` with outcome `not-run` and no handover. Exit 124 records
 `hung/bound` only for a valid result; a missing or invalid line records `hung/no-result`. Exit 0 is `ran` only with valid `ok/review`.
-Exits 2 and 10 yield outcome `error`; all remaining worker exits yield `not-run`.
+Exits 2 and 10 yield outcome `error`, except exit 2 `brief-names-live` and
+`brief-check-failed` yield `not-run`; all remaining worker exits yield `not-run`.
 A missing, non-executable or unstartable sibling yields `error/worker-missing`, rc `-1`,
 meaning `worker could not be started`, plus a `review-gate: worker missing: <path>: <err>`
 stderr diagnostic. After exit 10, remaining briefs record `error/skipped-after-drift`
@@ -2259,7 +2378,8 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `TIMEOUT` | `dispatch-worker` | `15m`; reviews require a finite bound; `0` or `none` disables it only for non-review runs |
 | `KILL_AFTER` | `dispatch-worker` | `30s` grace before SIGKILL (`timeout -k`) |
 | `REVIEW_OUTFILE` | `dispatch-worker` | where to tee the review. Supplying it means **you** own the file and it is retained. |
-| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker` | `90` — positive integer shell-tool probe bound in seconds |
+| `REVIEW_GATE_CODEX_BACKUP` | `review-gate cross-model` | Unset = enabled; `enabled` enables, `disabled` disables; empty or other values exit 1 |
+| `DISPATCH_PROBE_TIMEOUT_SECS` | `dispatch-worker`, `review-gate` | `35` — positive integer shell-tool probe bound in seconds |
 | `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |
 | `DISPATCH_REVIEW_REQUIRE_EVIDENCE` | `dispatch-worker` | exactly `0` disables the labelled-severity / `file:line` evidence gate |
 | `DISPATCH_REVIEW_WT_DIR` | `dispatch-worker` | preferred parent directory for private review clones; stale clones older than six hours may be reaped across sibling repos |

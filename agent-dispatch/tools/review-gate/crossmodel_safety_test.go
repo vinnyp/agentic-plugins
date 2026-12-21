@@ -100,19 +100,29 @@ func TestHandoverAndVisibility(t *testing.T) {
 		})
 	}
 }
-func TestBackupPrecedenceAndDefault(t *testing.T) {
-	for _, value := range []string{"", "disabled", "ENABLED", "other"} {
-		t.Run(value, func(t *testing.T) {
+func TestBackupValuesAndWithholding(t *testing.T) {
+	for _, tc := range []struct {
+		value, want string
+		rc, calls   int
+	}{
+		{"", "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled", 1, 0},
+		{"enabled", "reason=codex-not-approved", 16, 1},
+		{"disabled", "reason=codex-backup-disabled", 16, 1},
+		{"yes", "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled", 1, 0},
+		{"ENABLED", "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled", 1, 0},
+		{"other", "cross-model: REVIEW_GATE_CODEX_BACKUP must be enabled or disabled", 1, 0},
+	} {
+		t.Run("value_"+tc.value, func(t *testing.T) {
 			root, log, _ := safetyFixture(t, "PRIVATE", nil, 124, "hung reason=bound")
-			t.Setenv("REVIEW_GATE_CODEX_BACKUP", value)
-			b := safetyBrief(t, root)
-			f, _ := os.OpenFile(b, os.O_APPEND|os.O_WRONLY, 0600)
-			fmt.Fprintln(f, "`two-untracked.txt`")
-			f.Close()
-			os.WriteFile(filepath.Join(root, "two-untracked.txt"), []byte("x"), 0600)
-			rc, out := runCapt(t, "cross-model", "--brief", b)
-			if rc != 16 || !strings.Contains(out, "reason=codex-backup-disabled") || strings.Count(readFile(t, log), "\n") != 1 || !strings.Contains(out, "attempts=hung:bound:") {
-				t.Fatalf("precedence/default: %d %s", rc, out)
+			t.Setenv("REVIEW_GATE_CODEX_BACKUP", tc.value)
+			rc, out, stderr := runCaptAll(t, "cross-model", "--brief", safetyBrief(t, root))
+			if strings.Contains(stderr, "codex egress head=") {
+				t.Fatal(stderr)
+			}
+			out += stderr
+			calls, _ := os.ReadFile(log)
+			if rc != tc.rc || !strings.Contains(out, tc.want) || strings.Count(string(calls), "\n") != tc.calls {
+				t.Fatalf("rc=%d calls=%s output=%s", rc, calls, out)
 			}
 		})
 	}
@@ -327,6 +337,7 @@ func TestBriefScanRealAssembly(t *testing.T) {
 		{"outside", "`" + outsidePath + "`", false},
 		{"untracked", "`untracked.txt`", false},
 		{"untracked-dir", "`untracked-dir`", false},
+		{"untracked-dir-plain", "untracked-dir", true},
 		{"symlink-escape", "`escape`", false},
 		{"bare-outside", outsidePath + ":12-14.,", false},
 		{"quoted-outside", "[\"" + outsidePath + ":12-14\"].", false},
@@ -490,7 +501,10 @@ func TestVisibilityCheckoutAndInvalidCaps(t *testing.T) {
 	unknown := gitRepoWithCommits(t)
 	fixtureGit(t, unknown, "remote", "add", "origin", "file:///unknown/repo")
 	b = safetyBrief(t, unknown)
-	rc, out := runCapt(t, "cross-model", "--brief", b)
+	rc, out, stderr := runCaptAll(t, "cross-model", "--brief", b)
+	if strings.Contains(stderr, "codex egress head=") {
+		t.Fatal(stderr)
+	}
 	if rc != 16 || *calls != 0 || !strings.Contains(out, "reason=visibility-unknown") {
 		t.Fatalf("unknown remote: %d %s", rc, out)
 	}
@@ -540,5 +554,671 @@ func TestCodexFirstScanFallsToAgy(t *testing.T) {
 	rc, out := runCapt(t, "cross-model", "--brief", b, "--codex-approved")
 	if rc != 0 || !strings.Contains(out, "outcome=ran runtime=agy") || strings.Contains(readFile(t, log), "--runtime codex") {
 		t.Fatalf("codex first scan: %d %s", rc, out)
+	}
+}
+
+func TestBriefProsePaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		clear      bool
+	}{
+		{"range_prose", "(SHA range / files / PR)", true},
+		{"heading", "## Missing / over-engineered", true},
+		{"docs_prose", "(not just docs)", true},
+		{"slashes", "//", true},
+		{"loose_file", "loosefile", false},
+		{"docs_slash", "docs/", false},
+		{"ignored_word", "secrets", false},
+		{"directory_tick", "`docs`", false},
+		{"directory_link", "[see](docs)", false},
+		{"directory_wiki", "[[docs]]", false},
+		{"slash_tick", "`//`", false},
+		{"ignored_directory", "docs/agent-reviews", false},
+		{"ignored_file", "docs/agent-reviews/notes.md", false},
+		{"ignored_tick", "`docs/agent-reviews/notes.md`", false},
+		{"absolute", "/etc", false},
+		{"home", "~/.ssh", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := gitRepoWithCommits(t)
+			for _, dir := range []string{"docs/agent-reviews", "secrets"} {
+				if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for name, body := range map[string]string{".gitignore": "docs/agent-reviews/\nsecrets/\n", "docs/agent-reviews/notes.md": "", "loosefile": ""} {
+				if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			brief := writeBrief(t, "brief")
+			if err := os.WriteFile(brief, []byte(tc.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := briefCleared(brief, root, gitOutput(root, "rev-parse", "HEAD")); got != tc.clear {
+				t.Fatalf("briefCleared(%q)=%v want %v", tc.text, got, tc.clear)
+			}
+		})
+	}
+}
+
+func TestPersonaProseReachesCodex(t *testing.T) {
+	root, log, _ := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "codex,agy")
+	if err := os.MkdirAll(filepath.Join(root, "docs/agent-reviews"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	persona := "(SHA range / files / PR)\n## Missing / over-engineered\n(not just docs)\n"
+	personaDir, tmpl := briefFixture(t)
+	writePersona(t, personaDir, "peer-code-reviewer", persona)
+	rc, body := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "build", "--for", "cross-model", "--range", "HEAD~1..HEAD", "--repo-root", root, "--closing-template", tmpl)
+	if rc != 0 {
+		t.Fatalf("build brief: %d %s", rc, body)
+	}
+	brief := writeBrief(t, "brief")
+	if err := os.WriteFile(brief, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	rc, out := runCapt(t, "cross-model", "--brief", brief)
+	if rc != 0 || !strings.Contains(out, "outcome=ran runtime=codex") || strings.Contains(out, "brief-cites-outside") || !strings.Contains(readFile(t, log), "--runtime codex") {
+		t.Fatalf("persona: rc=%d %s", rc, out)
+	}
+}
+
+func TestUnsetCodexBackup(t *testing.T) {
+	for _, visibility := range []string{"PUBLIC", "PRIVATE"} {
+		t.Run(visibility, func(t *testing.T) {
+			root, log, _ := safetyFixture(t, visibility, nil, 14, "unavailable reason=smoke-probe-failed")
+			t.Setenv("REVIEW_GATE_CODEX_BACKUP", "")
+			os.Unsetenv("REVIEW_GATE_CODEX_BACKUP")
+			rc, out := runCapt(t, "cross-model", "--brief", safetyBrief(t, root))
+			if visibility == "PUBLIC" {
+				if rc != 0 || !strings.Contains(readFile(t, log), "--runtime codex") {
+					t.Fatalf("default backup: %d %s", rc, out)
+				}
+			} else if rc != 16 || !strings.Contains(out, "reason=codex-not-approved") {
+				t.Fatalf("private approval: %d %s", rc, out)
+			}
+		})
+	}
+}
+
+func TestDefaultBackupStillScans(t *testing.T) {
+	root, log, _ := safetyFixture(t, "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed")
+	t.Setenv("REVIEW_GATE_CODEX_BACKUP", "")
+	os.Unsetenv("REVIEW_GATE_CODEX_BACKUP")
+	b := safetyBrief(t, root)
+	if err := os.WriteFile(filepath.Join(root, "loosefile"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(b, os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Fprintln(f, "`loosefile`")
+	f.Close()
+	rc, out, stderr := runCaptAll(t, "cross-model", "--brief", b)
+	if strings.Contains(stderr, "codex egress head=") {
+		t.Fatal(stderr)
+	}
+	if rc != 16 || !strings.Contains(out, "reason=brief-cites-outside") || strings.Contains(readFile(t, log), "--runtime codex") {
+		t.Fatalf("%d %s", rc, out)
+	}
+}
+
+func TestPersonaCorpusSafety(t *testing.T) {
+	files, err := filepath.Glob("../../../peer-reviewer-agents/agents/*.md")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("persona corpus: %v %v", files, err)
+	}
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".md")
+		t.Run(strings.ReplaceAll(name, "-", "_"), func(t *testing.T) {
+			root := gitRepoWithCommits(t)
+			if err := os.MkdirAll(filepath.Join(root, "docs/agent-reviews"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("docs/agent-reviews/\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, tmpl := briefFixture(t)
+			t.Setenv("REVIEW_GATE_PERSONA_DIR", filepath.Dir(file))
+			rc, body := runCapt(t, "brief", "--persona", name, "--mode", "build", "--for", "cross-model", "--range", "HEAD~1..HEAD", "--repo-root", root, "--closing-template", tmpl)
+			if rc != 0 {
+				t.Fatalf("build: %d %s", rc, body)
+			}
+			brief := writeBrief(t, "brief")
+			if err := os.WriteFile(brief, []byte(body), 0600); err != nil {
+				t.Fatal(err)
+			}
+			// /exec is the first expected token; /dev is also an anchored refusal.
+			if name == "peer-apps-script-reviewer" {
+				var token string
+				if scanBrief(brief, root, gitOutput(root, "rev-parse", "HEAD"), &token) || (token != "/exec" && token != "/dev") {
+					t.Fatalf("apps-script refusal token=%q", token)
+				}
+			}
+			// Only Apps Script cites external endpoint paths.
+			want := name != "peer-apps-script-reviewer"
+			if got := briefCleared(brief, root, gitOutput(root, "rev-parse", "HEAD")); got != want {
+				var token string
+				scanBrief(brief, root, gitOutput(root, "rev-parse", "HEAD"), &token)
+				t.Fatalf("clear=%v want %v token=%q", got, want, token)
+			}
+		})
+	}
+}
+
+func TestCodexEgressNotice(t *testing.T) {
+	for _, order := range []string{"codex,agy", "agy,codex"} {
+		for _, tc := range []struct{ code, want string }{{"0", "yes"}, {"1", "no"}, {"128", "unknown"}} {
+			t.Run(strings.Split(order, ",")[0]+"_first"+"_"+tc.want, func(t *testing.T) {
+				root, _, _ := safetyFixture(t, "PUBLIC", nil, 14, "unavailable reason=smoke-probe-failed")
+				t.Setenv("REVIEW_GATE_RUNTIME_ORDER", order)
+				realGit, err := exec.LookPath("git")
+				if err != nil {
+					t.Fatal(err)
+				}
+				bin := t.TempDir()
+				script := "#!/bin/sh\nif [ \"$3\" = merge-base ]; then exit " + tc.code + "; fi\nexec '" + realGit + "' \"$@\"\n"
+				if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0755); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+				rc, out, stderr := runCaptAll(t, "cross-model", "--brief", safetyBrief(t, root))
+				want := "review-gate: brief 1 codex egress head=" + gitOutput(root, "rev-parse", "--short", "HEAD") + " pushed=" + tc.want + "\n"
+				if rc != 0 || strings.Count(stderr, want) != 1 || strings.Index(stderr, want) > strings.LastIndex(stderr, "DISPATCH_RESULT kind=ok") {
+					t.Fatalf("rc=%d want=%q stderr=%s out=%s", rc, want, stderr, out)
+				}
+			})
+		}
+	}
+}
+
+func TestBareDirectoryIgnoreErrors(t *testing.T) {
+	for _, tc := range []struct {
+		code  string
+		clear bool
+	}{{"0", false}, {"1", true}, {"128", false}} {
+		t.Run(tc.code, func(t *testing.T) {
+			root := gitRepoWithCommits(t)
+			if err := os.Mkdir(filepath.Join(root, "docs"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			realGit, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			script := "#!/bin/sh\nif [ \"$3\" = check-ignore ]; then exit " + tc.code + "; fi\nexec '" + realGit + "' \"$@\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			b := writeBrief(t, "brief")
+			if err := os.WriteFile(b, []byte("docs"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")); got != tc.clear {
+				t.Fatalf("check-ignore exit=%s clear=%v want %v", tc.code, got, tc.clear)
+			}
+		})
+	}
+}
+
+func TestRootSpellingContract(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	t.Setenv("TMPDIR", t.TempDir())
+	for _, name := range []string{"LICENSE", "docs/x", ".gitignore"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		data := ""
+		if name == ".gitignore" {
+			data = "secrets/\n.env\n"
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fixtureGit(t, root, "add", ".")
+	if err := os.WriteFile(filepath.Join(root, "tracked.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, root, "add", "tracked.txt")
+	fixtureGit(t, root, "commit", "-qm", "tracked")
+	for _, dir := range []string{"docs", "secrets", "prose-dir"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("HOME", filepath.Dir(root))
+	rel := filepath.Base(root)
+	alias := filepath.Join(filepath.Dir(root), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "untracked.txt"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Keep an existing outside candidate away from the system-temp exemption.
+	outside, err := os.CreateTemp(".", "scan-outside-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside.Close()
+	t.Cleanup(func() { os.Remove(outside.Name()) })
+	outsidePath, err := filepath.Abs(outside.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", "")
+
+	for _, ignorecase := range []string{"false", "true"} {
+		fixtureGit(t, root, "config", "core.ignorecase", ignorecase)
+		for _, tc := range []struct {
+			name, text string
+			clear      bool
+		}{
+			{"shebang_env", "#!/usr/bin/env bash", true},
+			{"shebang_bash", "#!/bin/bash", true},
+			{"windows_prose", "C:" + filepath.Dir(filepath.Dir(root)) + "/foo", true},
+			{"regex_prose", "^/api/(v1|v2)/.*$", true},
+			{"missing_alias_child", alias + "/nope", false},
+			{"backtick_temp", "`/tmp/review-gate-x.log`", true},
+			{"parenthesized_temp", "(/tmp/x)", true},
+			{"bold_period", "**" + root + "/tracked.txt**.", true},
+			{"bold_comma", "**" + root + "/tracked.txt**,", true},
+			{"underline_period", "__" + root + "/tracked.txt__.", true},
+			{"parent_line", root + "/sub/..:10", false},
+			{"parent_line_range", root + "/sub/..:10-12", false},
+			{"language_alternatives", "language(s)/platform(s)", true},
+			{"backtick_alternatives", "`a`/`b`", true},
+			{"embedded_nonexistent", "x:/no/such/path", true},
+			{"embedded_outside", "x:" + outsidePath, false},
+			{"embedded_tilde_user", "x:~someone/tracked.txt", false},
+			{"embedded_home_default", "x:${HOME:-/x}/tracked.txt", false},
+			{"embedded_literal_missing", "x:" + root + "/no-such-file", true},
+			{"embedded_literal_untracked", "x:" + root + "/untracked.txt", false},
+			{"embedded_missing_alias", "**" + alias + "/no-such-file**", false},
+			{"alias", alias + "/tracked.txt", false},
+			{"embedded_bold", "**" + alias + "/.env**", false},
+			{"embedded_colon", "x:" + alias + "/.env", false},
+			{"embedded_quote", "“" + alias + "/.env”", false},
+			{"embedded_angle", "«" + alias + "/.env»", false},
+			{"embedded_untracked", "path:" + alias + "/untracked.txt", false},
+			{"embedded_glob", "*" + alias + "/secrets/key*", false},
+			{"embedded_file", "FILE://" + alias + "/.env", false},
+			{"embedded_vscode", "vscode://file" + alias + "/.env", false},
+			{"embedded_localhost", "file://localhost" + alias + "/.env", false},
+			{"real_bold", "**" + root + "/tracked.txt**", true},
+			{"real_quote", "“" + root + "/tracked.txt”", true},
+			{"ellipsis_go", "go test ./...", true},
+			{"ellipsis_tools", "./tools/x/...", true},
+			{"ellipsis_src", "src/...", true},
+			{"ellipsis_absolute", root + "/tools/...", true},
+			{"ellipsis_absolute_sentence", root + "/tools/....”", true},
+			{"dot_brackets", "[" + root + "/.]", false},
+			{"parent_angles", "<" + root + "/sub/..>", false},
+			{"parent_curly_quote", "“" + root + "/..”", false},
+			{"parent_quote_sentence", "“" + root + "/..”.", false},
+			{"slash_prose", "x // y", true},
+			{"remote_double", "https://example.com//path", true},
+			{"remote_other_scheme", "custom://example.com//path", true},
+			{"local_single_slash", "file:" + alias + "/.env", false},
+			{"local_empty_authority", "x-app://" + alias + "/.env", false},
+			{"multiple_candidates", root + "/absent," + alias + "/.env", false},
+			{"root_declared_empty", "repo root: /\n" + alias + "/tracked.txt", false},
+			{"git_case", ".GIT", false},
+			{"git_relative_case", "a/.Git/config", false},
+			{"plain_prose", "prose-dir", true},
+			{"relative_declared", "repo root: .\n" + alias + "/tracked.txt", false},
+
+			{"parent_end", root + "/..", false},
+			{"prefixed_double", "“" + root + "//tracked.txt”", false},
+			{"prefixed_dot", "x:" + root + "/./x", false},
+			{"relative_parent", "a/../b", true},
+			{"relative_git", "a/.git/config", false},
+			{"untracked", root + "/untracked.txt", false},
+			{"license", "license", true},
+			{"case_docs", "Docs", true},
+			{"estimate", "~35 ~40k ~10", true},
+			{"double_tick", "``cat prose-dir now``", false},
+			{"glob_star", root + "/*", false},
+			{"glob_question", root + "/track?d.txt", false},
+			{"glob_bracket", root + "/[t]racked.txt", false},
+			{"tilde_user", "~someone/tracked.txt", false},
+			{"dollar_other", "${HOME:-/x}/tracked.txt", false},
+			{"dollar_prefix", "$HOMEother/tracked.txt", false},
+			{"double_slash", root + "//tracked.txt", false},
+			{"dot_element", root + "/./tracked.txt", false},
+			{"parent_element", root + "/x/../tracked.txt", false},
+			{"double_trailing", root + "/docs//", false},
+			{"git_element", root + "/.git/config", false},
+			{"git_word", ".git", false},
+			{"wrong_case", "Secrets", false},
+			{"file_scheme_root", "file:///", false},
+			{"multiword_tick", "`cat prose-dir now`", false},
+			{"plain_docs", "docs", true},
+			{"clean_absolute", root + "/tracked.txt", true},
+			{"declared_alias", "repo root: " + alias + "\n" + alias + "/tracked.txt", true},
+			{"parent_punctuation", root + "/..).", false},
+			{"dot_punctuation", root + "/.\"", false},
+			{"clean_tilde", "~/" + rel + "/tracked.txt", true},
+			{"clean_home", "$HOME/" + rel + "/tracked.txt", true},
+			{"clean_braced_home", "${HOME}/" + rel + "/tracked.txt", true},
+			{"single_trailing", root + "/", true},
+		} {
+			if ignorecase == "true" && tc.name != "wrong_case" && tc.name != "license" && tc.name != "case_docs" {
+				continue
+			}
+			t.Run(tc.name+"_"+ignorecase, func(t *testing.T) {
+				t.Setenv("HOME", filepath.Dir(root)+"/")
+				b := writeBrief(t, "brief")
+				if err := os.WriteFile(b, []byte(tc.text), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if got := briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")); got != tc.clear {
+					t.Fatalf("briefCleared(%q)=%v want %v", tc.text, got, tc.clear)
+				}
+			})
+		}
+	}
+}
+
+func TestPushedHeadRealGit(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	remote := t.TempDir()
+	fixtureGit(t, remote, "init", "--bare", "-q")
+	fixtureGit(t, root, "remote", "add", "origin", remote)
+	branch := fixtureGit(t, root, "symbolic-ref", "--short", "HEAD")
+	fixtureGit(t, root, "push", "-u", "origin", branch)
+	if got := pushedHead(root); got != "yes" {
+		t.Fatalf("pushed: %s", got)
+	}
+	fixtureGit(t, root, "commit", "--allow-empty", "-qm", "local")
+	if got := pushedHead(root); got != "no" {
+		t.Fatalf("unpushed: %s", got)
+	}
+	if got := pushedHead(gitRepoWithCommits(t)); got != "unknown" {
+		t.Fatalf("no push ref: %s", got)
+	}
+}
+
+func TestCodexEgressLaunchFailures(t *testing.T) {
+	for _, missing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("missing_%v", missing), func(t *testing.T) {
+			root, _, _ := safetyFixture(t, "PUBLIC", nil, 0, "ok reason=review")
+			t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "codex")
+			if missing {
+				workerPath = func() (string, error) { return "", fmt.Errorf("worker unavailable") }
+			} else {
+				realGit, err := exec.LookPath("git")
+				if err != nil {
+					t.Fatal(err)
+				}
+				bin := t.TempDir()
+				script := "#!/bin/sh\nif [ \"$3\" = rev-parse ] && [ \"$4\" = --short ]; then exit 0; fi\nexec '" + realGit + "' \"$@\"\n"
+				if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0755); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			}
+			rc, stdout, stderr := runCaptAll(t, "cross-model", "--brief", safetyBrief(t, root))
+			if missing {
+				if rc != 17 || !strings.Contains(stdout, "reason=worker-missing") {
+					t.Fatalf("rc=%d stdout=%s stderr=%s", rc, stdout, stderr)
+				}
+				if strings.Contains(stderr, "codex egress head=") {
+					t.Fatal(stderr)
+				}
+			} else if !strings.Contains(stderr, "codex egress head=unknown pushed=") {
+				t.Fatal(stderr)
+			}
+		})
+	}
+}
+
+func TestResolvedDiskNames(t *testing.T) {
+	for _, tc := range []struct {
+		name, target string
+		tracked      bool
+	}{
+		{"ignored_directory", "secrets", false}, {"tracked_link", "untracked.txt", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := gitRepoWithCommits(t)
+			if err := os.Mkdir(filepath.Join(root, "secrets"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte("secrets/\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "untracked.txt"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(tc.target, filepath.Join(root, "docs")); err != nil {
+				t.Fatal(err)
+			}
+			fixtureGit(t, root, "add", ".gitignore")
+			if tc.tracked {
+				fixtureGit(t, root, "add", "docs")
+			}
+			fixtureGit(t, root, "commit", "-qm", "fixture")
+			b := writeBrief(t, "docs")
+			if err := os.WriteFile(b, []byte("docs"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+				t.Fatal("resolved disk name unexpectedly clear")
+			}
+		})
+	}
+}
+
+func TestExactDiskName(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	if err := os.WriteFile(filepath.Join(root, "LICENSE"), []byte("tracked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, root, "add", "LICENSE")
+	fixtureGit(t, root, "commit", "-qm", "license")
+	if err := os.WriteFile(filepath.Join(root, "license"), []byte("untracked"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "LICENSE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "tracked" {
+		t.Skip("case-insensitive filesystem")
+	}
+	for _, value := range []string{"false", "true"} {
+		t.Run(value, func(t *testing.T) {
+			fixtureGit(t, root, "config", "core.ignorecase", value)
+			b := writeBrief(t, "license")
+			if err := os.WriteFile(b, []byte("license"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+				t.Fatal("exact untracked name unexpectedly clear")
+			}
+		})
+	}
+}
+
+func TestSymlinkHomeSpelling(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "home")
+	if err := os.Symlink(filepath.Dir(root), alias); err != nil {
+		t.Fatal(err)
+	}
+	for _, direction := range []string{"logical_home", "physical_home"} {
+		t.Run(direction, func(t *testing.T) {
+			scanRoot := root
+			home := alias + "/"
+			if direction == "physical_home" {
+				scanRoot = filepath.Join(alias, filepath.Base(root))
+				home = filepath.Dir(root)
+			}
+			t.Setenv("HOME", home)
+			for _, tc := range []struct{ name, prefix string }{{"tilde", "~/"}, {"home", "$HOME/"}, {"braced_home", "${HOME}/"}} {
+				t.Run(tc.name, func(t *testing.T) {
+					b := writeBrief(t, "home")
+					if err := os.WriteFile(b, []byte(tc.prefix+filepath.Base(root)+"/one.txt"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if !briefCleared(b, scanRoot, gitOutput(root, "rev-parse", "HEAD")) {
+						t.Fatalf("home spelling refused: %s", tc.prefix)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestCaseVariantRootIdentity(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	variant := strings.ToUpper(root)
+	info, err := os.Stat(variant)
+	rootInfo, rootErr := os.Stat(root)
+	if err != nil || rootErr != nil || !os.SameFile(rootInfo, info) {
+		t.Skip("case-sensitive filesystem")
+	}
+	t.Setenv("TMPDIR", filepath.Dir(root))
+	for _, text := range []string{variant + "/one.txt", variant + "/nope", "x:" + variant + "/nope"} {
+		b := writeBrief(t, "case")
+		if err := os.WriteFile(b, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+			t.Fatalf("case alias cleared: %s", text)
+		}
+	}
+}
+
+func TestPickDiskName(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		names       []string
+		token, want string
+	}{
+		{"exact_after_fold", []string{"LICENSE", "license"}, "license", "license"},
+		{"fold_only", []string{"LICENSE"}, "license", "LICENSE"},
+		{"missing", []string{"LICENSE"}, "docs", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := pickDiskName(tc.names, tc.token); got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRoundSevenScan(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	for _, name := range []string{"untracked.txt", ".env"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	// Embedded outside fixtures must not inherit the system-temp exemption.
+	fixture, err := os.MkdirTemp(".", "round-seven-scan-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(fixture) })
+	fixture, err = filepath.Abs(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(fixture, "home")
+	if err := os.Mkdir(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", "")
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(fixture, "outside")
+	if err := os.Mkdir(outside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	head := gitOutput(root, "rev-parse", "HEAD")
+	for _, tc := range []struct {
+		name, text string
+		clear      bool
+	}{
+		{"S1 ssh", "see:~/.ssh/id_x", false},
+		{"S1 claude", "per see:~/.claude/x", false},
+		{"S1 outside", "x:" + outside + "/f", false},
+		{"S1 ancestor", "C:" + filepath.Dir(home) + "/foo", true},
+		{"S1 prose", "#!/usr/bin/env bash\n^/api/(v1|v2)/.*$\n/tmp/x", true},
+		{"S2 tracked", root + "/one.txt", true},
+		{"S2 alias", "x:" + alias + "/.env", false},
+		{"S3 comma", "https://example.com," + root + "/untracked.txt", false},
+		{"S3 parens", "(https://example.com)," + alias + "/.env", false},
+		{"S3 semi", "https://example.com;" + root + "/.env", false},
+		{"S1 shebang glued", "#!/usr/bin/env," + alias + "/.env", false},
+		{"S4 parens", "(file:///etc/passwd)", false},
+		{"S4 brackets", "[file:///etc/passwd]", false},
+		{"S4 angle", "<file:///etc/passwd>", false},
+		{"S4 bold", "**file:///etc/passwd**", false},
+		{"S4 single", "file:/etc/passwd", false},
+		{"S5 line", root + "/sub/..:10.", false},
+		{"S5 underline", "__" + root + "/sub/..__", false},
+		{"S5 bold period", "**" + root + "/sub/..**.", false},
+		{"S5 bold comma", "**" + root + "/sub/..**,", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := writeBrief(t, "brief")
+			if err := os.WriteFile(b, []byte(tc.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			workdir := root
+			if strings.HasPrefix(tc.name, "S2") {
+				workdir = filepath.Join(root, "sub")
+			}
+			if got := briefCleared(b, workdir, head); got != tc.clear {
+				t.Fatalf("clear=%v want %v: %s", got, tc.clear, tc.text)
+			}
+		})
+	}
+}
+
+func TestRoundEightUnsetHomeAndShebang(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	t.Setenv("HOME", "")
+	if err := os.Unsetenv("HOME"); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"x:~/missing", "x:$HOME/missing", "x:${HOME}/missing", "#!/bin/../../etc/passwd", "#!/usr/bin/../bin/bash", "#!/bin/./bash"} {
+		t.Run(text, func(t *testing.T) {
+			b := writeBrief(t, "round-eight")
+			if err := os.WriteFile(b, []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+				t.Fatal("unsafe candidate cleared")
+			}
+		})
 	}
 }

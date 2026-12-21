@@ -1,0 +1,178 @@
+#!/usr/bin/env bash
+set -eu
+SELF_DIR=$(cd "$(dirname "$0")" && pwd)
+python3 - "$SELF_DIR/dispatch-worker" <<'PY'
+import os, pathlib, pwd, re, shutil, signal, subprocess, sys, tempfile, time
+source = pathlib.Path(sys.argv[1]).read_text()
+check = source.split("<<'IDENTITY'", 1)[1].split('\nIDENTITY', 1)[0].split('\n', 1)[1]
+with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('TMPDIR') or '/tmp') as tmp:
+    base = pathlib.Path(tmp).resolve()
+    live = base/'My Repos'/'repo2'; live.mkdir(parents=True)
+    state = live/'tmp'/'state'; state.mkdir(parents=True)
+    clone = state/'clone'; clone.mkdir()
+    alias = base/'alias'; alias.symlink_to(live)
+    (base/'repo').symlink_to(live)
+    (live/'dangling').symlink_to(base/'absent')
+    (base/'outside-link').symlink_to(live/'missing')
+    (live/'extlink').symlink_to(base)
+    (live/'private-link').symlink_to(clone)
+    (clone/'live').symlink_to(live)
+    (live/'sub').mkdir()
+    (live/'sub'/'y').write_text('fixture')
+    (base/'sublink').symlink_to(live/'sub')
+    brief = base/'brief'
+    env = dict(os.environ, HOME=str(base), USER=base.name, LOGNAME=base.name, TMPDIR=str(base), PWD=str(clone), OLDPWD=str(live))
+    failures = []
+    def row(name, text, want, overrides=None, shown=None, program=None, paths=None):
+        brief.write_bytes(text if isinstance(text, bytes) else text.encode())
+        started = time.monotonic()
+        try:
+            p = subprocess.run(['perl', '-', str(brief), *map(str, paths or (live, clone, state))], input=(program or check).encode(), cwd=clone, env={k:v for k,v in dict(env, **(overrides or {})).items() if v is not None}, capture_output=True, timeout=5)
+            elapsed = time.monotonic()-started
+            expected_error = b'dispatch-worker: final brief identity check failed\n' if want == 3 else b'dispatch-worker: codex brief names the live checkout: '
+            if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
+                failures.append(f'{name}: rc={p.returncode} want={want} stderr={p.stderr!r}')
+            if shown is not None and p.stderr != b'dispatch-worker: codex brief names the live checkout: '+shown[:200]+b'\n':
+                failures.append(f'{name}: diagnostic byte slice differs: {p.stderr!r}')
+            if name.startswith('large'): print(f'{name}: {elapsed:.3f}s', flush=True)
+        except subprocess.TimeoutExpired:
+            failures.append(f'{name}: exceeded 5s')
+    for index, root in enumerate((alias, live, pathlib.Path(str(live).replace("/private/var/", "/var/")))):
+        for suffix in ('.', '_', ',', '—dirty', "'s .env", ':42', '(live)', ','+str(base), '|x', '#readme', '@HEAD', '=x', '+x', '\\x', '"x', '…'):
+            row(f'W2 root {index} '+suffix, 'see:'+str(root)+suffix, 2)
+    for index, text in enumerate((str(live)+'/.env', '"'+str(live)+'/.env"')):
+        row(f'W2 spaces {index}', text, 2)
+    if pathlib.Path(str(live).upper()).exists(): row('W2 case', str(live).upper()+'/.env', 2)
+    for index, text in enumerate((str(alias)+'/dangling', str(base/'outside-link'), str(alias)+'/extlink/x', str(live/'private-link'))):
+        row(f'W3 symlink {index}', text, 2)
+    for index, text in enumerate(('Also read ../../../.env', 'see:live/.env', 'read:./live/.env')):
+        row(f'W4 relative {index}', text, 2)
+    row('W3 subdir link', str(base/'sublink'/'y'), 2)
+    outside_denied = base/'denied'
+    inside_denied = live/'denied'
+    outside_denied.mkdir(); inside_denied.mkdir()
+    try:
+        outside_denied.chmod(0); inside_denied.chmod(0)
+        if os.getuid() == 0:
+            print('SKIP denied candidate permissions: running as uid 0', flush=True)
+        else:
+            row('denied outside root', str(outside_denied/'x'/'y'), 0)
+            row('denied inside root', str(inside_denied/'x'), 2)
+            for index, name in enumerate(('live root', 'clone workdir', 'state directory')):
+                paths = [live, clone, state]
+                paths[index] = outside_denied/'x'
+                row('required denied '+name, 'Review src/x', 3, paths=paths)
+    finally:
+        outside_denied.chmod(0o700); inside_denied.chmod(0o700)
+    (base/'loop-a').symlink_to('loop-b')
+    (base/'loop-b').symlink_to('loop-a')
+    row('symlink loop outside root', str(base/'loop-a'/'x'), 0)
+    row('W4 clone', './src/x', 0)
+    for index, text in enumerate(('"$HOME"/alias/.env', "'$HOME'/alias/.env", '${HOME%/}/alias/.env', '${HOME:-/unused}/alias/.env', str(base.parent)+'/$USER/alias/.env', '$(echo ~)/alias/.env', '$OLDPWD/.env')):
+        row(f'W5 shell {index}', text, 2)
+    user = pwd.getpwuid(os.getuid())
+    with tempfile.TemporaryDirectory(prefix='identity-home-', dir=user.pw_dir) as home_tmp:
+        home_link = pathlib.Path(home_tmp)/'live'
+        home_link.symlink_to(live)
+        row('W5 named home', '~'+user.pw_name+'/'+str(home_link.relative_to(user.pw_dir))+'/.env', 2)
+    row('R8 preamble', '(`ps e`, `ps -E`, `/proc/*/environ`)', 0)
+    row('R8 substitution', '`$(echo ~)/x`', 2)
+    row('R8 glob error', '/'+('x'*300)+'?', 0)
+    # Force the platform-dependent glob error flag, including a partial live hit.
+    row('R8 glob error flag', str(base)+'/ali*/.env', 0, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
+    for spelling in ('"${HOME}"', "'${HOME}'", '"${HOME%/}"'):
+        row('R8 quoted '+spelling, spelling+'/alias/.env', 2)
+    row('W5 unset HOME', '$HOME/alias/.env', 2, {'HOME':None})
+    for variable in ('USER','LOGNAME','TMPDIR','PWD','OLDPWD'):
+        value = str(live) if variable != 'PWD' else str(alias)
+        row('W5 '+variable, '${'+variable+'}/.env', 2, {variable:value})
+    for index, text in enumerate(('{"root":"'+str(alias)+'","b":1}', '{"root":"'+str(alias).replace('/', '\\/')+'","b":1}', 'PATH='+str(alias)+':/usr/bin', '<a href="'+str(alias)+'">x</a>')):
+        row(f'W6 compact {index}', text, 2)
+    row('W7 invalid', b'\xff '+str(alias).encode()+b'/\xff', 2)
+    row('W7 percent', '%FF '+str(alias)+'/%FF', 2)
+    encoded = str(alias).replace('/', '%2f')+'/x'
+    row('W7 offsets', 'é%FF '+encoded, 2, shown=encoded.encode())
+    row('W8 prose', '#!/usr/bin/env bash\n/tmp/output.log\n$TMPDIR/x\nC:/Users/foo\n^/api/(v1|v2)/.*$\nhttps://example.com/a/b', 0)
+    row('W8 clone', str(clone)+'/src/x', 0)
+    for spelling in ('ali*', '{alias,x}', '"alias"', "'/alias'", 'ali\\as', 'alia?', '[a]lias'):
+        row('A '+spelling, str(base)+('' if spelling.startswith("'/") else '/')+spelling+'/.env', 2)
+    for spelling in ('rep*', '{repo,x}', '"repo"', "'/repo'", 're\\po'):
+        row('A requested '+spelling, str(base)+('' if spelling.startswith("'/") else '/')+spelling+'/.env', 2)
+    row('A already live', str(live)+'/missing*/.env', 2)
+    row('A prose', 'Review src/*.go and {a,b} in prose', 0)
+    row('A clone', str(clone)+'/src/*.go', 0)
+    for closer in ('”', '】'):
+        candidate = str(alias)+'/missing'
+        row('E closer '+closer, candidate+closer, 2, shown=candidate.encode())
+    encoded_upper = str(alias).replace('/', '%2F')+'/x'
+    row('C uppercase percent', encoded_upper, 2, shown=encoded_upper.encode())
+    long_candidate = str(alias)+'/'+('x'*(249-len(str(alias))))
+    assert len(long_candidate.encode()) == 250
+    row('C 250 bytes', long_candidate, 2, shown=long_candidate.encode())
+    for index, spelling in enumerate((str(alias).replace('/', '%2f'), str(alias).replace('/', '%2F', 1), str(alias).replace('/', '\\/', 1))):
+        row(f'E partial escaping {index}', spelling+'/x', 2, shown=(spelling+'/x').encode())
+    row('W8 Markdown', 'Check `aud`/`iss` pinning and language(s)/platform(s).', 0)
+    for lens in ('code','security','test'):
+        persona = pathlib.Path(sys.argv[1]).resolve().parents[2]/'peer-reviewer-agents'/'agents'/('peer-'+lens+'-reviewer.md')
+        row('W8 persona '+lens, persona.read_bytes(), 0)
+    row('large JSON', '{"x":"'+'ab\\/'*4200+'"}', 0)
+    row('large deep', '/'+ 'ab/'*2000, 0)
+    if shutil.which('go') is None:
+        print('SKIP persona availability: go not installed', flush=True)
+    else:
+        # Availability covers every shipped persona, including Apps Script (Go alone withholds it).
+        plugin = pathlib.Path(sys.argv[1]).resolve().parents[2]
+        personas = plugin/'peer-reviewer-agents'/'agents'
+        print('Availability uses repository persona bodies read-only (fixture HOME has no installed plugin).', flush=True)
+        gate = base/'review-gate'
+        subprocess.run(['go', 'build', '-o', str(gate), '.'], cwd=plugin/'agent-dispatch'/'tools'/'review-gate', check=True)
+        fixture = base/'fixture'; fixture.mkdir()
+        def git(*args):
+            subprocess.run(['git', '-C', str(fixture), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', *args], check=True, capture_output=True)
+        git('init', '-q')
+        for text in ('first', 'second'):
+            (fixture/'tracked').write_text(text)
+            git('add', 'tracked'); git('commit', '-qm', text)
+        preamble = (plugin/'agent-dispatch'/'docs'/'dispatch-preamble.md').read_text().split('<!-- PREAMBLE:START -->',1)[1].split('<!-- PREAMBLE:END -->',1)[0].strip().replace('{{DIRTY_PATHS}}', 'none')
+        persona_files = sorted(personas.glob('*.md'))
+        assert persona_files and any(p.stem == 'peer-apps-script-reviewer' for p in persona_files)
+        for persona in persona_files:
+            generated = subprocess.run([str(gate), 'brief', '--persona', persona.stem, '--mode', 'build', '--for', 'cross-model', '--range', 'HEAD~1..HEAD', '--repo-root', str(fixture), '--closing-template', str(plugin/'agent-dispatch'/'templates'/'review-brief-closing.md')], env=dict(env, REVIEW_GATE_PERSONA_DIR=str(personas)), capture_output=True, check=True)
+            row('R8 availability '+persona.stem, preamble+'\n\n'+generated.stdout.decode(), 0)
+            print('Checked availability '+persona.stem, flush=True)
+    # Inject a runtime exception to exercise the production Perl die handler.
+    died = subprocess.run(['perl', '-', str(brief), str(live), str(clone), str(state)],
+        input=check.replace("open my $fh", 'die "identity fixture failure\\n";\nopen my $fh', 1).encode(),
+        capture_output=True, timeout=5)
+    if died.returncode != 3 or died.stderr != b'dispatch-worker: final brief identity check failed\n':
+        failures.append(f'W1 Perl die: rc={died.returncode} want=3 stderr={died.stderr!r}')
+    # Internal errors must not inherit errno=2 and masquerade as a live citation.
+    p = subprocess.run(['perl', '-', str(base/'absent'), str(live), str(clone), str(state)], input=check.encode(), capture_output=True)
+    if p.returncode in (0, 2): failures.append(f'W1 internal: rc={p.returncode}, expected explicit non-2 error')
+    # Exercise the production bounded call and its status mapping with stub runtimes.
+    function = 'review_codex_identity_child() {' + source.split('review_codex_identity_child() {',1)[1].split('\nIDENTITY\n}',1)[0] + '\nIDENTITY\n}\n'
+    status = source.split('  local identity_rc=0',1)[1].split('  BRIEF=$REVIEW_STATE_DIR/codex-brief',1)[0]
+    lib = pathlib.Path(sys.argv[1]).parent/'lib'/'repo-state.sh'
+    fake = base/'fake-perl'
+    for name,body in [('internal','exit 3'),('internal255','exit 255'),('timeout','exec sleep 10'),('setup','exit 125')]:
+        fake.write_text('#!/bin/bash\n'+body+'\n'); fake.chmod(0o700)
+        script = 'source "$1"\n'+function+'\nrun_check() { local identity_rc=0\n'+status+'\n}\nrun_check; rc=$?\n[ "$rc" = 2 ] && [ "$DISPATCH_REASON" = brief-check-failed ]\n'
+        check_env = dict(env, DISPATCH_PERL=str(fake), REVIEW_STATE_DIR=str(state), REVIEW_SRC_TOP=str(live), REVIEW_WT=str(clone), DISPATCH_SNAPSHOT_TIMEOUT_SECS='1')
+        # Isolate the stub and all descendants so a timeout cannot leak sleep.
+        with subprocess.Popen(['bash','-c',script,'identity-test',str(lib)],
+                env=check_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
+            try:
+                stdout, stderr = child.communicate(timeout=8)
+            except subprocess.TimeoutExpired:
+                failures.append(f'W1 bounded {name}: timeout')
+                os.killpg(child.pid, signal.SIGKILL)
+                child.communicate()
+                continue
+            p = subprocess.CompletedProcess(child.args, child.returncode, stdout, stderr)
+        if name in ('timeout', 'setup') and p.stderr.count(('dispatch-worker: final brief identity check failed ('+name+')\n').encode()) != 1:
+            failures.append(f'R8 {name} diagnostic missing: {p.stderr!r}')
+        if p.returncode: failures.append(f'W1 bounded {name}: {p.returncode} {p.stderr!r}')
+    for failure in failures: print('FAIL '+failure)
+    if not failures: print("PASS worker identity spellings, availability, byte diagnostics and bounded failures")
+    sys.exit(bool(failures))
+PY

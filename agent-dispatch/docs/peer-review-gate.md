@@ -115,8 +115,8 @@ and can only narrow, never declare a repo public.
 
 Codex requires public visibility or operator `--codex-approved` for this run, plus a cleared
 brief scan. Without approval, private yields `codex-not-approved`, unknown yields
-`visibility-unknown`. A codex backup also requires `REVIEW_GATE_CODEX_BACKUP=enabled`;
-it defaults to disabled (all other values also disable it). Withholding precedence is
+`visibility-unknown`. Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`;
+`disabled` disables it; empty or any other value exits 1 before a worker runs. Withholding precedence is
 `codex-backup-disabled`, then visibility/approval, then `brief-cites-outside`. If codex first
 is withheld, agy can still run. If a backup is withheld, the brief is `not-run` with the
 withheld reason, its first attempt preserved and the last runtime that actually ran. A running backup supplies the final
@@ -132,6 +132,17 @@ existing relative paths must stay inside the checkout and be tracked at the revi
 Only the opening preamble, first single-path repo-root line and last closing template are
 exempt. Operator approval does not bypass the scan. See the command reference for exact tokens
 and system exemptions.
+
+These brief checks guard against accidentally naming the live checkout or home secrets;
+they are not a security boundary. Codex's read-only sandbox does not restrict reads.
+The bounded worker check covers glued roots (including spaces), lexical and resolved
+symlinks, dangling targets, clone-relative paths and common shell home/environment
+spellings. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
+that and `brief-names-live` record `not-run`. The scan checks the whole Git toplevel
+under subdirectory workdirs, embedded outside/home paths, paths after URL delimiters,
+local `file:` URLs and terminal parent paths wrapped in emphasis or sentence punctuation.
+See the command reference for exact extraction rules and system/prose exemptions.
+Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
 
 The gate passes a single mode-0600 private probe-cache file to all workers and removes its
 temporary directory on exit. `--probe-cache <file>` supplies a caller-managed alternative.

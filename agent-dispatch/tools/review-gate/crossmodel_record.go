@@ -33,7 +33,7 @@ func parseWorkerDuration(value string) (time.Duration, error) {
 }
 func attemptBounds(review string) (bound, grace time.Duration, err error) {
 	values := []string{os.Getenv("DISPATCH_PROBE_TIMEOUT_SECS"), review, os.Getenv("KILL_AFTER"), os.Getenv("REVIEW_GATE_SETUP_HEADROOM_SECS")}
-	defaults := []string{"90", "15m", "30s", "1000"}
+	defaults := []string{"35", "15m", "30s", "1000"}
 	var durations [4]time.Duration
 	for i, v := range values {
 		names := []string{"DISPATCH_PROBE_TIMEOUT_SECS", "--timeout", "KILL_AFTER", "REVIEW_GATE_SETUP_HEADROOM_SECS"}
