@@ -96,17 +96,6 @@ for signal in INT TERM HUP; do
   ! kill -0 "$stub" 2>/dev/null || fail "$signal: child still alive when preflight exited"
   rm -f "$PROBE_PID_FILE"
   [ ! -e "$probe_dir" ] || fail "$signal: probe directory present when preflight exited"
-  deadline=$((SECONDS + 5))
-  while kill -0 "$stub" 2>/dev/null; do
-    [ "$SECONDS" -lt "$deadline" ] || fail "$signal: child survived PID cancellation deadline"
-    /bin/sleep 0.1
-  done
-  # Probe cleanup follows child exit, so give directory removal its own deadline.
-  deadline=$((SECONDS + 5))
-  while [ -e "$probe_dir" ]; do
-    [ "$SECONDS" -lt "$deadline" ] || fail "$signal: probe directory survived cleanup deadline: $probe_dir"
-    /bin/sleep 0.1
-  done
   for output in "${TMPDIR:-/tmp}"/codex-probe-out.*; do
     [ ! -e "$output" ] || fail "$signal: probe output file survived cleanup"
   done
