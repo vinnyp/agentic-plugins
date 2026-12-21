@@ -1343,7 +1343,7 @@ dispatch-worker	line	text	  at the line boundary; prose such as “Low risk over
 dispatch-worker	line	text	  become full SHAs; only HEAD history exists and symbolic refs do not. Setup	docs/commands.md
 dispatch-worker	line	text	  before quotes are stripped.	docs/commands.md
 dispatch-worker	line	text	  braced). Unknown variables stay literal; home forms without HOME and `$(...)`	docs/commands.md
-dispatch-worker	line	text	  bytes, de-duplicates candidates and memoises filesystem identity lookups. Its bound	docs/commands.md
+dispatch-worker	line	text	  bytes, de-duplicates candidates and caches each path's judgement (also breaking symlink cycles). Its bound	docs/commands.md
 dispatch-worker	line	text	  clone timeouts explicitly name the bound. If isolation cannot be built (including LFS or a	docs/commands.md
 dispatch-worker	line	text	  commit's history, with detached HEAD, no branches, tags, remotes, object alternates,	docs/commands.md
 dispatch-worker	line	text	  compact JSON, attributes or PATH values. Both lexical ancestry and resolved targets	docs/commands.md

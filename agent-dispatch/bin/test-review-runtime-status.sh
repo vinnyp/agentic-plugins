@@ -16,6 +16,58 @@ if [ "$rc" != 125 ] || ! grep -q 'review supervisor setpgid:' "$scratch/session.
   echo "FAIL session leader supervisor setpgid did not fail closed ($rc)"; exit 1
 fi
 echo 'PASS session leader supervisor setpgid fails closed'
+# Inject failures before the runtime imports setpgid. The original supervisor PID
+# distinguishes its (0,0) call from the anchor child's identical arguments.
+for failure in runtime parent-esrch parent-eperm anchor; do
+  rc=0
+  REVIEW_SETPGID_FAILURE="$failure" "$timer" -k 1 8 "$DISPATCH_PERL" -MPOSIX -MErrno=EPERM,ESRCH -e '
+    BEGIN {
+      no warnings "redefine";
+      my $real = \&POSIX::setpgid;
+      my $supervisor = $$;
+      *POSIX::setpgid = sub {
+        my ($pid, $group) = @_;
+        my $mode = $ENV{REVIEW_SETPGID_FAILURE};
+        my $parent = $pid > 0 && $pid == $group;
+        if (($mode eq "runtime" && $pid == 0 && $group > 0) ||
+            ($mode eq "anchor" && $pid == 0 && $group == 0 && $$ != $supervisor) ||
+            ($mode =~ /^parent-/ && $parent)) {
+          # ESRCH is a tolerated race. Establish the group first so this test
+          # precisely requires successful execution in that group.
+          if ($mode eq "parent-esrch") {
+            defined($real->(@_)) or die "fixture setpgid: $!";
+            print STDERR "expected-group=$group\n";
+            $! = ESRCH;
+          } else { $! = EPERM; }
+          return undef;
+        }
+        return $real->(@_);
+      };
+    }
+    $0 = shift; do $0; die $@ if $@;
+  ' "$SELF_DIR/lib/review-runtime" 1 .2 - - sh -c 'echo continued; ps -o pgid= -p $$' > "$scratch/$failure.out" 2> "$scratch/$failure.err" || rc=$?
+  case "$failure" in
+    parent-esrch)
+      expected=$(sed -n 's/^expected-group=//p' "$scratch/$failure.err")
+      actual=$(tail -1 "$scratch/$failure.out" | tr -d ' ')
+      if [ "$rc" != 0 ] || [ -z "$expected" ] || [ "$actual" != "$expected" ] || ! grep -q continued "$scratch/$failure.out" || grep -q 'anchor setpgid:' "$scratch/$failure.err"; then
+        echo "FAIL tolerated parent ESRCH ($rc)"; exit 1
+      fi ;;
+    parent-eperm)
+      if [ "$rc" != 125 ] || ! grep -q 'anchor setpgid:' "$scratch/$failure.err" || grep -q continued "$scratch/$failure.out"; then
+        echo "FAIL parent EPERM did not fail closed ($rc)"; exit 1
+      fi ;;
+    runtime)
+      if [ "$rc" != 125 ] || grep -q continued "$scratch/$failure.out"; then
+        echo "FAIL runtime EPERM did not fail closed ($rc)"; exit 1
+      fi ;;
+    anchor)
+      if [ "$rc" != 125 ]; then
+        echo "FAIL anchor EPERM did not fail closed ($rc)"; exit 1
+      fi ;;
+  esac
+  echo "PASS forced setpgid failure $failure"
+done
 for kind in fifo directory file symlink; do
   case "$kind" in
     fifo) mkfifo "$scratch/$kind" ;;

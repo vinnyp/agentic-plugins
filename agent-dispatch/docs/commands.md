@@ -812,7 +812,7 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   smoke probe or launch. It guards against accidentally naming the live checkout (home
   secrets are checked only by the review-gate scan); it is not a security boundary. Codex's read-only sandbox
   does not restrict reads. The check decodes `\/` and `%XX`, caps candidates at 1024
-  bytes, de-duplicates candidates and memoises filesystem identity lookups. Its bound
+  bytes, de-duplicates candidates and caches each path's judgement (also breaking symlink cycles). Its bound
   uses `repo_state_snapshot_limit dispatch-worker 120`.
   Candidates include embedded absolute paths, `./` and `../` anywhere, and relative
   symlink paths resolved against the clone workdir. At the first missing component,
