@@ -18,7 +18,7 @@ fi
 echo 'PASS session leader supervisor setpgid fails closed'
 # Inject failures before the runtime imports setpgid. The original supervisor PID
 # distinguishes its (0,0) call from the anchor child's identical arguments.
-for failure in runtime parent-esrch parent-eperm anchor; do
+for failure in runtime parent-esrch parent-eperm parent-eperm-established anchor; do
   rc=0
   REVIEW_SETPGID_FAILURE="$failure" "$timer" -k 1 8 "$DISPATCH_PERL" -MPOSIX -MErrno=EPERM,ESRCH -e '
     BEGIN {
@@ -29,15 +29,18 @@ for failure in runtime parent-esrch parent-eperm anchor; do
         my ($pid, $group) = @_;
         my $mode = $ENV{REVIEW_SETPGID_FAILURE};
         my $parent = $pid > 0 && $pid == $group;
+        if ($mode eq "parent-eperm" && $pid == 0 && $group == 0 && $$ != $supervisor) {
+          return "0 but true";
+        }
         if (($mode eq "runtime" && $pid == 0 && $group > 0) ||
             ($mode eq "anchor" && $pid == 0 && $group == 0 && $$ != $supervisor) ||
             ($mode =~ /^parent-/ && $parent)) {
-          # ESRCH is a tolerated race. Establish the group first so this test
+          # Establish the group before a tolerated race so this test
           # precisely requires successful execution in that group.
-          if ($mode eq "parent-esrch") {
+          if ($mode eq "parent-esrch" || $mode eq "parent-eperm-established") {
             defined($real->(@_)) or die "fixture setpgid: $!";
             print STDERR "expected-group=$group\n";
-            $! = ESRCH;
+            $! = $mode eq "parent-esrch" ? ESRCH : EPERM;
           } else { $! = EPERM; }
           return undef;
         }
@@ -52,6 +55,12 @@ for failure in runtime parent-esrch parent-eperm anchor; do
       actual=$(tail -1 "$scratch/$failure.out" | tr -d ' ')
       if [ "$rc" != 0 ] || [ -z "$expected" ] || [ "$actual" != "$expected" ] || ! grep -q continued "$scratch/$failure.out" || grep -q 'anchor setpgid:' "$scratch/$failure.err"; then
         echo "FAIL tolerated parent ESRCH ($rc)"; exit 1
+      fi ;;
+    parent-eperm-established)
+      expected=$(sed -n 's/^expected-group=//p' "$scratch/$failure.err")
+      actual=$(tail -1 "$scratch/$failure.out" | tr -d ' ')
+      if [ "$rc" != 0 ] || [ -z "$expected" ] || [ "$actual" != "$expected" ] || ! grep -q continued "$scratch/$failure.out" || grep -q 'anchor setpgid:' "$scratch/$failure.err"; then
+        echo "FAIL tolerated parent EPERM established group ($rc)"; exit 1
       fi ;;
     parent-eperm)
       if [ "$rc" != 125 ] || ! grep -q 'anchor setpgid:' "$scratch/$failure.err" || grep -q continued "$scratch/$failure.out"; then
