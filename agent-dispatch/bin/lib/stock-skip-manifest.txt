@@ -7,6 +7,8 @@ bin/test-coding-dispatch.sh	skip	^SKIP: GNU timer not installed$
 bin/test-dispatch-env-reset.sh	skip	^SKIP: GNU timer not installed$
 bin/test-portable-timeout.sh	skip	^SKIP oracle leg: no GNU timeout$
 bin/test-mutation-verify-slow.sh	skip	^SKIP: go not installed$
+bin/test-worker-identity.sh	skip	^SKIP persona availability: go not installed$
+bin/test-dispatch-worker-codex-clone.sh	skip	^SKIP stock persona launches: go not installed$
 bin/test-mutation-verify-slow.sh	skip	^SKIP: (cargo knock-out|cargo two-binary knock-out|real cargo double-dash knock-out) \(cargo absent\)$
 bin/test-review-log-status.sh	skip	^SKIP: case-insensitive filesystem cannot test GIT_ICASE_PATHSPECS isolation$
 bin/test-portable-stat.sh	skip	^(gnu leg SKIP \(no GNU stat\)|bsd leg SKIP \(no BSD stat\))$
