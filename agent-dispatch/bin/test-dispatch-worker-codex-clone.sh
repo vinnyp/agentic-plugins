@@ -249,15 +249,12 @@ if expected not in lines:
 PYDIAG
   [ ! -e "$CAPTURE/argv" ] && [ ! -e "$CAPTURE/probe-environment" ]
 done
-# ELOOP is an identity lookup failure, distinct from a live-path refusal.
+# An outside symlink loop walks to its existing parent and remains available.
 ln -s identity-loop "$scratch/identity-loop"
 printf 'Review %s/identity-loop/.env\n' "$scratch" > "$scratch/brief"
-rm -f "$CAPTURE/probe-environment"
-run 2 codex
-grep -F 'reason=brief-check-failed' "$scratch/err" >/dev/null
-grep -F 'skipped(not-launched)' "$scratch/err" >/dev/null
-[ ! -e "$CAPTURE/argv" ] && [ ! -e "$CAPTURE/probe-environment" ] || { echo 'FAIL identity error launched codex'; exit 1; }
-echo 'PASS exact candidate diagnostics and identity lookup failure before probe'
+run 0 codex
+[ -e "$CAPTURE/argv" ] || { echo 'FAIL outside symlink loop blocked codex'; exit 1; }
+echo 'PASS exact candidate diagnostics and outside symlink loop launch'
 case_root=$scratch/REPO
 if [ -d "$case_root" ]; then
   printf 'Review %s/nope\n' "$case_root" > "$scratch/brief"
@@ -272,19 +269,23 @@ run 0 codex
 [ -e "$CAPTURE/argv" ]
 printf 'Review src/*.go and {a,b} in prose\nReview ./src/x\n$TMPDIR/x\nC:/Users/foo\n^/api/(v1|v2)/.*$\nhttps://example.com/a/b\n' > "$scratch/brief"
 run 0 codex
-(cd "$SELF_DIR/../tools/review-gate" && go build -o "$scratch/review-gate" .)
-# Use repository persona bodies read-only: installed plugin bodies are not required.
-for persona_file in "$SELF_DIR/../../peer-reviewer-agents/agents/"*.md; do
-  persona=$(basename "$persona_file" .md)
-  REVIEW_GATE_PERSONA_DIR="$SELF_DIR/../../peer-reviewer-agents/agents" "$scratch/review-gate" brief --persona "$persona" --mode build --for cross-model --range HEAD~1..HEAD --repo-root "$repo" --closing-template "$SELF_DIR/../templates/review-brief-closing.md" > "$scratch/brief"
-  cp "$scratch/brief" "$scratch/persona-body"
-  sed -n '/<!-- PREAMBLE:START -->/,/<!-- PREAMBLE:END -->/p' "$SELF_DIR/../docs/dispatch-preamble.md" | sed '1d;$d;s/{{DIRTY_PATHS}}/none/g' > "$scratch/brief"
-  cat "$scratch/persona-body" >> "$scratch/brief"
-  run 0 codex
-  [ -e "$CAPTURE/argv" ]
-  echo "PASS preamble persona $persona"
-done
-echo 'PASS final brief identity refusals, outside paths and stock persona launches'
+if command -v go >/dev/null 2>&1; then
+  (cd "$SELF_DIR/../tools/review-gate" && go build -o "$scratch/review-gate" .)
+  # Use repository persona bodies read-only: installed plugin bodies are not required.
+  for persona_file in "$SELF_DIR/../../peer-reviewer-agents/agents/"*.md; do
+    persona=$(basename "$persona_file" .md)
+    REVIEW_GATE_PERSONA_DIR="$SELF_DIR/../../peer-reviewer-agents/agents" "$scratch/review-gate" brief --persona "$persona" --mode build --for cross-model --range HEAD~1..HEAD --repo-root "$repo" --closing-template "$SELF_DIR/../templates/review-brief-closing.md" > "$scratch/brief"
+    cp "$scratch/brief" "$scratch/persona-body"
+    sed -n '/<!-- PREAMBLE:START -->/,/<!-- PREAMBLE:END -->/p' "$SELF_DIR/../docs/dispatch-preamble.md" | sed '1d;$d;s/{{DIRTY_PATHS}}/none/g' > "$scratch/brief"
+    cat "$scratch/persona-body" >> "$scratch/brief"
+    run 0 codex
+    [ -e "$CAPTURE/argv" ]
+    echo "PASS preamble persona $persona"
+  done
+else
+  echo 'SKIP stock persona launches: go not installed'
+fi
+echo 'PASS final brief identity refusals and outside paths'
 # A private state directory nested in the live tree remains a separate clone.
 mkdir "$repo/tmp"
 old_tmpdir=$TMPDIR

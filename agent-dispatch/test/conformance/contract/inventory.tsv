@@ -1308,6 +1308,7 @@ dispatch-worker	line	text	  Adjacent Markdown code spans separated by `/` remain
 dispatch-worker	line	text	  After rewriting, a bounded identity check scans the final brief before any codex	docs/commands.md
 dispatch-worker	line	text	  And if the real tree is dirty *and* the brief names	docs/commands.md
 dispatch-worker	line	text	  Backticks delimit Markdown candidates; quoted braced HOME forms are normalised	docs/commands.md
+dispatch-worker	line	text	  Candidate stat errors ENOENT, ENOTDIR, ENAMETOOLONG, EACCES, EPERM and ELOOP	docs/commands.md
 dispatch-worker	line	text	  Candidates include embedded absolute paths, `./` and `../` anywhere, and relative	docs/commands.md
 dispatch-worker	line	text	  Codex is given only the clone through cwd, `-C` and rewritten brief, and is told	docs/commands.md
 dispatch-worker	line	text	  DISPATCH_REVIEW_STATE=clean|warn(<n>)|critical(<n>)|skipped(<reason>) original_rc=<n> is emitted on stderr for every --review run.	help/dispatch-worker.txt
@@ -1322,6 +1323,7 @@ dispatch-worker	line	text	  Review stdout is the body. Read only the last stderr
 dispatch-worker	line	text	  Rewrite roots include the validated `repo root:` value only when absolute (`/` prefix), workdir spellings and	docs/commands.md
 dispatch-worker	line	text	  Shell metacharacter paths check existing glob/brace prefixes and quote/backslash	docs/commands.md
 dispatch-worker	line	text	  Shell spellings include quoted `$HOME`, `${HOME%/}`, `${HOME:-...}`, real `~user/`	docs/commands.md
+dispatch-worker	line	text	  The live root, clone workdir and state directory must stat successfully; other	docs/commands.md
 dispatch-worker	line	text	  There is no live-tree fallback or `REVIEW_OUTFILE`.	docs/commands.md
 dispatch-worker	line	text	  `${XDG_CACHE_HOME:-~/.cache}/dispatch-review-worktrees/`, then `$TMPDIR`), removed on exit. Two	docs/commands.md
 dispatch-worker	line	text	  `--sandbox read-only` limits writes and is not a filesystem read boundary.	docs/commands.md
@@ -1370,12 +1372,14 @@ dispatch-worker	line	text	  secrets are checked only by the review-gate scan); i
 dispatch-worker	line	text	  smoke probe or launch. It guards against accidentally naming the live checkout (home	docs/commands.md
 dispatch-worker	line	text	  so) and the post-dispatch dep gate is skipped. The same byte floor and evidence gate apply	docs/commands.md
 dispatch-worker	line	text	  spellings without invoking a shell; matching live ancestors refuse. Glob errors	docs/commands.md
+dispatch-worker	line	text	  stat errors end with `brief-check-failed`.	docs/commands.md
 dispatch-worker	line	text	  submodule checkouts or live-tree ignored files. Codex receives `-C <clone>` and	docs/commands.md
 dispatch-worker	line	text	  substitutions ending immediately before `/` refuse because they cannot be judged.	docs/commands.md
 dispatch-worker	line	text	  symlink paths resolved against the clone workdir. At the first missing component,	docs/commands.md
 dispatch-worker	line	text	  the slash before hidden components such as `.claude-plugin`. Relative declared roots resolve	docs/commands.md
 dispatch-worker	line	text	  to stay inside it. This reduces accidental live-checkout references;	docs/commands.md
 dispatch-worker	line	text	  uses `repo_state_snapshot_limit dispatch-worker 120`.	docs/commands.md
+dispatch-worker	line	text	  walk to the parent; denied paths inside the live root still refuse at that root.	docs/commands.md
 dispatch-worker	line	text	  when under `$HOME`, are replaced with the clone path wherever the root is not	docs/commands.md
 dispatch-worker	line	text	## `dispatch-worker`	docs/commands.md
 dispatch-worker	line	text	### Limits	docs/commands.md

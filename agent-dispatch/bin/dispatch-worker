@@ -948,7 +948,7 @@ use strict;
 use warnings;
 use Cwd qw(abs_path);
 use File::Basename qw(dirname);
-use Errno qw(ENOENT ENOTDIR ENAMETOOLONG);
+use Errno qw(ENOENT ENOTDIR ENAMETOOLONG EACCES EPERM ELOOP);
 use Fcntl qw(S_ISLNK);
 use File::Glob qw(bsd_glob GLOB_BRACE GLOB_QUOTE GLOB_NOSORT GLOB_LIMIT);
 # Work in bytes: decoded offsets always index the original byte buffer.
@@ -961,15 +961,19 @@ my $original = <$fh>;
 failed() unless defined $original && close($fh);
 my (%lst, %st, %judged, %candidates, %ancestors);
 sub info {
-    my ($path, $follow) = @_;
+    my ($path, $follow, $required) = @_;
     my $cache = $follow ? \%st : \%lst;
     return $cache->{$path} if exists $cache->{$path};
     my @value = $follow ? stat($path) : lstat($path);
-    failed() if !@value && $! != ENOENT && $! != ENOTDIR && $! != ENAMETOOLONG;
+    # Denied candidates cannot be the stat-able root or its ancestors. Walking
+    # parents still reaches the root for an unsearchable directory inside it.
+    failed() if !@value && ($required ||
+        ($! != ENOENT && $! != ENOTDIR && $! != ENAMETOOLONG &&
+         $! != EACCES && $! != EPERM && $! != ELOOP));
     return $cache->{$path} = \@value;
 }
-my $root_id = info($root, 1);
-my @private = map { info($_, 1) } ($workdir, $state);
+my $root_id = info($root, 1, 1);
+my @private = map { info($_, 1, 1) } ($workdir, $state);
 failed() unless @$root_id && !grep { !@$_ } @private;
 sub same { $_[0][0] == $_[1][0] && $_[0][1] == $_[1][1] }
 sub chain {

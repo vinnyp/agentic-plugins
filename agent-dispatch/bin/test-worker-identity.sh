@@ -2,7 +2,7 @@
 set -eu
 SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 python3 - "$SELF_DIR/dispatch-worker" <<'PY'
-import os, pathlib, pwd, re, signal, subprocess, sys, tempfile, time
+import os, pathlib, pwd, re, shutil, signal, subprocess, sys, tempfile, time
 source = pathlib.Path(sys.argv[1]).read_text()
 check = source.split("<<'IDENTITY'", 1)[1].split('\nIDENTITY', 1)[0].split('\n', 1)[1]
 with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('TMPDIR') or '/tmp') as tmp:
@@ -23,13 +23,14 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     brief = base/'brief'
     env = dict(os.environ, HOME=str(base), USER=base.name, LOGNAME=base.name, TMPDIR=str(base), PWD=str(clone), OLDPWD=str(live))
     failures = []
-    def row(name, text, want, overrides=None, shown=None, program=None):
+    def row(name, text, want, overrides=None, shown=None, program=None, paths=None):
         brief.write_bytes(text if isinstance(text, bytes) else text.encode())
         started = time.monotonic()
         try:
-            p = subprocess.run(['perl', '-', str(brief), str(live), str(clone), str(state)], input=(program or check).encode(), cwd=clone, env={k:v for k,v in dict(env, **(overrides or {})).items() if v is not None}, capture_output=True, timeout=5)
+            p = subprocess.run(['perl', '-', str(brief), *map(str, paths or (live, clone, state))], input=(program or check).encode(), cwd=clone, env={k:v for k,v in dict(env, **(overrides or {})).items() if v is not None}, capture_output=True, timeout=5)
             elapsed = time.monotonic()-started
-            if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(b'dispatch-worker: codex brief names the live checkout: ') or p.stderr.count(b'\n') != 1)):
+            expected_error = b'dispatch-worker: final brief identity check failed\n' if want == 3 else b'dispatch-worker: codex brief names the live checkout: '
+            if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
                 failures.append(f'{name}: rc={p.returncode} want={want} stderr={p.stderr!r}')
             if shown is not None and p.stderr != b'dispatch-worker: codex brief names the live checkout: '+shown[:200]+b'\n':
                 failures.append(f'{name}: diagnostic byte slice differs: {p.stderr!r}')
@@ -47,6 +48,25 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     for index, text in enumerate(('Also read ../../../.env', 'see:live/.env', 'read:./live/.env')):
         row(f'W4 relative {index}', text, 2)
     row('W3 subdir link', str(base/'sublink'/'y'), 2)
+    outside_denied = base/'denied'
+    inside_denied = live/'denied'
+    outside_denied.mkdir(); inside_denied.mkdir()
+    try:
+        outside_denied.chmod(0); inside_denied.chmod(0)
+        if os.getuid() == 0:
+            print('SKIP denied candidate permissions: running as uid 0', flush=True)
+        else:
+            row('denied outside root', str(outside_denied/'x'/'y'), 0)
+            row('denied inside root', str(inside_denied/'x'), 2)
+            for index, name in enumerate(('live root', 'clone workdir', 'state directory')):
+                paths = [live, clone, state]
+                paths[index] = outside_denied/'x'
+                row('required denied '+name, 'Review src/x', 3, paths=paths)
+    finally:
+        outside_denied.chmod(0o700); inside_denied.chmod(0o700)
+    (base/'loop-a').symlink_to('loop-b')
+    (base/'loop-b').symlink_to('loop-a')
+    row('symlink loop outside root', str(base/'loop-a'/'x'), 0)
     row('W4 clone', './src/x', 0)
     for index, text in enumerate(('"$HOME"/alias/.env', "'$HOME'/alias/.env", '${HOME%/}/alias/.env', '${HOME:-/unused}/alias/.env', str(base.parent)+'/$USER/alias/.env', '$(echo ~)/alias/.env', '$OLDPWD/.env')):
         row(f'W5 shell {index}', text, 2)
@@ -97,26 +117,29 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         row('W8 persona '+lens, persona.read_bytes(), 0)
     row('large JSON', '{"x":"'+'ab\\/'*4200+'"}', 0)
     row('large deep', '/'+ 'ab/'*2000, 0)
-    # Availability covers every shipped persona, including Apps Script (Go alone withholds it).
-    plugin = pathlib.Path(sys.argv[1]).resolve().parents[2]
-    personas = plugin/'peer-reviewer-agents'/'agents'
-    print('Availability uses repository persona bodies read-only (fixture HOME has no installed plugin).', flush=True)
-    gate = base/'review-gate'
-    subprocess.run(['go', 'build', '-o', str(gate), '.'], cwd=plugin/'agent-dispatch'/'tools'/'review-gate', check=True)
-    fixture = base/'fixture'; fixture.mkdir()
-    def git(*args):
-        subprocess.run(['git', '-C', str(fixture), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', *args], check=True, capture_output=True)
-    git('init', '-q')
-    for text in ('first', 'second'):
-        (fixture/'tracked').write_text(text)
-        git('add', 'tracked'); git('commit', '-qm', text)
-    preamble = (plugin/'agent-dispatch'/'docs'/'dispatch-preamble.md').read_text().split('<!-- PREAMBLE:START -->',1)[1].split('<!-- PREAMBLE:END -->',1)[0].strip().replace('{{DIRTY_PATHS}}', 'none')
-    persona_files = sorted(personas.glob('*.md'))
-    assert persona_files and any(p.stem == 'peer-apps-script-reviewer' for p in persona_files)
-    for persona in persona_files:
-        generated = subprocess.run([str(gate), 'brief', '--persona', persona.stem, '--mode', 'build', '--for', 'cross-model', '--range', 'HEAD~1..HEAD', '--repo-root', str(fixture), '--closing-template', str(plugin/'agent-dispatch'/'templates'/'review-brief-closing.md')], env=dict(env, REVIEW_GATE_PERSONA_DIR=str(personas)), capture_output=True, check=True)
-        row('R8 availability '+persona.stem, preamble+'\n\n'+generated.stdout.decode(), 0)
-        print('Checked availability '+persona.stem, flush=True)
+    if shutil.which('go') is None:
+        print('SKIP persona availability: go not installed', flush=True)
+    else:
+        # Availability covers every shipped persona, including Apps Script (Go alone withholds it).
+        plugin = pathlib.Path(sys.argv[1]).resolve().parents[2]
+        personas = plugin/'peer-reviewer-agents'/'agents'
+        print('Availability uses repository persona bodies read-only (fixture HOME has no installed plugin).', flush=True)
+        gate = base/'review-gate'
+        subprocess.run(['go', 'build', '-o', str(gate), '.'], cwd=plugin/'agent-dispatch'/'tools'/'review-gate', check=True)
+        fixture = base/'fixture'; fixture.mkdir()
+        def git(*args):
+            subprocess.run(['git', '-C', str(fixture), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', *args], check=True, capture_output=True)
+        git('init', '-q')
+        for text in ('first', 'second'):
+            (fixture/'tracked').write_text(text)
+            git('add', 'tracked'); git('commit', '-qm', text)
+        preamble = (plugin/'agent-dispatch'/'docs'/'dispatch-preamble.md').read_text().split('<!-- PREAMBLE:START -->',1)[1].split('<!-- PREAMBLE:END -->',1)[0].strip().replace('{{DIRTY_PATHS}}', 'none')
+        persona_files = sorted(personas.glob('*.md'))
+        assert persona_files and any(p.stem == 'peer-apps-script-reviewer' for p in persona_files)
+        for persona in persona_files:
+            generated = subprocess.run([str(gate), 'brief', '--persona', persona.stem, '--mode', 'build', '--for', 'cross-model', '--range', 'HEAD~1..HEAD', '--repo-root', str(fixture), '--closing-template', str(plugin/'agent-dispatch'/'templates'/'review-brief-closing.md')], env=dict(env, REVIEW_GATE_PERSONA_DIR=str(personas)), capture_output=True, check=True)
+            row('R8 availability '+persona.stem, preamble+'\n\n'+generated.stdout.decode(), 0)
+            print('Checked availability '+persona.stem, flush=True)
     # Inject a runtime exception to exercise the production Perl die handler.
     died = subprocess.run(['perl', '-', str(brief), str(live), str(clone), str(state)],
         input=check.replace("open my $fh", 'die "identity fixture failure\\n";\nopen my $fh', 1).encode(),

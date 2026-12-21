@@ -821,6 +821,10 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   compact JSON, attributes or PATH values. Both lexical ancestry and resolved targets
   are checked; dangling links include their parent and target's longest existing ancestor.
   Private clone/state ancestry is exempt, including nested state directories.
+  Candidate stat errors ENOENT, ENOTDIR, ENAMETOOLONG, EACCES, EPERM and ELOOP
+  walk to the parent; denied paths inside the live root still refuse at that root.
+  The live root, clone workdir and state directory must stat successfully; other
+  stat errors end with `brief-check-failed`.
   Shell spellings include quoted `$HOME`, `${HOME%/}`, `${HOME:-...}`, real `~user/`
   homes and environment expansions of USER, LOGNAME, TMPDIR, PWD and OLDPWD (also
   braced). Unknown variables stay literal; home forms without HOME and `$(...)`
