@@ -478,11 +478,16 @@ private to the dispatcher, outside the directory named in the prompt. A failed
 agy probe still checks source drift. Setup refusals report `skipped(not-launched)`.
 
 `review-gate cross-model` supports ordered agy/codex handover with per-brief visibility
-checks and a path scan before codex egress. Codex backup is enabled when
+checks and a path scan before codex egress. The scan exempts the exact installed persona
+body only when followed by the standard separator and its matching review header
+(after any dispatch preamble and blank lines). Changed bodies and text from the header
+onward receive the full scan. Codex backup is enabled when
 `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`; `disabled` disables it.
 Empty or any other value exits 1 before a worker runs. See
 [the command contract](docs/commands.md#review-gate) for approval, visibility caps,
 runtime ordering and shared probe caches.
+
+The runtime fails closed when the supervisor cannot establish its process group.
 
 Cross-model review snapshots briefs before scanning, bounds attempts with a gate deadline,
 and cleans worker process groups on deadlines or signals. It can append validated outcomes

@@ -812,7 +812,7 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   smoke probe or launch. It guards against accidentally naming the live checkout (home
   secrets are checked only by the review-gate scan); it is not a security boundary. Codex's read-only sandbox
   does not restrict reads. The check decodes `\/` and `%XX`, caps candidates at 1024
-  bytes, de-duplicates candidates and memoises filesystem identity lookups. Its bound
+  bytes, de-duplicates candidates and caches each path's judgement (also breaking symlink cycles). Its bound
   uses `repo_state_snapshot_limit dispatch-worker 120`.
   Candidates include embedded absolute paths, `./` and `../` anywhere, and relative
   symlink paths resolved against the clone workdir. At the first missing component,
@@ -1758,7 +1758,10 @@ The scan exempts the preamble only when its Never-touch clause opens the brief
 (with only blank lines before it), through the first blank line. Only the first `repo root:`
 line with a single path token is exempt. The closing template is exempt from the LAST line
 starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.
-Persona bodies are scanned. Slash-only tokens and bare, unanchored names of non-ignored
+The scan exempts the exact installed persona
+body only when followed by the standard separator and its matching review header
+(after any dispatch preamble and blank lines). Changed bodies and text from the header
+onward receive the full scan. Slash-only tokens and bare, unanchored names of non-ignored
 untracked directories inside the repo are treated as prose only when their raw whitespace
 field contains no backtick, `](` or `[[` and is outside a backtick span on that line.
 Local `file:` URLs, including single-slash `file:/etc/passwd`, refuse after trimming

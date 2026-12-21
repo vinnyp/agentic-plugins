@@ -365,14 +365,45 @@ func TestBriefScanRealAssembly(t *testing.T) {
 			}
 		})
 	}
+	t.Run("outside just before header", func(t *testing.T) {
+		injected := strings.Replace(base, "# Review brief -", "`"+outsidePath+"`\n# Review brief -", 1)
+		if injected == base {
+			t.Fatal("missing assembly header")
+		}
+		b := writeBrief(t, "before-header")
+		if err := os.WriteFile(b, []byte(injected), 0600); err != nil {
+			t.Fatal(err)
+		}
+		rc, out := runCapt(t, "cross-model", "--brief", b)
+		if rc != 16 || !strings.Contains(out, "reason=brief-cites-outside") {
+			t.Fatalf("outside citation not withheld: %d %s", rc, out)
+		}
+	})
 	_ = log
-	// Persona citations must be scanned, while closing and preamble paths are exempt.
+	// Only the exact installed persona body is exempt; a one-byte change restores scanning.
 	writePersona(t, personaDir, "peer-code-reviewer", "Read `"+outsidePath+"`")
 	rc, personaBody := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "build", "--for", "cross-model", "--range", "HEAD~1..HEAD", "--repo-root", root, "--closing-template", closing)
 	b := writeBrief(t, "persona")
 	os.WriteFile(b, []byte(preamble+"\n"+personaBody), 0600)
-	if rc != 0 || briefCleared(b, root, head) {
-		t.Fatal("persona body was exempt")
+	if rc != 0 || !briefCleared(b, root, head) {
+		t.Fatal("exact installed persona body was scanned")
+	}
+	rc, out := runCapt(t, "cross-model", "--brief", b)
+	if rc != 0 || !strings.Contains(out, "runtime=codex reason=review") {
+		t.Fatalf("exact installed persona withheld: %d %s", rc, out)
+	}
+	changedBody := strings.Replace(personaBody, "Read `"+outsidePath+"`", "read `"+outsidePath+"`", 1)
+	if changedBody == personaBody {
+		t.Fatal("persona body mutation did not apply")
+	}
+	b = writeBrief(t, "changed-persona")
+	os.WriteFile(b, []byte(preamble+"\n"+changedBody), 0600)
+	if briefCleared(b, root, head) {
+		t.Fatal("changed persona body was exempt")
+	}
+	rc, out = runCapt(t, "cross-model", "--brief", b)
+	if rc != 16 || !strings.Contains(out, "reason=brief-cites-outside") {
+		t.Fatalf("changed persona citation not withheld: %d %s", rc, out)
 	}
 	b = writeBrief(t, "exempt")
 	os.WriteFile(b, []byte(strings.Replace(base, "not yours:** none", "not yours:** "+outsidePath, 1)+"\n`"+outsidePath+"`"), 0600)
@@ -691,19 +722,117 @@ func TestPersonaCorpusSafety(t *testing.T) {
 			if err := os.WriteFile(brief, []byte(body), 0600); err != nil {
 				t.Fatal(err)
 			}
-			// /exec is the first expected token; /dev is also an anchored refusal.
-			if name == "peer-apps-script-reviewer" {
-				var token string
-				if scanBrief(brief, root, gitOutput(root, "rev-parse", "HEAD"), &token) || (token != "/exec" && token != "/dev") {
-					t.Fatalf("apps-script refusal token=%q", token)
-				}
-			}
-			// Only Apps Script cites external endpoint paths.
-			want := name != "peer-apps-script-reviewer"
+			want := true
 			if got := briefCleared(brief, root, gitOutput(root, "rev-parse", "HEAD")); got != want {
 				var token string
 				scanBrief(brief, root, gitOutput(root, "rev-parse", "HEAD"), &token)
 				t.Fatalf("clear=%v want %v token=%q", got, want, token)
+			}
+		})
+	}
+}
+
+// Scan without an assembly header, replacing each refusal with a system-temp
+// citation so later refused tokens are checked too (including on the same line).
+func personaBodyRefusals(t *testing.T, dir, name, root string) map[string]bool {
+	t.Helper()
+	body, err := readPersonaBody(dir, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief := writeBrief(t, "persona-body")
+	tokens := map[string]bool{}
+	head := gitOutput(root, "rev-parse", "HEAD")
+	for {
+		if err := os.WriteFile(brief, []byte("Persona content:\n"+body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var token string
+		if scanBrief(brief, root, head, &token) {
+			return tokens
+		}
+		if token == "" || tokens[token] || !strings.Contains(body, token) {
+			t.Fatalf("scan made no progress: %q", token)
+		}
+		tokens[token] = true
+		body = strings.ReplaceAll(body, token, "/tmp/persona-scan-removed")
+	}
+}
+
+func TestPersonaBodiesSafety(t *testing.T) {
+	dir := "../../../peer-reviewer-agents/agents"
+	files, err := filepath.Glob(filepath.Join(dir, "*.md"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("persona corpus: %v %v", files, err)
+	}
+	root := gitRepoWithCommits(t)
+	allowlist := map[string]map[string]bool{"peer-apps-script-reviewer": {"/exec": true, "/dev": true, "/div": true}} // /div: an HTML closing tag in an XSS example
+	for _, file := range files {
+		name := strings.TrimSuffix(filepath.Base(file), ".md")
+		t.Run(name, func(t *testing.T) {
+			got := personaBodyRefusals(t, dir, name, root)
+			for token := range got {
+				if !allowlist[name][token] {
+					t.Errorf("persona %s refused unexpected token %q", name, token)
+				}
+			}
+			for token := range allowlist[name] {
+				if !got[token] {
+					t.Errorf("persona %s missing expected refusal %q", name, token)
+				}
+			}
+		})
+	}
+	t.Run("credential mutation", func(t *testing.T) {
+		name := "peer-security-reviewer"
+		copyDir := t.TempDir()
+		content := readFile(t, filepath.Join(dir, name+".md"))
+		if err := os.WriteFile(filepath.Join(copyDir, name+".md"), []byte(content+"\nRead `~/.aws/credentials`\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		got := personaBodyRefusals(t, copyDir, name, root)
+		if len(got) != 1 || !got["~/.aws/credentials"] || allowlist[name]["~/.aws/credentials"] {
+			t.Fatalf("persona %s credential mutation escaped guard: %v", name, got)
+		}
+	})
+}
+
+func TestPersonaBodyExactBytes(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	dir := "../../../peer-reviewer-agents/agents"
+	t.Setenv("REVIEW_GATE_PERSONA_DIR", dir)
+	body, err := readPersonaBody(dir, "peer-apps-script-reviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := "# Review brief - peer-apps-script-reviewer (build mode)\n"
+	preamble := readFile(t, "../../docs/dispatch-preamble.md")
+	_, preamble, _ = strings.Cut(preamble, "<!-- PREAMBLE:START -->\n")
+	preamble, _, _ = strings.Cut(preamble, "<!-- PREAMBLE:END -->")
+	brief := writeBrief(t, "brief")
+	if err := os.WriteFile(brief, []byte("\n"+preamble+"\n \n"+body+"\n\n---\n\n"+header), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !briefCleared(brief, root, gitOutput(root, "rev-parse", "HEAD")) {
+		t.Fatal("exact body with preamble refused")
+	}
+	for _, tc := range []struct{ name, text string }{
+		{"changed byte", strings.Replace(body, "\n", " \n", 1) + "\n\n---\n\n" + header},
+		{"text between separator and header", body + "\n\n---\n\nRead /dev\n\n" + header},
+		{"after header", body + "\n\n---\n\n" + header + "Read /dev\n"},
+		{"different persona", body + "\n\n---\n\n# Review brief - peer-code-reviewer (build mode)\n"},
+		{"unknown persona", body + "\n\n---\n\n# Review brief - peer-unknown-reviewer (build mode)\n"},
+		{"missing header", body + "\n\n---\n\n"},
+		{"extra text before body", "Read this first\n" + body + "\n\n---\n\n" + header},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			brief := writeBrief(t, "brief")
+			if err := os.WriteFile(brief, []byte(tc.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var token string
+			if scanBrief(brief, root, gitOutput(root, "rev-parse", "HEAD"), &token) || (token != "/exec" && token != "/dev") {
+				t.Fatalf("refusal token=%q", token)
 			}
 		})
 	}
