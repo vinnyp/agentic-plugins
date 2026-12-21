@@ -391,6 +391,18 @@ pass**; say so in the tier-rationale log entry (Phase 2).
   The gate's brief path scan must pass.
   Approval never bypasses that scan.
 
+  These brief checks guard against accidentally naming the live checkout or home secrets;
+  they are not a security boundary. Codex's read-only sandbox does not restrict reads.
+  The bounded worker check covers glued roots (including spaces), lexical and resolved
+  symlinks, dangling targets, clone-relative paths and common shell home/environment
+  spellings. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
+  that and `brief-names-live` record `not-run`. The scan checks the whole Git toplevel
+  under subdirectory workdirs, embedded outside/home paths, paths after URL delimiters,
+  local `file:` URLs and terminal parent paths wrapped in emphasis or sentence punctuation.
+  See the command reference for exact extraction rules and system/prose exemptions.
+  Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
+
+
   Record every lens in the **per-lens runtime block** under Reviewers, with the
   runtime, gate outcome line, attempts and reason, even without Blocker/Major findings.
   Label a codex review `codex (not capability-tested)` unless that lens has been
@@ -637,6 +649,8 @@ directory remains.
 
 - [references/peer-review-tiers.md](references/peer-review-tiers.md) — which reviewers fire, when,
   the spec gate, and the sequencing rules.
+- [../../docs/review-lane-measurements.md](../../docs/review-lane-measurements.md) — the
+  measurements behind the review-lane defaults.
 - [references/different-model-reviews.md](references/different-model-reviews.md) — running a persona
   on `agy` or `codex`, and the file:line clause.
 - [references/review-log-convention.md](references/review-log-convention.md) — where the log lives,

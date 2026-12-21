@@ -52,7 +52,7 @@ dispatch-worker	exit	2	                     Reviews refuse zero/malformed TIMEOU
 dispatch-worker	exit	2	                     uncommitted/untracked path REFUSES (exit 2, path listed) before any	help/dispatch-worker.txt	worker-agy-dirty	rc=2
 dispatch-worker	exit	2	  one of the uncommitted paths, it refuses (exit 2) before launching, because a review of a tree	docs/commands.md	worker-agy-dirty	rc=2
 dispatch-worker	exit	2	`--agent NAME` is agy-only and rejects an unknown or unavailable persona roster with exit 2 before	docs/commands.md	worker-agent-missing	rc=2
-dispatch-worker	exit	2	| `2` | usage error, unreadable brief, unknown runtime, or the dirty-tree review refusal |	docs/commands.md	worker-agy-dirty	rc=2
+dispatch-worker	exit	2	| `2` | usage error, unreadable brief, unknown runtime, dirty-tree refusal, or pre-launch `brief-names-live` / `brief-check-failed` refusal |	docs/commands.md	worker-agy-dirty	rc=2
 dispatch-worker	exit	3	                     and tee; unavailable dependencies exit 3 before launch.	help/dispatch-worker.txt	worker-help	stdout:                     and tee; unavailable dependencies exit 3 before launch.
 dispatch-worker	exit	3	    3 unavailable/runtime-missing, error/environment or error/no-isolated-clone;	help/dispatch-worker.txt	worker-help	stdout:    3 unavailable/runtime-missing, error/environment or error/no-isolated-clone;
 dispatch-worker	exit	3	    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;	help/dispatch-worker.txt	worker-help	stdout:    Runtime exits: 124 stays 124; supervisor/exec failures 125/126/127 become 3;
@@ -314,7 +314,7 @@ dispatch-worker	line	text	| `0` | the runtime returned success |	docs/commands.m
 dispatch-worker	line	text	| `10` | source repo changed during the review window or compare could not complete; inspect and restore named changes before committing, discard the body unless every change is known concurrent work, then re-run. Known residual: a review run can still execute a planted `filter.*.clean` during the after-snapshot's `git status`. |	docs/commands.md	worker-codex-drift	rc=10
 dispatch-worker	line	text	| `124` | blocked (review timeout; one runtime attempt) |	docs/commands.md	worker-agy-timeout	rc=124
 dispatch-worker	line	text	| `15` | runtime failure; native nonzero exits are normalized at launch |	docs/commands.md	worker-native-ten	rc=15
-dispatch-worker	line	text	| `2` | usage error, unreadable brief, unknown runtime, or the dirty-tree review refusal |	docs/commands.md	worker-agy-dirty	rc=2
+dispatch-worker	line	text	| `2` | usage error, unreadable brief, unknown runtime, dirty-tree refusal, or pre-launch `brief-names-live` / `brief-check-failed` refusal |	docs/commands.md	worker-agy-dirty	rc=2
 dispatch-worker	line	text	| `3` | runtime binary unavailable, isolated workspace allocation failed, or launch-time git setup timed out/could not complete (including a bound’s `mktemp` failure); no reviewer launched for setup failures. Fix the environment; do not fall back on the same repo. |	docs/commands.md	worker-a2a-endpoint-edit	rc=3
 dispatch-worker	line	text	| `4` | `--require-dep` gate failed — a promised module is missing from `go.mod` |	docs/commands.md	worker-codex-dep	rc=4
 dispatch-worker	line	text	| `5` | codex rejected every model at the auth/config layer. Fix auth; **do not** retry as a build. |	docs/commands.md	worker-codex-auth	rc=5
@@ -376,4 +376,4 @@ dispatch-worker	line	text	  1200, waived by both a labelled severity and file:li
 dispatch-worker	line	text	  Codex is given only the clone through cwd, `-C` and rewritten brief, and is told	docs/commands.md	worker-codex-review	argv:--sandbox read-only
 dispatch-worker	line	text	  `--sandbox read-only` limits writes and is not a filesystem read boundary.	docs/commands.md	worker-codex-review	argv:--sandbox read-only
 dispatch-worker	line	text	  gate is enabled) and an evidence gate requiring a case-insensitive severity label	docs/commands.md	worker-agy-evidence	rc=8
-dispatch-worker	line	text	  to stay inside it. This removes the live tree from what codex is pointed at;	docs/commands.md	worker-codex-review	argv:--sandbox read-only
+dispatch-worker	line	text	  to stay inside it. This reduces accidental live-checkout references;	docs/commands.md	worker-codex-review	argv:--sandbox read-only

@@ -237,7 +237,7 @@ func TestE3CanonicalScan(t *testing.T) {
 		{"home-alone", "$HOME", root, false},
 		{"braced-home-alone", "${HOME}", root, false},
 		{"subdir-untracked", "untracked", filepath.Join(root, "sub"), false},
-		{"subdir-escape", "../tracked", filepath.Join(root, "sub"), false},
+		{"subdir-tracked-parent", "../tracked", filepath.Join(root, "sub"), true},
 		{"subdir-tracked", "tracked", filepath.Join(root, "sub"), true},
 		{"tracked-absolute", filepath.Join(root, "tracked"), root, true},
 		{"tracked-relative", "tracked", root, true},

@@ -33,13 +33,24 @@ committing, then re-run. See [the command reference](docs/commands.md#dispatch-w
 Codex reviews run read-only in a minimal clone containing only the reviewed commit's
 history, without unrelated refs, remotes, ignored files or submodule checkouts.
 Codex is given only the clone through its cwd, `-C` and rewritten brief, and is told
-to stay inside it. This removes the live tree from what codex is pointed at;
+to stay inside it. This reduces accidental live-checkout references;
 `--sandbox read-only` limits writes and is not a filesystem read boundary.
 If an isolated clone cannot be built (including a non-Git target or LFS), they exit 3 with `no-isolated-clone`, without launching codex.
 The brief's logical and physical repository roots are rewritten at path boundaries.
 A `repo root:` line must identify the source top-level; range endpoints must resolve
 to ancestors of HEAD. Violations exit 2 before cloning. Symbolic ranges are rewritten
 to full SHAs because the clone contains only HEAD history and no symbolic refs.
+
+These brief checks guard against accidentally naming the live checkout or home secrets;
+they are not a security boundary. Codex's read-only sandbox does not restrict reads.
+The bounded worker check covers glued roots (including spaces), lexical and resolved
+symlinks, dangling targets, clone-relative paths and common shell home/environment
+spellings, glob/brace prefixes and quote/backslash segments. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
+that and `brief-names-live` record `not-run`. The scan checks the whole Git toplevel
+under subdirectory workdirs, embedded outside/home paths, paths after URL delimiters,
+local `file:` URLs and terminal parent paths wrapped in emphasis or sentence punctuation.
+See the command reference for exact extraction rules and system/prose exemptions.
+Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
 
 Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
 an uncommitted or untracked path. Commit the build first (the peer-review gate's

@@ -802,12 +802,44 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   followed by `[A-Za-z0-9_-]`. A trailing slash on HOME is ignored, and both logical
   and physical HOME paths are included.
   Codex is given only the clone through cwd, `-C` and rewritten brief, and is told
-  to stay inside it. This removes the live tree from what codex is pointed at;
+  to stay inside it. This reduces accidental live-checkout references;
   `--sandbox read-only` limits writes and is not a filesystem read boundary.
   Rewrite roots include the validated `repo root:` value only when absolute (`/` prefix), workdir spellings and
   physical source root. Every root loses trailing slashes before replacement, preserving
   the slash before hidden components such as `.claude-plugin`. Relative declared roots resolve
   against the clone and add no rewrite spelling; empty spellings are skipped.
+  After rewriting, a bounded identity check scans the final brief before any codex
+  smoke probe or launch. It guards against accidentally naming the live checkout (home
+  secrets are checked only by the review-gate scan); it is not a security boundary. Codex's read-only sandbox
+  does not restrict reads. The check decodes `\/` and `%XX`, caps candidates at 1024
+  bytes, de-duplicates candidates and memoises filesystem identity lookups. Its bound
+  uses `repo_state_snapshot_limit dispatch-worker 120`.
+  Candidates include embedded absolute paths, `./` and `../` anywhere, and relative
+  symlink paths resolved against the clone workdir. At the first missing component,
+  existing prefixes before characters outside `[A-Za-z0-9._-]` are checked through
+  end of line within the cap, including spaces in roots and roots glued to prose,
+  compact JSON, attributes or PATH values. Both lexical ancestry and resolved targets
+  are checked; dangling links include their parent and target's longest existing ancestor.
+  Private clone/state ancestry is exempt, including nested state directories.
+  Shell spellings include quoted `$HOME`, `${HOME%/}`, `${HOME:-...}`, real `~user/`
+  homes and environment expansions of USER, LOGNAME, TMPDIR, PWD and OLDPWD (also
+  braced). Unknown variables stay literal; home forms without HOME and `$(...)`
+  substitutions ending immediately before `/` refuse because they cannot be judged.
+  Backticks delimit Markdown candidates; quoted braced HOME forms are normalised
+  before quotes are stripped.
+  Shell metacharacter paths check existing glob/brace prefixes and quote/backslash
+  spellings without invoking a shell; matching live ancestors refuse. Glob errors
+  mean no expansion for that prefix. Relative
+  `src/*.go`, `{a,b}` prose and private clone/state paths remain available.
+  Adjacent Markdown code spans separated by `/` remain prose.
+  Refusal prints `dispatch-worker: codex brief names the live checkout: <candidate>`
+  on stderr, trimming terminal `”` / `】` then slicing the original bytes up to 200 bytes without UTF-8 re-encoding,
+  and exits 2 with reason `brief-names-live` and `skipped(not-launched)`.
+  A timeout or internal check error instead exits 2 with `brief-check-failed` and
+  `skipped(not-launched)`; it never launches codex. Bound statuses 124 and 125 print
+  `dispatch-worker: final brief identity check failed (timeout)` and
+  `dispatch-worker: final brief identity check failed (setup)`, respectively.
+  Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
   Immediately after entering the clone, before the smoke probe, `OLDPWD` is unset.
   A `repo root:` line must identify the source top-level, and each range endpoint
   must resolve to an ancestor of HEAD; violations exit 2 before cloning. Ranges
@@ -895,7 +927,7 @@ review from the byte floor for every review runtime; one separator is enough, an
 | Exit | Meaning |
 |---|---|
 | `0` | the runtime returned success |
-| `2` | usage error, unreadable brief, unknown runtime, or the dirty-tree review refusal |
+| `2` | usage error, unreadable brief, unknown runtime, dirty-tree refusal, or pre-launch `brief-names-live` / `brief-check-failed` refusal |
 | `3` | runtime binary unavailable, isolated workspace allocation failed, or launch-time git setup timed out/could not complete (including a bound’s `mktemp` failure); no reviewer launched for setup failures. Fix the environment; do not fall back on the same repo. |
 | `4` | `--require-dep` gate failed — a promised module is missing from `go.mod` |
 | `5` | codex rejected every model at the auth/config layer. Fix auth; **do not** retry as a build. |
@@ -936,7 +968,7 @@ workdir launch probe HEAD (empty if unavailable).
 | 15 | unavailable | runtime-exit |
 | 1 | error | internal |
 | 130, 143 | interrupted | signal |
-| 2 | error | usage / dirty-path |
+| 2 | error | usage / dirty-path / brief-names-live / brief-check-failed |
 | 10 | rejected | source-drift |
 | other | error | exit-<n> |
 
@@ -1710,17 +1742,23 @@ Handover rows (only to the second runtime, never a retry):
 | agy | 14, 7, 9, 3 only with trusted `runtime-missing`, 8, 124, 15, 1, and unlisted exits |
 | codex | 14, 3 only with trusted `runtime-missing`, 5, 6, 8, 124, 15, 1, and unlisted exits |
 
+A worker refusal with exit 2 `brief-names-live` or `brief-check-failed` records `not-run`
+with that distinct reason: codex never reached its probe or review launch. Other exit 2 reasons remain errors.
 Never hand over on 0, 2, 10, error-class 3, 130 or 143. The worker's trusted result remains
 authoritative for these exits; a missing worker is an error rather than a handover.
 
-The gate's brief path scan exempts the preamble only when its Never-touch clause opens the brief
+The gate's brief path scan guards against accidentally naming the live checkout or home
+secrets in a brief. It is not a security boundary: codex's read-only sandbox does not restrict
+reads. Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
+The scan exempts the preamble only when its Never-touch clause opens the brief
 (with only blank lines before it), through the first blank line. Only the first `repo root:`
 line with a single path token is exempt. The closing template is exempt from the LAST line
 starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.
 Persona bodies are scanned. Slash-only tokens and bare, unanchored names of non-ignored
 untracked directories inside the repo are treated as prose only when their raw whitespace
 field contains no backtick, `](` or `[[` and is outside a backtick span on that line.
-A `file://` token is always a citation, including `file:///`.
+Local `file:` URLs, including single-slash `file:/etc/passwd`, refuse after trimming
+quotes, brackets, parentheses, angle brackets and `**` / `__` emphasis.
 Explicit citations never receive these exemptions.
 For a plain slash-free word, an exact root entry wins; otherwise a case-folded entry
 supplies its on-disk name. The resulting path resolves symlinks before the tracked
@@ -1734,37 +1772,48 @@ Tokens include Markdown link targets `](…)`, wiki targets `[[…]]`, whitespac
 and the part after the first `=`. Every field is searched for path candidates beginning
 with `/`, `~`, `$HOME` or `${HOME` at its start or after a character other than
 `[A-Za-z0-9._~$-/]`. Candidates include local URL paths: the case-insensitive `file`
-scheme, or any scheme with empty, `localhost` or `file` authority. URLs with real
-hosts are excluded. Trailing ASCII and Unicode closing punctuation is trimmed.
+scheme, or any scheme with empty, `localhost` or `file` authority. Remote URL matches end at whitespace or comma, semicolon, parentheses, square
+brackets, angle brackets, quotes or backticks, so a glued local path is scanned separately. Trailing ASCII and Unicode closing punctuation is trimmed.
 Within path candidates, `//`, `/./` and `/../` refuse; plain slash-only `/` and `//`
 remain prose. A final path element exactly `.` or `..` refuses after stripping
-non-dot trailing punctuation; three or more dots, such as `go test ./...`, are prose.
+non-dot trailing punctuation and a `:line` / `:line-line` suffix; three or more dots, such as `go test ./...`, are prose.
 The scanner also strips `:line` / `:line-line` suffixes.
 Anchored tokens start with `/`, `~`, `$HOME` or `${HOME`; `~` followed by a digit
 (such as `~35`) is prose. Anchored glob characters, `~user`, and HOME default-value
 forms refuse. HOME expansion uses both logical and symlink-resolved HOME paths,
 with trailing slashes removed.
-A candidate starting the field after the leading quote/bracket trim keeps the
-anchored rules: outside-root paths refuse even when nonexistent, except for the
-system exemptions below. Embedded candidates (after a prefix, or the path of a
-local-file URL) are judged by their longest existing ancestor: after HOME expansion
-and trailing-punctuation removal, walk upward until `os.Lstat` succeeds, then
-resolve symlinks on that ancestor. An ancestor of `/` or a system path is ignored.
-An ancestor outside the repo otherwise refuses. For an ancestor inside the repo,
-the expanded candidate as written must equal or start with `<root spelling>/`:
-the absolute declared `repo root:`, workdir, or physical root, each stripped of
-trailing slashes. Empty spellings are excluded; symlink identity alone does not
-authorize another spelling, even for a nonexistent suffix. With a literal spelling,
-the full candidate receives the existing in-root tracked and ignored checks.
-The same literal-prefix rule applies to field-start candidates inside the repo.
-A `.git` element refuses case-insensitively, including relative paths and the bare
-word. Glob, `~user`, `//`, `/./` and `/../` refusals also apply to embedded candidates.
-Existing symlinks resolve before identity checks.
-Only `/dev/`, `/tmp/` (including resolved `/private/tmp/`), `/proc/` and absolute cleaned
-`$TMPDIR` other than `/` are system exemptions, comparing resolved forms.
-Relative paths resolve against the workdir; nonexistent relative paths are ignored. Existing
+A field-start candidate is judged after trimming backticks, quotes, brackets and
+closing `**` / `__`; sentence punctuation after emphasis is removed first.
+Trailing sentence punctuation is stripped before `:line` suffixes, and `**` / `__`
+emphasis with following punctuation is removed before judging terminal `/..` or `/.`.
+Field-start and embedded candidates both use the longest existing ancestor:
+after HOME expansion and delimiter removal, walk upward until `os.Lstat` succeeds,
+then resolve symlinks. Root membership compares directory identities with
+`os.SameFile` up the parent chain, including case variants and filesystem aliases.
+Explicit field-start `file://` citations keep the field-start rules.
+Embedded candidates outside the root refuse when their longest existing ancestor is
+neither `/`, a system path nor a strict ancestor of logical or physical HOME.
+Thus embedded home-secret paths and existing outside directories refuse, while
+shebangs, regex prose, system-temp paths and Windows-style paths whose ancestor
+is a strict HOME ancestor remain prose.
+For an ancestor inside the repo, the expanded candidate as written must equal or
+start with `<root spelling>/`: the absolute declared `repo root:`, Git toplevel derived from the workdir (including a subdirectory), or
+physical Git toplevel, each stripped of trailing slashes. Empty spellings are excluded;
+identity alone does not authorize another spelling, even for a nonexistent suffix.
+With a literal spelling, the full candidate receives the in-root tracked and
+ignored checks. This rule also applies to field-start candidates, so an alias
+with a missing child refuses. Outside-root field-start paths still refuse except
+for the system exemptions below. A `.git` element refuses case-insensitively,
+including relative paths and the bare word. Glob, `~user`, `//`, `/./` and `/../`
+refusals apply to embedded candidates whose ancestor is inside the root.
+Only `/dev/`, `/tmp/` (including resolved `/private/tmp/`), `/proc/` and absolute
+cleaned `$TMPDIR` other than `/` are system exemptions, comparing resolved forms.
+Root identity is checked before those exemptions, so a case variant of a root
+under a temporary directory cannot be exempted. HOME and its resolved form, and
+the root directory entries, are read once per scan.
+Relative scan paths resolve against the workdir; nonexistent relative paths are ignored. Existing
 relative paths outside the root or absent from the reviewed commit withhold codex as
-`brief-cites-outside`. The tracked check uses paths relative to Git's top-level checkout,
+`brief-cites-outside`. Root identity, rewrite spellings and the tracked check use Git's top-level checkout,
 including when the workdir is a subdirectory.
 
 Every worker receives the same `--probe-cache` file, so each runtime probes once per run.
@@ -1792,7 +1841,8 @@ can supply a reason, and only when its kind matches the exit and its reason is i
 allowed set and matches `[a-z0-9-]+`. Otherwise the reason is `no-result`. Exit 3 is unavailable
 only for valid `unavailable/runtime-missing`, otherwise kind `error` with outcome `not-run` and no handover. Exit 124 records
 `hung/bound` only for a valid result; a missing or invalid line records `hung/no-result`. Exit 0 is `ran` only with valid `ok/review`.
-Exits 2 and 10 yield outcome `error`; all remaining worker exits yield `not-run`.
+Exits 2 and 10 yield outcome `error`, except exit 2 `brief-names-live` and
+`brief-check-failed` yield `not-run`; all remaining worker exits yield `not-run`.
 A missing, non-executable or unstartable sibling yields `error/worker-missing`, rc `-1`,
 meaning `worker could not be started`, plus a `review-gate: worker missing: <path>: <err>`
 stderr diagnostic. After exit 10, remaining briefs record `error/skipped-after-drift`

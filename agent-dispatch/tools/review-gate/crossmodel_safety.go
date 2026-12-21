@@ -152,6 +152,51 @@ func inside(root, path string) bool {
 	rel, err := filepath.Rel(root, path)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
+
+// existingAncestor resolves the longest prefix that exists, including symlink aliases.
+func existingAncestor(path string) (string, error) {
+	for {
+		if _, err := os.Lstat(path); err == nil {
+			return filepath.EvalSymlinks(path)
+		} else if !os.IsNotExist(err) || filepath.Dir(path) == path {
+			return "", err
+		}
+		path = filepath.Dir(path)
+	}
+}
+
+func insideIdentity(root os.FileInfo, path string) bool {
+	for {
+		info, err := os.Stat(path)
+		if err != nil {
+			return false
+		}
+		if os.SameFile(root, info) {
+			return true
+		}
+		parent := filepath.Dir(path)
+		if parent == path {
+			return false
+		}
+		path = parent
+	}
+}
+
+func trimBriefDelimiters(token string) string {
+	token = strings.Trim(token, "`\"'[]()<>")
+	// Sentence punctuation may follow emphasis; remove it before the marker.
+	token = strings.TrimRightFunc(token, closingPunctuation)
+	for _, marker := range []string{"**", "__"} {
+		if strings.HasSuffix(token, marker) {
+			token = strings.TrimSuffix(token, marker)
+		}
+		if strings.HasPrefix(token, marker) {
+			token = strings.TrimPrefix(token, marker)
+		}
+	}
+	return strings.TrimRightFunc(token, closingPunctuation)
+}
+
 func systemPath(path string) bool {
 	prefixes := []string{"/dev", "/tmp", "/private/tmp", "/proc"}
 	if tmp := os.Getenv("TMPDIR"); filepath.IsAbs(tmp) && filepath.Clean(tmp) != "/" {
@@ -221,7 +266,7 @@ func briefCleared(brief, root, head string) bool {
 }
 
 // pathCandidates extracts anchored paths without treating remote URL paths as local.
-var candidateURL = regexp.MustCompile(`(?i)[a-z][a-z0-9+.-]*:(//[^/]*|/)[^\s]*`)
+var candidateURL = regexp.MustCompile("(?i)[a-z][a-z0-9+.-]*:(//[^/\\s,;()\\[\\]<>\"'`]*|/)[^\\s,;()\\[\\]<>\"'`]*")
 
 func pathCandidates(field string) []string {
 	var result []string
@@ -283,6 +328,14 @@ func closingPunctuation(r rune) bool {
 // terminalPath preserves a final dot element and ellipses, while allowing
 // sentence periods after a closing delimiter, such as /..). or /..”.
 func terminalPath(token string) string {
+	// A sentence period can follow a line number or an emphasis marker.
+	sentence := strings.TrimRightFunc(token, closingPunctuation)
+	if lineSuffix.MatchString(sentence) || strings.HasSuffix(sentence, "**") || strings.HasSuffix(sentence, "__") {
+		token = sentence
+	}
+	for _, marker := range []string{"**", "__"} {
+		token = strings.TrimPrefix(strings.TrimSuffix(token, marker), marker)
+	}
 	for {
 		terminal := strings.TrimRightFunc(token, func(r rune) bool { return r != '.' && closingPunctuation(r) })
 		sentence := strings.TrimRight(terminal, ".")
@@ -291,8 +344,22 @@ func terminalPath(token string) string {
 			token = sentence
 			continue
 		}
-		return terminal
+		return lineSuffix.ReplaceAllString(terminal, "")
 	}
+}
+
+// pickDiskName prefers an exact spelling over any case-folded match.
+func pickDiskName(names []string, token string) string {
+	match := ""
+	for _, name := range names {
+		if name == token {
+			return name
+		}
+		if match == "" && strings.EqualFold(name, token) {
+			match = name
+		}
+	}
+	return match
 }
 
 // refusing receives the current token, so callers can explain a refusal.
@@ -317,7 +384,27 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 	if err != nil {
 		return false
 	}
-	spellings := []string{strings.TrimRight(root, "/"), strings.TrimRight(realRoot, "/")}
+	// Both identity and rewrite spellings describe the whole checkout.
+	logicalTop := strings.TrimRight(root, "/")
+	if rel, e := filepath.Rel(top, realRoot); e == nil && rel != "." {
+		logicalTop = strings.TrimSuffix(logicalTop, "/"+filepath.ToSlash(rel))
+	}
+	rootInfo, err := os.Stat(top)
+	if err != nil {
+		return false
+	}
+	home, homeErr := os.UserHomeDir()
+	home = strings.TrimRight(home, "/")
+	physicalHome, _ := filepath.EvalSymlinks(home)
+	entries, readErr := os.ReadDir(realRoot)
+	if readErr != nil {
+		return false
+	}
+	names := make([]string, len(entries))
+	for i, entry := range entries {
+		names[i] = entry.Name()
+	}
+	spellings := []string{logicalTop, strings.TrimRight(top, "/")}
 	lines := strings.Split(string(b), "\n")
 	for _, line := range lines {
 		if rest, ok := strings.CutPrefix(line, "repo root:"); ok {
@@ -360,8 +447,15 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 		tokens := scanTokens(line)
 		for _, scanned := range tokens {
 			for _, candidate := range pathCandidates(scanned.text) {
+				// Exempt only a direct interpreter name, with no traversal components.
+				interpreterDir, interpreterName := filepath.Split(candidate)
+				if strings.HasPrefix(scanned.text, "#!") && candidate == scanned.text[2:] && (interpreterDir == "/usr/bin/" || interpreterDir == "/bin/") && interpreterName != "" && interpreterName != "." && interpreterName != ".." {
+					continue
+				}
 				if candidate != strings.Trim(scanned.text, "`\"'[]()<>") {
-					tokens = append(tokens, scanToken{candidate, scanned.plain && !candidateURL.MatchString(scanned.text), true})
+					// A file:// citation at field start is an explicit path, not prose.
+					embedded := !strings.HasPrefix(strings.ToLower(strings.TrimLeft(scanned.text, "`\"'")), "file:")
+					tokens = append(tokens, scanToken{candidate, scanned.plain && !candidateURL.MatchString(scanned.text), embedded})
 				}
 			}
 		}
@@ -371,12 +465,44 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 				*refusing = raw
 			}
 			token := strings.Trim(scanned.text, "`\"'[]()<>")
+			fileToken := trimBriefDelimiters(token)
+			if strings.HasPrefix(strings.ToLower(fileToken), "file:/") {
+				u, e := url.Parse(fileToken)
+				if e != nil || u.Host == "" || strings.EqualFold(u.Host, "localhost") {
+					return false
+				}
+			}
+			if scanned.embedded {
+				probe := trimBriefDelimiters(token)
+				for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
+					if strings.HasPrefix(probe, prefix) {
+						if home == "" {
+							return false
+						}
+						probe = home + "/" + strings.TrimPrefix(probe, prefix)
+						break
+					}
+				}
+				if filepath.IsAbs(probe) {
+					ancestor, err := existingAncestor(probe)
+					if err != nil {
+						return false
+					}
+					if !insideIdentity(rootInfo, ancestor) {
+						strictHomeAncestor := func(h string) bool { return h != "" && ancestor != h && inside(ancestor, h) }
+						if ancestor == string(filepath.Separator) || systemPath(filepath.Join(ancestor, "probe")) || strictHomeAncestor(home) || strictHomeAncestor(physicalHome) {
+							continue
+						}
+						return false
+					}
+				}
+			}
 			terminal := terminalPath(token)
 			candidate := filepath.IsAbs(token) || strings.HasPrefix(token, "~/") || strings.HasPrefix(token, "$HOME/") || strings.HasPrefix(token, "${HOME}/")
 			if candidate && (strings.Contains(terminal, "/./") || strings.Contains(terminal, "/../") || strings.HasSuffix(terminal, "/.") || strings.HasSuffix(terminal, "/..")) {
 				return false
 			}
-			token = strings.TrimRightFunc(token, closingPunctuation)
+			token = trimBriefDelimiters(token)
 			token = lineSuffix.ReplaceAllString(token, "")
 			if refusing != nil {
 				*refusing = token
@@ -392,9 +518,6 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			if token == "" || (scanned.plain && strings.Trim(token, "/") == "") || strings.Contains(token, "://") {
 				continue
 			}
-			home, err := os.UserHomeDir()
-			home = strings.TrimRight(home, "/")
-			physicalHome, _ := filepath.EvalSymlinks(home)
 			originalToken := token
 			tildeProse := len(token) > 1 && token[0] == '~' && token[1] >= '0' && token[1] <= '9'
 			anchored := filepath.IsAbs(token) || (strings.HasPrefix(token, "~") && !tildeProse) || strings.HasPrefix(token, "$HOME") || strings.HasPrefix(token, "${HOME")
@@ -408,7 +531,7 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			}
 			for _, prefix := range []string{"${HOME}", "$HOME", "~"} {
 				if token == prefix || strings.HasPrefix(token, prefix+"/") {
-					if err != nil {
+					if homeErr != nil {
 						return false
 					}
 					token = home + strings.TrimPrefix(token, prefix)
@@ -420,52 +543,26 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 				path = filepath.Join(realRoot, path)
 			}
 			path = filepath.Clean(path)
-			if scanned.embedded {
-				ancestor := path
-				for {
-					_, ancestorErr := os.Lstat(ancestor)
-					if ancestorErr == nil {
-						break
-					}
-					if !os.IsNotExist(ancestorErr) || filepath.Dir(ancestor) == ancestor {
-						return false
-					}
-					ancestor = filepath.Dir(ancestor)
-				}
-				resolved, resolveErr := filepath.EvalSymlinks(ancestor)
-				if resolveErr != nil {
-					return false
-				}
-				if !inside(realRoot, resolved) {
-					if resolved == string(filepath.Separator) || systemPath(resolved) {
-						continue
-					}
-					return false
-				}
-				// Preserve the missing suffix while checking the ancestor's identity.
-				suffix, relErr := filepath.Rel(ancestor, path)
-				if relErr != nil {
-					return false
-				}
-				path = filepath.Join(resolved, suffix)
+			ancestor, ancestorErr := existingAncestor(path)
+			if ancestorErr != nil {
+				return false
 			}
+			pathInside := insideIdentity(rootInfo, ancestor)
 			info, statErr := os.Stat(path)
 			diskName := ""
 			if scanned.plain && !anchored && !strings.Contains(token, "/") {
-				entries, readErr := os.ReadDir(filepath.Dir(path))
-				if readErr != nil {
+				diskName = pickDiskName(names, token)
+				if diskName != "" {
+					path = filepath.Join(realRoot, diskName)
+					info, statErr = os.Stat(path)
+				}
+			}
+			if diskName != "" {
+				ancestor, ancestorErr = existingAncestor(path)
+				if ancestorErr != nil {
 					return false
 				}
-				for _, entry := range entries {
-					if entry.Name() == token || (diskName == "" && strings.EqualFold(entry.Name(), token)) {
-						diskName = entry.Name()
-						path = filepath.Join(realRoot, diskName)
-						info, statErr = os.Stat(path)
-						if entry.Name() == token {
-							break
-						}
-					}
-				}
+				pathInside = insideIdentity(rootInfo, ancestor)
 			}
 			if statErr == nil {
 				path, err = filepath.EvalSymlinks(path)
@@ -475,7 +572,7 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			} else if !os.IsNotExist(statErr) {
 				return false
 			}
-			if anchored && inside(realRoot, path) {
+			if anchored && pathInside {
 				matched := false
 				expandedPhysical := token
 				for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
@@ -493,10 +590,10 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 					return false
 				}
 			}
-			if systemPath(path) && anchored && !inside(realRoot, path) {
+			if systemPath(path) && anchored && !pathInside {
 				continue
 			}
-			if !inside(realRoot, path) {
+			if !pathInside {
 				if anchored || statErr == nil {
 					return false
 				}

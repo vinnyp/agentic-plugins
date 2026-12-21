@@ -804,19 +804,41 @@ func TestRootSpellingContract(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(filepath.Dir(root), "other"), 0700); err != nil {
+	// Keep an existing outside candidate away from the system-temp exemption.
+	outside, err := os.CreateTemp(".", "scan-outside-*")
+	if err != nil {
 		t.Fatal(err)
 	}
+	outside.Close()
+	t.Cleanup(func() { os.Remove(outside.Name()) })
+	outsidePath, err := filepath.Abs(outside.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", "")
+
 	for _, ignorecase := range []string{"false", "true"} {
 		fixtureGit(t, root, "config", "core.ignorecase", ignorecase)
 		for _, tc := range []struct {
 			name, text string
 			clear      bool
 		}{
+			{"shebang_env", "#!/usr/bin/env bash", true},
+			{"shebang_bash", "#!/bin/bash", true},
+			{"windows_prose", "C:" + filepath.Dir(filepath.Dir(root)) + "/foo", true},
+			{"regex_prose", "^/api/(v1|v2)/.*$", true},
+			{"missing_alias_child", alias + "/nope", false},
+			{"backtick_temp", "`/tmp/review-gate-x.log`", true},
+			{"parenthesized_temp", "(/tmp/x)", true},
+			{"bold_period", "**" + root + "/tracked.txt**.", true},
+			{"bold_comma", "**" + root + "/tracked.txt**,", true},
+			{"underline_period", "__" + root + "/tracked.txt__.", true},
+			{"parent_line", root + "/sub/..:10", false},
+			{"parent_line_range", root + "/sub/..:10-12", false},
 			{"language_alternatives", "language(s)/platform(s)", true},
 			{"backtick_alternatives", "`a`/`b`", true},
 			{"embedded_nonexistent", "x:/no/such/path", true},
-			{"embedded_outside", "x:" + filepath.Join(filepath.Dir(root), "other"), false},
+			{"embedded_outside", "x:" + outsidePath, false},
 			{"embedded_tilde_user", "x:~someone/tracked.txt", false},
 			{"embedded_home_default", "x:${HOME:-/x}/tracked.txt", false},
 			{"embedded_literal_missing", "x:" + root + "/no-such-file", true},
@@ -837,6 +859,8 @@ func TestRootSpellingContract(t *testing.T) {
 			{"ellipsis_go", "go test ./...", true},
 			{"ellipsis_tools", "./tools/x/...", true},
 			{"ellipsis_src", "src/...", true},
+			{"ellipsis_absolute", root + "/tools/...", true},
+			{"ellipsis_absolute_sentence", root + "/tools/....”", true},
 			{"dot_brackets", "[" + root + "/.]", false},
 			{"parent_angles", "<" + root + "/sub/..>", false},
 			{"parent_curly_quote", "“" + root + "/..”", false},
@@ -1028,18 +1052,173 @@ func TestExactDiskName(t *testing.T) {
 
 func TestSymlinkHomeSpelling(t *testing.T) {
 	root := gitRepoWithCommits(t)
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
 	alias := filepath.Join(t.TempDir(), "home")
 	if err := os.Symlink(filepath.Dir(root), alias); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", alias+"/")
-	for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
-		b := writeBrief(t, "home")
-		if err := os.WriteFile(b, []byte(prefix+filepath.Base(root)+"/one.txt"), 0600); err != nil {
+	for _, direction := range []string{"logical_home", "physical_home"} {
+		t.Run(direction, func(t *testing.T) {
+			scanRoot := root
+			home := alias + "/"
+			if direction == "physical_home" {
+				scanRoot = filepath.Join(alias, filepath.Base(root))
+				home = filepath.Dir(root)
+			}
+			t.Setenv("HOME", home)
+			for _, tc := range []struct{ name, prefix string }{{"tilde", "~/"}, {"home", "$HOME/"}, {"braced_home", "${HOME}/"}} {
+				t.Run(tc.name, func(t *testing.T) {
+					b := writeBrief(t, "home")
+					if err := os.WriteFile(b, []byte(tc.prefix+filepath.Base(root)+"/one.txt"), 0600); err != nil {
+						t.Fatal(err)
+					}
+					if !briefCleared(b, scanRoot, gitOutput(root, "rev-parse", "HEAD")) {
+						t.Fatalf("home spelling refused: %s", tc.prefix)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestCaseVariantRootIdentity(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	variant := strings.ToUpper(root)
+	info, err := os.Stat(variant)
+	rootInfo, rootErr := os.Stat(root)
+	if err != nil || rootErr != nil || !os.SameFile(rootInfo, info) {
+		t.Skip("case-sensitive filesystem")
+	}
+	t.Setenv("TMPDIR", filepath.Dir(root))
+	for _, text := range []string{variant + "/one.txt", variant + "/nope", "x:" + variant + "/nope"} {
+		b := writeBrief(t, "case")
+		if err := os.WriteFile(b, []byte(text), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if !briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
-			t.Fatalf("home spelling refused: %s", prefix)
+		if briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+			t.Fatalf("case alias cleared: %s", text)
 		}
+	}
+}
+
+func TestPickDiskName(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		names       []string
+		token, want string
+	}{
+		{"exact_after_fold", []string{"LICENSE", "license"}, "license", "license"},
+		{"fold_only", []string{"LICENSE"}, "license", "LICENSE"},
+		{"missing", []string{"LICENSE"}, "docs", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := pickDiskName(tc.names, tc.token); got != tc.want {
+				t.Fatalf("got %q want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRoundSevenScan(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	for _, name := range []string{"untracked.txt", ".env"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("fixture"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	// Embedded outside fixtures must not inherit the system-temp exemption.
+	fixture, err := os.MkdirTemp(".", "round-seven-scan-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(fixture) })
+	fixture, err = filepath.Abs(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(fixture, "home")
+	if err := os.Mkdir(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("TMPDIR", "")
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".claude"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(fixture, "outside")
+	if err := os.Mkdir(outside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	head := gitOutput(root, "rev-parse", "HEAD")
+	for _, tc := range []struct {
+		name, text string
+		clear      bool
+	}{
+		{"S1 ssh", "see:~/.ssh/id_x", false},
+		{"S1 claude", "per see:~/.claude/x", false},
+		{"S1 outside", "x:" + outside + "/f", false},
+		{"S1 ancestor", "C:" + filepath.Dir(home) + "/foo", true},
+		{"S1 prose", "#!/usr/bin/env bash\n^/api/(v1|v2)/.*$\n/tmp/x", true},
+		{"S2 tracked", root + "/one.txt", true},
+		{"S2 alias", "x:" + alias + "/.env", false},
+		{"S3 comma", "https://example.com," + root + "/untracked.txt", false},
+		{"S3 parens", "(https://example.com)," + alias + "/.env", false},
+		{"S3 semi", "https://example.com;" + root + "/.env", false},
+		{"S1 shebang glued", "#!/usr/bin/env," + alias + "/.env", false},
+		{"S4 parens", "(file:///etc/passwd)", false},
+		{"S4 brackets", "[file:///etc/passwd]", false},
+		{"S4 angle", "<file:///etc/passwd>", false},
+		{"S4 bold", "**file:///etc/passwd**", false},
+		{"S4 single", "file:/etc/passwd", false},
+		{"S5 line", root + "/sub/..:10.", false},
+		{"S5 underline", "__" + root + "/sub/..__", false},
+		{"S5 bold period", "**" + root + "/sub/..**.", false},
+		{"S5 bold comma", "**" + root + "/sub/..**,", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := writeBrief(t, "brief")
+			if err := os.WriteFile(b, []byte(tc.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			workdir := root
+			if strings.HasPrefix(tc.name, "S2") {
+				workdir = filepath.Join(root, "sub")
+			}
+			if got := briefCleared(b, workdir, head); got != tc.clear {
+				t.Fatalf("clear=%v want %v: %s", got, tc.clear, tc.text)
+			}
+		})
+	}
+}
+
+func TestRoundEightUnsetHomeAndShebang(t *testing.T) {
+	root := gitRepoWithCommits(t)
+	t.Setenv("HOME", "")
+	if err := os.Unsetenv("HOME"); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"x:~/missing", "x:$HOME/missing", "x:${HOME}/missing", "#!/bin/../../etc/passwd", "#!/usr/bin/../bin/bash", "#!/bin/./bash"} {
+		t.Run(text, func(t *testing.T) {
+			b := writeBrief(t, "round-eight")
+			if err := os.WriteFile(b, []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if briefCleared(b, root, gitOutput(root, "rev-parse", "HEAD")) {
+				t.Fatal("unsafe candidate cleared")
+			}
+		})
 	}
 }

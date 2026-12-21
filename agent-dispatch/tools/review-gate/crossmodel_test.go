@@ -65,6 +65,8 @@ func TestCrossModelExitTrust(t *testing.T) {
 		{3, "error/environment", "error", "environment", "not-run", 16},
 		{3, "", "error", "no-result", "not-run", 16},
 		{2, "error/usage", "error", "usage", "error", 17},
+		{2, "error/brief-names-live", "error", "brief-names-live", "not-run", 16},
+		{2, "error/brief-check-failed", "error", "brief-check-failed", "not-run", 16},
 		{2, "error/dirty-path", "error", "dirty-path", "error", 17},
 		{14, "unavailable/smoke-probe-failed", "unavailable", "smoke-probe-failed", "not-run", 16},
 		{14, "unavailable/smoke-probe-timeout", "unavailable", "smoke-probe-timeout", "not-run", 16},

@@ -108,6 +108,17 @@ Run reviewers one at a time — `agy` has a wedged-shared-session risk, so never
 half hours past a fifteen-minute setting), so the external `timeout` is the real bound, and worker rc 124
 means the attempt was bounded; the gate determines the final outcome. Always use the STDIN `agy exec -` form; `agy --print "<prompt>"` hangs headless.
 
+These brief checks guard against accidentally naming the live checkout or home secrets;
+they are not a security boundary. Codex's read-only sandbox does not restrict reads.
+The bounded worker check covers glued roots (including spaces), lexical and resolved
+symlinks, dangling targets, clone-relative paths and common shell home/environment
+spellings. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
+that and `brief-names-live` record `not-run`. The scan checks the whole Git toplevel
+under subdirectory workdirs, embedded outside/home paths, paths after URL delimiters,
+local `file:` URLs and terminal parent paths wrapped in emphasis or sentence punctuation.
+See the command reference for exact extraction rules and system/prose exemptions.
+Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
+
 ## Diff-scale reviews use the different-model lane
 
 For a public human or agent PR, run one different-model pass over the full diff.
@@ -115,6 +126,8 @@ Use `review-gate cross-model` with agy first, a 15m bound, `--expect-head` from
 `review-build-commit.sh`, and `--log` pointing to the existing log. The gate owns
 one codex handover: public visibility or operator `--codex-approved` and the gate's brief path scan govern whether it can run.
 Codex backup is enabled when `REVIEW_GATE_CODEX_BACKUP` is unset or `enabled`; `disabled` disables it; empty or any other value exits 1 before a worker runs.
+The defaults (35 s probe bound, 15m review bound, agy first, codex backup on) come from the
+measurements in [docs/review-lane-measurements.md](../../../docs/review-lane-measurements.md).
 When neither runtime can complete, record `NOT RUN — <reason>`; a Claude review
 can add same-model coverage but cannot turn this outcome into a cross-model pass.
 An `error` holds the PR until fixed. Never launch a manual codex retry afterward;
