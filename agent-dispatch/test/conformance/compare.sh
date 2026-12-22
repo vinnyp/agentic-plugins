@@ -31,6 +31,14 @@ normalise() {
       $text =~ s/^(DISPATCH_EVIDENCE [^\n]*? rc=)(?:124|143)(?= |$)/${1}<SIGNALLED>/mg;
     }
     for my $pair (@paths) { $text =~ s/\Q$pair->[0]\E/$pair->[1]/g; }
+    # Read entries reopen paths depending on their location under the passwd home.
+    # Ignore this environment-dependent reopening; the codex-clone suite asserts it directly.
+    $text =~ s{(permissions\.agent_dispatch_review\.filesystem=)((?:\\.|[^\s\\])+)}{
+      my ($key, $value) = ($1, $2);
+      $value =~ s/\\,\\"(?:(?!\\").)*\\"=\\"read\\"//g;
+      $value =~ s/,"[^"\n]*"="read"//g;
+      $key . $value;
+    }ge;
     my @known;
     if (open my $in,"<",$state) { while (<$in>) { push @known, split /\n/; } }
     my @full;

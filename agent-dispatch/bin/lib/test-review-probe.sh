@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # Local sandbox probes never consume a model request or stdin.
 if [ "${1:-}" = sandbox ]; then
-  _probe_path=${!#}
+  for _probe_path in "$@"; do :; done
   _probe_kind='cat'
   for _probe_arg in "$@"; do [ "$_probe_arg" != /bin/ls ] || _probe_kind='ls'; done
   if [ -n "${CAPTURE:-}" ]; then

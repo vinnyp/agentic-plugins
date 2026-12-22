@@ -25,6 +25,28 @@ rc=0
 printf 'SMOKE PROBE\nNONCE_PATH=/unused\n' | SCN_TMP="$work" STUB_RECORDING="$work/recording" bash "$c/stubs/codex" exec > "$work/out" 2> "$work/err" || rc=$?
 [ "$rc" = 97 ] && grep -q 'missing probe recording step 1' "$work/err" || { echo 'FAIL: unrecorded probe accepted'; exit 1; }
 [ -d "$c/goldens/worker-agy-review" ] || { echo 'FAIL: worker goldens absent'; exit 1; }
+# Reopening entries vary with the passwd home; deny rules and other argv must survive.
+python3 - "$c" "$work" <<'PY_NORMALISE'
+import pathlib, shutil, subprocess, sys
+c, work = map(pathlib.Path, sys.argv[1:])
+expected, actual = work/'normalise-expected', work/'normalise-actual'
+scenario = 'worker-codex-review'
+for tree in (expected, actual):
+    shutil.copytree(c/'goldens'/scenario, tree/scenario)
+argv = actual/scenario/'argv'
+original = argv.read_text()
+read_entries = r'\,\"<SCN_TMP>/tmp/dispatch-review-state.Random123\"=\"read\"\,\"<clone>\"=\"read\"'
+reopened = original.replace(r'\} -c default_permissions', read_entries + r'\} -c default_permissions')
+assert reopened != original
+argv.write_text(reopened)
+def compare():
+    return subprocess.run(['bash', str(c/'compare.sh'), str(expected), str(actual)], capture_output=True).returncode
+assert compare() == 0, 'environment-dependent read reopening must normalise'
+argv.write_text(reopened.replace(r'=\"deny\"', r'=\"read\"', 1))
+assert compare() != 0, 'changed deny rule must remain visible'
+argv.write_text(reopened + 'other=\\,\\"<outside>\\"=\\"read\\"\n')
+assert compare() != 0, 'read entries outside filesystem value must remain visible'
+PY_NORMALISE
 python3 "$c/worker-coverage.py" "$c"
 mkdir -p "$work/coverage/contract"
 cp "$c/worker-coverage.tsv" "$c/worker-exemptions.tsv" "$work/coverage/"

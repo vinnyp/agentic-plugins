@@ -98,7 +98,9 @@ space=tmp/'repo '; shutil.copytree(repo,space)
 path=copy_worker('path-check', lambda s:s.replace('review_state_before_runtime() {','review_state_before_runtime() {\n  [ "$REPO_STATE_SRC" = "$WORKDIR" ] || { echo "source identity lost: <$REPO_STATE_SRC> versus <$WORKDIR>" >&2; return 91; }'))
 rc,err=run(path=path,cwd=space); check(rc==0 and 'DISPATCH_REVIEW_STATE=clean' in err,'trailing-space source path must remain exact: '+str(rc)+' '+err)
 newline=tmp/'repo\npin-top injected'; shutil.copytree(repo,newline)
-rc,err=run(path=path,cwd=newline); check(rc==0 and 'DISPATCH_REVIEW_STATE=clean' in err,'newline source path must remain exact')
+rc,err=run('agy',path=path,cwd=newline); check(rc==0 and 'DISPATCH_REVIEW_STATE=clean' in err,'newline source path must remain exact')
+rc,err=run('codex',path=path,cwd=newline)
+check(rc==2 and 'reason=review-read-config' in err and 'skipped(not-launched)' in err and not (tmp/'launched').exists(), 'codex newline source path must refuse before runtime launch')
 # Every runtime records launch before a signal can skip its normal tail.
 for runtime in ['codex','agy','claude']:
     original=(bin/runtime).read_text()
