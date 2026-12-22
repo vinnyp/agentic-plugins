@@ -4,7 +4,7 @@
 TEST_BIN="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/run-tests-testlib.sh
 . "$TEST_BIN/lib/run-tests-testlib.sh"
-test_groups="changed only basics shard"
+test_groups="retry changed only basics shard"
 for g in $test_groups; do
  grep -q "group $g" "$0" || { echo "FAIL stale test group: $g"; exit 1; }
 done
@@ -22,6 +22,89 @@ if [ -z "${RUN_TESTS__TEST_GROUP:-}" ]; then
   RUN_TESTS__TEST_GROUP_EXPLICIT=1 RUN_TESTS__TEST_GROUP="$invalid_group" bash "$0" > "$TMP/selector-out" 2>&1 || selector_rc=$?
   [ "$selector_rc" = 1 ] && grep -qFx "FAIL unknown test group: $invalid_group" "$TMP/selector-out" || { echo 'FAIL whitespace test group accepted'; exit 1; }
  done
+fi
+if group retry; then
+export RUN_TESTS_KEEP_LOGS=1
+for scale in unset 3 60; do
+ fixture "retry-scale-$scale"
+ suite bin/test-a.sh 'if [ ! -e "$TMPDIR/attempt-$DISPATCH_RETRY_CASE" ]; then
+ touch "$TMPDIR/attempt-$DISPATCH_RETRY_CASE"; echo first-attempt; sleep 10
+ else echo "scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-missing}"; fi'
+ export DISPATCH_RETRY_CASE=$scale
+ unset DISPATCH_CONFORMANCE_BUDGET_SCALE
+ [ "$scale" = unset ] || export DISPATCH_CONFORMANCE_BUDGET_SCALE=$scale
+ run --timeout 1
+ rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
+ check test "$rc" = 0
+ check grep -q '^FLAKY-UNDER-LOAD bin/test-a.sh (first: timeout, retry passed)' "$TMP/out"
+ check test -f "$rd/bin__test-a.sh.flaky"
+ check test -f "$rd/bin__test-a.sh.first.log"
+ check test ! -e "$rd/bin__test-a.sh.why"
+ check test ! -e "$rd/bin__test-a.sh.termed"
+ case "$scale" in unset) expected=2 ;; 3) expected=6 ;; 60) expected=99 ;; esac
+ check grep -qx "scale=$expected" "$rd/bin__test-a.sh.log"
+done
+unset DISPATCH_CONFORMANCE_BUDGET_SCALE DISPATCH_RETRY_CASE
+fixture retry-twice
+suite bin/test-a.sh 'trap "echo TERM-ran; exit 0" TERM; sleep 10'
+start=$SECONDS
+run --timeout 1
+check test "$rc" = 1
+check test "$((SECONDS - start))" -le 7
+rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
+check grep -q TERM-ran "$rd/bin__test-a.sh.log"
+check test -f "$rd/bin__test-a.sh.first.log"
+check test "$(cat "$rd/bin__test-a.sh.why")" = timeout
+fixture retry-ordinary
+suite bin/test-a.sh 'echo assertion-failed; exit 7'
+suite bin/test-b.sh 'echo "harness timeout: example exceeded 5s"; echo "PASS: example"; echo assertion-failed; exit 7'
+run
+check test "$rc" = 1
+check test "$(grep -c '^RUN  test-' "$TMP/out")" = 2
+rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
+check test ! -e "$rd/bin__test-a.sh.first.log"
+check test ! -e "$rd/bin__test-b.sh.first.log"
+fixture retry-bound
+for name in a b c d e; do
+ suite "bin/test-$name.sh" 'echo "FAIL: scenario budget exceeded: example"; exit 1'
+done
+run
+check test "$rc" = 1
+check test "$(grep -c '^RUN  test-' "$TMP/out")" = 9
+rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
+check test "$(find "$rd" -name '*.first.log' | wc -l | tr -d ' ')" = 4
+check test ! -e "$rd/bin__test-e.sh.first.log"
+# A timeout shim records the passed budget and deterministically injects a kill.
+fixture retry-killed
+suite bin/test-a.sh 'exit 0'
+mkdir "$TMP/retry-timer"
+cat > "$TMP/retry-timer/timeout" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$3" >> "$TMPDIR/limits"
+if [ ! -e "$TMPDIR/killed-once" ]; then
+ touch "$TMPDIR/killed-once"
+ trap "exit 137" TERM
+ sleep "$3"
+ exit 137
+fi
+shift 3
+exec "$@"
+SH
+chmod +x "$TMP/retry-timer/timeout"
+PATH="$TMP/retry-timer:$PATH" run --timeout 1
+check test "$rc" = 0
+check grep -q 'first: killed, retry passed' "$TMP/out"
+# Reuse the shim without injecting a failure to inspect the real suite floor.
+fixture retry-floor
+suite bin/test-dispatch-worker-codex-clone.sh 'exit 0'
+for limit in 1 1200; do
+ : > "$TMP/limits"
+ RUN_TESTS_TIMEOUT=$limit PATH="$TMP/retry-timer:$PATH" run
+ check test "$rc" = 0
+ expected=900; [ "$limit" = 1 ] || expected=1200
+ check test "$(cat "$TMP/limits")" = "$expected"
+done
+unset RUN_TESTS_KEEP_LOGS
 fi
 if group changed; then
 ROOT=$(make_repo)

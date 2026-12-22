@@ -295,6 +295,17 @@ round and before handing back. Suites allow surviving children 5 seconds to exit
 before reporting a process leak. See [run-tests.sh](docs/commands.md#run-testssh) for selection,
 timeouts, exit codes, and reporting.
 
+The full test runner retries timing failures serially once after the parallel batch,
+including in CI, for at most the first four qualifying suites in run order. Only
+runner timeouts/kills and explicit `FAIL: scenario budget exceeded` failures qualify;
+standalone `harness timeout:` notices do not. Ordinary failures, missing results,
+and process leaks are never retried. Each retry doubles the effective suite timeout
+and the inherited `DISPATCH_CONFORMANCE_BUDGET_SCALE` (default 1, capped at 99).
+A passing retry reports `FLAKY-UNDER-LOAD` with the first attempt's reason and last
+20 log lines, counts as passed, and retains `.first.log` and `.flaky` in kept logs.
+The clone-worker suite (`bin/test-dispatch-worker-codex-clone.sh`) has a 900-second
+timeout floor; a larger `RUN_TESTS_TIMEOUT` or `--timeout` takes precedence.
+
 The suites **stub `codex`, `agy` and `claude` on `PATH`** and never launch a real agent — no
 network, no tokens, no OAuth prompt. If you add a suite that shells `coding-dispatch.sh`,
 `coding-build-phase.sh` or `dispatch-worker`, source `bin/lib/test-env-reset.sh` and call

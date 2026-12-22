@@ -19,6 +19,13 @@ fixture() {
   printf 'fixture PASS\n' > "$TASK_TMP/run/bin__test-a.sh.log"
 }
 fixture; check 0
+printf 'timeout\n' > "$TASK_TMP/run/bin__test-a.sh.flaky"
+check 0
+printf '1\n' > "$TASK_TMP/run/bin__test-a.sh.rc"
+check 1
+printf '0\n' > "$TASK_TMP/run/bin__test-a.sh.rc"
+printf 'timeout\n' > "$TASK_TMP/run/bin__test-a.sh.why"
+check 1
 # Shards audit only their executed owners, but every manifest owner must exist.
 fixture
 printf 'bin/test-a.sh\0bin/test-b.sh\0' > "$TASK_TMP/run/suites"

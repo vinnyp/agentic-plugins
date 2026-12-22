@@ -43,6 +43,7 @@ while :; do
   if [ ! -f "$rundir/$key.rc" ] || ! awk 'NR != 1 || $0 != "0" {bad=1} END {exit (NR != 1 || bad)}' "$rundir/$key.rc"; then
     bad "$suite: missing or unsuccessful rc"
   fi
+  # A .flaky marker is informational; only the final clean result is audited.
   for suffix in why leader-rc; do
     [ ! -e "$rundir/$key.$suffix" ] || bad "$suite: unexpected $suffix"
   done

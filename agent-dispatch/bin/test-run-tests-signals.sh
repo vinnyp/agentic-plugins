@@ -110,7 +110,8 @@ began=$SECONDS
 start_bg bash "$ROOT/bin/run-tests.sh" --timeout 2
 wait_bounded "$bgpid" 25
 check test "$rc" = 1
-check test "$((SECONDS - began))" -lt 10
+# Both attempts include their timeout (2 + 4s) and two kill graces.
+check test "$((SECONDS - began))" -lt 15
 check grep -qE '^KILLED test-hang.sh \(' "$TMP/out"
 fi
 if { group signals || group fallback; } && [ -n "$PERL" ]; then
@@ -130,7 +131,8 @@ began=$SECONDS
 start_bg bash "$ROOT/bin/run-tests.sh" --timeout 2
 wait_bounded "$bgpid" 25
 check test "$rc" = 1
-check test "$((SECONDS - began))" -lt 10
+# Both attempts include their timeout (2 + 4s) and two kill graces.
+check test "$((SECONDS - began))" -lt 15
 check grep -qE '^KILLED test-hang.sh \(' "$TMP/out"
 check bash -c '! kill -0 "$1" 2>/dev/null' _ "$(cat "$TMP/nogroup.pid")"
 unset RUN_TESTS__TEST_NOGROUP

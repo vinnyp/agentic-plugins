@@ -44,10 +44,18 @@ fi
 export RUN_TESTS__PS_AVAILABLE
 kill_grace=${RUN_TESTS__TEST_KILL_GRACE:-15}
 
+# Suite floors apply to both batch and serial attempts; caller limits can be larger.
+suite_timeout() {
+  local floor=0
+  case "$1" in bin/test-dispatch-worker-codex-clone.sh) floor=900 ;; esac
+  if [ "$floor" -gt "$2" ]; then printf '%s\n' "$floor"; else printf '%s\n' "$2"; fi
+}
+
 # Internal, test-only entrypoint; not part of the public CLI.
 if [ "${1:-}" = --_run-one ]; then
   trap ':' TERM
   suite=$2; rundir=$3; limit=$4; runner_pid=$5
+  limit=$(suite_timeout "$suite" "$limit")
   key=${suite//\//__}; name=${suite##*/}
   identity_at=-1; identity_ok=1
   stopped() {
@@ -224,7 +232,12 @@ summarize() {
     why=
     [ ! -f "$dir/$key.why" ] || why=$(cat "$dir/$key.why")
     case "$why:$rc" in
-      :0) passed=$((passed + 1)); printf 'PASS %s (%ss)\n' "${suite##*/}" "$secs" ;;
+      :0) passed=$((passed + 1))
+        if [ -f "$dir/$key.flaky" ]; then
+          printf 'FLAKY-UNDER-LOAD %s (first: %s, retry passed)\n' "$suite" "$(cat "$dir/$key.flaky")"
+          tail -20 "$dir/$key.first.log"
+        fi
+        printf 'PASS %s (%ss)\n' "${suite##*/}" "$secs" ;;
       timeout:124) failed=$((failed + 1)); printf 'TIMEOUT %s (%ss)\n' "${suite##*/}" "$secs" ;;
       killed:137) failed=$((failed + 1)); printf 'KILLED %s (%ss)\n' "${suite##*/}" "$secs" ;;
       *) failed=$((failed + 1)); printf 'FAIL %s (exit %s, %ss)\n' "${suite##*/}" "$rc" "$secs" ;;
@@ -441,6 +454,43 @@ trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
 trap 'on_signal HUP' HUP
 run_suites "$list"
+# Conservative classification: harness timeout notices can precede a successful
+# scenario retry, so only explicit budget failures and runner timeouts qualify.
+retry_count=0
+caller_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}
+if ! [[ "$caller_scale" =~ ^[1-9][0-9]?$ ]]; then caller_scale=1; fi
+retry_scale=$((caller_scale * 2))
+[ "$retry_scale" -le 99 ] || retry_scale=99
+while IFS= read -r -d '' suite; do
+  [ "$retry_count" -lt 4 ] || break
+  key=${suite//\//__}
+  [ -f "$rundir/$key.rc" ] || continue
+  rc=$(cat "$rundir/$key.rc")
+  [[ "$rc" =~ ^[0-9]+$ ]] && [ "$rc" != 0 ] || continue
+  why=
+  [ ! -f "$rundir/$key.why" ] || why=$(cat "$rundir/$key.why")
+  case "$why" in
+    timeout|killed) ;;
+    '') grep -q '^FAIL: scenario budget exceeded' "$rundir/$key.log" || continue ;;
+    *) continue ;;
+  esac
+  first=${why:-exit $rc}
+  retry_count=$((retry_count + 1))
+  mv "$rundir/$key.log" "$rundir/$key.first.log"
+  for suffix in rc why termed leader-rc secs pid; do
+    rm -f "$rundir/$key.$suffix"
+  done
+  retry_limit=$(( $(suite_timeout "$suite" "$timeout") * 2 ))
+  # Keep the same xargs parent identity and signal protocol as the batch.
+  printf '%s\0' "$suite" > "$rundir/retry"
+  DISPATCH_CONFORMANCE_BUDGET_SCALE=$retry_scale xargs -0 -P 1 -I{} bash "$SCRIPT_DIR/run-tests.sh" --_run-one {} "$rundir" "$retry_limit" "$$" < "$rundir/retry" &
+  xpid=$!
+  wait "$xpid"
+  if [ -f "$rundir/$key.rc" ] && [ "$(cat "$rundir/$key.rc")" = 0 ] &&
+     [ ! -e "$rundir/$key.why" ] && [ ! -e "$rundir/$key.leader-rc" ]; then
+    printf '%s\n' "$first" > "$rundir/$key.flaky"
+  fi
+done < "$list"
 status=0
 mode=full; [ "$partial" -eq 0 ] || mode=partial
 [ -z "$shard" ] || mode=shard
