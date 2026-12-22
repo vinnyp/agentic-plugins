@@ -10,13 +10,23 @@ if [ "${1:-}" = sandbox ]; then
     find "$CODEX_HOME" -mindepth 1 -print > "$CAPTURE/sandbox-$_probe_kind.contents"
   fi
   case "${CODEX_TEST_SANDBOX:-deny}" in
-    deny) echo "$_probe_kind: $_probe_path: Operation not permitted" >&2; exit 1 ;;
+    deny)
+      _probe_expected=''
+      case "$_probe_kind" in
+        ls) _probe_expected=${CODEX_TEST_EXPECT_LS:-} ;;
+        cat) _probe_expected=${CODEX_TEST_EXPECT_CAT:-} ;;
+      esac
+      if [ -n "$_probe_expected" ] && [ "$_probe_path" != "$_probe_expected" ]; then
+        echo "FAIL $_probe_kind unexpected probe target: $_probe_path" >&2
+        exit 98
+      fi
+      echo "$_probe_kind: $_probe_path: Operation not permitted" >&2; exit 1 ;;
     allow-cat|allow-ls)
       if [ "${CODEX_TEST_SANDBOX#allow-}" = "$_probe_kind" ]; then exit 0; fi
       echo "$_probe_kind: $_probe_path: Permission denied" >&2; exit 1 ;;
     fail1) echo 'Error: bad config' >&2; exit 1 ;;
     wrong-path) echo "$_probe_kind: /different/path: Operation not permitted" >&2; exit 1 ;;
-    hang) echo "$$" > "$CAPTURE/hang.pid"; sleep 30; exit 1 ;;
+    hang) echo "$$" > "$CAPTURE/hang.pid"; exec sleep 600 ;;
     allow) exit 0 ;;
     usage) echo 'unsupported sandbox usage' >&2; exit 2 ;;
     *) echo 'unknown CODEX_TEST_SANDBOX' >&2; exit 99 ;;
