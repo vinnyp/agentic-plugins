@@ -485,7 +485,7 @@ while IFS= read -r -d '' suite; do
   [ ! -f "$rundir/$key.why" ] || why=$(cat "$rundir/$key.why")
   case "$why" in
     timeout|killed) ;;
-    '') case "$suite" in test/test-conformance-*.sh) ;; *) continue ;; esac
+    '') case "${suite##*/}" in test-conformance-*.sh) ;; *) continue ;; esac
         grep -q '^FAIL: scenario budget exceeded' "$rundir/$key.log" || continue
         why=budget ;;
     *) continue ;;
@@ -498,7 +498,7 @@ while IFS= read -r -d '' suite; do
     timeout|killed) [ "$admission_secs" -le "$retry_limit" ] || admission_secs=$retry_limit ;;
   esac
   if [ "$retry_budget" -lt 1 ] || [ "$retry_budget" -lt "$admission_secs" ]; then
-    printf 'RETRY SKIPPED %s (retry budget: %ss left, first attempt took %ss)\n' "${suite##*/}" "$retry_budget" "$first_secs"
+    printf 'RETRY SKIPPED %s (retry budget: %ss left, needs %ss)\n' "${suite##*/}" "$retry_budget" "$admission_secs"
     continue
   fi
   retry_cap=

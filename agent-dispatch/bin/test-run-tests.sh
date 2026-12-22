@@ -117,6 +117,12 @@ run
 check test "$rc" = 0
 check test "$(grep -c '^RUN  test-conformance-example.sh' "$TMP/out")" = 2
 check grep -q '^FLAKY-UNDER-LOAD test-conformance-example.sh (first: budget, retry passed)' "$TMP/out"
+fixture retry-conformance-bin-marker
+suite bin/test-conformance-wrapper.sh 'if [ ! -e "$TMPDIR/conformance-bin-once" ]; then touch "$TMPDIR/conformance-bin-once"; echo "FAIL: scenario budget exceeded: sample" >&2; exit 1; fi'
+run
+check test "$rc" = 0
+check test "$(grep -c '^RUN  test-conformance-wrapper.sh' "$TMP/out")" = 2
+check grep -q '^FLAKY-UNDER-LOAD test-conformance-wrapper.sh (first: budget, retry passed)' "$TMP/out"
 echo 'PASS retry-classifier'
 fixture retry-budget
 for name in a b; do
@@ -127,11 +133,12 @@ retry_cumulative_budget() { [ "$(grep -c '^RETRY test-' "$TMP/out")" = 1 ]; }
 check retry_cumulative_budget
 check test "$rc" = 1
 check test "$(grep -c '^RETRY SKIPPED ' "$TMP/out")" = 1
-check grep -qE '^RETRY SKIPPED test-conformance-b.sh \(retry budget: [0-9]+s left, first attempt took [0-9]+s\)$' "$TMP/out"
+check grep -qE '^RETRY SKIPPED test-conformance-b.sh \(retry budget: [0-9]+s left, needs [0-9]+s\)$' "$TMP/out"
 rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
 check test "$(find "$rd" -name '*.first.log' | wc -l | tr -d ' ')" = 1
 check test -f "$rd/test__test-conformance-a.sh.first.secs"
 check grep -q 'first: budget, retry passed' "$TMP/out"
+check grep -Fq '"$retry_budget" "$admission_secs"' "$SOURCE"
 echo 'PASS retry-cumulative-budget'
 fixture retry-anchor
 suite test/test-conformance-anchor.sh 'echo "note: FAIL: scenario budget exceeded"; exit 7'

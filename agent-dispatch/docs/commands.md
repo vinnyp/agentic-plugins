@@ -2240,7 +2240,7 @@ run-tests.sh: NOTICE: no timeout/gtimeout found; enforcing timeout in worker pol
 
 After the batch, at most four qualifying suites in run order are retried once,
 serially. Runner `.why` reasons `timeout` and `killed` qualify for every suite.
-A line starting with `FAIL: scenario budget exceeded` qualifies for any `test/test-conformance-*.sh` suite;
+A line starting with `FAIL: scenario budget exceeded` qualifies for any suite whose basename matches `test-conformance-*.sh`;
 `test/conformance/run.sh` emits this marker only when a scenario’s final attempt times out.
 Ordinary failures, missing results, process leaks, and standalone `harness timeout:`
 notices do not qualify. Each retry uses the smaller of the effective suite timeout
@@ -2248,7 +2248,7 @@ and remaining retry budget, and doubles `DISPATCH_CONFORMANCE_BUDGET_SCALE` (inh
 `RUN_TESTS_RETRY_BUDGET` defaults to 900 seconds and must be a positive decimal integer.
 Admission requires at least 1 second remaining and the first attempt’s seconds, capped
 at the effective suite timeout for `timeout` or `killed` results;
-otherwise the runner prints `RETRY SKIPPED`. Actual retry seconds reduce the budget.
+otherwise the runner prints `RETRY SKIPPED` with the admission requirement. Actual retry seconds reduce the budget.
 When the budget cuts the retry below its effective timeout, the RETRY line includes
 `capped at <N>s`. Total retry time is bounded by the budget plus one kill grace.
 
@@ -2319,7 +2319,7 @@ name, using the bare suite basename and integer elapsed seconds:
 RUN  <suite>
 RETRY <suite> (first: <reason>)
 RETRY <suite> (first: <reason>, capped at <N>s)
-RETRY SKIPPED <suite> (retry budget: ...)
+RETRY SKIPPED <suite> (retry budget: <N>s left, needs <M>s)
 First attempt log: <path>
 FLAKY-UNDER-LOAD <suite> (first: <reason>, retry passed)
 PASS <suite> (<s>s)
