@@ -18,6 +18,9 @@ git -C "$scratch/repo" -c user.name=Test -c user.email=test@example.invalid comm
 cat > "$scratch/bin/codex" <<'STUB'
 #!/usr/bin/env bash
 set -eu
+if [ "${1:-}" = sandbox ]; then
+  . test-review-probe.sh
+fi
 prompt=$(cat)
 printf 'runtime\n' >> "$CALLS"
 case "$prompt" in 'SMOKE PROBE

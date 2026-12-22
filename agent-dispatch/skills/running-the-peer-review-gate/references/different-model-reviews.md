@@ -109,7 +109,7 @@ half hours past a fifteen-minute setting), so the external `timeout` is the real
 means the attempt was bounded; the gate determines the final outcome. Always use the STDIN `agy exec -` form; `agy --print "<prompt>"` hangs headless.
 
 These brief checks guard against accidentally naming the live checkout or home secrets;
-they are not a security boundary. Codex's read-only sandbox does not restrict reads.
+they are not a security boundary. The OS permission profile supplies the read restriction described below.
 The bounded worker check covers glued roots (including spaces), lexical and resolved
 symlinks, dangling targets, clone-relative paths and common shell home/environment
 spellings. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
@@ -118,6 +118,25 @@ under subdirectory workdirs, embedded outside/home paths, paths after URL delimi
 local `file:` URLs and terminal parent paths wrapped in emphasis or sentence punctuation.
 See the command reference for exact extraction rules and system/prose exemptions.
 Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
+
+Codex reviews ignore user config and rules (`--ignore-user-config --ignore-rules`):
+MCP servers, plugins, hooks, apps and rules do not load. Only simple top-level
+`model` and `model_reasoning_effort` strings carry over; an explicit model wins.
+The `agent_dispatch_review` profile extends `:read-only` and denies the physical
+HOME, passwd home, external CODEX_HOME, live checkout, common Git directory and
+all linked worktrees. Clone and state directories receive read exceptions.
+Review shells run git with `GIT_CONFIG_GLOBAL=/dev/null`, so the user's global git config is not applied.
+HOME must be set to an absolute existing directory, or exit 2 `review-read-config`
+refuses launch. A system config containing sandbox text or Unicode escapes also
+refuses. MDM/cloud-managed layers are unchecked beyond `--include-managed-config`
+on the bounded self-test, which uses an empty CODEX_HOME under the state directory.
+Both a live file read (tracked file, or Git HEAD for an empty tree) and a physical
+HOME listing must fail at exit 1 with an exact permission-denied diagnostic.
+Either read succeeding refuses as `review-read-unenforced`; other failures,
+including timeouts, refuse as `review-read-probe-failed`. All three report
+`skipped(not-launched)`. The OS self-test runs on cache hits too.
+Coding runs keep their existing config and sandbox flags. Existing brief and
+identity checks remain a second layer; these text checks are not a security boundary.
 
 ## Diff-scale reviews use the different-model lane
 

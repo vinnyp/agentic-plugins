@@ -70,7 +70,7 @@ worker-agy-bound-once	preserve		12	0
 worker-agy-evidence-off	preserve		10	0
 worker-agy-floor-env	preserve		10	0
 worker-codex-drift	preserve		8	0
-worker-codex-timeout	preserve		8	0
+worker-codex-timeout	preserve		12	0
 worker-agy-drift	preserve		10	0
 worker-agy-timeout	preserve		18	0
 worker-claude-drift	preserve		8	0

@@ -53,7 +53,7 @@ func rcMeaning(rc int) string {
 	case 1:
 		return "internal worker error; inspect worker diagnostics"
 	case 2:
-		return "usage/dirty-path error, or brief-names-live/brief-check-failed refusal before launch"
+		return "usage/dirty-path error, or brief-names-live/brief-check-failed/review-read-config/review-read-unenforced/review-read-probe-failed refusal before launch"
 	case 3:
 		return "runtime binary missing or environment/isolated clone setup failed"
 	case 5:
@@ -141,7 +141,7 @@ func trustedResult(rc int, stderr string) (kind, reason, outcome string) {
 	case 130, 143:
 		kind, allowed = "interrupted", []string{"signal"}
 	case 2:
-		allowed = []string{"usage", "dirty-path", "brief-names-live", "brief-check-failed"}
+		allowed = []string{"usage", "dirty-path", "brief-names-live", "brief-check-failed", "review-read-config", "review-read-unenforced", "review-read-probe-failed"}
 	case 10:
 		kind, allowed = "rejected", []string{"source-drift"}
 	}
@@ -153,7 +153,7 @@ func trustedResult(rc int, stderr string) (kind, reason, outcome string) {
 	if rc == 0 && reason == "review" {
 		outcome = "ran"
 	}
-	if (rc == 2 && reason != "brief-names-live" && reason != "brief-check-failed") || rc == 10 {
+	if (rc == 2 && reason != "brief-names-live" && reason != "brief-check-failed" && reason != "review-read-config" && reason != "review-read-unenforced" && reason != "review-read-probe-failed") || rc == 10 {
 		outcome = "error"
 	}
 	return
@@ -503,7 +503,8 @@ func cmdCrossModel(args []string) int {
 			if rc == 10 {
 				drift = true
 			}
-			if headMoved || launchErr != nil || interrupted || !handover(rc, kind) {
+			readRefusal := rc == 2 && contains([]string{"review-read-config", "review-read-unenforced", "review-read-probe-failed"}, reason)
+			if headMoved || launchErr != nil || interrupted || (!handover(rc, kind) && !readRefusal) {
 				break
 			}
 		}

@@ -1,0 +1,87 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+use Cwd qw(abs_path);
+use File::Basename qw(dirname basename);
+use JSON::PP qw(encode_json);
+use Encode qw(decode FB_CROAK);
+
+sub quoted_path {
+    my $value = shift;
+    return encode_json(decode("UTF-8", $value, FB_CROAK));
+}
+
+# Resolve existing ancestors as well as absent paths, following symlinks.
+sub physical {
+    my ($p) = @_;
+    die "newline in review policy path\n" if $p =~ /[\r\n]/;
+    my $resolved = abs_path($p);
+    if (defined $resolved) {
+        die "newline in resolved review policy path\n" if $resolved =~ /[\r\n]/;
+        return $resolved;
+    }
+    my $parent = dirname($p);
+    die "cannot resolve review policy path\n" if $parent eq $p;
+    return physical($parent) . '/' . basename($p);
+}
+die "HOME must be an existing absolute directory\n"
+    unless defined $ENV{HOME} && $ENV{HOME} =~ m{^/} && -d $ENV{HOME};
+my ($live, $common, $clone, $state) = map { physical($_) } @ARGV;
+my $home = physical($ENV{HOME});
+my $codex_home = physical($ENV{CODEX_HOME} || "$home/.codex");
+my @denied = ($live, $common, $home);
+push @denied, $codex_home unless $codex_home eq $home || index($codex_home, "$home/") == 0;
+my $passwd_home = (getpwuid $<)[7];
+push @denied, physical($passwd_home) if defined $passwd_home && -d $passwd_home;
+open my $worktrees, '-|', 'git', '-C', $live, 'worktree', 'list', '--porcelain', '-z'
+    or die "cannot list worktrees\n";
+{
+    local $/ = "\0";
+    while (<$worktrees>) {
+        chop;
+        push @denied, physical($1) if /^worktree (.*)\z/s;
+    }
+}
+close $worktrees or die "cannot list worktrees\n";
+my $system = $ENV{DISPATCH_CODEX_SYSTEM_CONFIG} // '/etc/codex/config.toml';
+if (-e $system) {
+    open my $fh, '<', $system or die "cannot inspect system config\n";
+    while (<$fh>) { die "unsafe system config\n" if /sandbox|\\u/i; }
+    close $fh or die "cannot read system config\n";
+}
+my %policy = map { $_ => 'deny' } @denied;
+for my $read ($clone, $state) {
+    $policy{$read} = 'read' if grep { $read eq $_ || index($read, "$_/") == 0 } keys %policy;
+}
+# TOML inline tables use '='; JSON supplies the required string escaping.
+my $table = '{' . join(',', map { quoted_path($_) . '=' . encode_json($policy{$_}) } sort keys %policy) . '}';
+open my $git, '-|', 'git', '-C', $live, 'ls-files', '-z' or die "cannot list tracked files\n";
+local $/ = "\0";
+my $probe;
+while (<$git>) {
+    chop;
+    next if /[\r\n]/;
+    my $path = physical("$live/$_");
+    if (-f $path && -r $path && !-l "$live/$_" && index($path, "$live/") == 0) {
+        $probe = $path;
+        last;
+    }
+}
+# An early close can terminate git with SIGPIPE (signal 13 / shell exit 141).
+close $git or do {
+    die "cannot list tracked files\n"
+        unless defined $probe && ($? == 13 || $? == (141 << 8));
+};
+$probe = "$common/HEAD" if !defined $probe && -f "$common/HEAD" && !-l "$common/HEAD";
+die "no regular file for read self-test\n" unless defined $probe;
+print "$table\n$probe\n$home\n";
+local $/ = "\n";
+# Only simple top-level basic strings are carried into the isolated invocation.
+if (-f "$codex_home/config.toml") {
+    open my $config, '<', "$codex_home/config.toml" or die "cannot read model config\n";
+    while (<$config>) {
+        last if /^\s*\[/;
+        print "$1=$2\n" if /^\s*(model|model_reasoning_effort)\s*=\s*"([A-Za-z0-9._:-]+)"\s*(?:#.*)?$/;
+    }
+    close $config or die "cannot read model config\n";
+}

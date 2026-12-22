@@ -19,6 +19,8 @@ normalise() {
       length $path or die "empty $key";
       push @paths, [$path, $key eq "impl_bin" ? "<IMPL_BIN>" : $key eq "scn_tmp" ? "<SCN_TMP>" : "<RUN>"];
     }
+    my $passwd_home = (getpwuid $<)[7];
+    push @paths, [$passwd_home, "<PASSWD_HOME>"] if defined $passwd_home && length $passwd_home;
     open my $fh,"<","$dir/$file" or die "$file: $!";
     my $text=<$fh> // "";
     # uutils timeout returns 124 on TERM; GNU and the bundled timer return 143.
@@ -29,6 +31,14 @@ normalise() {
       $text =~ s/^(DISPATCH_EVIDENCE [^\n]*? rc=)(?:124|143)(?= |$)/${1}<SIGNALLED>/mg;
     }
     for my $pair (@paths) { $text =~ s/\Q$pair->[0]\E/$pair->[1]/g; }
+    # Read entries reopen paths depending on their location under the passwd home.
+    # Ignore this environment-dependent reopening; the codex-clone suite asserts it directly.
+    $text =~ s{(permissions\.agent_dispatch_review\.filesystem=)((?:\\.|[^\s\\])+)}{
+      my ($key, $value) = ($1, $2);
+      $value =~ s/\\,\\"(?:(?!\\").)*\\"=\\"read\\"//g;
+      $value =~ s/,"[^"\n]*"="read"//g;
+      $key . $value;
+    }ge;
     my @known;
     if (open my $in,"<",$state) { while (<$in>) { push @known, split /\n/; } }
     my @full;

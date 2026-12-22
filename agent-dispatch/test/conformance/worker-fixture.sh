@@ -22,7 +22,7 @@ cat > "$SCN_TMP/bin/runtime-stub" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 runtime=${0##*/}
-case "${1:-}" in models|agent) exec bash "$WORKER_REPLAY/$runtime" "$@" ;; esac
+case "${1:-}" in models|agent|sandbox) exec bash "$WORKER_REPLAY/$runtime" "$@" ;; esac
 input_file=$(mktemp "$SCN_TMP/worker-input.XXXXXX")
 trap 'rm -f "$input_file"' EXIT
 cat > "$input_file"

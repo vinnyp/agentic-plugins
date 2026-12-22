@@ -33,8 +33,7 @@ committing, then re-run. See [the command reference](docs/commands.md#dispatch-w
 Codex reviews run read-only in a minimal clone containing only the reviewed commit's
 history, without unrelated refs, remotes, ignored files or submodule checkouts.
 Codex is given only the clone through its cwd, `-C` and rewritten brief, and is told
-to stay inside it. This reduces accidental live-checkout references;
-`--sandbox read-only` limits writes and is not a filesystem read boundary.
+to stay inside it. The review permission profile enforces the OS read restriction described below.
 If an isolated clone cannot be built (including a non-Git target or LFS), they exit 3 with `no-isolated-clone`, without launching codex.
 The brief's logical and physical repository roots are rewritten at path boundaries.
 A `repo root:` line must identify the source top-level; range endpoints must resolve
@@ -42,7 +41,7 @@ to ancestors of HEAD. Violations exit 2 before cloning. Symbolic ranges are rewr
 to full SHAs because the clone contains only HEAD history and no symbolic refs.
 
 These brief checks guard against accidentally naming the live checkout or home secrets;
-they are not a security boundary. Codex's read-only sandbox does not restrict reads.
+they are not a security boundary. The OS permission profile supplies the read restriction described below.
 The bounded worker check covers glued roots (including spaces), lexical and resolved
 symlinks, dangling targets, clone-relative paths and common shell home/environment
 spellings, glob/brace prefixes and quote/backslash segments. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
@@ -51,6 +50,25 @@ under subdirectory workdirs, embedded outside/home paths, paths after URL delimi
 local `file:` URLs and terminal parent paths wrapped in emphasis or sentence punctuation.
 See the command reference for exact extraction rules and system/prose exemptions.
 Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
+
+Codex reviews ignore user config and rules (`--ignore-user-config --ignore-rules`):
+MCP servers, plugins, hooks, apps and rules do not load. Only simple top-level
+`model` and `model_reasoning_effort` strings carry over; an explicit model wins.
+The `agent_dispatch_review` profile extends `:read-only` and denies the physical
+HOME, passwd home, external CODEX_HOME, live checkout, common Git directory and
+all linked worktrees. Clone and state directories receive read exceptions.
+Review shells run git with `GIT_CONFIG_GLOBAL=/dev/null`, so the user's global git config is not applied.
+HOME must be set to an absolute existing directory, or exit 2 `review-read-config`
+refuses launch. A system config containing sandbox text or Unicode escapes also
+refuses. MDM/cloud-managed layers are unchecked beyond `--include-managed-config`
+on the bounded self-test, which uses an empty CODEX_HOME under the state directory.
+Both a live file read (tracked file, or Git HEAD for an empty tree) and a physical
+HOME listing must fail at exit 1 with an exact permission-denied diagnostic.
+Either read succeeding refuses as `review-read-unenforced`; other failures,
+including timeouts, refuse as `review-read-probe-failed`. All three report
+`skipped(not-launched)`. The OS self-test runs on cache hits too.
+Coding runs keep their existing config and sandbox flags. Existing brief and
+identity checks remain a second layer; these text checks are not a security boundary.
 
 Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
 an uncommitted or untracked path. Commit the build first (the peer-review gate's

@@ -51,7 +51,7 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s\n' "$clone" > "$CAPTURE/clone"
 git -C "$clone" cat-file --batch-all-objects --batch-check > "$CAPTURE/objects"
-git -C "$clone" rev-parse --verify HEAD~1 > "$CAPTURE/parent"
+git -C "$clone" rev-parse --verify HEAD~1 > "$CAPTURE/parent" 2>/dev/null || :
 pwd -P > "$CAPTURE/cwd"
 git -C "$clone" for-each-ref > "$CAPTURE/refs"
 git -C "$clone" remote > "$CAPTURE/remotes"
@@ -68,6 +68,14 @@ use warnings;
 open my $out, '>>', "$ENV{CAPTURE}/probe-environment" or die $!;
 print $out "$_=$ENV{$_}\n" for sort keys %ENV;
 close $out or die $!;
+open my $call, '>', "$ENV{CAPTURE}/$ARGV[0]-policy" or die $!;
+print $call "$_=", ($ENV{$_} // '<unset>'), "\n"
+    for qw(HOME CODEX_HOME CODEX_READ_ENV_SENTINEL);
+for my $i (0 .. $#ARGV - 1) {
+    print $call "$ARGV[$i + 1]\n"
+        if $ARGV[$i] eq '-c' && $ARGV[$i + 1] =~ /^(?:permissions\.|default_permissions=|shell_environment_policy\.)/;
+}
+close $call or die $!;
 (my $body = $0) =~ s{codex$}{codex-body};
 exec 'bash', $body, @ARGV or die $!;
 STUB
@@ -88,7 +96,7 @@ cat "$VALID_REVIEW"
 STUB
 chmod +x "$scratch/bin/codex" "$scratch/bin/agy"
 export PATH="$scratch/bin:$PATH" CAPTURE="$scratch/capture" VALID_REVIEW="$SELF_DIR/../test/fixtures/review-valid.txt"
-export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW'
+export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG'
 export DISPATCH_REVIEW_WT_DIR="$scratch/reviews"
 # Ensure Bash preserves the exported attribute when cd updates OLDPWD.
 export OLDPWD="$repo"
@@ -110,9 +118,33 @@ for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' 
   printf '%s. %s, %s: %s; %s\n' "$root" "$root" "$root" "$root" "$root" >> "$scratch/brief"
 done
 # Pass OLDPWD through the allowlist so only the worker's own unset can remove it.
-CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW OLDPWD'
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG OLDPWD CODEX_TEST_EXPECT_LS CODEX_TEST_EXPECT_CAT'
+export CODEX_HOME="$scratch/runtime-codex-home" CODEX_READ_ENV_SENTINEL=foreign
+export CODEX_TEST_EXPECT_LS="$scratch" CODEX_TEST_EXPECT_CAT="$physical/.gitignore"
 run 0 codex
-CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW'
+unset CODEX_TEST_EXPECT_LS CODEX_TEST_EXPECT_CAT
+for kind in cat ls; do
+  grep -Fx -- --include-managed-config "$CAPTURE/sandbox-$kind.argv" >/dev/null || { echo 'FAIL managed config probe flag'; exit 1; }
+  probe_home=$(cat "$CAPTURE/sandbox-$kind.home")
+  case "$probe_home" in */dispatch-review-state.*/codex-probe-home) ;; *) echo 'FAIL isolated probe CODEX_HOME'; exit 1 ;; esac
+  [ "$probe_home" != "$CODEX_HOME" ] && [ ! -s "$CAPTURE/sandbox-$kind.contents" ] || { echo 'FAIL probe home not empty'; exit 1; }
+done
+# Probe homes intentionally differ; permission and shell policy arguments must not.
+for call in sandbox exec; do
+  sed '/^HOME=/d; /^CODEX_HOME=/d; /^CODEX_READ_ENV_SENTINEL=/d' "$CAPTURE/$call-policy" > "$CAPTURE/$call-args"
+done
+cmp "$CAPTURE/sandbox-args" "$CAPTURE/exec-args" >/dev/null || { echo 'FAIL sandbox/exec permission args differ'; exit 1; }
+printf '/bin/ls\n%s\n' "$scratch" > "$scratch/expected-ls"
+tail -n 2 "$CAPTURE/sandbox-ls.argv" > "$scratch/actual-ls"
+cmp "$scratch/expected-ls" "$scratch/actual-ls" >/dev/null || { echo 'FAIL ls probe target'; exit 1; }
+printf '/bin/cat\n%s/.gitignore\n' "$physical" > "$scratch/expected-cat"
+tail -n 2 "$CAPTURE/sandbox-cat.argv" > "$scratch/actual-cat"
+cmp "$scratch/expected-cat" "$scratch/actual-cat" >/dev/null || { echo 'FAIL cat probe target'; exit 1; }
+! grep -F "\"$CODEX_HOME\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL redundant inside-HOME CODEX_HOME deny'; exit 1; }
+grep -Fx "CODEX_HOME=$CODEX_HOME" "$CAPTURE/exec-policy" >/dev/null || { echo 'FAIL exec CODEX_HOME'; exit 1; }
+grep -Fx 'CODEX_READ_ENV_SENTINEL=<unset>' "$CAPTURE/exec-policy" >/dev/null || { echo 'FAIL environment sentinel leaked'; exit 1; }
+unset CODEX_HOME CODEX_READ_ENV_SENTINEL
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG'
 # Bash 3.2 clears OLDPWD before the worker can pass it through.
 host_bash_version=$(bash -c 'printf "%s" "$BASH_VERSION"')
 if [ "${host_bash_version#3.2.}" = "$host_bash_version" ]; then
@@ -135,9 +167,93 @@ for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' 
   ! grep -F "$root" "$CAPTURE/stdin" || { echo 'FAIL punctuation/home root rewrite'; exit 1; }
 done
 grep -F "$clone. $clone, $clone: $clone; $clone" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL rewritten boundaries'; exit 1; }
-[ "$(grep -c '^CAPTURE=' "$CAPTURE/probe-environment")" = 2 ] || { echo 'FAIL expected probe and review environments'; exit 1; }
+[ "$(grep -c '^CAPTURE=' "$CAPTURE/probe-environment")" = 4 ] || { echo 'FAIL expected sandbox, probe and review environments'; exit 1; }
 ! grep '^OLDPWD=' "$CAPTURE/probe-environment" "$CAPTURE/environment" || { echo 'FAIL OLDPWD exposes live checkout'; exit 1; }
+grep -Fx 'permissions.agent_dispatch_review.extends=":read-only"' "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
+grep -Fx 'default_permissions="agent_dispatch_review"' "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
+grep -Fx 'shell_environment_policy.set.GIT_CONFIG_GLOBAL="/dev/null"' "$CAPTURE/argv" >/dev/null || { echo 'FAIL review git global config argv'; exit 1; }
+grep -F "\"$physical\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
+grep -F "\"$HOME\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
+! grep -Fx -- --sandbox "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
 echo 'PASS codex clone argv, contents, brief rewrite and commit'
+# These failures must happen before a smoke probe or model exec.
+for mode in allow allow-cat allow-ls usage fail1 wrong-path hang; do
+  export CODEX_TEST_SANDBOX=$mode
+  # Clone setup has its own DISPATCH_CLONE_TIMEOUT_SECS limit. Allow other
+  # snapshot steps three seconds so the sleeping probe is the timeout trigger.
+  if [ "$mode" = hang ]; then
+    export DISPATCH_SNAPSHOT_TIMEOUT_SECS=3
+    hang_start=$(date +%s)
+  fi
+  run 2 codex
+  if [ "$mode" = hang ]; then
+    [ "$(($(date +%s) - hang_start))" -lt 30 ] || { echo 'FAIL hang probe exceeded wall bound'; exit 1; }
+  fi
+  unset DISPATCH_SNAPSHOT_TIMEOUT_SECS
+  [ ! -e "$CAPTURE/argv" ] || { echo "FAIL $mode launched reviewer"; exit 1; }
+  case "$mode" in allow*) reason=review-read-unenforced ;; *) reason=review-read-probe-failed ;; esac
+  grep -F "reason=$reason" "$scratch/err" >/dev/null || { echo "FAIL $mode classification"; exit 1; }
+  grep -F 'skipped(not-launched)' "$scratch/err" >/dev/null || { echo "FAIL $mode launch status"; exit 1; }
+  if [ "$mode" = hang ]; then
+    [ -s "$CAPTURE/hang.pid" ] || { echo 'FAIL hang probe not reached'; exit 1; }
+    ! kill -0 "$(cat "$CAPTURE/hang.pid")" 2>/dev/null || { echo 'FAIL timed out stub remains'; exit 1; }
+  fi
+done
+unset CODEX_TEST_SANDBOX
+mkdir "$scratch/home" "$scratch/outside-codex"
+export HOME="$scratch/home" CODEX_HOME="$scratch/outside-codex"
+run 0 codex
+outside_codex=$(cd "$CODEX_HOME" && pwd -P)
+grep -F "\"$outside_codex\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL outside-HOME CODEX_HOME deny'; exit 1; }
+export HOME="$scratch"
+export CODEX_HOME="$scratch/codex-config"
+mkdir "$CODEX_HOME"
+printf 'sandbox_mode = "danger-full-access"\nmodel = "fixture-model"\nmodel_reasoning_effort = "high"\n[table]\nmodel = "wrong"\n' > "$CODEX_HOME/config.toml"
+run 0 codex
+grep -Fx -- --ignore-user-config "$CAPTURE/argv" >/dev/null || { echo 'FAIL ignore user config'; exit 1; }
+grep -Fx -- --ignore-rules "$CAPTURE/argv" >/dev/null || { echo 'FAIL ignore rules'; exit 1; }
+! grep -Fx wrong "$CAPTURE/argv" >/dev/null || { echo 'FAIL table model carried over'; exit 1; }
+[ "$(grep -c '^-m$' "$CAPTURE/argv")" = 1 ] || { echo 'FAIL top-level model flag count'; exit 1; }
+grep -Fx fixture-model "$CAPTURE/argv" >/dev/null || { echo 'FAIL model carryover'; exit 1; }
+grep -Fx 'model_reasoning_effort="high"' "$CAPTURE/argv" >/dev/null || { echo 'FAIL effort carryover'; exit 1; }
+run 0 codex --model explicit-model
+grep -Fx explicit-model "$CAPTURE/argv" >/dev/null || { echo 'FAIL explicit model missing'; exit 1; }
+! grep -Fx fixture-model "$CAPTURE/argv" >/dev/null || { echo 'FAIL explicit model precedence'; exit 1; }
+[ "$(grep -c '^-m$' "$CAPTURE/argv")" = 1 ] || { echo 'FAIL duplicate model flag'; exit 1; }
+for value in 'gpt space' 'gpt"; x'; do
+  printf 'model = "%s"\nmodel_reasoning_effort = "%s"\n' "$value" "$value" > "$CODEX_HOME/config.toml"
+  run 0 codex
+  ! grep -E '^-m$|^model_reasoning_effort=' "$CAPTURE/argv" >/dev/null || { echo 'FAIL hostile carryover'; exit 1; }
+done
+unset CODEX_HOME
+export DISPATCH_CODEX_SYSTEM_CONFIG="$scratch/system-config.toml"
+for value in 'sandbox_mode = "read-only"' 'name = "\u0061"'; do
+  printf '%s\n' "$value" > "$DISPATCH_CODEX_SYSTEM_CONFIG"
+  rm -f "$CAPTURE/probe-environment"
+  run 2 codex
+  [ ! -e "$CAPTURE/argv" ] && [ ! -e "$CAPTURE/probe-environment" ] || { echo 'FAIL system config launched'; exit 1; }
+  grep -F 'reason=review-read-config' "$scratch/err" >/dev/null || { echo 'FAIL system config classification'; exit 1; }
+done
+printf 'model = "safe"\n' > "$DISPATCH_CODEX_SYSTEM_CONFIG"
+run 0 codex
+unset DISPATCH_CODEX_SYSTEM_CONFIG
+printf 'Review tracked.txt\n' > "$scratch/brief"
+for home_mode in unset empty; do
+  if [ "$home_mode" = unset ]; then unset HOME; else export HOME=; fi
+  run 2 codex
+  [ ! -e "$CAPTURE/argv" ] || { echo 'FAIL invalid HOME launched'; exit 1; }
+  grep -F 'reason=review-read-config' "$scratch/err" >/dev/null || { echo 'FAIL invalid HOME classification'; exit 1; }
+done
+export HOME="$scratch"
+git -C "$repo" worktree add -qb linked "$scratch/linked"
+run 0 codex --workdir "$scratch/linked"
+clone=$(cat "$CAPTURE/clone")
+for deny in "$repo/.git" "$scratch/linked" "$repo" "$HOME"; do
+  grep -F "\"$deny\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo "FAIL linked deny $deny"; exit 1; }
+done
+for read in "$clone" "${clone%/*}"; do
+  grep -F "\"$read\"=\"read\"" "$CAPTURE/argv" >/dev/null || { echo "FAIL linked read $read"; exit 1; }
+done
 printf 'repo root: .\nSentence ends.\n' > "$scratch/brief"
 run 0 codex
 grep -Fx 'Sentence ends.' "$CAPTURE/stdin" >/dev/null || { echo 'FAIL relative declared root rewrites periods'; exit 1; }
@@ -293,11 +409,22 @@ printf 'Review %s/tracked.txt\n' "$physical" > "$scratch/brief"
 # Warm the capability cache outside Git: nonce probes intentionally reject an
 # in-repository TMPDIR, independently of the final-brief identity check.
 run 0 codex --probe-cache "$scratch/nested-probe-cache"
+printf 'stale\n' > "$CAPTURE/sandbox-cat.argv"
 export TMPDIR="$repo/tmp"
 run 0 codex --probe-cache "$scratch/nested-probe-cache"
+grep -F 'smoke probe cache hit' "$scratch/err" >/dev/null || { echo 'FAIL nested read entries missed cache'; exit 1; }
+! grep -Fx stale "$CAPTURE/sandbox-cat.argv" >/dev/null || { echo 'FAIL cache hit skipped OS probe'; exit 1; }
 clone=$(cat "$CAPTURE/clone")
+grep -F "\"${clone%/*}\"=\"read\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL nested state read'; exit 1; }
 case "$clone" in "$repo/tmp/dispatch-review-state."*/dispatch-review-wt.*) ;; *) echo 'FAIL state not nested'; exit 1 ;; esac
+grep -F "\"$clone\"=\"read\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
 grep -F "Review $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL nested clone path rewritten more than once'; exit 1; }
+# Changing the worktree deny set must invalidate the capability cache.
+git -C "$repo" worktree add -qb cache-sibling "$scratch/cache-sibling"
+export TMPDIR="$old_tmpdir"
+run 0 codex --probe-cache "$scratch/nested-probe-cache"
+grep -F 'smoke probe cache miss' "$scratch/err" >/dev/null || { echo 'FAIL changed denies reused cache'; exit 1; }
+export TMPDIR="$repo/tmp"
 printf 'Review _%s/.env_\n' "$alias" > "$scratch/brief"
 rm -f "$CAPTURE/probe-environment"
 run 2 codex
@@ -355,3 +482,19 @@ BRIEF
   done
   echo "PASS $runtime dirty body, exemptions, persona, untracked and override"
 done
+
+# An empty committed tree still supplies a denied read probe from the live git dir.
+empty_repo="$scratch/empty-repo"
+mkdir "$empty_repo"
+git -C "$empty_repo" init -q
+git -C "$empty_repo" -c user.name=Test -c user.email=test@example.invalid commit --allow-empty -qm empty
+printf 'Review committed code.\n' > "$scratch/brief"
+run 0 codex --workdir "$empty_repo"
+[ -e "$CAPTURE/argv" ] || { echo 'FAIL empty repo review not launched'; exit 1; }
+[ "$(cat "$CAPTURE/head")" = "$(git -C "$empty_repo" rev-parse HEAD)" ]
+empty_common=$(git -C "$empty_repo" rev-parse --git-common-dir)
+empty_common=$(cd "$empty_repo/$empty_common" && pwd -P)
+printf '/bin/cat\n%s/HEAD\n' "$empty_common" > "$scratch/expected-probe"
+tail -n 2 "$CAPTURE/sandbox-cat.argv" > "$scratch/actual-probe"
+cmp "$scratch/expected-probe" "$scratch/actual-probe" || { echo 'FAIL empty repo HEAD read probe'; exit 1; }
+echo 'PASS empty repo HEAD read probe and review'

@@ -17,6 +17,7 @@ TMP="$(cd "$TMP" && pwd -P)" || exit 1
 cd "$TMP" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
+mkdir "$HOME"
 export GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_NOSYSTEM=1
 : > "$GIT_CONFIG_GLOBAL"
 # Keep the platform-temp namespace distinct from test repos so the review

@@ -23,6 +23,9 @@ printf 'Review tracked.\n' > "$scratch/brief"
 cat > "$scratch/bin/runtime" <<'STUB'
 #!/usr/bin/env bash
 set -eu
+if [ "${1:-}" = sandbox ]; then
+  . test-review-probe.sh
+fi
 case "${1:-}" in
   models) printf 'fixture\tFixture\nother\tOther\n'; exit 0 ;;
   agent) printf 'peer-code-reviewer\n'; exit 0 ;;
@@ -131,7 +134,9 @@ for runtime in codex agy; do
   cmp "$scratch/capture/probe.argv" "$scratch/capture/review.argv" || fail 'argv mismatch'
   cmp "$scratch/capture/probe.cwd" "$scratch/capture/review.cwd" || fail 'cwd mismatch'
   cmp "$scratch/capture/probe.env" "$scratch/capture/review.env" || fail 'environment mismatch'
-  if [ "$runtime" = codex ]; then grep -qx read-only "$scratch/capture/probe.argv" || fail 'sandbox';
+  if [ "$runtime" = codex ]; then
+    grep -qx 'permissions.agent_dispatch_review.extends=":read-only"' "$scratch/capture/probe.argv" || fail 'sandbox profile'
+    ! grep -qx -- --sandbox "$scratch/capture/probe.argv" || fail 'sandbox override';
   else grep -qx -- --agent=peer-code-reviewer "$scratch/capture/probe.argv" || fail 'agent'; fi
   assert_private
   echo "PASS $runtime hash passes, identical argv/cwd, nonce private and removed"

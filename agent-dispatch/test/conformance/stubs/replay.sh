@@ -2,6 +2,9 @@
 set -eu
 : "${SCN_TMP:?}" "${STUB_RECORDING:?}"
 runtime=${0##*/}
+if [ "$runtime" = codex ] && [ "${1:-}" = sandbox ]; then
+  . "$(dirname "${BASH_SOURCE[0]}")/../../../bin/lib/test-review-probe.sh"
+fi
 {
   printf '%q' "$runtime"
   for arg in "$@"; do printf ' %q' "$arg"; done
