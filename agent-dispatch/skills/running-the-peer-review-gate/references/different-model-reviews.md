@@ -119,20 +119,22 @@ local `file:` URLs and terminal parent paths wrapped in emphasis or sentence pun
 See the command reference for exact extraction rules and system/prose exemptions.
 Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
 
-Codex review runs use the `agent_dispatch_review` permission profile, extending
-`:read-only`, with OS read restrictions for the physical live checkout, an external
-common Git directory, and home secret paths. The deny list lives in
-`review_read_denied_paths`: `.ssh`, `.aws`, `.azure`, `.config/gcloud`, `.config/gh`,
-`.docker`, `.kube`, `.gnupg`, `.password-store`, `.claude`, `.netrc`,
-`.git-credentials`, `.npmrc`, `.pypirc`, and `Library/Keychains` under HOME.
-Nested review clones and state directories receive explicit read exceptions.
-A bounded local `codex sandbox` self-test must deny reading a tracked live file
-before any model call. This is verified on macOS; Linux launches proceed only
-when the self-test passes. Coding runs keep their existing `--sandbox` flags.
-Loaded `sandbox_mode` keys refuse launch as exit 2 `review-read-config`;
-a self-test that allows the read refuses as `review-read-unenforced`, and a
-usage error, timeout or unsupported sandbox refuses as `review-read-probe-failed`.
-All three report `skipped(not-launched)`. Existing Go scans, brief rewrites and
+Codex reviews ignore user config and rules (`--ignore-user-config --ignore-rules`):
+MCP servers, plugins, hooks, apps and rules do not load. Only simple top-level
+`model` and `model_reasoning_effort` strings carry over; an explicit model wins.
+The `agent_dispatch_review` profile extends `:read-only` and denies the physical
+HOME, passwd home, external CODEX_HOME, live checkout, common Git directory and
+all linked worktrees. Clone and state directories receive read exceptions.
+HOME must be set to an absolute existing directory, or exit 2 `review-read-config`
+refuses launch. A system config containing sandbox text or Unicode escapes also
+refuses. MDM/cloud-managed layers are unchecked beyond `--include-managed-config`
+on the bounded self-test, which uses an empty CODEX_HOME under the state directory.
+Both a live file read (tracked file, or Git HEAD for an empty tree) and a physical
+HOME listing must fail at exit 1 with an exact permission-denied diagnostic.
+Either read succeeding refuses as `review-read-unenforced`; other failures,
+including timeouts, refuse as `review-read-probe-failed`. All three report
+`skipped(not-launched)`. The OS self-test runs on cache hits too.
+Coding runs keep their existing config and sandbox flags. Existing brief and
 identity checks remain a second layer; these text checks are not a security boundary.
 
 ## Diff-scale reviews use the different-model lane

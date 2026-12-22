@@ -24,7 +24,6 @@ cat > "$scratch/bin/runtime" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 if [ "${1:-}" = sandbox ]; then
-  printf '%s\n' "$@" > "$PROBE_TEST_CAPTURE/sandbox.argv"
   . test-review-probe.sh
 fi
 case "${1:-}" in

@@ -67,6 +67,9 @@ func TestCrossModelExitTrust(t *testing.T) {
 		{2, "error/usage", "error", "usage", "error", 17},
 		{2, "error/brief-names-live", "error", "brief-names-live", "not-run", 16},
 		{2, "error/brief-check-failed", "error", "brief-check-failed", "not-run", 16},
+		{2, "error/review-read-config", "error", "review-read-config", "not-run", 16},
+		{2, "error/review-read-unenforced", "error", "review-read-unenforced", "not-run", 16},
+		{2, "error/review-read-probe-failed", "error", "review-read-probe-failed", "not-run", 16},
 		{2, "error/dirty-path", "error", "dirty-path", "error", 17},
 		{14, "unavailable/smoke-probe-failed", "unavailable", "smoke-probe-failed", "not-run", 16},
 		{14, "unavailable/smoke-probe-timeout", "unavailable", "smoke-probe-timeout", "not-run", 16},
@@ -376,5 +379,21 @@ fi
 	}
 	if !strings.Contains(readFile(t, log), "--workdir "+cwd) {
 		t.Fatal("missing cwd fallback")
+	}
+}
+
+func TestCrossModelReadRefusalHandover(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "codex,agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
+	for _, reason := range []string{"review-read-config", "review-read-unenforced", "review-read-probe-failed"} {
+		t.Run(reason, func(t *testing.T) {
+			log := stubDispatchWorkerScript(t, "#!/bin/bash\nprintf '%s\\n' \"$*\" >> 'CALLLOG'\ncase \"$*\" in *'--runtime codex'*) echo 'DISPATCH_RESULT kind=error reason="+reason+"' >&2; exit 2 ;; esac\necho 'DISPATCH_RESULT kind=ok reason=review' >&2\n")
+			rc, out := runCapt(t, "cross-model", "--codex-approved", "--runtime", "codex", "--brief", writeBrief(t, "brief"))
+			if rc != 0 || !strings.Contains(out, "outcome=ran runtime=agy") || strings.Count(readFile(t, log), "\n") != 2 {
+				t.Fatalf("FAIL refusal handover %s: rc=%d %s calls=%s", reason, rc, out, readFile(t, log))
+			}
+		})
 	}
 }

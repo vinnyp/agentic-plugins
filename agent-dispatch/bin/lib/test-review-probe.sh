@@ -1,11 +1,25 @@
 # shellcheck shell=bash
 # Local sandbox probes never consume a model request or stdin.
 if [ "${1:-}" = sandbox ]; then
-  [ -z "${CAPTURE:-}" ] || printf '%s\n' "$@" > "$CAPTURE/sandbox-argv"
+  _probe_path=${!#}
+  _probe_kind=cat
+  for _probe_arg in "$@"; do [ "$_probe_arg" != /bin/ls ] || _probe_kind=ls; done
+  if [ -n "${CAPTURE:-}" ]; then
+    printf '%s\n' "$@" > "$CAPTURE/sandbox-$_probe_kind.argv"
+    printf '%s\n' "${CODEX_HOME:-}" > "$CAPTURE/sandbox-$_probe_kind.home"
+    find "$CODEX_HOME" -mindepth 1 -print > "$CAPTURE/sandbox-$_probe_kind.contents"
+  fi
   case "${CODEX_TEST_SANDBOX:-deny}" in
-    deny) echo 'cat: tracked file: Operation not permitted' >&2; exit 1 ;;
+    deny) echo "$_probe_kind: $_probe_path: Operation not permitted" >&2; exit 1 ;;
+    allow-cat|allow-ls)
+      if [ "${CODEX_TEST_SANDBOX#allow-}" = "$_probe_kind" ]; then exit 0; fi
+      echo "$_probe_kind: $_probe_path: Permission denied" >&2; exit 1 ;;
+    fail1) echo 'Error: bad config' >&2; exit 1 ;;
+    wrong-path) echo "$_probe_kind: /different/path: Operation not permitted" >&2; exit 1 ;;
+    hang) echo "$$" > "$CAPTURE/hang.pid"; sleep 30; exit 1 ;;
     allow) exit 0 ;;
     usage) echo 'unsupported sandbox usage' >&2; exit 2 ;;
+    *) echo 'unknown CODEX_TEST_SANDBOX' >&2; exit 99 ;;
   esac
 fi
 # Source once at a runtime stub's entry. Auth/roster calls do not consume stdin.

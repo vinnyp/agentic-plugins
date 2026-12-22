@@ -1130,7 +1130,7 @@ IDENTITY
 
 # One permission policy for both the local OS probe and the model run.
 review_codex_read_permissions() {
-  local policy_rc=0 policy probe_path
+  local policy_rc=0 policy probe_path home_path settings setting
   worker_env_prefix agent --runtime codex || return "$?"
   policy=$(${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-codex-read-policy" "$REVIEW_SRC_TOP" "$REVIEW_GIT_COMMON_DIR" "$REVIEW_WT" "$REVIEW_STATE_DIR") || policy_rc=$?
   if [ "$policy_rc" != 0 ]; then
@@ -1138,31 +1138,51 @@ review_codex_read_permissions() {
     echo 'dispatch-worker: review read policy/config refused; no reviewer was launched' >&2
     return 2
   fi
-  probe_path=${policy#*$'\n'}
+  settings=${policy#*$'\n'}
+  probe_path=${settings%%$'\n'*}
+  settings=${settings#*$'\n'}
+  home_path=${settings%%$'\n'*}
+  settings=${settings#*$'\n'}
+  while IFS= read -r setting; do
+    case "$setting" in
+      model=*) [ -n "$MODEL" ] || codex_args+=(-m "${setting#*=}") ;;
+      model_reasoning_effort=*) codex_args+=(-c "model_reasoning_effort=\"${setting#*=}\"") ;;
+    esac
+  done <<< "$settings"
   policy=${policy%%$'\n'*}
   REVIEW_CODEX_PERMISSION_ARGS=(-c 'permissions.agent_dispatch_review.extends=":read-only"'
     -c "permissions.agent_dispatch_review.filesystem=$policy"
     -c 'default_permissions="agent_dispatch_review"')
-  local probe_rc=0
+  local probe_rc kind path
   local REPO_STATE_BOUND_VARS="${REPO_STATE_BOUND_VARS:-} WORKER_ENV_PREFIX"
-  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_codex_read_probe_child "$REVIEW_WT" "$REVIEW_STATE_DIR" "$probe_path" "${REVIEW_CODEX_PERMISSION_ARGS[@]}" || probe_rc=$?
-  if [ "$probe_rc" = 0 ]; then
-    DISPATCH_REASON=review-read-unenforced
-    echo 'dispatch-worker: review read self-test allowed the live file; no reviewer was launched' >&2
-    return 2
-  fi
-  if [ "$probe_rc" = 1 ] && grep -Eq 'Operation not permitted|Permission denied' "$REVIEW_STATE_DIR/read-probe.stderr"; then
-    return 0
-  fi
-  DISPATCH_REASON=review-read-probe-failed
-  echo 'dispatch-worker: review read self-test failed (timeout, setup or unsupported sandbox); no reviewer was launched' >&2
-  return 2
+  mkdir "$REVIEW_STATE_DIR/codex-probe-home" || return 2
+  for kind in cat ls; do
+    path=$probe_path
+    [ "$kind" != ls ] || path=$home_path
+    probe_rc=0
+    repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_codex_read_probe_child "$REVIEW_WT" "$REVIEW_STATE_DIR" "$kind" "$path" "${REVIEW_CODEX_PERMISSION_ARGS[@]}" || probe_rc=$?
+    if [ "$probe_rc" = 0 ]; then
+      DISPATCH_REASON=review-read-unenforced
+      echo 'dispatch-worker: review read self-test allowed a denied read; no reviewer was launched' >&2
+      return 2
+    fi
+    if [ "$probe_rc" != 1 ] || ! "$DISPATCH_PERL" -e '
+      my ($file, $kind, $path) = @ARGV;
+      open my $fh, "<", $file or exit 1;
+      while (<$fh>) { chomp; exit 0 if $_ eq "$kind: $path: Operation not permitted" || $_ eq "$kind: $path: Permission denied" || $_ eq "/bin/$kind: $path: Operation not permitted" || $_ eq "/bin/$kind: $path: Permission denied"; }
+      exit 1;
+    ' "$REVIEW_STATE_DIR/read-probe.stderr" "$kind" "$path"; then
+      DISPATCH_REASON=review-read-probe-failed
+      echo 'dispatch-worker: review read self-test failed (timeout, setup or unsupported sandbox); no reviewer was launched' >&2
+      return 2
+    fi
+  done
 }
 
 review_codex_read_probe_child() {
-  local clone=$1 state=$2 probe_path=$3
-  shift 3
-  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} codex sandbox -P agent_dispatch_review "$@" -C "$clone" /bin/cat "$probe_path" > /dev/null 2> "$state/read-probe.stderr"
+  local clone=$1 state=$2 kind=$3 probe_path=$4
+  shift 4
+  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} env CODEX_HOME="$state/codex-probe-home" codex sandbox --include-managed-config -P agent_dispatch_review "$@" -C "$clone" "/bin/$kind" "$probe_path" > /dev/null 2> "$state/read-probe.stderr"
 }
 
 review_codex_prepare() {
@@ -1331,7 +1351,7 @@ dispatch_codex() {
   if [ "$REVIEW" = 1 ]; then
     local -a REVIEW_CODEX_PERMISSION_ARGS=()
     review_codex_read_permissions || return $?
-    codex_args+=("${REVIEW_CODEX_PERMISSION_ARGS[@]}" -)
+    codex_args+=(--ignore-user-config --ignore-rules "${REVIEW_CODEX_PERMISSION_ARGS[@]}" -)
   else
     codex_args+=(--sandbox "$sandbox" -)
   fi

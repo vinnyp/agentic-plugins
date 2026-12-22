@@ -3,7 +3,6 @@ set -eu
 : "${SCN_TMP:?}" "${STUB_RECORDING:?}"
 runtime=${0##*/}
 if [ "$runtime" = codex ] && [ "${1:-}" = sandbox ]; then
-  printf '%s\n' "$@" > "$SCN_TMP/codex-sandbox.argv"
   . "$(dirname "${BASH_SOURCE[0]}")/../../../bin/lib/test-review-probe.sh"
 fi
 {
