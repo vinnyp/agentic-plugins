@@ -86,6 +86,8 @@ on direct worker launches. On macOS, the OS read restriction on codex review run
 denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
 these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
+A truncated glob inside one alternative of a brace pattern is not detected,
+because File::Glob reports the error only for the last alternative.
 
 Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
 an uncommitted or untracked path. Commit the build first (the peer-review gate's

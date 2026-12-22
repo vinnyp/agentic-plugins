@@ -800,6 +800,8 @@ on direct worker launches. On macOS, the OS read restriction on codex review run
 denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
 these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
+A truncated glob inside one alternative of a brace pattern is not detected,
+because File::Glob reports the error only for the last alternative.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
 deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,

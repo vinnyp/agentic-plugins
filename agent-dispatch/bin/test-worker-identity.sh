@@ -97,13 +97,13 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     late_dir = base/'glob-late'; late_dir.mkdir()
     for index in range(count):
         (late_dir/(str(index).zfill(8)+'x'*172)).touch()
-    (late_dir/'zzzz-alias').symlink_to(live)
-    # Brace alternatives expand left to right, independent of directory order.
-    late_pattern = str(late_dir)+'/{0*,zzzz-alias}'
+    # Only non-live entries: refusal must come from the partial-expansion error,
+    # independent of directory order.
+    late_pattern = str(late_dir)+'/*'
     probe = subprocess.run(['perl', '-MFile::Glob=:bsd_glob', '-e',
-        'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x && !grep { /zzzz-alias$/ } @x)', late_pattern], capture_output=True, timeout=5)
-    if probe.returncode: failures.append('late glob fixture did not truncate before the alias')
-    row('R8 glob truncated before alias', late_pattern, 2)
+        'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', late_pattern], capture_output=True, timeout=5)
+    if probe.returncode: failures.append('truncated glob fixture did not set the error with matches')
+    row('R8 glob truncated non-live', late_pattern, 2)
     for spelling in ('"${HOME}"', "'${HOME}'", '"${HOME%/}"'):
         row('R8 quoted '+spelling, spelling+'/alias/.env', 2)
     row('W5 unset HOME', '$HOME/alias/.env', 2, {'HOME':None})

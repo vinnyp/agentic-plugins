@@ -339,3 +339,5 @@ dispatch-worker	line	text	these gaps for codex. agy and Claude reviewers, and co
 dispatch-worker	line	text	The preamble clause block (from the Never-touch clause to the first blank line)	docs/commands.md	Documents known free-text exemptions; no new worker behavior to assert.
 dispatch-worker	line	text	and the first single-token `repo root:` line are exempt free text; they are not	docs/commands.md	Documents known free-text exemptions; no new worker behavior to assert.
 dispatch-worker	line	text	compared with the installed preamble.	docs/commands.md	Documents known free-text exemptions; no new worker behavior to assert.
+dispatch-worker	line	text	A truncated glob inside one alternative of a brace pattern is not detected,	docs/commands.md	Documents known TEXT-check limits and platform coverage; no new worker behavior to assert.
+dispatch-worker	line	text	because File::Glob reports the error only for the last alternative.	docs/commands.md	Documents known TEXT-check limits and platform coverage; no new worker behavior to assert.
