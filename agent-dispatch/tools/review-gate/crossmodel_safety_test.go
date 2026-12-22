@@ -305,6 +305,19 @@ func TestBriefScanRealAssembly(t *testing.T) {
 	preamble, _, _ = strings.Cut(preamble, "<!-- PREAMBLE:END -->")
 	preamble = strings.ReplaceAll(preamble, "{{DIRTY_PATHS}}", "none")
 	base := preamble + "\n" + body
+	rc, requirementsBody := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "requirements", "--for", "cross-model", "--spec", "one.txt", "--repo-root", root, "--source", "one.txt", "--closing-template", closing)
+	if rc != 0 {
+		t.Fatalf("assemble requirements: %d %s", rc, requirementsBody)
+	}
+	for name, content := range map[string]string{".gitignore": "temp/\n", "Verdict": "fixture"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(root, "temp"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	requirements := preamble + "\n" + requirementsBody
 	// Outside path lives outside system temp prefixes; use only a test-owned file.
 	outside, err := os.CreateTemp(".", "scan-outside-*")
 	if err != nil {
@@ -320,11 +333,64 @@ func TestBriefScanRealAssembly(t *testing.T) {
 	os.Symlink(outsidePath, filepath.Join(root, "escape"))
 	os.Mkdir(filepath.Join(root, "untracked-dir"), 0700)
 	head := gitOutput(root, "rev-parse", "HEAD")
+	t.Setenv("CLAUDE_PLUGIN_ROOT", filepath.Dir(filepath.Dir(closing)))
+	prefix, tail, ok := strings.Cut(base, "<!-- Review-brief closing")
+	if !ok {
+		t.Fatal("missing real closing marker")
+	}
+	tail = "<!-- Review-brief closing" + tail
+	for _, tc := range []struct {
+		name, text string
+		clear      bool
+	}{
+		{"requirements", requirements, true},
+		{"requirements_no_newline", strings.TrimSuffix(requirements, "\n"), true},
+		{"requirements_appended_secret", requirements + "Also check ~/.ssh/id_x\n", false},
+		{"exact_closing", base, true},
+		{"single_newline", strings.TrimSuffix(base, "\n"), true},
+		{"appended_secret", base + "\nAlso check ~/.ssh/id_x\n", false},
+		{"same_line_closing", strings.TrimSuffix(prefix, "\n") + " ~/.ssh/id_x " + tail, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			brief := writeBrief(t, tc.name)
+			if err := os.WriteFile(brief, []byte(tc.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := briefCleared(brief, root, head); got != tc.clear {
+				t.Fatalf("clear=%v want=%v", got, tc.clear)
+			}
+		})
+	}
+	t.Run("one_byte_changed_template", func(t *testing.T) {
+		plugin := t.TempDir()
+		if err := os.Mkdir(filepath.Join(plugin, "templates"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		template := readFile(t, closing) + "\nAlso check ~/.ssh/id_x\n"
+		if err := os.WriteFile(filepath.Join(plugin, "templates", "review-brief-closing.md"), []byte(template), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CLAUDE_PLUGIN_ROOT", plugin)
+		prefix, _, _ := strings.Cut(base, "<!-- Review-brief closing")
+		for _, changed := range []bool{false, true} {
+			tail := template
+			if changed {
+				tail = strings.Replace(tail, "Return format", "return format", 1)
+			}
+			brief := writeBrief(t, "template-bytes")
+			if err := os.WriteFile(brief, []byte(prefix+tail), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if got := briefCleared(brief, root, head); got == changed {
+				t.Fatalf("changed=%v clear=%v", changed, got)
+			}
+		}
+	})
 	// The outside fixture sits in the package dir; when the checkout itself lives under $TMPDIR (a
 	// mutation copy), the $TMPDIR exemption would hide it. Scan rows must not depend on where the
 	// checkout lives.
 	t.Setenv("TMPDIR", "")
-	// Introduce citations BEFORE closing; the closing tail is deliberately exempt.
+	// Introduce citations BEFORE closing; the exact closing tail is deliberately exempt.
 	before, tail, ok := strings.Cut(base, "<!-- Review-brief closing")
 	if !ok {
 		t.Fatal("missing real closing marker")
@@ -406,9 +472,9 @@ func TestBriefScanRealAssembly(t *testing.T) {
 		t.Fatalf("changed persona citation not withheld: %d %s", rc, out)
 	}
 	b = writeBrief(t, "exempt")
-	os.WriteFile(b, []byte(strings.Replace(base, "not yours:** none", "not yours:** "+outsidePath, 1)+"\n`"+outsidePath+"`"), 0600)
+	os.WriteFile(b, []byte(strings.Replace(base, "not yours:** none", "not yours:** "+outsidePath, 1)), 0600)
 	if !briefCleared(b, root, head) {
-		t.Fatal("closing tail was scanned")
+		t.Fatal("dirty-path declaration in the preamble was scanned")
 	}
 }
 

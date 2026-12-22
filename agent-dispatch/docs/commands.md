@@ -790,6 +790,19 @@ including timeouts, refuse as `review-read-probe-failed`. All three report
 Coding runs keep their existing config and sandbox flags. Existing brief and
 identity checks remain a second layer; these text checks are not a security boundary.
 
+The preamble clause block (from the Never-touch clause to the first blank line)
+and the first single-token `repo root:` line are exempt free text; they are not
+compared with the installed preamble.
+
+Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
+a code span splitting a path on a direct worker launch, and no home-secret check
+on direct worker launches. On macOS, the OS read restriction on codex review runs
+denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
+these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
+reviews refuse), rely on the text checks alone.
+A truncated glob inside one alternative of a brace pattern is not detected,
+because File::Glob reports the error only for the last alternative.
+
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
 deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,
 differ by runtime. The byte floor and evidence gate apply to agy, codex and claude:
@@ -1775,8 +1788,10 @@ secrets in a brief. It is not a security boundary: the text checks do not restri
 reads. Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
 The scan exempts the preamble only when its Never-touch clause opens the brief
 (with only blank lines before it), through the first blank line. Only the first `repo root:`
-line with a single path token is exempt. The closing template is exempt from the LAST line
-starting `<!-- Review-brief closing`; earlier markers are scanned. The worker mirrors these anchors.
+line with a single path token is exempt. The gate exempts only a tail byte-identical
+to the resolved closing template or that template followed by the requirements-mode
+addendum, allowing one trailing newline. Earlier markers are scanned. The worker's
+dirty-path check still exempts from the last `<!-- Review-brief closing` marker.
 The scan exempts the exact installed persona
 body only when followed by the standard separator and its matching review header
 (after any dispatch preamble and blank lines). Changed bodies and text from the header
