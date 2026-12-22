@@ -70,6 +70,17 @@ including timeouts, refuse as `review-read-probe-failed`. All three report
 Coding runs keep their existing config and sandbox flags. Existing brief and
 identity checks remain a second layer; these text checks are not a security boundary.
 
+The review-gate brief scan exempts the closing tail only when it matches the
+resolved closing template byte for byte, allowing one trailing newline.
+The worker identity check judges partial glob matches even when expansion errors.
+
+Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
+a code span splitting a path on a direct worker launch, and no home-secret check
+on direct worker launches. On macOS, the OS read restriction on codex review runs
+denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
+these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
+reviews refuse), rely on the text checks alone.
+
 Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
 an uncommitted or untracked path. Commit the build first (the peer-review gate's
 commit-then-review step) and re-run, or pass `--allow-dirty`. Exempt text consists

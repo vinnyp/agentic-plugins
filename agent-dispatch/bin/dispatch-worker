@@ -1055,10 +1055,10 @@ sub shell_path {
         my $prefix = substr($unquoted, 0, $-[0]);
         next unless $prefix =~ /[*?\[\]{}]/;
         my @expanded = bsd_glob($prefix, GLOB_BRACE | GLOB_QUOTE | GLOB_NOSORT | GLOB_LIMIT);
-        next if File::Glob::GLOB_ERROR();
         for my $expanded (@expanded) {
             return $shell_judged{$path} = 1 if judge($expanded);
         }
+        next if File::Glob::GLOB_ERROR();
     }
     return 0;
 }

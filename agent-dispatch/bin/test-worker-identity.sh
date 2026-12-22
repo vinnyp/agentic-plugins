@@ -79,8 +79,19 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('R8 preamble', '(`ps e`, `ps -E`, `/proc/*/environ`)', 0)
     row('R8 substitution', '`$(echo ~)/x`', 2)
     row('R8 glob error', '/'+('x'*300)+'?', 0)
-    # Force the platform-dependent glob error flag, including a partial live hit.
-    row('R8 glob error flag', str(base)+'/ali*/.env', 0, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
+    # Force the error-only path without a live hit; partial hits are covered below.
+    row('R8 glob error flag', str(base)+'/absent*/.env', 0, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
+    glob_dir = base/'glob-error'; glob_dir.mkdir()
+    # GLOB_LIMIT returns partial matches once their bytes exceed ARG_MAX.
+    # Unreadable directories alone are ignored without GLOB_ERR on some systems.
+    count = max(2048, os.sysconf('SC_ARG_MAX') // (len(str(glob_dir)) + 181) + 1024)
+    for index in range(count):
+        (glob_dir/(str(index).zfill(8)+'x'*172)).symlink_to(live)
+    pattern = str(glob_dir)+'/*'
+    probe = subprocess.run(['perl', '-MFile::Glob=:bsd_glob', '-e',
+        'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', pattern], capture_output=True, timeout=5)
+    if probe.returncode: failures.append('partial glob fixture did not produce an error and live hit')
+    row('R8 glob partial error', pattern, 2)
     for spelling in ('"${HOME}"', "'${HOME}'", '"${HOME%/}"'):
         row('R8 quoted '+spelling, spelling+'/alias/.env', 2)
     row('W5 unset HOME', '$HOME/alias/.env', 2, {'HOME':None})

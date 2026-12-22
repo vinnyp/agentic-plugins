@@ -416,9 +416,12 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 		}
 	}
 	closing := len(lines)
-	for i, line := range lines {
-		if strings.HasPrefix(line, "<!-- Review-brief closing") {
-			closing = i
+	if template, err := os.ReadFile(resolveClosingTemplate("")); err == nil {
+		for i, line := range lines {
+			if strings.HasPrefix(line, "<!-- Review-brief closing") &&
+				strings.TrimSuffix(strings.Join(lines[i:], "\n"), "\n") == strings.TrimSuffix(string(template), "\n") {
+				closing = i
+			}
 		}
 	}
 	// Trust only the exact installed body immediately before the first brief header.

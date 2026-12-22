@@ -1432,6 +1432,7 @@ dispatch-worker	line	text	IDs warn that agy chooses a tier. Missing-model remedi
 dispatch-worker	line	text	If any gate reports drift, run `agy models` and edit `bin/lib/agy-models.sh`, or use	docs/commands.md
 dispatch-worker	line	text	Inconclusive auth probes and unparseable lists skip model validation with a warning.	docs/commands.md
 dispatch-worker	line	text	It asks the shell tool to run `shasum -a 256` on a random private nonce file outside any	docs/commands.md
+dispatch-worker	line	text	Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),	docs/commands.md
 dispatch-worker	line	text	Launch-time setup, including the before snapshot, fails closed with exit 3 on timeout	docs/commands.md
 dispatch-worker	line	text	MCP servers, plugins, hooks, apps and rules do not load. Only simple top-level	docs/commands.md
 dispatch-worker	line	text	Metadata that Git can read without blocking, such as a `FETCH_HEAD` FIFO, still	docs/commands.md
@@ -1494,6 +1495,7 @@ dispatch-worker	line	text	`environment`. Cache write failures warn and continue.
 dispatch-worker	line	text	`model` and `model_reasoning_effort` strings carry over; an explicit model wins.	docs/commands.md
 dispatch-worker	line	text	`skipped(not-launched)`. The OS self-test runs on cache hits too.	docs/commands.md
 dispatch-worker	line	text	`timeout -k`, `gtimeout -k`, or the bundled `perl` helper; bounded state operations	docs/commands.md
+dispatch-worker	line	text	a code span splitting a path on a direct worker launch, and no home-secret check	docs/commands.md
 dispatch-worker	line	text	agy). Its prompt starts with `SMOKE PROBE`, followed by `NONCE_PATH=<absolute path>`.	docs/commands.md
 dispatch-worker	line	text	all linked worktrees. Clone and state directories receive read exceptions.	docs/commands.md
 dispatch-worker	line	text	also retain a watchdog fallback. Review runtime launches use the dedicated Perl supervisor.	docs/commands.md
@@ -1510,6 +1512,7 @@ dispatch-worker	line	text	clone/non-clone cwd kind. Generated clone paths and te
 dispatch-worker	line	text	codex and claude review paths write no such file. Capture stdout, not the path.	docs/commands.md
 dispatch-worker	line	text	config via `GIT_CONFIG_GLOBAL`. Unsuitable repos (partial clones, filters, LFS or an invalid	docs/commands.md
 dispatch-worker	line	text	deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,	docs/commands.md
+dispatch-worker	line	text	denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers	docs/commands.md
 dispatch-worker	line	text	diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 stays 124; supervisor failure 125	docs/commands.md
 dispatch-worker	line	text	differ by runtime. The byte floor and evidence gate apply to agy, codex and claude:	docs/commands.md
 dispatch-worker	line	text	digest and nonce. The exact digest may be wrapped in Markdown and must have non-hex	docs/commands.md
@@ -1553,6 +1556,7 @@ dispatch-worker	line	text	nonzero runtime exit gives 14 (codex auth/config and u
 dispatch-worker	line	text	not detected as critical:	docs/commands.md
 dispatch-worker	line	text	not the clone, detects source changes. Git config,	docs/commands.md
 dispatch-worker	line	text	nothing; printing preserves the exit code. This changes behaviour for direct callers that read	docs/commands.md
+dispatch-worker	line	text	on direct worker launches. On macOS, the OS read restriction on codex review runs	docs/commands.md
 dispatch-worker	line	text	on the bounded self-test, which uses an empty CODEX_HOME under the state directory.	docs/commands.md
 dispatch-worker	line	text	or group/world-writable file. Unsafe paths exit 2; cache read failures exit 3	docs/commands.md
 dispatch-worker	line	text	or inability to complete; `DISPATCH_REVIEW_STATE=skipped(not-launched)` is emitted.	docs/commands.md
@@ -1572,6 +1576,7 @@ dispatch-worker	line	text	repository. Codex keeps its review permission profile 
 dispatch-worker	line	text	review checks retain their own exit meanings.	docs/commands.md
 dispatch-worker	line	text	review from the byte floor for every review runtime; one separator is enough, and other text may intervene.	docs/commands.md
 dispatch-worker	line	text	review metadata or result line. The trap writes	docs/commands.md
+dispatch-worker	line	text	reviews refuse), rely on the text checks alone.	docs/commands.md
 dispatch-worker	line	text	role model (exit 9 if missing); the doctor fails if either pinned default is missing.	docs/commands.md
 dispatch-worker	line	text	same 1-86400 validation). Clone timeout never falls back to a non-hermetic review.	docs/commands.md
 dispatch-worker	line	text	seconds; anything else uses the default with a warning). The default is 120 seconds	docs/commands.md
@@ -1586,6 +1591,7 @@ dispatch-worker	line	text	text remain subject to refusal.	docs/commands.md
 dispatch-worker	line	text	that numbered step with a `probe` file; absent or mismatched steps still exit 97.	docs/commands.md
 dispatch-worker	line	text	the brief is dispatched. After its smoke probe, a review makes exactly one runtime attempt.	docs/commands.md
 dispatch-worker	line	text	the exact SHA-256 digest. Agy must write the hash output to `nonce.out` beside `nonce.in`;	docs/commands.md
+dispatch-worker	line	text	these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex	docs/commands.md
 dispatch-worker	line	text	those clauses, the `repo root:` line, and the closing template from the line	docs/commands.md
 dispatch-worker	line	text	to `info/exclude`, `info/attributes`, and `objects/info/alternates`.	docs/commands.md
 dispatch-worker	line	text	uncommitted or untracked path refuses with exit 2 `dirty-path`: commit the build	docs/commands.md

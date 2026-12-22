@@ -790,6 +790,13 @@ including timeouts, refuse as `review-read-probe-failed`. All three report
 Coding runs keep their existing config and sandbox flags. Existing brief and
 identity checks remain a second layer; these text checks are not a security boundary.
 
+Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
+a code span splitting a path on a direct worker launch, and no home-secret check
+on direct worker launches. On macOS, the OS read restriction on codex review runs
+denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
+these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
+reviews refuse), rely on the text checks alone.
+
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
 deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,
 differ by runtime. The byte floor and evidence gate apply to agy, codex and claude:
