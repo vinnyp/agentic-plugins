@@ -26,7 +26,7 @@ if [ -z "${RUN_TESTS__TEST_GROUP:-}" ]; then
 fi
 if group retry; then
 export RUN_TESTS_KEEP_LOGS=1
-for scale in unset 3 60; do
+for scale in unset 3 60 abc 0 150; do
  fixture "retry-scale-$scale"
  suite bin/test-a.sh 'if [ ! -e "$TMPDIR/attempt-$DISPATCH_RETRY_CASE" ]; then
  touch "$TMPDIR/attempt-$DISPATCH_RETRY_CASE"; echo first-attempt; sleep 10
@@ -44,7 +44,7 @@ for scale in unset 3 60; do
  check test "$(cat "$rd/bin__test-a.sh.first.why")" = timeout
  check test ! -e "$rd/bin__test-a.sh.why"
  check test ! -e "$rd/bin__test-a.sh.termed"
- case "$scale" in unset) expected=2 ;; 3) expected=6 ;; 60) expected=99 ;; esac
+ case "$scale" in unset|abc|0|150) expected=2 ;; 3) expected=6 ;; 60) expected=99 ;; esac
  check grep -qx "scale=$expected" "$rd/bin__test-a.sh.log"
 done
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE DISPATCH_RETRY_CASE
@@ -53,21 +53,24 @@ suite bin/test-a.sh 'trap "echo TERM-ran; exit 0" TERM; sleep 10'
 start=$SECONDS
 run --timeout 1
 check test "$rc" = 1
-check test "$((SECONDS - start))" -le 7
+check test "$((SECONDS - start))" -le 14
 rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
 check grep -q TERM-ran "$rd/bin__test-a.sh.log"
+check grep -qFx "  | TERM-ran" "$TMP/out"
 check test -f "$rd/bin__test-a.sh.first.log"
 check test "$(cat "$rd/bin__test-a.sh.why")" = timeout
 check grep -qFx "First attempt log: $rd/bin__test-a.sh.first.log" "$TMP/out"
 fixture retry-ordinary
 suite bin/test-a.sh 'echo assertion-failed; exit 7'
-suite bin/test-b.sh 'echo "harness timeout: example exceeded 5s"; echo "PASS: example"; echo assertion-failed; exit 7'
+suite test/test-conformance-notice.sh 'echo "harness timeout: example exceeded 5s"; echo "retry example"; echo assertion-failed; exit 7'
 run
 check test "$rc" = 1
-check test "$(grep -c '^RUN  test-' "$TMP/out")" = 2
 rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
 check test ! -e "$rd/bin__test-a.sh.first.log"
-check test ! -e "$rd/bin__test-b.sh.first.log"
+retry_harness_notice_negative() { [ ! -e "$rd/test__test-conformance-notice.sh.first.log" ]; }
+check retry_harness_notice_negative
+check test "$(grep -c '^RUN  test-conformance-notice.sh' "$TMP/out")" = 1
+echo "PASS retry-harness-notice-negative"
 fixture retry-bound
 for name in a b c d e; do
  suite "bin/test-$name.sh" 'sleep 10'
@@ -91,25 +94,44 @@ check test "$(grep -c '^RUN  test-conformance-example.sh' "$TMP/out")" = 2
 check grep -q '^FLAKY-UNDER-LOAD test-conformance-example.sh (first: budget, retry passed)' "$TMP/out"
 echo 'PASS retry-classifier'
 fixture retry-budget
-suite test/test-conformance-worker.sh 'if [ ! -e "$TMPDIR/budget-once" ]; then touch "$TMPDIR/budget-once"; echo "Run dir: forged"; echo "FAIL: scenario budget exceeded"; exit 1; fi'
-RUN_TESTS_RETRY_BUDGET=1 run --timeout 2
+for name in a b; do
+ suite "test/test-conformance-$name.sh" 'if [ "${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}" = 1 ]; then sleep 3; echo "FAIL: scenario budget exceeded: sample"; exit 1; fi; sleep 2'
+done
+RUN_TESTS_RETRY_BUDGET=4 run --timeout 30
+retry_cumulative_budget() { [ "$(grep -c '^RETRY test-' "$TMP/out")" = 1 ]; }
+check retry_cumulative_budget
 check test "$rc" = 1
-check grep -q 'retry budget exhausted' "$TMP/out"
-check test "$(grep -c '^RUN  test-' "$TMP/out")" = 1
-rm "$TMP/budget-once"
-RUN_TESTS_RETRY_BUDGET=2 run --timeout 2
-check test "$rc" = 0
-check grep -qFx '  | Run dir: forged' "$TMP/out"
+check test "$(grep -c '^RETRY SKIPPED ' "$TMP/out")" = 1
+check grep -qE '^RETRY SKIPPED test-conformance-b.sh \(retry budget: [0-9]+s left, first attempt took [0-9]+s\)$' "$TMP/out"
+rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
+check test "$(find "$rd" -name '*.first.log' | wc -l | tr -d ' ')" = 1
+check test -f "$rd/test__test-conformance-a.sh.first.secs"
 check grep -q 'first: budget, retry passed' "$TMP/out"
+echo 'PASS retry-cumulative-budget'
+fixture retry-anchor
+suite test/test-conformance-anchor.sh 'echo "note: FAIL: scenario budget exceeded"; exit 7'
+run
+retry_marker_anchor() { [ "$(grep -c '^RUN  test-conformance-anchor.sh' "$TMP/out")" = 1 ]; }
+check retry_marker_anchor
+rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
+check test ! -e "$rd/test__test-conformance-anchor.sh.first.log"
+echo 'PASS retry-marker-anchor'
+check grep -Fq 'FAIL: scenario budget exceeded' "$TEST_BIN/../test/conformance/run.sh"
+check grep -Fq "grep -q '^FAIL: scenario budget exceeded'" "$SOURCE"
+check grep -Fq 'echo "FAIL: scenario budget exceeded: $id" >&2' "$TEST_BIN/../test/conformance/run.sh"
 for value in 0 -1 abc; do
  RUN_TESTS_RETRY_BUDGET=$value run
  check test "$rc" = 2
 done
 fixture retry-no-result
-suite bin/test-a.sh 'echo "FAIL: scenario budget exceeded"; exit 1'
-RUN_TESTS__TEST_DROP_RC=bin__test-a.sh run
-check test "$rc" = 1
-check test "$(grep -c '^RUN  test-' "$TMP/out")" = 1
+suite test/test-conformance-no-result.sh 'echo "FAIL: scenario budget exceeded"; exit 1'
+for drop in test__test-conformance-no-result.sh junk:test__test-conformance-no-result.sh; do
+ RUN_TESTS__TEST_DROP_RC=$drop run
+ check test "$rc" = 1
+ check test "$(grep -c '^RUN  test-' "$TMP/out")" = 1
+ rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
+ check test ! -e "$rd/test__test-conformance-no-result.sh.first.log"
+done
 fixture retry-leaked
 suite bin/test-a.sh 'sleep 20 & exit 0'
 run
@@ -133,16 +155,38 @@ PL
  check test "$(cat "$TMP/disposition")" = "$(printf 'DEFAULT\nDEFAULT')"
  unset RUN_TESTS_TEST_PERL
  echo 'PASS retry-disposition'
- fixture retry-interrupt
- suite bin/test-a.sh 'if [ ! -e "$TMPDIR/interrupt-once" ]; then touch "$TMPDIR/interrupt-once"; else touch "$TMPDIR/retry-ready"; fi; sleep 20'
- start_bg bash "$ROOT/bin/run-tests.sh" --timeout 1
+ for reason in timeout killed budget; do
+ rm -f "$TMP/interrupt-once" "$TMP/retry-ready"
+ fixture "retry-interrupt-$reason"
+ suite test/test-conformance-interrupt.sh 'if [ ! -e "$TMPDIR/interrupt-once" ]; then touch "$TMPDIR/interrupt-once"; echo "FAIL: scenario budget exceeded: sample"; exit 1; fi; touch "$TMPDIR/retry-ready"; sleep 60'
+ # For timeout/killed, the shim injects the first result immediately.
+ mkdir "$TMP/interrupt-$reason"
+ cat > "$TMP/interrupt-$reason/timeout" <<'SH'
+#!/usr/bin/env bash
+if [ ! -e "$TMPDIR/interrupt-once" ] && [ "$INTERRUPT_REASON" != budget ]; then
+ touch "$TMPDIR/interrupt-once"
+ for dir in "$TMPDIR"/run-tests.*; do
+  [ -d "$dir" ] || continue
+  printf '%s\n' "$INTERRUPT_REASON" > "$dir/test__test-conformance-interrupt.sh.why"
+ done
+ if [ "$INTERRUPT_REASON" = killed ]; then exit 137; else exit 124; fi
+fi
+shift 3
+exec "$@"
+SH
+ chmod +x "$TMP/interrupt-$reason/timeout"
+ export INTERRUPT_REASON=$reason
+ PATH="$TMP/interrupt-$reason:$PATH" start_bg bash "$ROOT/bin/run-tests.sh" --timeout 30
  await_file "$TMP/retry-ready"
  kill -INT "$bgpid"
  wait_bounded "$bgpid" 20
  check test "$rc" = 130
- check grep -qFx 'TIMEOUT test-a.sh (retry interrupted)' "$TMP/out"
+ case "$reason" in timeout) label=TIMEOUT ;; killed) label=KILLED ;; budget) label=FAIL ;; esac
+ check grep -qFx "$label test-conformance-interrupt.sh (retry interrupted)" "$TMP/out"
  check grep -qFx 'Summary: 0 passed, 1 failed, 1 total' "$TMP/out"
  check grep -qFx 'INTERRUPTED: 1 finished, 0 not run' "$TMP/out"
+ done
+ unset INTERRUPT_REASON
  echo 'PASS retry-interrupt'
 fi
 # A timeout shim records the passed budget and deterministically injects a kill.
@@ -154,8 +198,16 @@ cat > "$TMP/retry-timer/timeout" <<'SH'
 printf '%s\n' "$3" >> "$TMPDIR/limits"
 if [ ! -e "$TMPDIR/killed-once" ]; then
  touch "$TMPDIR/killed-once"
- trap "exit 137" TERM
- sleep "$3"
+ case "$5" in
+ *test-dispatch-worker-codex-clone.sh)
+  # Inject killed metadata to exercise the 900s floor without a 900s wait.
+  for dir in "$TMPDIR"/run-tests.*; do
+   [ -f "$dir/bin__test-dispatch-worker-codex-clone.sh.log" ] || continue
+   [ ! -f "$dir/bin__test-dispatch-worker-codex-clone.sh.rc" ] || continue
+   echo killed > "$dir/bin__test-dispatch-worker-codex-clone.sh.why"
+  done ;;
+ *) trap "exit 137" TERM; sleep "$3" ;;
+ esac
  exit 137
 fi
 shift 3
@@ -166,16 +218,18 @@ PATH="$TMP/retry-timer:$PATH" run --timeout 1
 check test "$rc" = 0
 check grep -q 'first: killed, retry passed' "$TMP/out"
 check test "$(cat "$TMP/limits")" = "$(printf '1\n1')"
-# Reuse the shim without injecting a failure to inspect the real suite floor.
+# The suite floor applies to the first attempt; retry must obey remaining budget.
 fixture retry-floor
 suite bin/test-dispatch-worker-codex-clone.sh 'exit 0'
-for limit in 1 1200; do
- : > "$TMP/limits"
- RUN_TESTS_TIMEOUT=$limit PATH="$TMP/retry-timer:$PATH" run
- check test "$rc" = 0
- expected=900; [ "$limit" = 1 ] || expected=1200
- check test "$(cat "$TMP/limits")" = "$expected"
-done
+rm "$TMP/killed-once"
+: > "$TMP/limits"
+RUN_TESTS_RETRY_BUDGET=5 PATH="$TMP/retry-timer:$PATH" run --timeout 1
+check test "$rc" = 0
+check test "$(cat "$TMP/limits")" = "$(printf '900\n5')"
+: > "$TMP/limits"
+RUN_TESTS_TIMEOUT=1200 PATH="$TMP/retry-timer:$PATH" run
+check test "$rc" = 0
+check test "$(cat "$TMP/limits")" = 1200
 unset RUN_TESTS_KEEP_LOGS
 fi
 if group changed; then

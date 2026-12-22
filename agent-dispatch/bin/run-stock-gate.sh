@@ -22,7 +22,7 @@ output=$(mktemp "${TMPDIR:-/tmp}/stock-gate.XXXXXX") || exit 1
 trap 'rm -f "$output"' EXIT
 RUN_TESTS_KEEP_LOGS=1 bash "$BIN/run-tests.sh" "$@" 2>&1 | tee "$output"
 rc=${PIPESTATUS[0]}
-rundir=$(sed -n 's/^Run dir: //p' "$output" | tail -n 1)
+rundir=$(sed -n 's/^Run dir: //p' "$output" | head -n 1)
 [ -n "$rundir" ] && [ -d "$rundir" ] || exit 1
 audit_rc=0
 bash "$BIN/audit-test-skips.sh" "$rundir" "$BIN/lib/stock-skip-manifest.txt" || audit_rc=$?

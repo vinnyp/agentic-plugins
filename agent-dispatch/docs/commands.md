@@ -2239,15 +2239,20 @@ run-tests.sh: NOTICE: no timeout/gtimeout found; enforcing timeout in worker pol
 ```
 
 After the batch, at most four qualifying suites in run order are retried once,
-serially. Runner `.why` reasons `timeout` and `killed` qualify for every suite;
-`FAIL: scenario budget exceeded` qualifies for any `test/test-conformance-*.sh` suite;
+serially. Runner `.why` reasons `timeout` and `killed` qualify for every suite.
+A line starting with `FAIL: scenario budget exceeded` qualifies for any `test/test-conformance-*.sh` suite;
 `test/conformance/run.sh` emits this marker only when a scenario’s final attempt times out.
 Ordinary failures, missing results, process leaks, and standalone `harness timeout:`
-notices do not qualify. Each retry uses the same effective suite timeout and doubles
-`DISPATCH_CONFORMANCE_BUDGET_SCALE` (inherited default 1, capped at 99).
+notices do not qualify. Each retry uses the smaller of the effective suite timeout
+and remaining retry budget, and doubles `DISPATCH_CONFORMANCE_BUDGET_SCALE` (inherited default 1, capped at 99).
 `RUN_TESTS_RETRY_BUDGET` defaults to 900 seconds and must be a positive decimal integer.
-Before each retry, its full timeout must fit the remaining budget; otherwise the
-runner prints that the retry budget was exhausted. Actual retry seconds reduce it.
+Admission requires at least the first attempt’s seconds and at least 1 second remaining;
+otherwise the runner prints `RETRY SKIPPED`. Actual retry seconds reduce the budget.
+Total retry time is bounded by the budget plus one kill grace.
+
+`test/conformance/run.sh` caps each scenario at max(2x listed budget, 60 s).
+Doubling the scale adds no time for scenarios already at that cap; running alone
+is the retry’s main relief.
 
 `--only` accepts comma-separated bare basenames or exact plugin-relative suite paths.
 Repeated `--only` values append to the selection. Repository-relative paths such as
@@ -2311,6 +2316,8 @@ name, using the bare suite basename and integer elapsed seconds:
 ```text
 RUN  <suite>
 RETRY <suite> (first: <reason>)
+RETRY SKIPPED <suite> (retry budget: ...)
+First attempt log: <path>
 FLAKY-UNDER-LOAD <suite> (first: <reason>, retry passed)
 PASS <suite> (<s>s)
 FAIL <suite> (exit <rc>, <s>s)
@@ -2320,9 +2327,10 @@ KILLED <suite> (<s>s)
 
 A passing retry counts as passed and prints `FLAKY-UNDER-LOAD`, followed by the
 last 20 first-attempt log lines, each prefixed with `  | ` to protect result parsers.
-Retries preserve `.first.log`, `.first.rc`, and optional `.first.why`; a passing
+Retries preserve `.first.log`, `.first.rc`, `.first.secs`, and optional `.first.why`; a passing
 retry also writes `.flaky` with its first reason (`timeout`, `killed`, or `budget`).
-When both attempts fail, the log-tail section points to `.first.log` as well.
+When both attempts fail, `First attempt log:` names `.first.log`, followed by its last
+20 lines prefixed with `  | `.
 An interrupted retry keeps the first failure in the summary, for example
 `TIMEOUT <suite> (retry interrupted)`, counted as finished and failed.
 

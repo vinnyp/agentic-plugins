@@ -51,12 +51,15 @@ for path in sorted(paths):
 SOURCE_GUARD
 work=$(mktemp -d "${TMPDIR:-/tmp}/conformance-test.XXXXXX")
 [ -n "$work" ] || { echo 'FAIL: empty scratch path' >&2; exit 1; }
+# Capture the body synchronously so the final assertion inspects all suite output.
+exec 3>&1 4>&2
+{
 export DISPATCH_CONFORMANCE_ROOT="$work/root"
 # Budgets below are exact; the Stock macOS job exports a scale for the real suites.
 outer_scale_set=${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}
 outer_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE-}
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE
-trap 'rm -rf "$work"' EXIT
+trap 'rc=$?; if [ "$rc" -ne 0 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; rm -rf "$work"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$here/conformance/run.sh" ] || fail 'run.sh missing'
 # Eight representative captures keep this suite inside its 420s cap while covering
@@ -327,9 +330,10 @@ grep -Fxq 'FAIL: scenario budget exceeded: sample' "$work/no-retry-log" || fail 
 # fits inside it at scale 3 (12s), and a 40s hang still hits the scaled budget.
 printf 'sample\tpreserve\t\t4\t0\n' > "$h/goldens.tsv"
 printf 'sleep 6\n' > "$h/scenarios/sample/scenario.sh"
-if DISPATCH_CONFORMANCE_BUDGET_SCALE=1 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-1"; then fail 'scale 1 keeps the listed budget'; fi
+if DISPATCH_CONFORMANCE_BUDGET_SCALE=1 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-1" 2> "$work/scale-1-log"; then fail 'scale 1 keeps the listed budget'; fi
 [ -f "$work/scale-1/sample/harness-timeout" ] || fail 'scale 1 leaves timeout marker'
-DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-3" || fail 'scale 3 widens the budget'
+grep -Fxq 'FAIL: scenario budget exceeded: sample' "$work/scale-1-log" || fail 'scale 1 emits budget failure'
+DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-3" 2> "$work/scale-3-log" || fail 'scale 3 widens the budget'
 [ ! -e "$work/scale-3/sample/harness-timeout" ] || fail 'scale 3 leaves no timeout marker'
 printf 'sleep 40\n' > "$h/scenarios/sample/scenario.sh"
 if DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-hang" 2> "$work/scale-log"; then fail 'scale 3 still catches a hang'; fi
@@ -579,3 +583,9 @@ refused 'timer failure refused' 'scenario timer failed' run_out timer-failed
 grep -q 'scenario timer failed (rc=125)' "$work/refusal" || fail 'timer failure diagnostic'
 [ ! -e "$(cat "$work/multi/sample/scn_tmp")" ] || fail 'scenario scratch removed'
 echo 'PASS: conformance harness'
+} > "$work/suite-output" 2>&1
+if grep -q '^FAIL: scenario budget exceeded' "$work/suite-output"; then
+  echo 'FAIL: budget marker leaked into suite output' >&4
+  exit 1
+fi
+cat "$work/suite-output" >&3

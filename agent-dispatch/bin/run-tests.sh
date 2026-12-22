@@ -44,7 +44,7 @@ fi
 export RUN_TESTS__PS_AVAILABLE
 kill_grace=${RUN_TESTS__TEST_KILL_GRACE:-15}
 
-# Suite floors apply to both batch and serial attempts; caller limits can be larger.
+# Suite floors apply to the batch; retries are capped by remaining budget.
 suite_timeout() {
   local floor=0
   case "$1" in bin/test-dispatch-worker-codex-clone.sh) floor=900 ;; esac
@@ -55,8 +55,9 @@ suite_timeout() {
 if [ "${1:-}" = --_run-one ]; then
   trap ':' TERM
   suite=$2; rundir=$3; limit=$4; runner_pid=$5
-  limit=$(suite_timeout "$suite" "$limit")
-  key=${suite//\//__}; name=${suite##*/}
+  key=${suite//\//__}
+  [ -f "$rundir/$key.first.rc" ] || limit=$(suite_timeout "$suite" "$limit")
+  name=${suite##*/}
   identity_at=-1; identity_ok=1
   stopped() {
     [ ! -e "$rundir/INTERRUPTED" ] && kill -0 "$runner_pid" 2>/dev/null || return 0
@@ -491,16 +492,19 @@ while IFS= read -r -d '' suite; do
   esac
   first=${why:-exit $rc}
   retry_limit=$(suite_timeout "$suite" "$timeout")
-  if [ "$retry_limit" -gt "$retry_budget" ]; then
-    printf 'RETRY SKIPPED %s (retry budget exhausted)\n' "${suite##*/}"
+  first_secs=$(cat "$rundir/$key.secs")
+  if [ "$retry_budget" -lt 1 ] || [ "$retry_budget" -lt "$first_secs" ]; then
+    printf 'RETRY SKIPPED %s (retry budget: %ss left, first attempt took %ss)\n' "${suite##*/}" "$retry_budget" "$first_secs"
     continue
   fi
+  [ "$retry_limit" -le "$retry_budget" ] || retry_limit=$retry_budget
   printf 'RETRY %s (first: %s)\n' "${suite##*/}" "$first"
   retry_count=$((retry_count + 1))
   mv "$rundir/$key.log" "$rundir/$key.first.log"
   mv "$rundir/$key.rc" "$rundir/$key.first.rc"
   [ ! -f "$rundir/$key.why" ] || mv "$rundir/$key.why" "$rundir/$key.first.why"
-  for suffix in termed leader-rc secs pid; do
+  mv "$rundir/$key.secs" "$rundir/$key.first.secs"
+  for suffix in termed leader-rc pid; do
     rm -f "$rundir/$key.$suffix"
   done
   # Keep the same xargs parent identity and signal protocol as the batch.
@@ -530,7 +534,10 @@ while IFS= read -r -d '' suite; do
   key=${suite//\//__}
   if [ ! -f "$rundir/$key.rc" ] || [ "$(cat "$rundir/$key.rc")" != 0 ] || [ -f "$rundir/$key.why" ]; then
     if [ -f "$rundir/$key.log" ]; then
-      [ ! -f "$rundir/$key.first.log" ] || printf 'First attempt log: %s\n' "$rundir/$key.first.log"
+      if [ -f "$rundir/$key.first.log" ]; then
+        printf 'First attempt log: %s\n' "$rundir/$key.first.log"
+        tail -20 "$rundir/$key.first.log" | sed 's/^/  | /'
+      fi
       printf 'Log tail: %s\n' "${suite##*/}"
       if [ "${CI:-}" = true ]; then cat "$rundir/$key.log"; else tail -20 "$rundir/$key.log"; fi
     fi
