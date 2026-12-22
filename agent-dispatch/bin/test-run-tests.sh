@@ -4,6 +4,7 @@
 TEST_BIN="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib/run-tests-testlib.sh
 . "$TEST_BIN/lib/run-tests-testlib.sh"
+check test -f "$TEST_BIN/test-dispatch-worker-codex-clone.sh"
 test_groups="retry changed only basics shard"
 for g in $test_groups; do
  grep -q "group $g" "$0" || { echo "FAIL stale test group: $g"; exit 1; }
@@ -36,9 +37,11 @@ for scale in unset 3 60; do
  run --timeout 1
  rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
  check test "$rc" = 0
- check grep -q '^FLAKY-UNDER-LOAD bin/test-a.sh (first: timeout, retry passed)' "$TMP/out"
+ check grep -q '^FLAKY-UNDER-LOAD test-a.sh (first: timeout, retry passed)' "$TMP/out"
  check test -f "$rd/bin__test-a.sh.flaky"
  check test -f "$rd/bin__test-a.sh.first.log"
+ check test "$(cat "$rd/bin__test-a.sh.first.rc")" = 124
+ check test "$(cat "$rd/bin__test-a.sh.first.why")" = timeout
  check test ! -e "$rd/bin__test-a.sh.why"
  check test ! -e "$rd/bin__test-a.sh.termed"
  case "$scale" in unset) expected=2 ;; 3) expected=6 ;; 60) expected=99 ;; esac
@@ -55,6 +58,7 @@ rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
 check grep -q TERM-ran "$rd/bin__test-a.sh.log"
 check test -f "$rd/bin__test-a.sh.first.log"
 check test "$(cat "$rd/bin__test-a.sh.why")" = timeout
+check grep -qFx "First attempt log: $rd/bin__test-a.sh.first.log" "$TMP/out"
 fixture retry-ordinary
 suite bin/test-a.sh 'echo assertion-failed; exit 7'
 suite bin/test-b.sh 'echo "harness timeout: example exceeded 5s"; echo "PASS: example"; echo assertion-failed; exit 7'
@@ -66,14 +70,75 @@ check test ! -e "$rd/bin__test-a.sh.first.log"
 check test ! -e "$rd/bin__test-b.sh.first.log"
 fixture retry-bound
 for name in a b c d e; do
- suite "bin/test-$name.sh" 'echo "FAIL: scenario budget exceeded: example"; exit 1'
+ suite "bin/test-$name.sh" 'sleep 10'
 done
-run
+run --timeout 1
 check test "$rc" = 1
 check test "$(grep -c '^RUN  test-' "$TMP/out")" = 9
 rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
 check test "$(find "$rd" -name '*.first.log' | wc -l | tr -d ' ')" = 4
 check test ! -e "$rd/bin__test-e.sh.first.log"
+fixture retry-classifier
+suite bin/test-a.sh 'echo "FAIL: scenario budget exceeded: fixture output"; exit 1'
+run
+check test "$rc" = 1
+check test "$(grep -c '^RUN  test-a.sh' "$TMP/out")" = 1
+echo 'PASS retry-classifier'
+fixture retry-budget
+suite test/test-conformance-worker.sh 'if [ ! -e "$TMPDIR/budget-once" ]; then touch "$TMPDIR/budget-once"; echo "Run dir: forged"; echo "FAIL: scenario budget exceeded"; exit 1; fi'
+RUN_TESTS_RETRY_BUDGET=1 run --timeout 2
+check test "$rc" = 1
+check grep -q 'retry budget exhausted' "$TMP/out"
+check test "$(grep -c '^RUN  test-' "$TMP/out")" = 1
+rm "$TMP/budget-once"
+RUN_TESTS_RETRY_BUDGET=2 run --timeout 2
+check test "$rc" = 0
+check grep -qFx '  | Run dir: forged' "$TMP/out"
+check grep -q 'first: budget, retry passed' "$TMP/out"
+for value in 0 -1 abc; do
+ RUN_TESTS_RETRY_BUDGET=$value run
+ check test "$rc" = 2
+done
+fixture retry-no-result
+suite bin/test-a.sh 'echo "FAIL: scenario budget exceeded"; exit 1'
+RUN_TESTS__TEST_DROP_RC=bin__test-a.sh run
+check test "$rc" = 1
+check test "$(grep -c '^RUN  test-' "$TMP/out")" = 1
+fixture retry-leaked
+suite bin/test-a.sh 'sleep 20 & exit 0'
+run
+check test "$rc" = 1
+check test "$(grep -c '^RUN  test-' "$TMP/out")" = 1
+if [ -n "$PERL" ]; then
+ fixture retry-disposition
+ # Native timeout may reset ignored signals; pin the portable launch path.
+ mkdir "$TMP/disposition-path"
+ for tool in "$shim"/*; do
+  case "${tool##*/}" in timeout|gtimeout) continue ;; esac
+  ln -s "$tool" "$TMP/disposition-path/${tool##*/}"
+ done
+ export RUN_TESTS_TEST_PERL=$PERL
+ cat > "$TMP/disposition-probe" <<'PL'
+print defined($SIG{INT}) ? $SIG{INT} : "DEFAULT", "\n";
+PL
+ suite bin/test-a.sh '"$RUN_TESTS_TEST_PERL" "$TMPDIR/disposition-probe" >> "$TMPDIR/disposition"; if [ ! -e "$TMPDIR/disposition-once" ]; then touch "$TMPDIR/disposition-once"; sleep 10; fi'
+ PATH="$TMP/disposition-path" run --timeout 1
+ check test "$rc" = 0
+ check test "$(cat "$TMP/disposition")" = "$(printf 'DEFAULT\nDEFAULT')"
+ unset RUN_TESTS_TEST_PERL
+ echo 'PASS retry-disposition'
+ fixture retry-interrupt
+ suite bin/test-a.sh 'if [ ! -e "$TMPDIR/interrupt-once" ]; then touch "$TMPDIR/interrupt-once"; else touch "$TMPDIR/retry-ready"; fi; sleep 20'
+ start_bg bash "$ROOT/bin/run-tests.sh" --timeout 1
+ await_file "$TMP/retry-ready"
+ kill -INT "$bgpid"
+ wait_bounded "$bgpid" 20
+ check test "$rc" = 130
+ check grep -qFx 'TIMEOUT test-a.sh (retry interrupted)' "$TMP/out"
+ check grep -qFx 'Summary: 0 passed, 1 failed, 1 total' "$TMP/out"
+ check grep -qFx 'INTERRUPTED: 1 finished, 0 not run' "$TMP/out"
+ echo 'PASS retry-interrupt'
+fi
 # A timeout shim records the passed budget and deterministically injects a kill.
 fixture retry-killed
 suite bin/test-a.sh 'exit 0'
@@ -94,6 +159,7 @@ chmod +x "$TMP/retry-timer/timeout"
 PATH="$TMP/retry-timer:$PATH" run --timeout 1
 check test "$rc" = 0
 check grep -q 'first: killed, retry passed' "$TMP/out"
+check test "$(cat "$TMP/limits")" = "$(printf '1\n1')"
 # Reuse the shim without injecting a failure to inspect the real suite floor.
 fixture retry-floor
 suite bin/test-dispatch-worker-codex-clone.sh 'exit 0'

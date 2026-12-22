@@ -2218,7 +2218,8 @@ bash bin/run-tests.sh [-h|--help] [-j <jobs>] [--timeout <seconds>] --shard I/N
 Run from the plugin directory, or use `bash agent-dispatch/bin/run-tests.sh` from the
 repository root. The full gate discovers `bin/test-*.sh` and `test/*.sh`, sorts them,
 and runs suites in parallel through `xargs -0 -P N`. Each suite receives stdin from
-`/dev/null`; failures do not stop the remaining suites and are never retried.
+`/dev/null`; failures do not stop the remaining suites. Timing failures may receive
+one serial retry after the batch.
 After a full run, shellcheck checks executable non-test `bin/` entrypoints at
 `--severity=warning` when installed. Zero discovered suites is a failure.
 
@@ -2226,15 +2227,26 @@ After a full run, shellcheck checks executable non-test `bin/` entrypoints at
 Jobs default to min(cores, 12), using `nproc` (honors CPU affinity/cpuset), then
 `getconf _NPROCESSORS_ONLN`, then `sysctl -n hw.ncpu`, then 2.
 On quota-limited containers set `RUN_TESTS_JOBS` explicitly, because core counts may not reflect a CPU quota.
-The per-suite timeout defaults to 420 seconds, with
-`timeout -k 15` (or `gtimeout -k 15`) giving a 15-second kill grace. Both numeric
-settings, including environment values, must match `^[1-9][0-9]*$`; invalid values
-exit 2. When neither timeout executable is available, the worker poll loop enforces
+The per-suite timeout defaults to 420 seconds, with a 900-second floor for
+`bin/test-dispatch-worker-codex-clone.sh`; larger caller limits take precedence. It uses
+`timeout -k 15` (or `gtimeout -k 15`) giving a 15-second kill grace. Jobs, timeout, and
+retry budget settings, including environment values, must match `^[1-9][0-9]*$`;
+invalid values exit 2. When neither timeout executable is available, the worker poll loop enforces
 the same limit and 15-second kill grace:
 
 ```text
 run-tests.sh: NOTICE: no timeout/gtimeout found; enforcing timeout in worker poll loop
 ```
+
+After the batch, at most four qualifying suites in run order are retried once,
+serially. Runner `.why` reasons `timeout` and `killed` qualify for every suite;
+`FAIL: scenario budget exceeded` qualifies only for `test/test-conformance-worker.sh`.
+Ordinary failures, missing results, process leaks, and standalone `harness timeout:`
+notices do not qualify. Each retry uses the same effective suite timeout and doubles
+`DISPATCH_CONFORMANCE_BUDGET_SCALE` (inherited default 1, capped at 99).
+`RUN_TESTS_RETRY_BUDGET` defaults to 900 seconds and must be a positive decimal integer.
+Before each retry, its full timeout must fit the remaining budget; otherwise the
+runner prints that the retry budget was exhausted. Actual retry seconds reduce it.
 
 `--only` accepts comma-separated bare basenames or exact plugin-relative suite paths.
 Repeated `--only` values append to the selection. Repository-relative paths such as
@@ -2297,11 +2309,21 @@ name, using the bare suite basename and integer elapsed seconds:
 
 ```text
 RUN  <suite>
+RETRY <suite> (first: <reason>)
+FLAKY-UNDER-LOAD <suite> (first: <reason>, retry passed)
 PASS <suite> (<s>s)
 FAIL <suite> (exit <rc>, <s>s)
 TIMEOUT <suite> (<s>s)
 KILLED <suite> (<s>s)
 ```
+
+A passing retry counts as passed and prints `FLAKY-UNDER-LOAD`, followed by the
+last 20 first-attempt log lines, each prefixed with `  | ` to protect result parsers.
+Retries preserve `.first.log`, `.first.rc`, and optional `.first.why`; a passing
+retry also writes `.flaky` with its first reason (`timeout`, `killed`, or `budget`).
+When both attempts fail, the log-tail section points to `.first.log` as well.
+An interrupted retry keeps the first failure in the summary, for example
+`TIMEOUT <suite> (retry interrupted)`, counted as finished and failed.
 
 TIMEOUT and KILLED mean the runner enforced the limit (TERM and KILL respectively).
 A suite returning 124 or 137 itself is an ordinary FAIL. Enforcement reasons are
@@ -2370,7 +2392,7 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 
 - Suites run in parallel by default, so shared global state can now race.
 - Suite stdin is `/dev/null`.
-- There is a per-suite 420 s timeout.
+- The default per-suite timeout is 420 s, with a 900 s codex-clone floor.
 - Unknown arguments exit 2; previously they were ignored.
 - No fail-fast: all selected suites run.
 - Failure/usage/partial-pass exits are now 1/2/4 rather than the failing suite's rc.
@@ -2387,7 +2409,8 @@ as unknown identity; only a definite parent mismatch stops a wrapper.
 | `MUTATION_VERIFY_SWEEP_TIMEOUT` | `mutation-sweep.sh` | 600 seconds; positive decimal integer; overridden by `--timeout` |
 | `MUTATION_VERIFY_SWEEP_JOBS` | `mutation-sweep.sh` | min(cores, 8); positive decimal integer; overridden by `-j` |
 | `RUN_TESTS_JOBS` | `run-tests.sh` | min(cores, 12), detected via `nproc`, then `getconf _NPROCESSORS_ONLN`, then `sysctl -n hw.ncpu`, then 2; positive decimal integer; overridden by `-j` |
-| `RUN_TESTS_TIMEOUT` | `run-tests.sh` | `420` seconds per suite; positive decimal integer; overridden by `--timeout`; kill grace 15 seconds |
+| `RUN_TESTS_RETRY_BUDGET` | `run-tests.sh` | `900` cumulative retry seconds; positive decimal integer; actual retry time is deducted |
+| `RUN_TESTS_TIMEOUT` | `run-tests.sh` | `420` seconds per suite (codex-clone floor 900 s); positive decimal integer; overridden by `--timeout`; kill grace 15 seconds |
 | `RUN_TESTS__TEST_KILL_GRACE` | `run-tests.sh` | test-only TERM-to-KILL grace override; positive integer seconds (default `15`) |
 | `RUN_TESTS_KEEP_LOGS` | `run-tests.sh` | `1` retains logs after a passing full, partial, or shard run; failure and interruption always retain them |
 | `DISPATCH_SNAPSHOT_TIMEOUT_SECS` | review setup and snapshots, `review-pin.sh`, `repo-state-check` | 1–86400 decimal seconds; default 120 for dispatcher/pins, 60 for `repo-state-check`; invalid values warn and use the default |

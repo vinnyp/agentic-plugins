@@ -296,13 +296,18 @@ before reporting a process leak. See [run-tests.sh](docs/commands.md#run-testssh
 timeouts, exit codes, and reporting.
 
 The full test runner retries timing failures serially once after the parallel batch,
-including in CI, for at most the first four qualifying suites in run order. Only
-runner timeouts/kills and explicit `FAIL: scenario budget exceeded` failures qualify;
+including in CI, for at most four qualifying suites in run order. Only
+runner timeouts/kills and `test/test-conformance-worker.sh` failures containing
+`FAIL: scenario budget exceeded` qualify;
 standalone `harness timeout:` notices do not. Ordinary failures, missing results,
-and process leaks are never retried. Each retry doubles the effective suite timeout
-and the inherited `DISPATCH_CONFORMANCE_BUDGET_SCALE` (default 1, capped at 99).
+and process leaks are never retried. Each retry uses the same effective suite timeout
+and doubles the inherited `DISPATCH_CONFORMANCE_BUDGET_SCALE` (default 1, capped at 99).
 A passing retry reports `FLAKY-UNDER-LOAD` with the first attempt's reason and last
-20 log lines, counts as passed, and retains `.first.log` and `.flaky` in kept logs.
+20 log lines (prefixed with `  | `), counts as passed, and retains `.first.log`,
+`.first.rc`, optional `.first.why`, and `.flaky` in kept logs.
+`RUN_TESTS_RETRY_BUDGET` defaults to 900 positive integer seconds: retries that
+cannot fit their full timeout in the remaining budget are skipped; actual retry
+seconds reduce the budget.
 The clone-worker suite (`bin/test-dispatch-worker-codex-clone.sh`) has a 900-second
 timeout floor; a larger `RUN_TESTS_TIMEOUT` or `--timeout` takes precedence.
 
