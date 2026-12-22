@@ -118,7 +118,11 @@ for scenario in "$here"/scenarios/*/scenario.sh; do
     break
   done
   # Nonzero application exits are observations; timeout is a harness failure.
-  if [ "$timed_out" = 1 ]; then : > "$out/$id/harness-timeout"; failed=1; fi
+  if [ "$timed_out" = 1 ]; then
+    : > "$out/$id/harness-timeout"
+    echo "FAIL: scenario budget exceeded: $id" >&2
+    failed=1
+  fi
 done
 [ "$executed" -gt 0 ] || { echo 'no scenarios executed' >&2; exit 1; }
 exit "$failed"

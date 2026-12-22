@@ -484,7 +484,7 @@ while IFS= read -r -d '' suite; do
   [ ! -f "$rundir/$key.why" ] || why=$(cat "$rundir/$key.why")
   case "$why" in
     timeout|killed) ;;
-    '') [ "$suite" = test/test-conformance-worker.sh ] || continue
+    '') case "$suite" in test/test-conformance-*.sh) ;; *) continue ;; esac
         grep -q '^FAIL: scenario budget exceeded' "$rundir/$key.log" || continue
         why=budget ;;
     *) continue ;;

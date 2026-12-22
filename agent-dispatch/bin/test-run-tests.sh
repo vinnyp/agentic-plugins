@@ -83,6 +83,12 @@ suite bin/test-a.sh 'echo "FAIL: scenario budget exceeded: fixture output"; exit
 run
 check test "$rc" = 1
 check test "$(grep -c '^RUN  test-a.sh' "$TMP/out")" = 1
+fixture retry-conformance-marker
+suite test/test-conformance-example.sh 'if [ ! -e "$TMPDIR/conformance-once" ]; then touch "$TMPDIR/conformance-once"; echo "FAIL: scenario budget exceeded: sample" >&2; exit 1; fi'
+run
+check test "$rc" = 0
+check test "$(grep -c '^RUN  test-conformance-example.sh' "$TMP/out")" = 2
+check grep -q '^FLAKY-UNDER-LOAD test-conformance-example.sh (first: budget, retry passed)' "$TMP/out"
 echo 'PASS retry-classifier'
 fixture retry-budget
 suite test/test-conformance-worker.sh 'if [ ! -e "$TMPDIR/budget-once" ]; then touch "$TMPDIR/budget-once"; echo "Run dir: forged"; echo "FAIL: scenario budget exceeded"; exit 1; fi'

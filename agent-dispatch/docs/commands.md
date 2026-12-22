@@ -2240,7 +2240,8 @@ run-tests.sh: NOTICE: no timeout/gtimeout found; enforcing timeout in worker pol
 
 After the batch, at most four qualifying suites in run order are retried once,
 serially. Runner `.why` reasons `timeout` and `killed` qualify for every suite;
-`FAIL: scenario budget exceeded` qualifies only for `test/test-conformance-worker.sh`.
+`FAIL: scenario budget exceeded` qualifies for any `test/test-conformance-*.sh` suite;
+`test/conformance/run.sh` emits this marker only when a scenario’s final attempt times out.
 Ordinary failures, missing results, process leaks, and standalone `harness timeout:`
 notices do not qualify. Each retry uses the same effective suite timeout and doubles
 `DISPATCH_CONFORMANCE_BUDGET_SCALE` (inherited default 1, capped at 99).

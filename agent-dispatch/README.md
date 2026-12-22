@@ -297,8 +297,9 @@ timeouts, exit codes, and reporting.
 
 The full test runner retries timing failures serially once after the parallel batch,
 including in CI, for at most four qualifying suites in run order. Only
-runner timeouts/kills and `test/test-conformance-worker.sh` failures containing
-`FAIL: scenario budget exceeded` qualify;
+runner timeouts/kills and `test/test-conformance-*.sh` failures containing
+`FAIL: scenario budget exceeded` qualify. The conformance `run.sh` emits this marker
+when a scenario’s final attempt times out;
 standalone `harness timeout:` notices do not. Ordinary failures, missing results,
 and process leaks are never retried. Each retry uses the same effective suite timeout
 and doubles the inherited `DISPATCH_CONFORMANCE_BUDGET_SCALE` (default 1, capped at 99).

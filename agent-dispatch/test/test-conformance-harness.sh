@@ -301,10 +301,27 @@ if PATH="$work/path" bash "$h/run.sh" --impl "$work/impl" --out "$work/budget" 2
 case "$(cat "$work/log")" in *'retry sample'*) ;; *) fail 'retry logged' ;; esac
 [ "$(grep -Fc 'harness timeout: sample exceeded 1s (listed 1s, scale 1)' "$work/log")" = 2 ] || fail 'both timeout attempts diagnosed'
 
+[ "$(grep -Fxc 'FAIL: scenario budget exceeded: sample' "$work/log")" = 1 ] || fail 'final timeout emits one budget failure'
+
+# The first attempt times out; the second observes a file outside the scenario sandbox.
+cat > "$h/scenarios/sample/scenario.sh" <<EOF
+if [ ! -e "$work/timeout-once" ]; then
+  touch "$work/timeout-once"
+  sleep 10
+fi
+EOF
+bash "$h/run.sh" --impl "$work/impl" --out "$work/timeout-pass" 2> "$work/pass-log" || fail 'timeout then pass succeeds'
+grep -Fq 'harness timeout: sample exceeded' "$work/pass-log" || fail 'first attempt timed out'
+[ -f "$work/timeout-pass/sample/retry.log" ] || fail 'timeout then pass retried'
+[ ! -e "$work/timeout-pass/sample/harness-timeout" ] || fail 'timeout then pass has no timeout marker'
+if grep -Fq 'FAIL: scenario budget exceeded' "$work/pass-log"; then fail 'timeout then pass has no budget failure'; fi
+printf 'sleep 10\n' > "$h/scenarios/sample/scenario.sh"
+
 printf 'sample\tpreserve\t\t1\t0\n' > "$h/goldens.tsv"
-if bash "$h/run.sh" --impl "$work/impl" --out "$work/no-retry"; then fail 'retry=0 budget enforced'; fi
+if bash "$h/run.sh" --impl "$work/impl" --out "$work/no-retry" 2> "$work/no-retry-log"; then fail 'retry=0 budget enforced'; fi
 [ ! -e "$work/no-retry/sample/retry.log" ] || fail 'retry=0 leaves no retry log'
 [ -f "$work/no-retry/sample/harness-timeout" ] || fail 'retry=0 leaves timeout marker'
+grep -Fxq 'FAIL: scenario budget exceeded: sample' "$work/no-retry-log" || fail 'retry=0 emits budget failure'
 
 # A CI-wide scale multiplies the listed budget: a 6s scenario overruns a 4s budget at scale 1,
 # fits inside it at scale 3 (12s), and a 40s hang still hits the scaled budget.
