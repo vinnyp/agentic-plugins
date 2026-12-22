@@ -2,8 +2,8 @@
 # Local sandbox probes never consume a model request or stdin.
 if [ "${1:-}" = sandbox ]; then
   _probe_path=${!#}
-  _probe_kind=cat
-  for _probe_arg in "$@"; do [ "$_probe_arg" != /bin/ls ] || _probe_kind=ls; done
+  _probe_kind='cat'
+  for _probe_arg in "$@"; do [ "$_probe_arg" != /bin/ls ] || _probe_kind='ls'; done
   if [ -n "${CAPTURE:-}" ]; then
     printf '%s\n' "$@" > "$CAPTURE/sandbox-$_probe_kind.argv"
     printf '%s\n' "${CODEX_HOME:-}" > "$CAPTURE/sandbox-$_probe_kind.home"
