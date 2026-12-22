@@ -79,8 +79,9 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('R8 preamble', '(`ps e`, `ps -E`, `/proc/*/environ`)', 0)
     row('R8 substitution', '`$(echo ~)/x`', 2)
     row('R8 glob error', '/'+('x'*300)+'?', 0)
-    # Force the error-only path without a live hit; partial hits are covered below.
-    row('R8 glob error flag', str(base)+'/absent*/.env', 0, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
+    (clone/'ordinary').write_text('fixture')
+    row('R8 glob error flag nonempty', str(clone)+'/*', 2, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
+    row('R8 glob error flag empty', str(base)+'/absent*/.env', 0, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
     glob_dir = base/'glob-error'; glob_dir.mkdir()
     # GLOB_LIMIT returns partial matches once their bytes exceed ARG_MAX.
     # Unreadable directories alone are ignored without GLOB_ERR on some systems.
@@ -92,6 +93,15 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('partial glob fixture did not produce an error and live hit')
     row('R8 glob partial error', pattern, 2)
+    late_dir = base/'glob-late'; late_dir.mkdir()
+    for index in range(count):
+        (late_dir/(str(index).zfill(8)+'x'*172)).touch()
+    (late_dir/'zzzz-alias').symlink_to(live)
+    late_pattern = str(late_dir)+'/*'
+    probe = subprocess.run(['perl', '-MFile::Glob=:bsd_glob', '-e',
+        'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x && !grep { /zzzz-alias$/ } @x)', late_pattern], capture_output=True, timeout=5)
+    if probe.returncode: failures.append('late glob fixture did not truncate before the alias')
+    row('R8 glob truncated before alias', late_pattern, 2)
     for spelling in ('"${HOME}"', "'${HOME}'", '"${HOME%/}"'):
         row('R8 quoted '+spelling, spelling+'/alias/.env', 2)
     row('W5 unset HOME', '$HOME/alias/.env', 2, {'HOME':None})

@@ -1058,7 +1058,7 @@ sub shell_path {
         for my $expanded (@expanded) {
             return $shell_judged{$path} = 1 if judge($expanded);
         }
-        next if File::Glob::GLOB_ERROR();
+        return $shell_judged{$path} = 1 if File::Glob::GLOB_ERROR() && @expanded;
     }
     return 0;
 }

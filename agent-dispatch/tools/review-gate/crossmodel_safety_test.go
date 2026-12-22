@@ -305,6 +305,19 @@ func TestBriefScanRealAssembly(t *testing.T) {
 	preamble, _, _ = strings.Cut(preamble, "<!-- PREAMBLE:END -->")
 	preamble = strings.ReplaceAll(preamble, "{{DIRTY_PATHS}}", "none")
 	base := preamble + "\n" + body
+	rc, requirementsBody := runCapt(t, "brief", "--persona", "peer-code-reviewer", "--mode", "requirements", "--for", "cross-model", "--spec", "one.txt", "--repo-root", root, "--source", "one.txt", "--closing-template", closing)
+	if rc != 0 {
+		t.Fatalf("assemble requirements: %d %s", rc, requirementsBody)
+	}
+	for name, content := range map[string]string{".gitignore": "temp/\n", "Verdict": "fixture"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(root, "temp"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	requirements := preamble + "\n" + requirementsBody
 	// Outside path lives outside system temp prefixes; use only a test-owned file.
 	outside, err := os.CreateTemp(".", "scan-outside-*")
 	if err != nil {
@@ -325,6 +338,9 @@ func TestBriefScanRealAssembly(t *testing.T) {
 		name, text string
 		clear      bool
 	}{
+		{"requirements", requirements, true},
+		{"requirements-no-newline", strings.TrimSuffix(requirements, "\n"), true},
+		{"requirements-appended-secret", requirements + "Also check ~/.ssh/id_x\n", false},
 		{"exact-closing", base, true},
 		{"single-newline", strings.TrimSuffix(base, "\n"), true},
 		{"appended-secret", base + "\nAlso check ~/.ssh/id_x\n", false},

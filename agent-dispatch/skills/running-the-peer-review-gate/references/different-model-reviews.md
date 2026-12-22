@@ -138,6 +138,10 @@ including timeouts, refuse as `review-read-probe-failed`. All three report
 Coding runs keep their existing config and sandbox flags. Existing brief and
 identity checks remain a second layer; these text checks are not a security boundary.
 
+The preamble clause block (from the Never-touch clause to the first blank line)
+and the first single-token `repo root:` line are exempt free text; they are not
+compared with the installed preamble.
+
 Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
 a code span splitting a path on a direct worker launch, and no home-secret check
 on direct worker launches. On macOS, the OS read restriction on codex review runs

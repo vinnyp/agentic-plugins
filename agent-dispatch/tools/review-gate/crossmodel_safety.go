@@ -417,10 +417,15 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 	}
 	closing := len(lines)
 	if template, err := os.ReadFile(resolveClosingTemplate("")); err == nil {
-		for i, line := range lines {
-			if strings.HasPrefix(line, "<!-- Review-brief closing") &&
-				strings.TrimSuffix(strings.Join(lines[i:], "\n"), "\n") == strings.TrimSuffix(string(template), "\n") {
-				closing = i
+		trimmed := strings.TrimSuffix(string(b), "\n")
+		for _, tail := range []string{string(template), string(template) + requirementsModeAddendum} {
+			tail = strings.TrimSuffix(tail, "\n")
+			if strings.HasSuffix(trimmed, tail) {
+				start := len(trimmed) - len(tail)
+				if (start == 0 || trimmed[start-1] == '\n') && strings.HasPrefix(tail, "<!-- Review-brief closing") {
+					closing = strings.Count(trimmed[:start], "\n")
+					break
+				}
 			}
 		}
 	}

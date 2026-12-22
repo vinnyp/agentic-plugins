@@ -336,3 +336,6 @@ dispatch-worker	line	text	denies all of HOME, CODEX_HOME, the live checkout and 
 dispatch-worker	line	text	on direct worker launches. On macOS, the OS read restriction on codex review runs	docs/commands.md	Documents known TEXT-check limits and platform coverage; no new worker behavior to assert.
 dispatch-worker	line	text	reviews refuse), rely on the text checks alone.	docs/commands.md	Documents known TEXT-check limits and platform coverage; no new worker behavior to assert.
 dispatch-worker	line	text	these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex	docs/commands.md	Documents known TEXT-check limits and platform coverage; no new worker behavior to assert.
+dispatch-worker	line	text	The preamble clause block (from the Never-touch clause to the first blank line)	docs/commands.md	Documents known free-text exemptions; no new worker behavior to assert.
+dispatch-worker	line	text	and the first single-token `repo root:` line are exempt free text; they are not	docs/commands.md	Documents known free-text exemptions; no new worker behavior to assert.
+dispatch-worker	line	text	compared with the installed preamble.	docs/commands.md	Documents known free-text exemptions; no new worker behavior to assert.
