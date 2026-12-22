@@ -125,6 +125,7 @@ MCP servers, plugins, hooks, apps and rules do not load. Only simple top-level
 The `agent_dispatch_review` profile extends `:read-only` and denies the physical
 HOME, passwd home, external CODEX_HOME, live checkout, common Git directory and
 all linked worktrees. Clone and state directories receive read exceptions.
+Review shells run git with `GIT_CONFIG_GLOBAL=/dev/null`, so the user's global git config is not applied.
 HOME must be set to an absolute existing directory, or exit 2 `review-read-config`
 refuses launch. A system config containing sandbox text or Unicode escapes also
 refuses. MDM/cloud-managed layers are unchecked beyond `--include-managed-config`

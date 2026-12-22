@@ -157,6 +157,7 @@ grep -F "$clone. $clone, $clone: $clone; $clone" "$CAPTURE/stdin" >/dev/null || 
 ! grep '^OLDPWD=' "$CAPTURE/probe-environment" "$CAPTURE/environment" || { echo 'FAIL OLDPWD exposes live checkout'; exit 1; }
 grep -Fx 'permissions.agent_dispatch_review.extends=":read-only"' "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
 grep -Fx 'default_permissions="agent_dispatch_review"' "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
+grep -Fx 'shell_environment_policy.set.GIT_CONFIG_GLOBAL="/dev/null"' "$CAPTURE/argv" >/dev/null || { echo 'FAIL review git global config argv'; exit 1; }
 grep -F "\"$physical\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
 grep -F "\"$HOME\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
 ! grep -Fx -- --sandbox "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }

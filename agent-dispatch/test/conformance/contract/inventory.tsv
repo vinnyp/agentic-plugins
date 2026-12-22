@@ -1442,6 +1442,7 @@ dispatch-worker	line	text	Other ref, worktree and working-tree movement warns un
 dispatch-worker	line	text	Other remotes and the operator's credential helper remain reachable, so the drift check,	docs/commands.md
 dispatch-worker	line	text	Preflight validates the effective coding model; dispatch-worker validates its effective	docs/commands.md
 dispatch-worker	line	text	Review runtimes join an anchor process group whose pgid stays reserved through final cleanup. At the bound the whole	docs/commands.md
+dispatch-worker	line	text	Review shells run git with `GIT_CONFIG_GLOBAL=/dev/null`, so the user's global git config is not applied.	docs/commands.md
 dispatch-worker	line	text	Reviews (agy, codex and claude only) default to a 15m bound. Empty `TIMEOUT` or	docs/commands.md
 dispatch-worker	line	text	Reviews require readable `lib/review-runtime`, resolved Perl loading POSIX and	docs/commands.md
 dispatch-worker	line	text	Snapshots and change lists stay in dispatcher shell memory and reach the parent through an unlinked result channel. The drift check also detects changes	docs/commands.md

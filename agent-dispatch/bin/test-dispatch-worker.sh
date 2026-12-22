@@ -74,6 +74,7 @@ grep -q -- 'permissions.agent_dispatch_review.extends=":read-only"' "$CODEX_ARGS
 TIMEOUT=0 "$DW" --runtime codex --brief "$BRIEF" >/dev/null 2>&1
 grep -q -- '--sandbox read-only' "$CODEX_ARGS_FILE" || fail 'coding dispatch lost --sandbox read-only'
 ! grep -q 'agent_dispatch_review' "$CODEX_ARGS_FILE" || fail 'coding dispatch inherited review permissions'
+! grep -Fq 'shell_environment_policy.set.GIT_CONFIG_GLOBAL="/dev/null"' "$CODEX_ARGS_FILE" || fail 'coding dispatch inherited review git global config'
 echo "test 4 (codex --review forces read-only) PASS"
 
 # 4b. codex --review replaces the requested workdir with its private clone.

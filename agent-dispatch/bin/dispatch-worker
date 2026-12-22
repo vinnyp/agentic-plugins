@@ -1150,9 +1150,11 @@ review_codex_read_permissions() {
     esac
   done <<< "$settings"
   policy=${policy%%$'\n'*}
+  # Home is denied; git exits on an unreadable global config.
   REVIEW_CODEX_PERMISSION_ARGS=(-c 'permissions.agent_dispatch_review.extends=":read-only"'
     -c "permissions.agent_dispatch_review.filesystem=$policy"
-    -c 'default_permissions="agent_dispatch_review"')
+    -c 'default_permissions="agent_dispatch_review"'
+    -c 'shell_environment_policy.set.GIT_CONFIG_GLOBAL="/dev/null"')
   local probe_rc kind path
   local REPO_STATE_BOUND_VARS="${REPO_STATE_BOUND_VARS:-} WORKER_ENV_PREFIX"
   mkdir "$REVIEW_STATE_DIR/codex-probe-home" || return 2
