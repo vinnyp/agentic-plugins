@@ -2246,9 +2246,11 @@ Ordinary failures, missing results, process leaks, and standalone `harness timeo
 notices do not qualify. Each retry uses the smaller of the effective suite timeout
 and remaining retry budget, and doubles `DISPATCH_CONFORMANCE_BUDGET_SCALE` (inherited default 1, capped at 99).
 `RUN_TESTS_RETRY_BUDGET` defaults to 900 seconds and must be a positive decimal integer.
-Admission requires at least the first attempt’s seconds and at least 1 second remaining;
+Admission requires at least 1 second remaining and the first attempt’s seconds, capped
+at the effective suite timeout for `timeout` or `killed` results;
 otherwise the runner prints `RETRY SKIPPED`. Actual retry seconds reduce the budget.
-Total retry time is bounded by the budget plus one kill grace.
+When the budget cuts the retry below its effective timeout, the RETRY line includes
+`capped at <N>s`. Total retry time is bounded by the budget plus one kill grace.
 
 `test/conformance/run.sh` caps each scenario at max(2x listed budget, 60 s).
 Doubling the scale adds no time for scenarios already at that cap; running alone
@@ -2316,6 +2318,7 @@ name, using the bare suite basename and integer elapsed seconds:
 ```text
 RUN  <suite>
 RETRY <suite> (first: <reason>)
+RETRY <suite> (first: <reason>, capped at <N>s)
 RETRY SKIPPED <suite> (retry budget: ...)
 First attempt log: <path>
 FLAKY-UNDER-LOAD <suite> (first: <reason>, retry passed)

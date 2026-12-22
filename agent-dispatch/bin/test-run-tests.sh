@@ -26,6 +26,31 @@ if [ -z "${RUN_TESTS__TEST_GROUP:-}" ]; then
 fi
 if group retry; then
 export RUN_TESTS_KEEP_LOGS=1
+# Extract the real harness traps without running its expensive body.
+harness="$TEST_BIN/../test/test-conformance-harness.sh"
+{
+ echo 'work=$1; exec 3>&1'
+ sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p' "$harness"
+ echo 'echo harness-before-TERM > "$work/suite-output"'
+ echo 'kill -TERM "$$"'
+} > "$TMP/harness-term.sh"
+for term_status in 143 0; do
+ # Also verify the incomplete-body contract independently of the exit status.
+ # The production TERM handler is unchanged for the 143 case.
+ if [ "$term_status" = 0 ]; then
+  sed "s/trap 'exit 143' TERM/trap 'exit 0' TERM/" "$TMP/harness-term.sh" > "$TMP/harness-term-zero.sh"
+  term_script="$TMP/harness-term-zero.sh"
+ else
+  term_script="$TMP/harness-term.sh"
+ fi
+ mkdir "$TMP/harness-term"
+ term_rc=0
+ bash "$term_script" "$TMP/harness-term" > "$TMP/harness-term.out" 2>&1 || term_rc=$?
+ check test "$term_rc" = "$term_status"
+ harness_term_output() { grep -qx 'harness-before-TERM' "$TMP/harness-term.out"; }
+ check harness_term_output
+done
+echo 'PASS harness-TERM-output'
 for scale in unset 3 60 abc 0 150; do
  fixture "retry-scale-$scale"
  suite bin/test-a.sh 'if [ ! -e "$TMPDIR/attempt-$DISPATCH_RETRY_CASE" ]; then
@@ -95,9 +120,9 @@ check grep -q '^FLAKY-UNDER-LOAD test-conformance-example.sh (first: budget, ret
 echo 'PASS retry-classifier'
 fixture retry-budget
 for name in a b; do
- suite "test/test-conformance-$name.sh" 'if [ "${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}" = 1 ]; then sleep 3; echo "FAIL: scenario budget exceeded: sample"; exit 1; fi; sleep 2'
+ suite "test/test-conformance-$name.sh" 'if [ "${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}" = 1 ]; then sleep 3; echo "FAIL: scenario budget exceeded: sample"; exit 1; fi; sleep 4'
 done
-RUN_TESTS_RETRY_BUDGET=4 run --timeout 30
+RUN_TESTS_RETRY_BUDGET=6 run --timeout 30
 retry_cumulative_budget() { [ "$(grep -c '^RETRY test-' "$TMP/out")" = 1 ]; }
 check retry_cumulative_budget
 check test "$rc" = 1
@@ -206,7 +231,8 @@ if [ ! -e "$TMPDIR/killed-once" ]; then
    [ ! -f "$dir/bin__test-dispatch-worker-codex-clone.sh.rc" ] || continue
    echo killed > "$dir/bin__test-dispatch-worker-codex-clone.sh.why"
   done ;;
- *) trap "exit 137" TERM; sleep "$3" ;;
+ *) if [ "${RETRY_TIMEOUT_STUB:-0}" = 1 ]; then trap "sleep 1.5; exit 124" TERM; sleep 3; exit 124; fi
+    trap "exit 137" TERM; sleep "$3" ;;
  esac
  exit 137
 fi
@@ -218,6 +244,15 @@ PATH="$TMP/retry-timer:$PATH" run --timeout 1
 check test "$rc" = 0
 check grep -q 'first: killed, retry passed' "$TMP/out"
 check test "$(cat "$TMP/limits")" = "$(printf '1\n1')"
+fixture retry-timeout-admission
+suite bin/test-a.sh 'exit 0'
+rm "$TMP/killed-once"
+RUN_TESTS_RETRY_BUDGET=2 RETRY_TIMEOUT_STUB=1 PATH="$TMP/retry-timer:$PATH" run --timeout 2
+check test "$rc" = 0
+rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
+check test "$(cat "$rd/bin__test-a.sh.first.secs")" -ge 3
+check grep -q '^RETRY test-a.sh (first: timeout)$' "$TMP/out"
+echo 'PASS retry-timeout-admission'
 # The suite floor applies to the first attempt; retry must obey remaining budget.
 fixture retry-floor
 suite bin/test-dispatch-worker-codex-clone.sh 'exit 0'
@@ -226,6 +261,7 @@ rm "$TMP/killed-once"
 RUN_TESTS_RETRY_BUDGET=5 PATH="$TMP/retry-timer:$PATH" run --timeout 1
 check test "$rc" = 0
 check test "$(cat "$TMP/limits")" = "$(printf '900\n5')"
+check grep -q '^RETRY test-dispatch-worker-codex-clone.sh (first: killed, capped at 5s)$' "$TMP/out"
 : > "$TMP/limits"
 RUN_TESTS_TIMEOUT=1200 PATH="$TMP/retry-timer:$PATH" run
 check test "$rc" = 0

@@ -307,7 +307,9 @@ A passing retry reports `FLAKY-UNDER-LOAD` with the first attempt's reason and l
 20 log lines (prefixed with `  | `), counts as passed, and retains `.first.log`,
 `.first.rc`, `.first.secs`, optional `.first.why`, and `.flaky` in kept logs.
 `RUN_TESTS_RETRY_BUDGET` defaults to 900 positive integer seconds: retries that
-have less than the first attempt’s seconds or less than 1 second remaining are skipped. Actual
+have less than the first attempt’s seconds (capped at the effective timeout for
+timeout/killed results) or less than 1 second remaining are skipped. A budget-capped
+retry reports `RETRY <suite> (first: <reason>, capped at <N>s)`. Actual
 retry seconds reduce the budget; total retry time is bounded by the budget plus one kill grace.
 `test/conformance/run.sh` caps each scenario at max(2x listed budget, 60 s).
 Doubling the scale adds no time for scenarios already at that cap; running alone

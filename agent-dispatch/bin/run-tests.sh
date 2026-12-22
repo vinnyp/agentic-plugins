@@ -493,12 +493,20 @@ while IFS= read -r -d '' suite; do
   first=${why:-exit $rc}
   retry_limit=$(suite_timeout "$suite" "$timeout")
   first_secs=$(cat "$rundir/$key.secs")
-  if [ "$retry_budget" -lt 1 ] || [ "$retry_budget" -lt "$first_secs" ]; then
+  admission_secs=$first_secs
+  case "$why" in
+    timeout|killed) [ "$admission_secs" -le "$retry_limit" ] || admission_secs=$retry_limit ;;
+  esac
+  if [ "$retry_budget" -lt 1 ] || [ "$retry_budget" -lt "$admission_secs" ]; then
     printf 'RETRY SKIPPED %s (retry budget: %ss left, first attempt took %ss)\n' "${suite##*/}" "$retry_budget" "$first_secs"
     continue
   fi
-  [ "$retry_limit" -le "$retry_budget" ] || retry_limit=$retry_budget
-  printf 'RETRY %s (first: %s)\n' "${suite##*/}" "$first"
+  retry_cap=
+  if [ "$retry_limit" -gt "$retry_budget" ]; then
+    retry_limit=$retry_budget
+    retry_cap=", capped at ${retry_limit}s"
+  fi
+  printf 'RETRY %s (first: %s%s)\n' "${suite##*/}" "$first" "$retry_cap"
   retry_count=$((retry_count + 1))
   mv "$rundir/$key.log" "$rundir/$key.first.log"
   mv "$rundir/$key.rc" "$rundir/$key.first.rc"

@@ -59,7 +59,9 @@ export DISPATCH_CONFORMANCE_ROOT="$work/root"
 outer_scale_set=${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}
 outer_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE-}
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE
-trap 'rc=$?; if [ "$rc" -ne 0 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; rm -rf "$work"' EXIT
+trap 'if [ "${body_done:-0}" != 1 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; rm -rf "$work"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$here/conformance/run.sh" ] || fail 'run.sh missing'
 # Eight representative captures keep this suite inside its 420s cap while covering
@@ -585,7 +587,10 @@ grep -q 'scenario timer failed (rc=125)' "$work/refusal" || fail 'timer failure 
 echo 'PASS: conformance harness'
 } > "$work/suite-output" 2>&1
 if grep -q '^FAIL: scenario budget exceeded' "$work/suite-output"; then
+  sed 's/^/  | /' "$work/suite-output" >&3
+  body_done=1
   echo 'FAIL: budget marker leaked into suite output' >&4
   exit 1
 fi
+body_done=1
 cat "$work/suite-output" >&3

@@ -111,7 +111,7 @@ start_bg bash "$ROOT/bin/run-tests.sh" --timeout 2
 wait_bounded "$bgpid" 25
 check test "$rc" = 1
 # Both attempts include their timeout (2 + 4s) and two kill graces.
-check test "$((SECONDS - began))" -lt 30
+check test "$((SECONDS - began))" -lt 20
 check grep -qE '^KILLED test-hang.sh \(' "$TMP/out"
 fi
 if { group signals || group fallback; } && [ -n "$PERL" ]; then
@@ -132,7 +132,7 @@ start_bg bash "$ROOT/bin/run-tests.sh" --timeout 2
 wait_bounded "$bgpid" 25
 check test "$rc" = 1
 # Both attempts include their timeout (2 + 4s) and two kill graces.
-check test "$((SECONDS - began))" -lt 30
+check test "$((SECONDS - began))" -lt 20
 check grep -qE '^KILLED test-hang.sh \(' "$TMP/out"
 check bash -c '! kill -0 "$1" 2>/dev/null' _ "$(cat "$TMP/nogroup.pid")"
 unset RUN_TESTS__TEST_NOGROUP
@@ -384,7 +384,7 @@ if [ -z "$PERL" ]; then echo 'SKIP signal cases: perl unavailable'; fi
 if group interrupt && [ -n "$PERL" ]; then
  began=$SECONDS
  RUN_TESTS__TEST_KILL_GRACE=30 signal_case INT 130 'trap "" TERM; exec sleep 60'
- check test "$((SECONDS - began))" -lt 30
+ check test "$((SECONDS - began))" -lt 15
 fi
 if [ -n "${RUN_TESTS__TEST_GROUP:-}" ] && [ "${RUN_TESTS__TEST_NESTED:-}" != 1 ]; then echo "SKIP runner-tests: only group $RUN_TESTS__TEST_GROUP ran"; fi
 echo 'PASS runner signals tests'
