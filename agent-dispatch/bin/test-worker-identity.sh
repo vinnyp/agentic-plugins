@@ -107,6 +107,10 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     if probe.returncode: failures.append('truncated glob fixture did not set the error with matches')
     row('R8 glob truncated non-live', late_pattern, 2)
     row('brace truncation', '{'+str(late_dir)+'/0*,/nonexistent}', 2, brace=True)
+    row('brace encoded delimiters', '%7B'+str(late_dir)+'/0*,/nonexistent%7D', 2, brace=True,
+        shown=('{'+str(late_dir)+'/0*,/nonexistent}').encode())
+    row('brace encoded comma', '{'+str(late_dir)+'/0*%2C/nonexistent}', 2, brace=True)
+    row('brace encoded lowercase', '%7b'+str(late_dir)+'/0*%2c/nonexistent%7d', 2, brace=True)
     row('brace clone relative', 'bin/*.{sh,go}', 2, brace=True)
     for name, suffix in [
         ('alternative spaced', '/{0*, x}'), ('touching suffix', '/{0, x}*'),

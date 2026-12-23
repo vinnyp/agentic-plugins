@@ -817,7 +817,7 @@ these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
 A comma brace group refuses when any alternative (split on its top-level commas)
 contains `*`, `?`, or a `[` followed later by `]`, or when either touching side
-contains one of these forms, including quoted wildcards. Whole lines are scanned
+contains one of these forms, including quoted wildcards. Raw and decoded lines are scanned
 independently of the 1024-byte path candidate window; only LF ends a line.
 Touching text ends at space, tab or newline outside quotes and not escaped by an
 odd number of backslashes. Backslash escapes a byte outside single quotes;
@@ -826,7 +826,7 @@ CR, vertical tab and form feed are ordinary touching bytes. Separate prose such
 as `Review src/*.go and {a,b} in prose` clears this rule.
 The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
 reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
-The excerpt spans the original bytes from the left touching start through the
+The excerpt spans the checked bytes (raw or decoded) from the left touching start through the
 right touching end, capped at 200 bytes; control bytes other than tab become `?`.
 Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
 JSON with arrays beside a group, and an unterminated quote with a wildcard

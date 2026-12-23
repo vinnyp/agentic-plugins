@@ -1473,7 +1473,7 @@ dispatch-worker	line	text	The closed skipped-reason set is `not-launched`, `not-
 dispatch-worker	line	text	The compare runs under the same bound; a compare timeout is critical. While an	docs/commands.md
 dispatch-worker	line	text	The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with	docs/commands.md
 dispatch-worker	line	text	The drift gate is detective. Under a same-user reviewer, these known limits are	docs/commands.md
-dispatch-worker	line	text	The excerpt spans the original bytes from the left touching start through the	docs/commands.md
+dispatch-worker	line	text	The excerpt spans the checked bytes (raw or decoded) from the left touching start through the	docs/commands.md
 dispatch-worker	line	text	The first single-token `repo root:` value is exempt only when it resolves to the	docs/commands.md
 dispatch-worker	line	text	The general brief-to-runtime entrypoint: peer reviews, non-coding one-shots, and anything that	docs/commands.md
 dispatch-worker	line	text	The local OS read self-test runs even on cache hits. Timeouts and auth/limit	docs/commands.md
@@ -1536,7 +1536,7 @@ dispatch-worker	line	text	clone/non-clone cwd kind. Generated clone paths and te
 dispatch-worker	line	text	codex and claude review paths write no such file. Capture stdout, not the path.	docs/commands.md
 dispatch-worker	line	text	config via `GIT_CONFIG_GLOBAL`. Unsuitable repos (partial clones, filters, LFS or an invalid	docs/commands.md
 dispatch-worker	line	text	contains `*`, `?`, or a `[` followed later by `]`, or when either touching side	docs/commands.md
-dispatch-worker	line	text	contains one of these forms, including quoted wildcards. Whole lines are scanned	docs/commands.md
+dispatch-worker	line	text	contains one of these forms, including quoted wildcards. Raw and decoded lines are scanned	docs/commands.md
 dispatch-worker	line	text	deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,	docs/commands.md
 dispatch-worker	line	text	denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers	docs/commands.md
 dispatch-worker	line	text	diagnostic line when normalization changes it. Runtime exits are normalized at launch: 124 stays 124; supervisor failure 125	docs/commands.md

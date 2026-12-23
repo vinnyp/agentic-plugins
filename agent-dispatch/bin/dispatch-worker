@@ -1156,6 +1156,7 @@ while ($original =~ m{\\/|%[0-9a-fA-F]{2}|.}sg) {
     push @starts, $start;
     push @ends, $end;
 }
+brace_glob($_) for split /\n/, $text, -1;
 sub normalize {
     my ($path) = @_;
     $path =~ s{\$\{HOME(?:%/|:-[^\}]*|)\}}{\$HOME}g;
