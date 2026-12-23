@@ -12,6 +12,8 @@ export DISPATCH_CODEX_REVIEW_CACHE_DIR="$scratch/review-cache"
 export DISPATCH_CODEX_USER_TEMP_DIR="$scratch/user-temp"
 printf '#!/usr/bin/env bash\ncase "${1:-}" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n' > "$scratch/bin/uname"
 chmod +x "$scratch/bin/uname"
+printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/user-temp" ;; *) exit 1 ;; esac\n' "$scratch" > "$scratch/bin/getconf"
+chmod +x "$scratch/bin/getconf"
 export TMPDIR="$scratch/temp" KILL_AFTER=1s
 git -C "$scratch/repo" init -q
 printf 'fixture\n' > "$scratch/repo/tracked.txt"

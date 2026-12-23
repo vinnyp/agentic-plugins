@@ -130,7 +130,7 @@ for name in ('codex-orphan',):
     assert tags['worker-'+name][1:3] == ['known-defect', 'README.md#worker-known-defects']
 # Codex reviews run the complete filesystem probe sequence before dispatch.
 assert sum(int(r[3]) * (1 + int(r[4])) for r in tags.values()
-           if r[0].startswith('worker-')) < 510, 'worker scenario budgets exceed 510 seconds'
+           if r[0].startswith('worker-')) < 426, 'worker scenario budgets exceed 426 seconds'
 
 for name in ('row-align', 'row-object', 'row-abstain'):
     assert len(read('agy-'+name, 'stdout')) < 1200

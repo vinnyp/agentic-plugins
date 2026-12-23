@@ -232,4 +232,25 @@ grep -qF '"$ROOT"/test/*.sh' "$ROOT/bin/run-tests.sh" \
 [ -f "$ROOT/test/stray_commit.sh" ] || fail "#184 stray_commit.sh suite is missing"
 echo "test 6 (CI and all 16 suites, including stray_commit.sh, are wired) PASS"
 
+python3 "$ROOT/test/check-codex-review-isolation.py" "$ROOT" || fail "codex review isolation guard"
+mkdir -p "$TMP/isolation-copy/bin/lib" "$TMP/isolation-copy/test"
+cp "$ROOT/bin/test-dispatch-env.sh" "$TMP/isolation-copy/bin/"
+cp "$ROOT/bin/lib/test-codex-isolation.sh" "$TMP/isolation-copy/bin/lib/"
+cp "$TMP/isolation-copy/bin/test-dispatch-env.sh" "$TMP/isolation-original"
+sed '/test-codex-isolation.sh/d; /setup_codex_review_isolation/d' "$TMP/isolation-original" > "$TMP/isolation-copy/bin/test-dispatch-env.sh"
+if python3 "$ROOT/test/check-codex-review-isolation.py" "$TMP/isolation-copy" > "$TMP/isolation-error" 2>&1; then
+  fail "codex isolation guard accepted missing setup"
+fi
+grep -Fx 'FAIL codex review isolation: bin/test-dispatch-env.sh' "$TMP/isolation-error" >/dev/null || fail "codex isolation guard lost caller name"
+cp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh"
+cmp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh" || fail "codex isolation fixture restore"
+python3 "$ROOT/test/check-codex-review-isolation.py" "$TMP/isolation-copy" || fail "codex isolation fixture setup"
+sed '/^setup_codex_review_isolation /d' "$TMP/isolation-original" > "$TMP/isolation-copy/bin/test-dispatch-env.sh"
+if python3 "$ROOT/test/check-codex-review-isolation.py" "$TMP/isolation-copy" > "$TMP/isolation-error" 2>&1; then
+  fail "codex isolation guard accepted an uncalled setup helper"
+fi
+grep -Fx 'FAIL codex review isolation: bin/test-dispatch-env.sh' "$TMP/isolation-error" >/dev/null || fail "codex uncalled setup guard lost caller name"
+cp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh"
+cmp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh" || fail "codex uncalled setup fixture restore"
+echo "PASS codex review caller isolation search and mutation"
 echo "ALL PASS"

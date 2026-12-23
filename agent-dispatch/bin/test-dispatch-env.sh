@@ -348,6 +348,8 @@ done
 # dispatch-worker shares the allowlist for one-shot work and review bodies.
 export PATH="$scratch/bin:$PATH"
 reset_dispatch_env
+. "$BIN_DIR/lib/test-codex-isolation.sh"
+setup_codex_review_isolation "$scratch"
 unset CODEX_API_KEY
 export OPENAI_API_KEY=dummy GEMINI_API_KEY=dummy ANTHROPIC_API_KEY=dummy
 cat > "$scratch/bin/worker-runtime" <<'STUB'

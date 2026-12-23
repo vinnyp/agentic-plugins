@@ -7,6 +7,8 @@ mkdir -p "$SCN_TMP/cache" "$SCN_TMP/tmp"
 export DISPATCH_CODEX_USER_TEMP_DIR="$SCN_TMP/tmp"
 printf '#!/usr/bin/env bash\ncase "${1:-}" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n' > "$SCN_TMP/bin/uname"
 chmod +x "$SCN_TMP/bin/uname"
+printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/tmp" ;; *) exit 1 ;; esac\n' "$SCN_TMP" > "$SCN_TMP/bin/getconf"
+chmod +x "$SCN_TMP/bin/getconf"
 export DISPATCH_CODEX_REVIEW_CACHE_DIR="$SCN_TMP/cache"
 git -C "$SCN_REPO" init -q -b main
 printf 'base\n' > "$SCN_REPO/tracked.txt"

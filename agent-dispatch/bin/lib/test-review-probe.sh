@@ -12,7 +12,7 @@ if [ "${1:-}" = sandbox ]; then
     _probe_path=$_probe_arg
   done
   _probe_capture=$_probe_kind
-  case "$_probe_path" in */dispatch-review-read.*/probe) _probe_capture=temp ;; /Volumes) _probe_capture=volumes ;; esac
+  case "$_probe_path" in */dispatch-review-read.*/usertemp-probe) _probe_capture=usertemp ;; */dispatch-review-read.*/probe) _probe_capture=temp ;; /Volumes) _probe_capture=volumes ;; esac
   if [ -n "${CAPTURE:-}" ]; then
     printf '%s\n' "$@" > "$CAPTURE/sandbox-$_probe_capture.argv"
     printf '%s\n' "${CODEX_HOME:-}" > "$CAPTURE/sandbox-$_probe_capture.home"
@@ -32,7 +32,7 @@ if [ "${1:-}" = sandbox ]; then
     deny) ;;
     *) echo 'unknown CODEX_TEST_SANDBOX' >&2; exit 99 ;;
   esac
-  if perl - "$_probe_table" "$_probe_path" <<'POLICY'
+  if perl - "$_probe_table" "$_probe_path" "$_probe_kind" <<'POLICY'
 use strict;
 use warnings;
 use Cwd qw(abs_path);
@@ -47,14 +47,20 @@ sub physical {
     die "unresolvable probe" if $parent eq $p;
     return physical($parent) . '/' . basename($p);
 }
-my ($table, $target) = @ARGV;
+my ($table, $target, $kind) = @ARGV;
+my $denied_ancestor = 0;
 my $path = physical($target);
 my ($length, $access) = (-1, 'read');
 while ($table =~ /("(?:[^"\\]|\\.)*")\s*=\s*("(?:deny|read)")/g) {
     my ($prefix, $mode) = (encode_utf8(decode_json($1)), decode_json($2));
+    $denied_ancestor = 1 if $mode eq 'deny' && ($prefix eq '/' || index($path, "$prefix/") == 0);
     if (($prefix eq '/' || $path eq $prefix || index($path, "$prefix/") == 0) && length($prefix) > $length) {
         ($length, $access) = (length($prefix), $mode);
     }
+}
+if ($kind eq 'sh' && $denied_ancestor) {
+    print STDERR "getcwd: cannot access parent directories: Operation not permitted\n";
+    exit 0;
 }
 exit($access eq 'deny' ? 0 : 1);
 POLICY
@@ -62,7 +68,7 @@ POLICY
     echo "$_probe_kind: $_probe_path: Operation not permitted" >&2
     exit 1
   fi
-  while [ "$1" != "/bin/$_probe_kind" ]; do shift; done
+  while [ "$#" -gt 0 ] && [ "$1" != "/bin/$_probe_kind" ]; do shift; done
   exec "$@"
 fi
 # Source once at a runtime stub's entry. Auth/roster calls do not consume stdin.

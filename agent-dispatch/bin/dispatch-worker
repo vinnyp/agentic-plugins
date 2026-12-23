@@ -463,6 +463,14 @@ if [ "$REVIEW" = 1 ]; then
       echo "dispatch-worker: $_review_duration_source requires a positive review duration" >&2; exit 2;
     }
   done
+  if [ "$RUNTIME" = codex ] && ! "$DISPATCH_PERL" -e '
+    my $t = shift; my %scale = (s=>1, m=>60, h=>3600, d=>86400);
+    $t =~ /^([0-9.]+)([smhd]?)$/ or exit 1;
+    exit($1 * ($scale{$2} || 1) > 19800 ? 1 : 0);
+  ' "$TIMEOUT"; then
+    echo 'dispatch-worker: codex review timeout exceeds 330 minutes' >&2
+    exit 2
+  fi
 fi
 
 if [ "$REVIEW" = 1 ] && { [ "$RUNTIME" = agy ] || [ "$RUNTIME" = codex ]; }; then
@@ -1281,14 +1289,18 @@ review_codex_read_permissions() {
   fi
   case "$user_temp" in
     /*) if [ "$user_temp" != / ]; then
-      user_temp=$(cd -P "$user_temp" && pwd -P) || return 2
-      if [ "$user_temp" != "${REVIEW_STATE_DIR%/*}" ]; then
+      user_temp=$(cd -P "$user_temp" 2>/dev/null && pwd -P) || {
+        DISPATCH_REASON=review-read-probe-failed
+        echo 'dispatch-worker: cannot resolve per-user temp read self-test directory' >&2
+        return 2
+      }
+      if [ "$user_temp" != "$(cd -P "${REVIEW_STATE_DIR%/*}" && pwd -P)" ]; then
         REVIEW_USER_TEMP_PROBE_DIR=$(mktemp -d "$user_temp/dispatch-review-read.XXXXXX") || {
           DISPATCH_REASON=review-read-probe-failed
           echo 'dispatch-worker: cannot create per-user temp read self-test' >&2
           return 2
         }
-        user_probe=$REVIEW_USER_TEMP_PROBE_DIR/probe
+        user_probe=$REVIEW_USER_TEMP_PROBE_DIR/usertemp-probe
         printf 'denied read probe\n' > "$user_probe"
       fi
     fi ;;

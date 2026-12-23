@@ -361,6 +361,22 @@ fi
 if [ "$list_only" -eq 1 ]; then exec 3>&1; exec 1>&2; fi
 rundir=$(mktemp -d "${TMPDIR:-/tmp}/run-tests.XXXXXX") || exit 1
 printf 'Run dir: %s\n' "$rundir"
+real_review_cache=$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null) || real_review_cache=''
+real_review_temp=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || real_review_temp=''
+review_host_listing() {
+  local kind=$1 directory=$2
+  [ -n "$directory" ] || return 0
+  if [ "$kind" = cache ]; then
+    directory=${directory%/}/dispatch-codex-review
+    [ ! -e "$directory" ] || find "$directory" -mindepth 0 -print
+  else
+    for entry in "${directory%/}"/dispatch-review-read.*; do
+      [ ! -e "$entry" ] || printf '%s\n' "$entry"
+    done
+  fi | LC_ALL=C sort
+}
+review_host_listing cache "$real_review_cache" > "$rundir/host-cache.before"
+review_host_listing temp "$real_review_temp" > "$rundir/host-temp.before"
 if [ "$RUN_TESTS__PS_AVAILABLE" = 0 ]; then
   printf 'run-tests.sh: NOTICE: ps not found; runner identity check disabled (liveness only)\n'
 fi
@@ -629,6 +645,16 @@ elif [ "$partial" -eq 0 ]; then
   shellcheck_state="skipped (not installed)"
 fi
 
+for host_kind in cache temp; do
+  host_directory=$real_review_cache
+  [ "$host_kind" != temp ] || host_directory=$real_review_temp
+  review_host_listing "$host_kind" "$host_directory" > "$rundir/host-$host_kind.after"
+  additions=$(LC_ALL=C comm -13 "$rundir/host-$host_kind.before" "$rundir/host-$host_kind.after")
+  if [ -n "$additions" ]; then
+    printf 'FAIL host codex review %s gained entries: %s\n' "$host_kind" "$additions" >&2
+    status=1
+  fi
+done
 printf 'Total wall: %ss\n' "$(( $(date +%s) - started ))"
 if [ "$status" -eq 0 ] && [ "${RUN_TESTS_KEEP_LOGS:-}" != 1 ]; then rm -rf "$rundir"; fi
 if [ -n "$shard" ]; then

@@ -2,7 +2,7 @@
 
 Run `bash run.sh --impl /path/to/entrypoints --out /path/to/results`.
 The implementation directory contains the command entry points, so it can be a
-baseline's `bin/` directory or a binary's shim directory. `--only <prefix>`
+baseline's `bin/` directory or a binary's shim directory. `--only <id-or-prefix>`
 selects scenario IDs. Run `bash compare.sh <results-a> <results-b>` to compare;
 the first differing scenario and observation file is printed on failure.
 
@@ -178,9 +178,13 @@ environment inventory rows. `worker-exemptions.tsv` gives a reason for each
 remaining row: documentation context, historical rejected runtime flags,
 coding-only census attribution, and state/clone/signal/environment details
 reserved for later slices. Both lists are closed: adding an inventory row of
-any of the four kinds fails the suite. The worker scenario budgets sum to 505
-seconds, with no harness retries. Codex review scenarios allow 20 seconds for the
-filesystem self-tests and review lifecycle; the registry stays below 510 seconds.
+any of the four kinds fails the suite. The worker scenario budgets sum to 421
+seconds, with no harness retries; the registry stays below 426 seconds. Each Codex
+scenario was timed alone and budgeted at three times its measured wall time, rounded
+up with an eight-second minimum. Review, drift and timeout measured 4.85, 4.86 and
+5.70 seconds (budgets 15, 15 and 18); the other Codex worker cases measured 0.78–1.15
+seconds (budget 8). Repository-state snapshot, compare and limits measured 10.00,
+9.92 and 33.37 seconds (budgets 30, 30 and 101).
 
 ### Worker known defects
 
@@ -442,3 +446,5 @@ baseline-versus-current comparison will show that model-ID difference.
 The unavailable edit recordings replay Codex headers and use captured completion
 events in each scenario's own `CODEX_HOME`. `capture-limit-file` preserves the
 unfinished verdict: printed limit text alone produces only a possible-limit note.
+
+`run.sh --only` selects one exact scenario ID when present; otherwise it selects a prefix.

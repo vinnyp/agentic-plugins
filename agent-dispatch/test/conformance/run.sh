@@ -52,7 +52,11 @@ done < "$here/goldens.tsv"
 for scenario in "$here"/scenarios/*/scenario.sh; do
   [ -f "$scenario" ] || continue
   id=${scenario%/scenario.sh}; id=${id##*/}
-  case "$id" in "$only"*) ;; *) continue ;; esac
+  if [ -f "$here/scenarios/$only/scenario.sh" ]; then
+    [ "$id" = "$only" ] || continue
+  else
+    case "$id" in "$only"*) ;; *) continue ;; esac
+  fi
   executed=$((executed + 1))
   row=$(awk -F '\t' -v id="$id" '$1 == id {print; n++} END {if(n != 1) exit 1}' "$here/goldens.tsv") || { echo "missing or duplicate golden: $id" >&2; exit 1; }
   # Preserve the empty issue column while validating the complete row.

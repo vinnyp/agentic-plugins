@@ -60,25 +60,28 @@ The `agent_dispatch_review` profile extends `:read-only` and denies the physical
 HOME, passwd home, external CODEX_HOME, live checkout, common Git directory,
 all linked worktrees, physical per-user temp (`getconf DARWIN_USER_TEMP_DIR`), physical absolute `$TMPDIR` (except `/`), `/private/tmp` and `/Volumes`.
 The `/Volumes/Macintosh HD` alias targets are denied by their own home, checkout and temp rows.
-Clone and state directories receive read exceptions when under denied roots.
+State directories receive read exceptions under denied temp roots. Any deny row equal to or above the clone refuses the review, because entering the clone requires readable ancestors.
 The clone lives in a private 0700 run directory under the physical per-user cache
 (`getconf DARWIN_USER_CACHE_DIR`), in `dispatch-codex-review/` (created 0700).
 Stale `dispatch-review-wt.*` clones older than six hours are reaped before allocation;
 the run's clone is removed on exit. State stays under `$TMPDIR`.
+Codex review timeouts above 330 minutes refuse with the existing `usage` reason.
+That refusal exits 2 and keeps live reviews below the six-hour reap age.
 `DISPATCH_CODEX_REVIEW_CACHE_DIR` overrides the cache for test/advanced use.
-`DISPATCH_CODEX_USER_TEMP_DIR` overrides the per-user temp directory for test/advanced use.
+`DISPATCH_CODEX_USER_TEMP_DIR` adds a per-user temp deny directory for test/advanced use; the real getconf directory is always denied too. Empty or relative values refuse.
 The cache parent must be owned by the current user, have mode 0700 and not be a symlink.
-Existing sibling clones are denied; clones created after policy construction are not covered.
+Existing sibling clones are denied. Sibling clones created after policy construction and other applications’ data in the cache directory `C/` remain readable: denying any clone ancestor breaks `getcwd`, even with a read exception for the clone. Direct children of the physical per-user root that are not clone ancestors, including `0/`, `X/` and `T/` on macOS, are denied. `/private/var/tmp` is also denied.
 Bundles and clone diagnostics stay in the private per-run state directory.
 An unavailable, empty, relative or physically temp-root-nested cache refuses as
 `review-read-probe-failed`; `/private/var/folders` as a whole is not denied.
 Review shells run git with `GIT_CONFIG_GLOBAL=/dev/null`, so the user's global git config is not applied.
 HOME must be set to an absolute existing directory, or exit 2 `review-read-config`
-refuses launch. `/etc/codex/config.toml` refuses sandbox text or backslashes.
+refuses launch. `/etc/codex/config.toml` refuses permissions, sandbox text or backslashes.
 `/etc/codex/managed_config.toml` refuses permissions, default_permissions or sandbox
 text anywhere (case-insensitive), backslashes, or an unreadable existing file.
-`DISPATCH_CODEX_SYSTEM_CONFIG` and `DISPATCH_CODEX_MANAGED_CONFIG` override those files
-for test/advanced use. macOS managed preferences delivered by MDM are not files
+`DISPATCH_CODEX_SYSTEM_CONFIG` and `DISPATCH_CODEX_MANAGED_CONFIG` add files to scan
+for test/advanced use; the real system files are always scanned too.
+macOS managed preferences delivered by MDM are not files
 and are out of reach of this scan. The bounded self-test includes managed config
 and uses an empty CODEX_HOME under the state directory.
 A live file read (tracked file, or Git HEAD for an empty tree), a physical HOME

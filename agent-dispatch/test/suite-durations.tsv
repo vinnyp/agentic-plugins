@@ -34,6 +34,7 @@ bin/test-portable-stat.sh	6
 bin/test-portable-timeout.sh	19
 bin/test-review-build-commit.sh	17
 bin/test-review-clone-timeout.sh	9
+bin/test-review-host-residue.sh	1
 bin/test-review-launch-safety.sh	106
 bin/test-review-launch.sh	21
 bin/test-review-log-clauses.sh	1
