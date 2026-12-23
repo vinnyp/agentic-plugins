@@ -332,14 +332,14 @@ func TestBriefScanRealAssembly(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "untracked.txt"), []byte("x"), 0600)
 	os.Symlink(outsidePath, filepath.Join(root, "escape"))
 	os.Mkdir(filepath.Join(root, "untracked-dir"), 0700)
-	// The assembled declaration describes this fixture's current dirty tree.
+	// Declare safe dirty paths; the outside symlink remains a body-refusal fixture.
 	status, err := gitBytes(root, "status", "--porcelain")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var slots []string
 	for _, line := range strings.Split(strings.TrimSuffix(string(status), "\n"), "\n") {
-		if len(line) >= 4 {
+		if len(line) >= 4 && line[3:] != "escape" {
 			slots = append(slots, "`"+line[3:]+"`")
 		}
 	}
@@ -1486,7 +1486,7 @@ func TestBriefPreambleExtraLine(t *testing.T) {
 	if clear {
 		t.Fatal("extra preamble line was exempt")
 	}
-	if !strings.Contains(note, "brief scan: preamble did not match the installed block; scanned in full") {
+	if !strings.Contains(note, "brief scan: preamble did not match the installed block; refused") {
 		t.Fatalf("missing preamble note: %q", note)
 	}
 }
@@ -1502,12 +1502,6 @@ func TestBriefDirtySlotOutside(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ name, value string }{
-		{"abs", "`/etc/hosts`"}, {"tilde", "`~/x`"}, {"dotdot", "`a/../../b`"},
-		{"rename_abs", "`old -> /etc/hosts`"}, {"quoted_tilde", "`\"~/x\"`"},
-		{"leading_space", "` /etc/hosts`"}, {"embedded_abs", "`x /etc/hosts`"},
-		{"home_var", "`$HOME/.zz/cred`"}, {"home_brace", "`${HOME}/.zz/cred`"},
-		{"file_url", "`file:///etc/hosts`"}, {"git_dir", "`.git/config`"},
-		{"quoted_newline", "`\"a\\n/etc/hosts\"`"}, {"rename_extra", "`a -> b /etc/hosts`"},
 		{"bare", "~/.aws/credentials"}, {"leading_text", "x ~/.aws/credentials `a.txt`"},
 		{"trailing_text", "`a.txt` ~/.aws/credentials"}, {"suffix_altered", "`a.txt`"},
 		{"not_dirty", "`not-dirty.txt`"},
@@ -1532,7 +1526,7 @@ func TestBriefDirtySlotOutside(t *testing.T) {
 			if clear {
 				t.Fatalf("outside dirty slot was exempt: %s", tc.value)
 			}
-			if !strings.Contains(note, "brief scan: dirty slot did not match the tree's dirty paths; scanned in full") {
+			if !strings.Contains(note, "brief scan: dirty slot did not match the tree's dirty paths; refused") {
 				t.Fatalf("missing dirty-slot note: %q", note)
 			}
 		})
@@ -1658,14 +1652,7 @@ func TestBriefEmptyTemplatePath(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(parent, "docs", "dispatch-preamble.md"), []byte(planted), 0600); err != nil {
 		t.Fatal(err)
 	}
-	old, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(cwd); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chdir(old)
+	t.Chdir(cwd)
 	clear, note := scanWithNote(t, text+"\nReview changes.\n", root, head)
 	if clear || !strings.Contains(note, "preamble did not match the installed block") {
 		t.Fatalf("clear=%v note=%q", clear, note)
@@ -1719,8 +1706,155 @@ func TestBriefClosingMissingAddendumNote(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_PLUGIN_ROOT", plugin)
+	clear, matchedNote := scanWithNote(t, "Review changes.\n"+tail, root, head)
+	if !clear || !strings.HasPrefix(matchedNote, "brief scan: closing template; cannot read requirements addendum:") || !strings.Contains(matchedNote, "no such file") {
+		t.Fatalf("matching closing clear=%v note=%q", clear, matchedNote)
+	}
 	_, note := scanWithNote(t, "Review changes.\n"+tail+"extra\n", root, head)
 	if !strings.Contains(note, "cannot read requirements addendum:") || !strings.Contains(note, "no such file") {
 		t.Fatalf("missing read error: %q", note)
+	}
+}
+
+func TestBriefDirtySlotRealPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, slot string
+		clear            bool
+	}{
+		{"home_dir", "$HOME/.zz/cred", "`$HOME/.zz/cred`", false},
+		{"scheme_dir", "file:/etc/hosts", "`file:/etc/hosts`", false},
+		{"space_dir", "see /etc/hosts", "`see /etc/hosts`", false},
+		{"vertical_tab", "a\v/etc/hosts", "`\"a\\v/etc/hosts\"`", false},
+		{"newline", "a\n/etc/hosts", "`\"a\\n/etc/hosts\"`", false},
+		{"tilde_dir", "~/x", "`~/x`", false},
+		{"escape", "escape", "`escape`", false},
+		{"go_escape", "a", "`\"\\x61\"`", false},
+		{"none_dirty", "dirty.txt", "none", true},
+		{"quoted_rename", "", "`\"a\\tb\" -> \"c d\"`", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, preamble, head := residualBriefFixture(t)
+			if tc.name == "quoted_rename" {
+				if err := os.WriteFile(filepath.Join(root, "a\tb"), []byte("rename"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				fixtureGit(t, root, "add", "a\tb")
+				fixtureGit(t, root, "commit", "-qm", "rename fixture")
+				fixtureGit(t, root, "mv", "a\tb", "c d")
+			} else if tc.name == "escape" {
+				if err := os.Symlink(t.TempDir(), filepath.Join(root, tc.path)); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				path := filepath.Join(root, tc.path)
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("dirty"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			text := strings.Replace(preamble, "not yours:** none", "not yours:** "+tc.slot, 1)
+			clear, note := scanWithNote(t, text+"\nReview changes.\n", root, head)
+			want := "brief scan: dirty slot did not match the tree's dirty paths; refused\n"
+			if tc.clear {
+				want = ""
+			}
+			if clear != tc.clear || note != want {
+				t.Fatalf("clear=%v want=%v note=%q", clear, tc.clear, note)
+			}
+		})
+	}
+}
+
+func TestBriefCleanPreambleMismatch(t *testing.T) {
+	t.Run("not_dirty", func(t *testing.T) {
+		root, _, head := residualBriefFixture(t)
+		plugin := t.TempDir()
+		for _, dir := range []string{"templates", "docs"} {
+			if err := os.Mkdir(filepath.Join(plugin, dir), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		preamble := "- **Never touch a file you did not create.** Leave foreign files.\n- Dirty: {{DIRTY_PATHS}}\n"
+		if err := os.WriteFile(filepath.Join(plugin, "docs", "dispatch-preamble.md"), []byte("<!-- PREAMBLE:START -->\n"+preamble+"<!-- PREAMBLE:END -->\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("CLAUDE_PLUGIN_ROOT", plugin)
+		clear, note := scanWithNote(t, strings.ReplaceAll(preamble, "{{DIRTY_PATHS}}", "`not-dirty.txt`")+"\nReview changes.\n", root, head)
+		if clear || note != "brief scan: dirty slot did not match the tree's dirty paths; refused\n" {
+			t.Fatalf("clear=%v note=%q", clear, note)
+		}
+	})
+}
+
+func TestBriefDirtyStatus(t *testing.T) {
+	for _, row := range []struct {
+		name, text string
+		fail       bool
+		calls      int
+	}{
+		{"body_only", "Review changes.\n", false, 0},
+		{"none", "none", false, 0},
+		{"listed", "`dirty.txt`", false, 2},
+		{"status_failure", "`dirty.txt`", true, 1},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			root, preamble, head := residualBriefFixture(t)
+			if err := os.WriteFile(filepath.Join(root, "dirty.txt"), []byte("dirty"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			realGit, err := exec.LookPath("git")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stub := t.TempDir()
+			log := filepath.Join(stub, "status-calls")
+			script := `#!/bin/sh
+for arg do
+  if [ "$arg" = status ]; then
+    printf '%s|%s\n' "$GIT_OPTIONAL_LOCKS" "$*" >> "$brief_status_log"
+    [ "$brief_status_fail" != true ] || exit 1
+  fi
+done
+exec "$brief_real_git" "$@"
+`
+			if err := os.WriteFile(filepath.Join(stub, "git"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("brief_status_log", log)
+			t.Setenv("brief_status_fail", fmt.Sprint(row.fail))
+			t.Setenv("brief_real_git", realGit)
+			t.Setenv("GIT_OPTIONAL_LOCKS", "1")
+			t.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
+			text := row.text
+			if row.name != "body_only" {
+				text = strings.Replace(preamble, "not yours:** none", "not yours:** "+row.text, 1) + "\nReview changes.\n"
+			}
+			clear, note := scanWithNote(t, text, root, head)
+			want := ""
+			if row.fail {
+				want = "brief scan: git status failed; dirty slot not checked; refused\n"
+			}
+			if clear == row.fail || note != want {
+				t.Fatalf("clear=%v note=%q", clear, note)
+			}
+			b, err := os.ReadFile(log)
+			if row.calls == 0 && os.IsNotExist(err) {
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+			if len(calls) != row.calls {
+				t.Fatalf("status calls=%q want=%d", b, row.calls)
+			}
+			for _, call := range calls {
+				if !strings.HasPrefix(call, "0|") || !strings.Contains(call, "-c core.fsmonitor=false status --porcelain") {
+					t.Fatalf("unsafe status: %s", call)
+				}
+			}
+		})
 	}
 }

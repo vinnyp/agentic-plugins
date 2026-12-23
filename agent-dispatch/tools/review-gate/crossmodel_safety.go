@@ -385,6 +385,28 @@ func decodedDirtyEntry(value string) (string, bool) {
 				return "", false
 			}
 			part, rest = value[:end+1], value[end+1:]
+			// Git C quoting accepts octal bytes and these single-letter escapes only.
+			for i := 1; i < len(part)-1; i++ {
+				if part[i] != '\\' {
+					continue
+				}
+				i++
+				if i >= len(part)-1 {
+					return "", false
+				}
+				if strings.ContainsRune("abtnvfr\"\\", rune(part[i])) {
+					continue
+				}
+				if i+2 >= len(part)-1 {
+					return "", false
+				}
+				for j := 0; j < 3; j++ {
+					if part[i+j] < '0' || part[i+j] > '7' {
+						return "", false
+					}
+				}
+				i += 2
+			}
 			decoded, err := strconv.Unquote(part)
 			if err != nil {
 				return "", false
@@ -418,7 +440,12 @@ func decodedDirtyEntry(value string) (string, bool) {
 func treeDirtyEntries(root string) (map[string]bool, bool) {
 	paths := map[string]bool{}
 	for _, args := range [][]string{{"status", "--porcelain"}, {"status", "--porcelain", "--untracked-files=all", "--", ":/"}} {
-		output, err := gitBytes(root, args...)
+		ctx, cancel := context.WithTimeout(context.Background(), preflightGitTimeout)
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", root, "-c", "core.fsmonitor=false"}, args...)...)
+		cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+		cmd.WaitDelay = time.Second
+		output, err := cmd.Output()
+		cancel()
 		if err != nil {
 			return nil, false
 		}
@@ -439,12 +466,9 @@ func treeDirtyEntries(root string) (map[string]bool, bool) {
 	return paths, true
 }
 
-func dirtySlotValid(value string, dirty map[string]bool, statusOK bool) bool {
-	if !statusOK {
-		return false
-	}
+func dirtySlotValid(value string, dirty map[string]bool, checkPath func(string) bool) bool {
 	if value == "none" {
-		return len(dirty) == 0
+		return true
 	}
 	entries := backtickToken.FindAllStringSubmatchIndex(value, -1)
 	end := 0
@@ -460,13 +484,8 @@ func dirtySlotValid(value string, dirty map[string]bool, statusOK bool) bool {
 			return false
 		}
 		for _, part := range strings.Split(path, " -> ") {
-			if part == "" || strings.HasPrefix(part, "/") || strings.HasPrefix(part, "~") {
+			if !dirtySlotPathSafe(part) || !checkPath(part) {
 				return false
-			}
-			for _, component := range strings.Split(part, "/") {
-				if component == ".." {
-					return false
-				}
 			}
 		}
 		end = entry[1]
@@ -474,8 +493,31 @@ func dirtySlotValid(value string, dirty map[string]bool, statusOK bool) bool {
 	return strings.TrimSpace(value[end:]) == ""
 }
 
+// Apply body path checks to porcelain parts, omitting only the HEAD lookup.
+// Slot entries are always relative, literal paths, never prose or URL citations.
+var dirtySlotScheme = regexp.MustCompile(`^[A-Za-z]+:`)
+
+func dirtySlotPathSafe(part string) bool {
+	if part == "" || filepath.IsAbs(part) || strings.HasPrefix(part, "~") || strings.Contains(part, "$") || dirtySlotScheme.MatchString(part) {
+		return false
+	}
+	spaced := false
+	for _, char := range part {
+		if spaced && strings.ContainsRune("/~$", char) {
+			return false
+		}
+		spaced = unicode.IsSpace(char)
+	}
+	for _, component := range strings.Split(part, "/") {
+		if component == ".." || strings.EqualFold(component, ".git") {
+			return false
+		}
+	}
+	return true
+}
+
 // Match individual installed lines so older, shorter clause blocks remain valid.
-func installedPreambleLine(line string, installed []string, dirty map[string]bool, statusOK bool) (bool, bool) {
+func installedPreambleLine(line string, installed []string, validateSlot func(string) bool) (bool, bool) {
 	for _, template := range installed {
 		before, after, slot := strings.Cut(template, "{{DIRTY_PATHS}}")
 		if !slot {
@@ -485,7 +527,7 @@ func installedPreambleLine(line string, installed []string, dirty map[string]boo
 			continue
 		}
 		if strings.HasPrefix(line, before) && strings.HasSuffix(line, after) && len(line) >= len(before)+len(after) {
-			return true, dirtySlotValid(line[len(before):len(line)-len(after)], dirty, statusOK)
+			return true, validateSlot(line[len(before) : len(line)-len(after)])
 		}
 		if strings.HasPrefix(line, before) {
 			return false, false
@@ -573,8 +615,189 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 	if closing == len(lines) && strings.Contains(string(b), "<!-- Review-brief closing") {
 		fmt.Fprintln(os.Stderr, "brief scan: closing region did not match the installed template; scanned in full"+closingError)
 	}
+	// Dirty-slot parts share the body candidate checks; only the HEAD lookup differs.
+	checkCandidate := func(scanned scanToken, skipHEAD bool) bool {
+		raw := scanned.text
+		if refusing != nil {
+			*refusing = raw
+		}
+		token := strings.Trim(scanned.text, "`\"'[]()<>")
+		fileToken := trimBriefDelimiters(token)
+		if strings.HasPrefix(strings.ToLower(fileToken), "file:/") {
+			u, e := url.Parse(fileToken)
+			if e != nil || u.Host == "" || strings.EqualFold(u.Host, "localhost") {
+				return false
+			}
+		}
+		if scanned.embedded {
+			probe := trimBriefDelimiters(token)
+			for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
+				if strings.HasPrefix(probe, prefix) {
+					if home == "" {
+						return false
+					}
+					probe = home + "/" + strings.TrimPrefix(probe, prefix)
+					break
+				}
+			}
+			if filepath.IsAbs(probe) {
+				ancestor, err := existingAncestor(probe)
+				if err != nil {
+					return false
+				}
+				if !insideIdentity(rootInfo, ancestor) {
+					strictHomeAncestor := func(h string) bool { return h != "" && ancestor != h && inside(ancestor, h) }
+					if ancestor == string(filepath.Separator) || systemPath(filepath.Join(ancestor, "probe")) || strictHomeAncestor(home) || strictHomeAncestor(physicalHome) {
+						return true
+					}
+					return false
+				}
+			}
+		}
+		terminal := terminalPath(token)
+		candidate := filepath.IsAbs(token) || strings.HasPrefix(token, "~/") || strings.HasPrefix(token, "$HOME/") || strings.HasPrefix(token, "${HOME}/")
+		if candidate && (strings.Contains(terminal, "/./") || strings.Contains(terminal, "/../") || strings.HasSuffix(terminal, "/.") || strings.HasSuffix(terminal, "/..")) {
+			return false
+		}
+		token = trimBriefDelimiters(token)
+		token = lineSuffix.ReplaceAllString(token, "")
+		if refusing != nil {
+			*refusing = token
+		}
+		for _, element := range strings.Split(token, "/") {
+			if strings.EqualFold(element, ".git") {
+				return false
+			}
+		}
+		if strings.EqualFold(token, "file:///") {
+			return false
+		}
+		if token == "" || (scanned.plain && strings.Trim(token, "/") == "") || strings.Contains(token, "://") {
+			return true
+		}
+		originalToken := token
+		tildeProse := len(token) > 1 && token[0] == '~' && token[1] >= '0' && token[1] <= '9'
+		anchored := filepath.IsAbs(token) || (strings.HasPrefix(token, "~") && !tildeProse) || strings.HasPrefix(token, "$HOME") || strings.HasPrefix(token, "${HOME")
+		if anchored {
+			if strings.Contains(token, "//") && !(scanned.plain && strings.Trim(token, "/") == "") {
+				return false
+			}
+			if strings.ContainsAny(token, "*?[") || (strings.HasPrefix(token, "~") && !strings.HasPrefix(token, "~/")) || (strings.HasPrefix(token, "$") && !strings.HasPrefix(token, "$HOME/") && !strings.HasPrefix(token, "${HOME}/")) {
+				return false
+			}
+		}
+		for _, prefix := range []string{"${HOME}", "$HOME", "~"} {
+			if token == prefix || strings.HasPrefix(token, prefix+"/") {
+				if homeErr != nil {
+					return false
+				}
+				token = home + strings.TrimPrefix(token, prefix)
+				break
+			}
+		}
+		path := token
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(realRoot, path)
+		}
+		path = filepath.Clean(path)
+		ancestor, ancestorErr := existingAncestor(path)
+		if ancestorErr != nil {
+			return false
+		}
+		pathInside := insideIdentity(rootInfo, ancestor)
+		info, statErr := os.Stat(path)
+		diskName := ""
+		if scanned.plain && !anchored && !strings.Contains(token, "/") {
+			diskName = pickDiskName(names, token)
+			if diskName != "" {
+				path = filepath.Join(realRoot, diskName)
+				info, statErr = os.Stat(path)
+			}
+		}
+		if diskName != "" {
+			ancestor, ancestorErr = existingAncestor(path)
+			if ancestorErr != nil {
+				return false
+			}
+			pathInside = insideIdentity(rootInfo, ancestor)
+		}
+		if statErr == nil {
+			path, err = filepath.EvalSymlinks(path)
+			if err != nil {
+				return false
+			}
+		} else if !os.IsNotExist(statErr) {
+			return false
+		}
+		if anchored && pathInside {
+			matched := false
+			expandedPhysical := token
+			for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
+				if strings.HasPrefix(originalToken, prefix) && physicalHome != "" {
+					expandedPhysical = physicalHome + "/" + strings.TrimPrefix(originalToken, prefix)
+				}
+			}
+			for _, spelling := range spellings {
+				if spelling != "" && (token == spelling || strings.HasPrefix(token, spelling+"/") || expandedPhysical == spelling || strings.HasPrefix(expandedPhysical, spelling+"/")) {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				return false
+			}
+		}
+		if systemPath(path) && anchored && !pathInside {
+			return true
+		}
+		if !pathInside {
+			if skipHEAD || anchored || statErr == nil {
+				return false
+			}
+			return true
+		}
+		if statErr != nil {
+			return true
+		}
+		if skipHEAD {
+			return true
+		}
+		rel, err := filepath.Rel(top, path)
+		if err != nil || head == "" {
+			return false
+		}
+		if rel == "." {
+			rel = ""
+		}
+		if _, err := gitBytes(top, "cat-file", "-e", head+":"+filepath.ToSlash(rel)); err != nil {
+			// Bare untracked directory names can be ordinary prose.
+			if scanned.plain && !anchored && !strings.Contains(token, "/") && info.IsDir() {
+				_, ignoredErr := gitBytes(top, "check-ignore", "-q", "--", filepath.ToSlash(rel))
+				// Only exit 1 proves the directory is not ignored. Errors fail closed.
+				if exitErr, ok := ignoredErr.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
+					return true
+				}
+			}
+			return false
+		}
+		return true
+	}
 	preambleStart, preambleEnd := -1, -1
-	dirty, statusOK := treeDirtyEntries(top)
+	var dirty map[string]bool
+	statusOK, statusRead := false, false
+	validateSlot := func(value string) bool {
+		if value == "none" {
+			return true
+		}
+		if !statusRead {
+			dirty, statusOK = treeDirtyEntries(top)
+			statusRead = true
+			if !statusOK {
+				fmt.Fprintln(os.Stderr, "brief scan: git status failed; dirty slot not checked; refused")
+			}
+		}
+		return statusOK && dirtySlotValid(value, dirty, func(part string) bool { return checkCandidate(scanToken{part, false, false}, true) })
+	}
 	dirtyMismatch := false
 	var installed []byte
 	if templatePath != "" {
@@ -596,7 +819,7 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			preambleStart, preambleEnd = i, i
 			matched := installedOK
 			for preambleEnd < len(lines) && strings.TrimSpace(lines[preambleEnd]) != "" {
-				ok, syntax := installedPreambleLine(lines[preambleEnd], strings.Split(strings.TrimSuffix(block, "\n"), "\n"), dirty, statusOK)
+				ok, syntax := installedPreambleLine(lines[preambleEnd], strings.Split(strings.TrimSuffix(block, "\n"), "\n"), validateSlot)
 				if !syntax {
 					dirtyMismatch = true
 				}
@@ -604,12 +827,13 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 				preambleEnd++
 			}
 			if !matched {
-				if dirtyMismatch {
-					fmt.Fprintln(os.Stderr, "brief scan: dirty slot did not match the tree's dirty paths; scanned in full")
-				} else {
-					fmt.Fprintln(os.Stderr, "brief scan: preamble did not match the installed block; scanned in full")
+				if dirtyMismatch && (!statusRead || statusOK) {
+					fmt.Fprintln(os.Stderr, "brief scan: dirty slot did not match the tree's dirty paths; refused")
+				} else if !dirtyMismatch {
+					fmt.Fprintln(os.Stderr, "brief scan: preamble did not match the installed block; refused")
 				}
 				preambleStart, preambleEnd = -1, -1
+				dirtyMismatch = true
 			}
 		}
 		break
@@ -685,164 +909,7 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			}
 		}
 		for _, scanned := range tokens {
-			raw := scanned.text
-			if refusing != nil {
-				*refusing = raw
-			}
-			token := strings.Trim(scanned.text, "`\"'[]()<>")
-			fileToken := trimBriefDelimiters(token)
-			if strings.HasPrefix(strings.ToLower(fileToken), "file:/") {
-				u, e := url.Parse(fileToken)
-				if e != nil || u.Host == "" || strings.EqualFold(u.Host, "localhost") {
-					return false
-				}
-			}
-			if scanned.embedded {
-				probe := trimBriefDelimiters(token)
-				for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
-					if strings.HasPrefix(probe, prefix) {
-						if home == "" {
-							return false
-						}
-						probe = home + "/" + strings.TrimPrefix(probe, prefix)
-						break
-					}
-				}
-				if filepath.IsAbs(probe) {
-					ancestor, err := existingAncestor(probe)
-					if err != nil {
-						return false
-					}
-					if !insideIdentity(rootInfo, ancestor) {
-						strictHomeAncestor := func(h string) bool { return h != "" && ancestor != h && inside(ancestor, h) }
-						if ancestor == string(filepath.Separator) || systemPath(filepath.Join(ancestor, "probe")) || strictHomeAncestor(home) || strictHomeAncestor(physicalHome) {
-							continue
-						}
-						return false
-					}
-				}
-			}
-			terminal := terminalPath(token)
-			candidate := filepath.IsAbs(token) || strings.HasPrefix(token, "~/") || strings.HasPrefix(token, "$HOME/") || strings.HasPrefix(token, "${HOME}/")
-			if candidate && (strings.Contains(terminal, "/./") || strings.Contains(terminal, "/../") || strings.HasSuffix(terminal, "/.") || strings.HasSuffix(terminal, "/..")) {
-				return false
-			}
-			token = trimBriefDelimiters(token)
-			token = lineSuffix.ReplaceAllString(token, "")
-			if refusing != nil {
-				*refusing = token
-			}
-			for _, element := range strings.Split(token, "/") {
-				if strings.EqualFold(element, ".git") {
-					return false
-				}
-			}
-			if strings.EqualFold(token, "file:///") {
-				return false
-			}
-			if token == "" || (scanned.plain && strings.Trim(token, "/") == "") || strings.Contains(token, "://") {
-				continue
-			}
-			originalToken := token
-			tildeProse := len(token) > 1 && token[0] == '~' && token[1] >= '0' && token[1] <= '9'
-			anchored := filepath.IsAbs(token) || (strings.HasPrefix(token, "~") && !tildeProse) || strings.HasPrefix(token, "$HOME") || strings.HasPrefix(token, "${HOME")
-			if anchored {
-				if strings.Contains(token, "//") && !(scanned.plain && strings.Trim(token, "/") == "") {
-					return false
-				}
-				if strings.ContainsAny(token, "*?[") || (strings.HasPrefix(token, "~") && !strings.HasPrefix(token, "~/")) || (strings.HasPrefix(token, "$") && !strings.HasPrefix(token, "$HOME/") && !strings.HasPrefix(token, "${HOME}/")) {
-					return false
-				}
-			}
-			for _, prefix := range []string{"${HOME}", "$HOME", "~"} {
-				if token == prefix || strings.HasPrefix(token, prefix+"/") {
-					if homeErr != nil {
-						return false
-					}
-					token = home + strings.TrimPrefix(token, prefix)
-					break
-				}
-			}
-			path := token
-			if !filepath.IsAbs(path) {
-				path = filepath.Join(realRoot, path)
-			}
-			path = filepath.Clean(path)
-			ancestor, ancestorErr := existingAncestor(path)
-			if ancestorErr != nil {
-				return false
-			}
-			pathInside := insideIdentity(rootInfo, ancestor)
-			info, statErr := os.Stat(path)
-			diskName := ""
-			if scanned.plain && !anchored && !strings.Contains(token, "/") {
-				diskName = pickDiskName(names, token)
-				if diskName != "" {
-					path = filepath.Join(realRoot, diskName)
-					info, statErr = os.Stat(path)
-				}
-			}
-			if diskName != "" {
-				ancestor, ancestorErr = existingAncestor(path)
-				if ancestorErr != nil {
-					return false
-				}
-				pathInside = insideIdentity(rootInfo, ancestor)
-			}
-			if statErr == nil {
-				path, err = filepath.EvalSymlinks(path)
-				if err != nil {
-					return false
-				}
-			} else if !os.IsNotExist(statErr) {
-				return false
-			}
-			if anchored && pathInside {
-				matched := false
-				expandedPhysical := token
-				for _, prefix := range []string{"~/", "$HOME/", "${HOME}/"} {
-					if strings.HasPrefix(originalToken, prefix) && physicalHome != "" {
-						expandedPhysical = physicalHome + "/" + strings.TrimPrefix(originalToken, prefix)
-					}
-				}
-				for _, spelling := range spellings {
-					if spelling != "" && (token == spelling || strings.HasPrefix(token, spelling+"/") || expandedPhysical == spelling || strings.HasPrefix(expandedPhysical, spelling+"/")) {
-						matched = true
-						break
-					}
-				}
-				if !matched {
-					return false
-				}
-			}
-			if systemPath(path) && anchored && !pathInside {
-				continue
-			}
-			if !pathInside {
-				if anchored || statErr == nil {
-					return false
-				}
-				continue
-			}
-			if statErr != nil {
-				continue
-			}
-			rel, err := filepath.Rel(top, path)
-			if err != nil || head == "" {
-				return false
-			}
-			if rel == "." {
-				rel = ""
-			}
-			if _, err := gitBytes(top, "cat-file", "-e", head+":"+filepath.ToSlash(rel)); err != nil {
-				// Bare untracked directory names can be ordinary prose.
-				if scanned.plain && !anchored && !strings.Contains(token, "/") && info.IsDir() {
-					_, ignoredErr := gitBytes(top, "check-ignore", "-q", "--", filepath.ToSlash(rel))
-					// Only exit 1 proves the directory is not ignored. Errors fail closed.
-					if exitErr, ok := ignoredErr.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
-						continue
-					}
-				}
+			if !checkCandidate(scanned, false) {
 				return false
 			}
 		}

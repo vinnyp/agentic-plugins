@@ -1051,21 +1051,6 @@ sub shell_path {
     my $unquoted = $path;
     $unquoted =~ s/["']//g;
     $unquoted =~ s/\\(.)/$1/sg;
-    # Check each comma group and its surrounding whitespace-free run. Path-like
-    # groups can contain spaces (including real directory names).
-    while ($unquoted =~ /\{[^{}]*,[^{}]*\}/g) {
-        my ($group, $start, $end) = ($&, $-[0], $+[0]);
-        my $left = substr($unquoted, 0, $start);
-        $left =~ s/.*\s//s;
-        my $right = substr($unquoted, $end);
-        $right =~ s/\s.*//s;
-        my $run = $left . $group . $right;
-        if (($group =~ m{[/~\$]} && ($group =~ /[*?\[]/ || $run =~ /[*?\[]/)) ||
-            ($group !~ /\s/ && $run =~ /[*?\[]/)) {
-            print STDERR "dispatch-worker: brace glob with wildcards is not checked: " . substr($run, 0, 200) . "\n";
-            exit 2;
-        }
-    }
     return $shell_judged{$path} = 1 if judge($unquoted);
     while ($unquoted =~ m{/|\z}g) {
         my $prefix = substr($unquoted, 0, $-[0]);
@@ -1077,6 +1062,37 @@ sub shell_path {
         return $shell_judged{$path} = 1 if File::Glob::GLOB_ERROR() && @expanded;
     }
     return 0;
+}
+# Judge comma alternatives separately; only space, tab and newline separate
+# touching text. Keep quotes and original byte offsets intact for diagnostics.
+sub brace_glob {
+    my ($candidate, $shown) = @_;
+    my @stack;
+    for (my $i = 0; $i < length($candidate); $i++) {
+        my $char = substr($candidate, $i, 1);
+        if ($char eq '{') { push @stack, [$i, $i + 1, []]; }
+        elsif ($char eq ',' && @stack) {
+            push @{$stack[-1][2]}, substr($candidate, $stack[-1][1], $i - $stack[-1][1]);
+            $stack[-1][1] = $i + 1;
+        }
+        elsif ($char eq '}' && @stack) {
+            my ($start, $part, $alternatives) = @{pop @stack};
+            next unless @$alternatives;
+            push @$alternatives, substr($candidate, $part, $i - $part);
+            my $left = substr($candidate, 0, $start);
+            $left =~ s/.*[ \t\n]//s;
+            my $right = substr($candidate, $i + 1);
+            $right =~ s/[ \t\n].*//s;
+            my $alternative_glob = scalar grep { /[*?]|\[[^\]]*\]/s } @$alternatives;
+            my $touching_glob = ($left =~ /[*?]|\[[^\]]*\]/s || $right =~ /[*?]|\[[^\]]*\]/s);
+            if ($alternative_glob || $touching_glob) {
+                $shown = substr($shown, 0, 200);
+                $shown =~ s/[\x00-\x08\x0a-\x1f\x7f]/?/g;
+                print STDERR "dispatch-worker: brace glob with wildcards is not checked: $shown\n";
+                exit 2;
+            }
+        }
+    }
 }
 my ($text, @starts, @ends) = ('');
 while ($original =~ m{\\/|%[0-9a-fA-F]{2}|.}sg) {
@@ -1103,15 +1119,17 @@ sub normalize {
     $path = $workdir . '/' . $path unless $path =~ m{^/|^~|^\$};
     return $path;
 }
-while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.-]+/))}g) {
+while ($text =~ m{(?=(\{(?=[^`\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.-]+/))}g) {
     my $start = pos($text);
     my $candidate = substr($text, $start, 1024);
-    $candidate =~ s/[`\r\n].*\z//s;
+    $candidate =~ s/[`\n].*\z//s;
     # Trim UTF-8 closing quote/bracket bytes before mapping back to the brief.
     # Keep byte offsets intact, including invalid UTF-8 elsewhere in the input.
     $candidate =~ s/(?:\xE2\x80\x9D|\xE3\x80\x91)+\z//;
     next if $candidates{$candidate}++;
     my $bad = $candidate =~ m{\$\([^\n]*?\)/};
+    my $original_candidate = substr($original, $starts[$start], $ends[$start + length($candidate) - 1] - $starts[$start]);
+    brace_glob($candidate, $original_candidate);
     my $path = normalize($candidate);
     $bad = 1 unless defined $path;
     if (defined($path) && $path =~ m{^/}) {
@@ -1459,11 +1477,11 @@ _review_brief_named_dirty_paths() {
     [ -z "$hit" ] || matched="$matched
 $hit"
   done < <(
-    DISPATCH_CLOSING_TEMPLATE="$SCRIPT_DIR/../templates/review-brief-closing.md" \
-    DISPATCH_REQUIREMENTS_ADDENDUM="$SCRIPT_DIR/../templates/review-brief-requirements-addendum.md" awk '
+    _dw_closing_template="$SCRIPT_DIR/../templates/review-brief-closing.md" \
+    _dw_requirements_addendum="$SCRIPT_DIR/../templates/review-brief-requirements-addendum.md" awk '
       BEGIN {
-        template=ENVIRON["DISPATCH_CLOSING_TEMPLATE"]
-        addendum=ENVIRON["DISPATCH_REQUIREMENTS_ADDENDUM"]
+        template=ENVIRON["_dw_closing_template"]
+        addendum=ENVIRON["_dw_requirements_addendum"]
         while ((getline part < template) > 0) tail=tail part "\n"
         close(template)
         while ((getline part < addendum) > 0) extra=extra part "\n"

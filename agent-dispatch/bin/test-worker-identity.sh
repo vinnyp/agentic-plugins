@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             if brace: expected_error = b'dispatch-worker: brace glob with wildcards is not checked: '
             if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
                 failures.append(f'{name}: rc={p.returncode} want={want} stderr={p.stderr!r}')
-            if shown is not None and p.stderr != b'dispatch-worker: codex brief names the live checkout: '+shown[:200]+b'\n':
+            if shown is not None and p.stderr != expected_error+shown[:200]+b'\n':
                 failures.append(f'{name}: diagnostic byte slice differs: {p.stderr!r}')
             if name.startswith('large'): print(f'{name}: {elapsed:.3f}s', flush=True)
         except subprocess.TimeoutExpired:
@@ -107,6 +107,26 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('R8 glob truncated non-live', late_pattern, 2)
     row('brace truncation', '{'+str(late_dir)+'/0*,/nonexistent}', 2, brace=True)
     row('brace clone relative', 'bin/*.{sh,go}', 2, brace=True)
+    for name, suffix in [
+        ('alternative spaced', '/{0*, x}'), ('touching suffix', '/{0, x}*'),
+        ('touching prefix', '/0*{x, y}'), ('touching trailing space', '/0*{x,y }'),
+        ('double quote', '/{*,"a b"}'), ('single quote', "/{*,'a b'}"),
+        ('escaped space', '/{*,a\\ b}'), ('quoted suffix', '/{"a b",0}*'),
+        ('vertical tab', '/0*{x,\v y}'), ('vertical tab touching', '/0*\v{x, y}'),
+    ]:
+        candidate = str(late_dir)+suffix
+        shown = candidate.encode().replace(b'\v', b'?')
+        row('brace '+name, 'Review '+candidate+' now' if name == 'quoted suffix' else candidate, 2, brace=True,
+            shown=shown+b' now' if name == 'quoted suffix' else shown)
+        if ' ' in suffix:
+            vertical = (str(late_dir)+suffix.replace(' ', '\v')).encode()
+            row('brace vertical '+name, vertical, 2, brace=True, shown=vertical.replace(b'\v', b'?'))
+            carriage = (str(late_dir)+suffix.replace(' ', '\r')).encode()
+            row('brace carriage '+name, carriage, 2, brace=True, shown=carriage.replace(b'\r', b'?').replace(b'\v', b'?'))
+    capped = b'bin/'+b'x'*220+b'/*.{sh,go}'
+    row('brace exact capped', capped, 2, brace=True, shown=capped[:200])
+    row('brace exact relative', 'bin/*.{sh,go}', 2, brace=True, shown=b'bin/*.{sh,go}')
+    row('brace exact absolute', str(late_dir)+'/{0*, x}', 2, brace=True, shown=(str(late_dir)+'/{0*, x}').encode())
     row('brace live relative', str(live)+'/bin/*.{sh,go}', 2, brace=True)
     dirty_function = '_review_brief_named_dirty_paths() {' + source.split('_review_brief_named_dirty_paths() {',1)[1].split('\n}\n',1)[0] + '\n}\n'
     dirty_name = 'skills/running-the-peer-review-gate/references/different-model-reviews.md'
@@ -115,10 +135,13 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     plugin_dir = pathlib.Path(sys.argv[1]).resolve().parent.parent
     tail = (plugin_dir/'templates'/'review-brief-closing.md').read_text()
     addendum = (plugin_dir/'templates'/'review-brief-requirements-addendum.md').read_text()
-    for name, ending, want in [('build', tail, ''), ('requirements', tail+addendum, ''), ('appended', tail+'Read '+dirty_name+'\n', dirty_name), ('requirements-appended', tail+addendum+'Read '+dirty_name+'\n', dirty_name)]:
-        brief.write_text('Review changes.\n'+ending)
+    for name, ending, want in [('build', tail, ''), ('requirements', tail+addendum, ''), ('large', tail, ''), ('appended', tail+'Read '+dirty_name+'\n', dirty_name), ('requirements-appended', tail+addendum+'Read '+dirty_name+'\n', dirty_name)]:
+        brief.write_text(('Review changes.\n'*20000 if name == 'large' else 'Review changes.\n')+ending)
+        started = time.monotonic()
         script = dirty_function+'\nSCRIPT_DIR=$1; WORKDIR=$2; _review_brief_named_dirty_paths "$3" "$2" " M '+dirty_name+'"\n'
         result = subprocess.run(['bash', '-eu', '-c', script, 'dirty-test', str(plugin_dir/'bin'), str(clone), str(brief)], capture_output=True, timeout=5)
+        if name == 'large' and time.monotonic()-started >= 5:
+            failures.append('closing dirty large: exceeded 5s')
         if result.returncode or result.stdout.decode().strip() != want:
             failures.append(f'closing dirty {name}: rc={result.returncode} got={result.stdout!r} want={want!r} stderr={result.stderr!r}')
 
@@ -142,7 +165,6 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         row('A requested '+spelling, str(base)+('' if spelling.startswith("'/") else '/')+spelling+'/.env', 2)
     row('A already live', str(live)+'/missing*/.env', 2)
     row('A prose', 'Review src/*.go and {a,b} in prose', 0)
-    row('brace prose conservative', 'Review src/*.go and {a,b} in prose', 0)
     row('brace question wildcard', '{'+str(late_dir)+'/0?,/nonexistent}', 2, brace=True)
     row('brace bracket wildcard', 'bin/[ab].{sh,go}', 2, brace=True)
     row('brace home wildcard', '{~*,x}', 2, brace=True)

@@ -790,17 +790,20 @@ including timeouts, refuse as `review-read-probe-failed`. All three report
 Coding runs keep their existing config and sandbox flags. Existing brief and
 identity checks remain a second layer; these text checks are not a security boundary.
 
-The Go gate exempts opening preamble lines only when they match installed clauses;
-dirty declarations must contain repo-relative paths without parent traversal, and
-each decoded entry must match current Git porcelain status (including both rename
-sides). `none` is accepted only for a clean tree. An unreadable template or status
-disables the exemption.
+The Go gate exempts opening preamble lines only when they match installed clauses.
+Each decoded dirty entry must match current Git porcelain status (including both
+rename sides) and pass the body path checks, except the exists-at-HEAD check.
+Entries must be literal repo-relative paths without parent traversal, home or
+variable spellings, schemes, whitespace followed by `/`, `~` or `$`, or symlinks
+resolving outside the scan checkout. `none` names no path and is accepted even
+when the tree is dirty. Status is read only when a listed dirty slot is reached;
+a status failure refuses the brief with a note.
+A mismatched dirty slot or a preamble that does not match the installed block
+refuses the brief with a note; re-assemble it with the installed plugin.
 The first single-token `repo root:` value is exempt only when it resolves to the
-scan checkout's Git top-level. Mismatched preambles and closing tails emit a note
-and are scanned in full. A preamble that differs from the installed block is
-scanned in full, which in practice refuses it; re-assemble the brief with the
-installed plugin. Both closing checks use the installed template and the
-shared `templates/review-brief-requirements-addendum.md` when present.
+scan checkout's Git top-level. Mismatched closing tails emit a note and are
+scanned in full. Both closing checks use the installed template and the shared
+`templates/review-brief-requirements-addendum.md` when present.
 
 Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
 a code span splitting a path on a direct worker launch, and no home-secret check
@@ -808,12 +811,16 @@ on direct worker launches. On macOS, the OS read restriction on codex review run
 denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
 these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
-A comma brace group refuses when its whitespace-free run contains `*`, `?` or
-`[` and the group has no whitespace. A group containing `/`, `~` or `$` also
-refuses when the group or its surrounding run contains those wildcards, even
-with spaces inside the group. This can refuse a path-like brace group in prose.
+A comma brace group refuses when any alternative (split on its top-level commas)
+contains `*`, `?`, or a `[` followed later by `]`, or when the text touching either
+side of the group contains one of those wildcard forms. Touching text stops only
+at a space, tab or newline; other whitespace does not stop it. The check runs
+before quote removal and HOME/workdir normalization. Separate prose such as
+`Review src/*.go and {a,b} in prose` clears this rule.
 The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
 reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
+The excerpt uses the original candidate bytes, limited to 200 bytes, with control
+bytes other than tab replaced by `?`.
 This prevents partial brace expansion from hiding a glob error.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
@@ -1805,9 +1812,10 @@ reads. Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-
 The scan exempts the preamble only when its Never-touch clause opens the brief
 (with only blank lines before it), through the first blank line, and every line
 matches an installed clause. Each decoded dirty-slot entry must match current
-Git porcelain status; `none` requires empty status. Unmatched preambles are
-scanned in full, which in practice refuses them; re-assemble with the installed
-plugin. Older, shorter clause blocks are accepted. Only the first `repo root:`
+Git porcelain status and pass the body path checks except the HEAD lookup;
+`none` names no path and clears even on a dirty tree. A mismatched dirty slot,
+a status failure, or an unmatched preamble refuses the brief with a note;
+re-assemble with the installed plugin. Older, shorter clause blocks are accepted. Only the first `repo root:`
 line with a single path token resolving to the scan checkout's Git top-level is
 exempt. Both checks exempt only a tail byte-identical
 to the resolved closing template or that template followed by the requirements-mode

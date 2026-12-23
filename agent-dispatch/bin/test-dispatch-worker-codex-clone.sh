@@ -485,7 +485,11 @@ BRIEF
   sed '/^<!-- Review-brief closing/,$d' "$scratch/brief" > "$scratch/brief.real"
   cat "$SELF_DIR/../templates/review-brief-closing.md" >> "$scratch/brief.real"
   mv "$scratch/brief.real" "$scratch/brief"
+  closing_dirty=skills/running-the-peer-review-gate/references/different-model-reviews.md
+  mkdir -p "$repo/$(dirname "$closing_dirty")"
+  printf 'untracked closing fixture\n' > "$repo/$closing_dirty"
   run 0 "$runtime"
+  rm "$repo/$closing_dirty"
   for body in 'Persona: inspect tracked.txt' 'Review new.txt'; do
     printf '%s\n\n%s\n' '- **Never touch a file you did not create.**' "$body" > "$scratch/brief"
     run 2 "$runtime"
