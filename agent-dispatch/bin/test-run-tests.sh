@@ -380,9 +380,56 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 fi
 if group shard; then
+# Real discovery: complete, disjoint, deterministic partitions without executing suites.
+bash "$SOURCE" --list | sed -n '/^bin\//p; /^test\//p' > "$TMP/real-full"
+while IFS= read -r path; do
+ awk -F '\t' -v path="$path" '$1 == path { found=1 } END { exit !found }' "$TEST_BIN/../test/suite-durations.tsv" || { echo "FAIL: add $path to test/suite-durations.tsv"; exit 1; }
+done < "$TMP/real-full"
+for n in 2 3 4; do
+ : > "$TMP/real-union"
+ for ((i=1; i<=n; i++)); do
+  bash "$SOURCE" --list --shard "$i/$n" > "$TMP/real-first"
+  bash "$SOURCE" --list --shard "$i/$n" > "$TMP/real-second"
+  # Run directories are intentionally unique; compare only the selected paths.
+  sed -n '/^bin\//p; /^test\//p' "$TMP/real-first" > "$TMP/real-selection"
+  sed -n '/^bin\//p; /^test\//p' "$TMP/real-second" > "$TMP/real-repeat"
+  check cmp "$TMP/real-selection" "$TMP/real-repeat"
+  cat "$TMP/real-selection" >> "$TMP/real-union"
+ done
+ sort "$TMP/real-full" > "$TMP/real-expected"
+ sort "$TMP/real-union" > "$TMP/real-actual"
+ check cmp "$TMP/real-expected" "$TMP/real-actual"
+done
+fixture weighted
+for name in a b c d e; do suite "bin/test-$name.sh" 'exit 99'; done
+# Hand-computed LPT partition with a missing measurement and stale row.
+printf 'bin/test-a.sh\t8\nbin/test-b.sh\t7\nbin/test-c.sh\t6\nbin/test-d.sh\t5\nstale.sh\t100\n' > "$ROOT/test/suite-durations.tsv"
+# Stale measurements do not become suites; table median is 7 including stale row.
+# Order a=8, b=7, e=7, c=6, d=5 yields shard 1: a,c,d; shard 2: b,e.
+run --list --shard 1/2
+check test "$rc" = 0
+check grep -qFx 'SHARD NOTE: bin/test-e.sh has no recorded duration; using 7s' "$TMP/out"
+sed -n '/^bin\//p; /^test\//p' "$TMP/out" > "$TMP/weighted-actual"
+printf 'bin/test-a.sh\nbin/test-c.sh\nbin/test-d.sh\n' > "$TMP/weighted-expected"
+check cmp "$TMP/weighted-expected" "$TMP/weighted-actual"
+run --list --shard 2/2
+sed -n '/^bin\//p; /^test\//p' "$TMP/out" > "$TMP/weighted-actual"
+printf 'bin/test-b.sh\nbin/test-e.sh\n' > "$TMP/weighted-expected"
+check cmp "$TMP/weighted-expected" "$TMP/weighted-actual"
+# Empty and missing tables default to one second and still place every suite.
+: > "$ROOT/test/suite-durations.tsv"
+run --list --shard 1/2
+check grep -qFx 'SHARD NOTE: bin/test-a.sh has no recorded duration; using 1s' "$TMP/out"
+rm "$ROOT/test/suite-durations.tsv"
+run --list --shard 1/2
+check test "$rc" = 0
+check grep -qFx 'SHARD NOTE: bin/test-e.sh has no recorded duration; using 1s' "$TMP/out"
 fixture shards
 for name in a b c d e f; do suite "bin/test-$name.sh" 'exit 0'; done
 suite test/aaa.sh 'exit 0'
+# Equal weights retain the hand-computed path-order round robin for this fixture.
+for name in a b c d e f; do printf 'bin/test-%s.sh\t1\n' "$name"; done > "$ROOT/test/suite-durations.tsv"
+printf 'test/aaa.sh\t1\n' >> "$ROOT/test/suite-durations.tsv"
 export RUN_TESTS_KEEP_LOGS=1
 : > "$TMP/shard-union"
 for i in 1 2 3; do
@@ -404,7 +451,7 @@ for i in 1 2 3; do
  fi
  # ordered is the runner's execution list; suites remains the discovery input.
  tr '\0' '\n' < "$rd/ordered" >> "$TMP/shard-union"
- awk -v i="$i" '((NR-1)%3)+1 == i' "$TMP/discovered-$i" > "$TMP/expected-shard"
+ sort "$TMP/discovered-$i" | awk -v i="$i" '((NR-1)%3)+1 == i' | sort -t / -k2,2 > "$TMP/expected-shard"
  tr '\0' '\n' < "$rd/ordered" > "$TMP/actual-shard"
  check cmp "$TMP/expected-shard" "$TMP/actual-shard"
  sed 's|.*/||' "$TMP/expected-shard" | sort > "$TMP/expected-runs"
@@ -416,12 +463,12 @@ sort "$TMP/discovered-1" > "$TMP/discovered-sorted"
 check cmp "$TMP/discovered-sorted" "$TMP/shard-sorted"
 check test "$(sort "$TMP/shard-union" | uniq -d | wc -l | tr -d ' ')" = 0
 suite bin/test-a.sh 'exit 7'
-run --shard=2/3
+run --shard=1/3
 check test "$rc" = 1
-check grep -qFx 'SHARD FAIL 2/3: 1 of 2 suites failed' "$TMP/out"
-run --shard 1/3
+check grep -qFx 'SHARD FAIL 1/3: 1 of 3 suites failed' "$TMP/out"
+run --shard 2/3
 check test "$rc" = 0
-check grep -q '^SHARD PASS 1/3:' "$TMP/out"
+check grep -q '^SHARD PASS 2/3:' "$TMP/out"
 unset RUN_TESTS_KEEP_LOGS
 for value in 0/3 4/3 1/1 1/10 01/3 a/3 +1/3 1/03 1/-3; do
  run --shard "$value"

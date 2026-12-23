@@ -16,21 +16,14 @@ permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validate
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
-      - name: Install tmux
-        run: sudo apt-get update && sudo apt-get install -y tmux
-
-      - name: Run agent-dispatch test suites
-        shell: bash
-        run: bash agent-dispatch/bin/run-tests.sh
 
       # Pinned so a new CLI release cannot fail every PR with a new validator warning.
       # Bump deliberately, and fix or decide on any new warning in the same PR.
@@ -405,12 +398,46 @@ jobs:
             commitlint --from "$before" --to "$sha" --verbose
           fi
 
-  stock-macos:
-    name: Stock macOS (${{ matrix.shard }}/3)
+  linux-tests:
+    name: Linux tests (${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install tmux
+        run: sudo apt-get update && sudo apt-get install -y tmux
+
+      - name: Run agent-dispatch test suites
+        shell: bash
+        run: bash agent-dispatch/bin/run-tests.sh --shard ${{ matrix.shard }}/3
+
+  validate:
+    name: Validate
+    needs: [lint, linux-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check lint and Linux test results
+        env:
+          LINT_RESULT: ${{ needs.lint.result }}
+          TEST_RESULT: ${{ needs.linux-tests.result }}
+        run: |
+          echo "lint result: $LINT_RESULT"
+          echo "linux-tests result: $TEST_RESULT"
+          [ "$LINT_RESULT" = success ] && [ "$TEST_RESULT" = success ]
+
+  stock-macos:
+    name: Stock macOS (${{ matrix.shard }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: macos-15
     timeout-minutes: 50
     steps:
@@ -424,11 +451,11 @@ jobs:
         shell: bash
         run: |
           stock_home="$(mktemp -d)"
-          # Three parallel shards each run and audit their selected suites. Scale scenario
+          # Four parallel shards each run and audit their selected suites. Scale scenario
           # budgets for hosted runner load (see test/conformance/README.md).
           env -i HOME="$stock_home" TMPDIR="$RUNNER_TEMP" RUN_TESTS_TIMEOUT=900 \
             DISPATCH_CONFORMANCE_BUDGET_SCALE=3 \
-            PATH=/usr/bin:/bin /bin/bash agent-dispatch/bin/run-stock-gate.sh --shard ${{ matrix.shard }}/3
+            PATH=/usr/bin:/bin /bin/bash agent-dispatch/bin/run-stock-gate.sh --shard ${{ matrix.shard }}/4
 
   stock-macos-gate:
     name: Stock macOS
