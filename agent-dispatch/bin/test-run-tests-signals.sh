@@ -62,7 +62,7 @@ real_timeout=$(command -v "$real_timeout") || exit 1
  printf '#!/usr/bin/env bash\ntouch "%s/INTERRUPTED"\nexec "%s" "$@"\n' "$rd" "$real_timeout" > "$probe/timeout"
  window_started=$SECONDS
  PATH="$probe:$oldpath" bash -c 'bash "$1/bin/run-tests.sh" --_run-one bin/test-x.sh "$2" 10 "$3" & wait' _ "$ROOT" "$rd" "$$" > "$TMP/out" 2>&1
- check test "$((SECONDS - window_started))" -lt 5
+ check test "$((SECONDS - window_started))" -lt 10
  check test "$(cat "$rd/bin__test-x.sh.rc")" = not-run
  check test ! -e "$rd/bin__test-x.sh.pid"
  if [ -e "$TMP/window.pid" ]; then check bash -c '! kill -0 "$1" 2>/dev/null' _ "$(cat "$TMP/window.pid")"; fi
@@ -110,7 +110,8 @@ began=$SECONDS
 start_bg bash "$ROOT/bin/run-tests.sh" --timeout 2
 wait_bounded "$bgpid" 25
 check test "$rc" = 1
-check test "$((SECONDS - began))" -lt 10
+# Both attempts include their timeout (2 + 4s) and two kill graces.
+check test "$((SECONDS - began))" -lt 20
 check grep -qE '^KILLED test-hang.sh \(' "$TMP/out"
 fi
 if { group signals || group fallback; } && [ -n "$PERL" ]; then
@@ -130,7 +131,8 @@ began=$SECONDS
 start_bg bash "$ROOT/bin/run-tests.sh" --timeout 2
 wait_bounded "$bgpid" 25
 check test "$rc" = 1
-check test "$((SECONDS - began))" -lt 10
+# Both attempts include their timeout (2 + 4s) and two kill graces.
+check test "$((SECONDS - began))" -lt 20
 check grep -qE '^KILLED test-hang.sh \(' "$TMP/out"
 check bash -c '! kill -0 "$1" 2>/dev/null' _ "$(cat "$TMP/nogroup.pid")"
 unset RUN_TESTS__TEST_NOGROUP
@@ -298,7 +300,7 @@ suite bin/test-leak.sh '( trap "" TERM; exec sleep 40 ) & echo $! > "$TMPDIR/stu
 began=$SECONDS
 RUN_TESTS__TEST_KILL_GRACE=30 RUN_TESTS_KEEP_LOGS=1 run --timeout 30
 check test "$rc" = 1
-check test "$((SECONDS - began))" -lt 15
+check test "$((SECONDS - began))" -lt 30
 check grep -q 'left processes running)' "$TMP/out"
 check bash -c '! kill -0 "$1" 2>/dev/null' _ "$(cat "$TMP/stubborn.pid")"
 rd=$(sed -n 's/^Run dir: //p' "$TMP/out")

@@ -295,6 +295,30 @@ round and before handing back. Suites allow surviving children 5 seconds to exit
 before reporting a process leak. See [run-tests.sh](docs/commands.md#run-testssh) for selection,
 timeouts, exit codes, and reporting.
 
+The full test runner retries timing failures serially once after the parallel batch,
+including in CI, for at most four qualifying suites in run order. Only
+runner timeouts/kills and failures of suites whose basename matches `test-conformance-*.sh` with a line starting with
+`FAIL: scenario budget exceeded` qualify. The conformance `run.sh` emits this marker
+when a scenario’s final attempt times out;
+standalone `harness timeout:` notices do not. Ordinary failures, missing results,
+and process leaks are never retried. Each retry uses the smaller of the effective
+suite timeout and remaining retry budget, and doubles the inherited `DISPATCH_CONFORMANCE_BUDGET_SCALE` (default 1, capped at 99).
+A passing retry reports `FLAKY-UNDER-LOAD` with the first attempt's reason and last
+20 log lines (prefixed with `  | `), counts as passed, and retains `.first.log`,
+`.first.rc`, `.first.secs`, optional `.first.why`, and `.flaky` in kept logs.
+`RUN_TESTS_RETRY_BUDGET` defaults to 900 positive integer seconds: retries that
+have less than the first attempt’s seconds (capped at the effective timeout for
+timeout/killed results) or less than 1 second remaining are skipped, reporting
+`RETRY SKIPPED <suite> (retry budget: <N>s left, needs <M>s)` with the admission requirement. A budget-capped
+retry reports `RETRY <suite> (first: <reason>, capped at <N>s)`. Actual
+retry seconds reduce the budget; total retry time is bounded by the budget plus one kill grace.
+`test/conformance/run.sh` caps each scenario at max(2x listed budget, 60 s).
+Doubling the scale adds no time for scenarios already at that cap; running alone
+is the retry’s main relief.
+
+The clone-worker suite (`bin/test-dispatch-worker-codex-clone.sh`) has a 900-second
+first-attempt timeout floor; a larger `RUN_TESTS_TIMEOUT` or `--timeout` takes precedence.
+
 The suites **stub `codex`, `agy` and `claude` on `PATH`** and never launch a real agent — no
 network, no tokens, no OAuth prompt. If you add a suite that shells `coding-dispatch.sh`,
 `coding-build-phase.sh` or `dispatch-worker`, source `bin/lib/test-env-reset.sh` and call

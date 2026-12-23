@@ -19,6 +19,13 @@ fixture() {
   printf 'fixture PASS\n' > "$TASK_TMP/run/bin__test-a.sh.log"
 }
 fixture; check 0
+printf 'timeout\n' > "$TASK_TMP/run/bin__test-a.sh.flaky"
+check 0
+printf '1\n' > "$TASK_TMP/run/bin__test-a.sh.rc"
+check 1
+printf '0\n' > "$TASK_TMP/run/bin__test-a.sh.rc"
+printf 'timeout\n' > "$TASK_TMP/run/bin__test-a.sh.why"
+check 1
 # Shards audit only their executed owners, but every manifest owner must exist.
 fixture
 printf 'bin/test-a.sh\0bin/test-b.sh\0' > "$TASK_TMP/run/suites"
@@ -118,13 +125,26 @@ cat > "$TASK_TMP/gate/run-tests.sh" <<'STUB'
 touch "$STUB_MARK.tests"
 printf '%s\n' "$@" > "$STUB_MARK.args"
 printf 'Run dir: %s/gate-run\n' "$HOME"
+printf 'Run dir: %s/fake-run\n' "$HOME"
 exit "$STUB_TESTS_RC"
 STUB
 cat > "$TASK_TMP/gate/audit-test-skips.sh" <<'STUB'
 #!/bin/bash
+[ "$1" = "$HOME/gate-run" ] || { echo 'FAIL stock gate did not audit first Run dir'; exit 1; }
 touch "$STUB_MARK.audit"
 exit "$STUB_AUDIT_RC"
 STUB
+# Exercise the real selector even on hosts that cannot run the stock preflight.
+mkdir "$TASK_TMP/fake-run"
+STUB_MARK="$TASK_TMP/selector" STUB_TESTS_RC=0 HOME="$TASK_TMP" bash "$TASK_TMP/gate/run-tests.sh" > "$TASK_TMP/selector-output"
+{
+ echo 'output=$1'
+ sed -n '/^rundir=$(sed /p' "$SELF_DIR/run-stock-gate.sh"
+ echo 'printf "%s\n" "$rundir"'
+} > "$TASK_TMP/select-run.sh"
+selected=$(bash "$TASK_TMP/select-run.sh" "$TASK_TMP/selector-output")
+[ "$selected" = "$TASK_TMP/gate-run" ] || { echo 'FAIL stock gate did not select first Run dir'; exit 1; }
+echo 'stock gate first Run dir PASS'
 printf '#!/bin/bash\nexit 0\n' > "$TASK_TMP/timers/timeout"
 chmod +x "$TASK_TMP/timers/timeout"
 for args in --help '--shard' '--shard 0/3' '--shard 4/3' '--shard 1/1' '--shard 1/3 extra' '--only test-a'; do

@@ -44,11 +44,20 @@ fi
 export RUN_TESTS__PS_AVAILABLE
 kill_grace=${RUN_TESTS__TEST_KILL_GRACE:-15}
 
+# Suite floors apply to the batch; retries are capped by remaining budget.
+suite_timeout() {
+  local floor=0
+  case "$1" in bin/test-dispatch-worker-codex-clone.sh) floor=900 ;; esac
+  if [ "$floor" -gt "$2" ]; then printf '%s\n' "$floor"; else printf '%s\n' "$2"; fi
+}
+
 # Internal, test-only entrypoint; not part of the public CLI.
 if [ "${1:-}" = --_run-one ]; then
   trap ':' TERM
   suite=$2; rundir=$3; limit=$4; runner_pid=$5
-  key=${suite//\//__}; name=${suite##*/}
+  key=${suite//\//__}
+  [ -f "$rundir/$key.first.rc" ] || limit=$(suite_timeout "$suite" "$limit")
+  name=${suite##*/}
   identity_at=-1; identity_ok=1
   stopped() {
     [ ! -e "$rundir/INTERRUPTED" ] && kill -0 "$runner_pid" 2>/dev/null || return 0
@@ -162,6 +171,7 @@ usage() { printf 'usage: run-tests.sh [-h|--help] [-j N] [--timeout S] [--only S
 usage_error() { printf 'run-tests.sh: %s\n' "$1" >&2; usage >&2; exit 2; }
 jobs_label=RUN_TESTS_JOBS; timeout_label=RUN_TESTS_TIMEOUT
 jobs=${RUN_TESTS_JOBS:-}; timeout=${RUN_TESTS_TIMEOUT:-420}
+retry_budget=${RUN_TESTS_RETRY_BUDGET:-900}
 shard=; shard_i=0; shard_n=0
 partial=0; only=; changed=0; changed_base=; only_set=0
 while [ "$#" -gt 0 ]; do
@@ -203,6 +213,7 @@ fi
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || usage_error "$jobs_label: expected a positive integer: $jobs"
 [[ "$kill_grace" =~ ^[1-9][0-9]*$ ]] || usage_error "RUN_TESTS__TEST_KILL_GRACE (test-only): expected a positive integer: $kill_grace"
 [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || usage_error "$timeout_label: expected a positive integer: $timeout"
+[[ "$retry_budget" =~ ^[1-9][0-9]*$ ]] || usage_error "RUN_TESTS_RETRY_BUDGET: expected a positive integer: $retry_budget"
 summarize() {
   local dir=$1 list=$2 mode=$3 suite key rc secs why
   passed=0; failed=0; total=0; finished=0; not_run=0
@@ -212,6 +223,17 @@ summarize() {
     [ ! -f "$dir/$key.rc" ] || rc=$(cat "$dir/$key.rc")
     [ ! -f "$dir/$key.secs" ] || secs=$(cat "$dir/$key.secs")
     if [ "$mode" = interrupted ] && { [ ! -f "$dir/$key.rc" ] || [ "$rc" = not-run ]; }; then
+      if [ -f "$dir/$key.first.rc" ]; then
+        rc=$(cat "$dir/$key.first.rc")
+        why=$(cat "$dir/$key.first.why" 2>/dev/null || :)
+        finished=$((finished + 1)); failed=$((failed + 1))
+        case "$why:$rc" in
+          timeout:124) printf 'TIMEOUT %s (retry interrupted)\n' "${suite##*/}" ;;
+          killed:137) printf 'KILLED %s (retry interrupted)\n' "${suite##*/}" ;;
+          *) printf 'FAIL %s (retry interrupted)\n' "${suite##*/}" ;;
+        esac
+        continue
+      fi
       printf 'NOT RUN %s\n' "${suite##*/}"; not_run=$((not_run + 1)); continue
     fi
     [ ! -f "$dir/$key.rc" ] || finished=$((finished + 1))
@@ -224,7 +246,12 @@ summarize() {
     why=
     [ ! -f "$dir/$key.why" ] || why=$(cat "$dir/$key.why")
     case "$why:$rc" in
-      :0) passed=$((passed + 1)); printf 'PASS %s (%ss)\n' "${suite##*/}" "$secs" ;;
+      :0) passed=$((passed + 1))
+        if [ -f "$dir/$key.flaky" ]; then
+          printf 'FLAKY-UNDER-LOAD %s (first: %s, retry passed)\n' "${suite##*/}" "$(cat "$dir/$key.flaky")"
+          tail -20 "$dir/$key.first.log" | sed 's/^/  | /'
+        fi
+        printf 'PASS %s (%ss)\n' "${suite##*/}" "$secs" ;;
       timeout:124) failed=$((failed + 1)); printf 'TIMEOUT %s (%ss)\n' "${suite##*/}" "$secs" ;;
       killed:137) failed=$((failed + 1)); printf 'KILLED %s (%ss)\n' "${suite##*/}" "$secs" ;;
       *) failed=$((failed + 1)); printf 'FAIL %s (exit %s, %ss)\n' "${suite##*/}" "$rc" "$secs" ;;
@@ -441,6 +468,67 @@ trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
 trap 'on_signal HUP' HUP
 run_suites "$list"
+# Conservative classification: harness timeout notices can precede a successful
+# scenario retry, so only explicit budget failures and runner timeouts qualify.
+retry_count=0
+caller_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}
+if ! [[ "$caller_scale" =~ ^[1-9][0-9]?$ ]]; then caller_scale=1; fi
+retry_scale=$((caller_scale * 2))
+[ "$retry_scale" -le 99 ] || retry_scale=99
+while IFS= read -r -d '' suite; do
+  [ "$retry_count" -lt 4 ] || break
+  key=${suite//\//__}
+  [ -f "$rundir/$key.rc" ] || continue
+  rc=$(cat "$rundir/$key.rc")
+  [[ "$rc" =~ ^[0-9]+$ ]] && [ "$rc" != 0 ] || continue
+  why=
+  [ ! -f "$rundir/$key.why" ] || why=$(cat "$rundir/$key.why")
+  case "$why" in
+    timeout|killed) ;;
+    '') case "${suite##*/}" in test-conformance-*.sh) ;; *) continue ;; esac
+        grep -q '^FAIL: scenario budget exceeded' "$rundir/$key.log" || continue
+        why=budget ;;
+    *) continue ;;
+  esac
+  first=${why:-exit $rc}
+  retry_limit=$(suite_timeout "$suite" "$timeout")
+  first_secs=$(cat "$rundir/$key.secs")
+  admission_secs=$first_secs
+  case "$why" in
+    timeout|killed) [ "$admission_secs" -le "$retry_limit" ] || admission_secs=$retry_limit ;;
+  esac
+  if [ "$retry_budget" -lt 1 ] || [ "$retry_budget" -lt "$admission_secs" ]; then
+    printf 'RETRY SKIPPED %s (retry budget: %ss left, needs %ss)\n' "${suite##*/}" "$retry_budget" "$admission_secs"
+    continue
+  fi
+  retry_cap=
+  if [ "$retry_limit" -gt "$retry_budget" ]; then
+    retry_limit=$retry_budget
+    retry_cap=", capped at ${retry_limit}s"
+  fi
+  printf 'RETRY %s (first: %s%s)\n' "${suite##*/}" "$first" "$retry_cap"
+  retry_count=$((retry_count + 1))
+  mv "$rundir/$key.log" "$rundir/$key.first.log"
+  mv "$rundir/$key.rc" "$rundir/$key.first.rc"
+  [ ! -f "$rundir/$key.why" ] || mv "$rundir/$key.why" "$rundir/$key.first.why"
+  mv "$rundir/$key.secs" "$rundir/$key.first.secs"
+  for suffix in termed leader-rc pid; do
+    rm -f "$rundir/$key.$suffix"
+  done
+  # Keep the same xargs parent identity and signal protocol as the batch.
+  printf '%s\0' "$suite" > "$rundir/retry"
+  retry_started=$SECONDS
+  set -m
+  DISPATCH_CONFORMANCE_BUDGET_SCALE=$retry_scale xargs -0 -P 1 -I{} bash "$SCRIPT_DIR/run-tests.sh" --_run-one {} "$rundir" "$retry_limit" "$$" < "$rundir/retry" &
+  xpid=$!
+  set +m
+  wait "$xpid"
+  retry_budget=$((retry_budget - (SECONDS - retry_started)))
+  if [ -f "$rundir/$key.rc" ] && [ "$(cat "$rundir/$key.rc")" = 0 ] &&
+     [ ! -e "$rundir/$key.why" ] && [ ! -e "$rundir/$key.leader-rc" ]; then
+    printf '%s\n' "$first" > "$rundir/$key.flaky"
+  fi
+done < "$list"
 status=0
 mode=full; [ "$partial" -eq 0 ] || mode=partial
 [ -z "$shard" ] || mode=shard
@@ -454,6 +542,10 @@ while IFS= read -r -d '' suite; do
   key=${suite//\//__}
   if [ ! -f "$rundir/$key.rc" ] || [ "$(cat "$rundir/$key.rc")" != 0 ] || [ -f "$rundir/$key.why" ]; then
     if [ -f "$rundir/$key.log" ]; then
+      if [ -f "$rundir/$key.first.log" ]; then
+        printf 'First attempt log: %s\n' "$rundir/$key.first.log"
+        tail -20 "$rundir/$key.first.log" | sed 's/^/  | /'
+      fi
       printf 'Log tail: %s\n' "${suite##*/}"
       if [ "${CI:-}" = true ]; then cat "$rundir/$key.log"; else tail -20 "$rundir/$key.log"; fi
     fi

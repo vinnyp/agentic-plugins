@@ -81,6 +81,7 @@ fi
 # to be named explicitly, with a reason, by whoever adds it.
 # ---------------------------------------------------------------------------
 KNOWN_FALSE_HITS=(
+  DISPATCH_CONFORMANCE_BUDGET_SCALE # Test-harness budget knob, not a dispatch setting passed to workers.
   DISPATCH_ENV # dispatch-worker: emitted environment evidence, not an operator env var
   DISPATCH_RESULT # 2026-12-13: emitted result record, not an environment knob
   DISPATCH_EVIDENCE # 2026-12-13: emitted evidence record, not an environment knob

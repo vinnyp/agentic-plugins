@@ -51,12 +51,17 @@ for path in sorted(paths):
 SOURCE_GUARD
 work=$(mktemp -d "${TMPDIR:-/tmp}/conformance-test.XXXXXX")
 [ -n "$work" ] || { echo 'FAIL: empty scratch path' >&2; exit 1; }
+# Capture the body synchronously so the final assertion inspects all suite output.
+exec 3>&1 4>&2
+{
 export DISPATCH_CONFORMANCE_ROOT="$work/root"
 # Budgets below are exact; the Stock macOS job exports a scale for the real suites.
 outer_scale_set=${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}
 outer_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE-}
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE
-trap 'rm -rf "$work"' EXIT
+trap 'if [ "${body_done:-0}" != 1 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; rm -rf "$work"' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$here/conformance/run.sh" ] || fail 'run.sh missing'
 # Eight representative captures keep this suite inside its 420s cap while covering
@@ -301,18 +306,36 @@ if PATH="$work/path" bash "$h/run.sh" --impl "$work/impl" --out "$work/budget" 2
 case "$(cat "$work/log")" in *'retry sample'*) ;; *) fail 'retry logged' ;; esac
 [ "$(grep -Fc 'harness timeout: sample exceeded 1s (listed 1s, scale 1)' "$work/log")" = 2 ] || fail 'both timeout attempts diagnosed'
 
+[ "$(grep -Fxc 'FAIL: scenario budget exceeded: sample' "$work/log")" = 1 ] || fail 'final timeout emits one budget failure'
+
+# The first attempt times out; the second observes a file outside the scenario sandbox.
+cat > "$h/scenarios/sample/scenario.sh" <<EOF
+if [ ! -e "$work/timeout-once" ]; then
+  touch "$work/timeout-once"
+  sleep 10
+fi
+EOF
+bash "$h/run.sh" --impl "$work/impl" --out "$work/timeout-pass" 2> "$work/pass-log" || fail 'timeout then pass succeeds'
+grep -Fq 'harness timeout: sample exceeded' "$work/pass-log" || fail 'first attempt timed out'
+[ -f "$work/timeout-pass/sample/retry.log" ] || fail 'timeout then pass retried'
+[ ! -e "$work/timeout-pass/sample/harness-timeout" ] || fail 'timeout then pass has no timeout marker'
+if grep -Fq 'FAIL: scenario budget exceeded' "$work/pass-log"; then fail 'timeout then pass has no budget failure'; fi
+printf 'sleep 10\n' > "$h/scenarios/sample/scenario.sh"
+
 printf 'sample\tpreserve\t\t1\t0\n' > "$h/goldens.tsv"
-if bash "$h/run.sh" --impl "$work/impl" --out "$work/no-retry"; then fail 'retry=0 budget enforced'; fi
+if bash "$h/run.sh" --impl "$work/impl" --out "$work/no-retry" 2> "$work/no-retry-log"; then fail 'retry=0 budget enforced'; fi
 [ ! -e "$work/no-retry/sample/retry.log" ] || fail 'retry=0 leaves no retry log'
 [ -f "$work/no-retry/sample/harness-timeout" ] || fail 'retry=0 leaves timeout marker'
+grep -Fxq 'FAIL: scenario budget exceeded: sample' "$work/no-retry-log" || fail 'retry=0 emits budget failure'
 
 # A CI-wide scale multiplies the listed budget: a 6s scenario overruns a 4s budget at scale 1,
 # fits inside it at scale 3 (12s), and a 40s hang still hits the scaled budget.
 printf 'sample\tpreserve\t\t4\t0\n' > "$h/goldens.tsv"
 printf 'sleep 6\n' > "$h/scenarios/sample/scenario.sh"
-if DISPATCH_CONFORMANCE_BUDGET_SCALE=1 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-1"; then fail 'scale 1 keeps the listed budget'; fi
+if DISPATCH_CONFORMANCE_BUDGET_SCALE=1 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-1" 2> "$work/scale-1-log"; then fail 'scale 1 keeps the listed budget'; fi
 [ -f "$work/scale-1/sample/harness-timeout" ] || fail 'scale 1 leaves timeout marker'
-DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-3" || fail 'scale 3 widens the budget'
+grep -Fxq 'FAIL: scenario budget exceeded: sample' "$work/scale-1-log" || fail 'scale 1 emits budget failure'
+DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-3" 2> "$work/scale-3-log" || fail 'scale 3 widens the budget'
 [ ! -e "$work/scale-3/sample/harness-timeout" ] || fail 'scale 3 leaves no timeout marker'
 printf 'sleep 40\n' > "$h/scenarios/sample/scenario.sh"
 if DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$h/run.sh" --impl "$work/impl" --out "$work/scale-hang" 2> "$work/scale-log"; then fail 'scale 3 still catches a hang'; fi
@@ -562,3 +585,12 @@ refused 'timer failure refused' 'scenario timer failed' run_out timer-failed
 grep -q 'scenario timer failed (rc=125)' "$work/refusal" || fail 'timer failure diagnostic'
 [ ! -e "$(cat "$work/multi/sample/scn_tmp")" ] || fail 'scenario scratch removed'
 echo 'PASS: conformance harness'
+} > "$work/suite-output" 2>&1
+if grep -q '^FAIL: scenario budget exceeded' "$work/suite-output"; then
+  sed 's/^/  | /' "$work/suite-output" >&3
+  body_done=1
+  echo 'FAIL: budget marker leaked into suite output' >&4
+  exit 1
+fi
+body_done=1
+cat "$work/suite-output" >&3
