@@ -86,6 +86,13 @@ func briefFixture(t *testing.T) (personaDir, tmpl string) {
 	if err := os.WriteFile(tmpl, []byte("FILE_LINE_CLAUSE_TOKEN\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	addendum, err := os.ReadFile("../../templates/review-brief-requirements-addendum.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmplDir, "review-brief-requirements-addendum.md"), addendum, 0600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("REVIEW_GATE_PERSONA_DIR", personaDir)
 	return
 }

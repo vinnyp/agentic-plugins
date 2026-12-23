@@ -76,9 +76,12 @@ addendum, byte for byte, allowing one trailing newline.
 The worker identity check judges partial glob matches and refuses nonempty
 expansions that report an error.
 
-The preamble clause block (from the Never-touch clause to the first blank line)
-and the first single-token `repo root:` line are exempt free text; they are not
-compared with the installed preamble.
+The Go gate exempts opening preamble lines only when they match installed clauses;
+dirty declarations must contain repo-relative paths without parent traversal.
+The first single-token `repo root:` value is exempt only when it resolves to the
+scan checkout's Git top-level. Mismatched preambles and closing tails emit a note
+and are scanned in full. Both closing checks use the installed template and the
+shared `templates/review-brief-requirements-addendum.md` when present.
 
 Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
 a code span splitting a path on a direct worker launch, and no home-secret check
@@ -86,15 +89,17 @@ on direct worker launches. On macOS, the OS read restriction on codex review run
 denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
 these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
-A truncated glob inside one alternative of a brace pattern is not detected,
-because File::Glob reports the error only for the last alternative.
+Brace alternatives combined with wildcards refuse with
+`brace glob with wildcards is not checked`, including clone-relative patterns
+such as `bin/*.{sh,go}`, because a partial brace expansion can hide a glob error.
 
 Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
 an uncommitted or untracked path. Commit the build first (the peer-review gate's
 commit-then-review step) and re-run, or pass `--allow-dirty`. Exempt text consists
 of the dispatch clauses starting at `- **Never touch a file you did not create.**`
 through their first blank line, the `repo root:` line, and the closing template
-starting at `<!-- Review-brief closing` through the end. Persona text is checked.
+only when it is an exact tail, optionally followed by the shared requirements
+addendum. Text appended after it is scanned. Persona text is checked.
 
 Comparison rejects malformed snapshot headers and NUL bytes, and reports failed input
 feeds as input errors. Repository-state snapshots hash sensitive config values and replace URL userinfo

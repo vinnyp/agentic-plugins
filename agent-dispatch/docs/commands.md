@@ -790,9 +790,12 @@ including timeouts, refuse as `review-read-probe-failed`. All three report
 Coding runs keep their existing config and sandbox flags. Existing brief and
 identity checks remain a second layer; these text checks are not a security boundary.
 
-The preamble clause block (from the Never-touch clause to the first blank line)
-and the first single-token `repo root:` line are exempt free text; they are not
-compared with the installed preamble.
+The Go gate exempts opening preamble lines only when they match installed clauses;
+dirty declarations must contain repo-relative paths without parent traversal.
+The first single-token `repo root:` value is exempt only when it resolves to the
+scan checkout's Git top-level. Mismatched preambles and closing tails emit a note
+and are scanned in full. Both closing checks use the installed template and the
+shared `templates/review-brief-requirements-addendum.md` when present.
 
 Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
 a code span splitting a path on a direct worker launch, and no home-secret check
@@ -800,8 +803,9 @@ on direct worker launches. On macOS, the OS read restriction on codex review run
 denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
 these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
-A truncated glob inside one alternative of a brace pattern is not detected,
-because File::Glob reports the error only for the last alternative.
+Brace alternatives combined with wildcards refuse with
+`brace glob with wildcards is not checked`, including clone-relative patterns
+such as `bin/*.{sh,go}`, because a partial brace expansion can hide a glob error.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
 deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,
@@ -891,7 +895,8 @@ first (the peer-review gate's commit-then-review step) and re-run, or use
 `--allow-dirty`. The parser ignores the dispatch clauses from the line starting
 `- **Never touch a file you did not create.**` through the first blank line after
 those clauses, the `repo root:` line, and the closing template from the line
-starting `<!-- Review-brief closing` through the end. Persona text and all other
+starting `<!-- Review-brief closing` only when it is an exact tail, optionally
+followed by the shared requirements addendum. Appended text, persona text and all other
 text remain subject to refusal.
 
 All review runtimes buffer stdout privately during execution; stderr continues streaming.
@@ -1677,7 +1682,9 @@ requires `--spec` and forbids `--range`; `--mode build` is the reverse; `--mode 
 behaves like `design` (requires `--spec`). `--for cross-model` prepends
 the full persona body (another runtime cannot auto-load it); `--for claude` omits it. Both append
 `templates/review-brief-closing.md`, which carries the "return exactly this structure" instruction
-and the file:line requirement — one source for both routes.
+and the file:line requirement — one source for both routes. Requirements mode also
+reads `review-brief-requirements-addendum.md` beside the resolved closing template;
+a missing addendum refuses assembly.
 
 
 **`cross-model`** runs each `--brief` through `dispatch-worker --runtime <agy|codex> --review`,
@@ -1787,11 +1794,14 @@ The gate's brief path scan guards against accidentally naming the live checkout 
 secrets in a brief. It is not a security boundary: the text checks do not restrict
 reads. Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
 The scan exempts the preamble only when its Never-touch clause opens the brief
-(with only blank lines before it), through the first blank line. Only the first `repo root:`
-line with a single path token is exempt. The gate exempts only a tail byte-identical
+(with only blank lines before it), through the first blank line, and every line
+matches an installed clause. The dirty slot is syntax-checked without requiring
+paths in HEAD. Older, shorter clause blocks are accepted. Only the first `repo root:`
+line with a single path token resolving to the scan checkout's Git top-level is
+exempt. Both checks exempt only a tail byte-identical
 to the resolved closing template or that template followed by the requirements-mode
-addendum, allowing one trailing newline. Earlier markers are scanned. The worker's
-dirty-path check still exempts from the last `<!-- Review-brief closing` marker.
+addendum, allowing one trailing newline. Earlier markers and appended text are
+scanned. The Go gate reports mismatched preamble and closing regions on stderr.
 The scan exempts the exact installed persona
 body only when followed by the standard separator and its matching review header
 (after any dispatch preamble and blank lines). Changed bodies and text from the header

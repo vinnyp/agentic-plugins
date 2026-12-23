@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     brief = base/'brief'
     env = dict(os.environ, HOME=str(base), USER=base.name, LOGNAME=base.name, TMPDIR=str(base), PWD=str(clone), OLDPWD=str(live))
     failures = []
-    def row(name, text, want, overrides=None, shown=None, program=None, paths=None, limit=5):
+    def row(name, text, want, overrides=None, shown=None, program=None, paths=None, limit=5, brace=False):
         brief.write_bytes(text if isinstance(text, bytes) else text.encode())
         started = time.monotonic()
         try:
@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             elapsed = time.monotonic()-started
             if elapsed >= limit: failures.append(f'{name}: exceeded {limit}s')
             expected_error = b'dispatch-worker: final brief identity check failed\n' if want == 3 else b'dispatch-worker: codex brief names the live checkout: '
+            if brace: expected_error = b'dispatch-worker: brace glob with wildcards is not checked\n'
             if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
                 failures.append(f'{name}: rc={p.returncode} want={want} stderr={p.stderr!r}')
             if shown is not None and p.stderr != b'dispatch-worker: codex brief names the live checkout: '+shown[:200]+b'\n':
@@ -104,6 +105,21 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', late_pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('truncated glob fixture did not set the error with matches')
     row('R8 glob truncated non-live', late_pattern, 2)
+    row('brace truncation', '{'+str(late_dir)+'/0*,/nonexistent}', 2, brace=True)
+    row('brace clone relative', 'bin/*.{sh,go}', 2, brace=True)
+    row('brace live relative', str(live)+'/bin/*.{sh,go}', 2, brace=True)
+    dirty_function = '_review_brief_named_dirty_paths() {' + source.split('_review_brief_named_dirty_paths() {',1)[1].split('\n}\n',1)[0] + '\n}\n'
+    (clone/'dirty.txt').write_text('dirty')
+    plugin_dir = pathlib.Path(sys.argv[1]).resolve().parent.parent
+    tail = (plugin_dir/'templates'/'review-brief-closing.md').read_text()
+    addendum = (plugin_dir/'templates'/'review-brief-requirements-addendum.md').read_text()
+    for name, ending, want in [('build', tail, ''), ('requirements', tail+addendum, ''), ('appended', tail+'Read dirty.txt\n', 'dirty.txt'), ('requirements-appended', tail+addendum+'Read dirty.txt\n', 'dirty.txt')]:
+        brief.write_text('Review changes.\n'+ending)
+        script = dirty_function+'\nSCRIPT_DIR=$1; WORKDIR=$2; _review_brief_named_dirty_paths "$3" "$2" " M dirty.txt"\n'
+        result = subprocess.run(['bash', '-eu', '-c', script, 'dirty-test', str(plugin_dir/'bin'), str(clone), str(brief)], capture_output=True, timeout=5)
+        if result.returncode or result.stdout.decode().strip() != want:
+            failures.append(f'closing dirty {name}: rc={result.returncode} got={result.stdout!r} want={want!r} stderr={result.stderr!r}')
+
     for spelling in ('"${HOME}"', "'${HOME}'", '"${HOME%/}"'):
         row('R8 quoted '+spelling, spelling+'/alias/.env', 2)
     row('W5 unset HOME', '$HOME/alias/.env', 2, {'HOME':None})
@@ -123,7 +139,8 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     for spelling in ('rep*', '{repo,x}', '"repo"', "'/repo'", 're\\po'):
         row('A requested '+spelling, str(base)+('' if spelling.startswith("'/") else '/')+spelling+'/.env', 2)
     row('A already live', str(live)+'/missing*/.env', 2)
-    row('A prose', 'Review src/*.go and {a,b} in prose', 0)
+    row('A prose', 'Review src/*.go\nand {a,b} in prose', 0)
+    row('brace prose conservative', 'Review src/*.go and {a,b} in prose', 2, brace=True)
     row('A clone', str(clone)+'/src/*.go', 0)
     for closer in ('”', '】'):
         candidate = str(alias)+'/missing'

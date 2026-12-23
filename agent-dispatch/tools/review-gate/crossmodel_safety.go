@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -362,6 +363,59 @@ func pickDiskName(names []string, token string) string {
 	return match
 }
 
+// Dirty declarations describe files that need not exist in HEAD.
+func dirtySlotValid(value string) bool {
+	if value == "none" {
+		return true
+	}
+	entries := backtickToken.FindAllStringSubmatchIndex(value, -1)
+	end := 0
+	if len(entries) == 0 {
+		return false
+	}
+	for _, entry := range entries {
+		if strings.TrimSpace(value[end:entry[0]]) != "" {
+			return false
+		}
+		for _, path := range strings.Split(value[entry[2]:entry[3]], " -> ") {
+			if strings.HasPrefix(path, "\"") {
+				decoded, err := strconv.Unquote(path)
+				if err != nil {
+					return false
+				}
+				path = decoded
+			}
+			if path == "" || strings.HasPrefix(path, "/") || strings.HasPrefix(path, "~") {
+				return false
+			}
+			for _, component := range strings.Split(path, "/") {
+				if component == ".." {
+					return false
+				}
+			}
+		}
+		end = entry[1]
+	}
+	return strings.TrimSpace(value[end:]) == ""
+}
+
+// Match individual installed lines so older, shorter clause blocks remain valid.
+func installedPreambleLine(line string, installed []string) (bool, bool) {
+	for _, template := range installed {
+		before, after, slot := strings.Cut(template, "{{DIRTY_PATHS}}")
+		if !slot {
+			if line == template {
+				return true, true
+			}
+			continue
+		}
+		if strings.HasPrefix(line, before) && strings.HasSuffix(line, after) && len(line) >= len(before)+len(after) {
+			return true, dirtySlotValid(line[len(before) : len(line)-len(after)])
+		}
+	}
+	return false, true
+}
+
 // refusing receives the current token, so callers can explain a refusal.
 func scanBrief(brief, root, head string, refusing *string) bool {
 	b, err := os.ReadFile(brief)
@@ -417,8 +471,9 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 	}
 	closing := len(lines)
 	if template, err := os.ReadFile(resolveClosingTemplate("")); err == nil {
+		addendum, _ := os.ReadFile(filepath.Join(filepath.Dir(resolveClosingTemplate("")), "review-brief-requirements-addendum.md"))
 		trimmed := strings.TrimSuffix(string(b), "\n")
-		for _, tail := range []string{string(template), string(template) + requirementsModeAddendum} {
+		for _, tail := range []string{string(template), string(template) + string(addendum)} {
 			tail = strings.TrimSuffix(tail, "\n")
 			if strings.HasSuffix(trimmed, tail) {
 				start := len(trimmed) - len(tail)
@@ -429,6 +484,40 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			}
 		}
 	}
+	if closing == len(lines) && strings.Contains(string(b), "<!-- Review-brief closing") {
+		fmt.Fprintln(os.Stderr, "brief scan: closing region did not match the installed template; scanned in full")
+	}
+	preambleStart, preambleEnd := -1, -1
+	installed, _ := os.ReadFile(filepath.Join(filepath.Dir(resolveClosingTemplate("")), "..", "docs", "dispatch-preamble.md"))
+	_, block, _ := strings.Cut(string(installed), "<!-- PREAMBLE:START -->\n")
+	block, _, _ = strings.Cut(block, "<!-- PREAMBLE:END -->")
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "- **Never touch a file you did not create.**") {
+			preambleStart, preambleEnd = i, i
+			matched := true
+			for preambleEnd < len(lines) && strings.TrimSpace(lines[preambleEnd]) != "" {
+				ok, syntax := installedPreambleLine(lines[preambleEnd], strings.Split(strings.TrimSuffix(block, "\n"), "\n"))
+				if !syntax {
+					fmt.Fprintln(os.Stderr, "brief scan: preamble did not match the installed block; scanned in full")
+					if refusing != nil {
+						*refusing = lines[preambleEnd]
+					}
+					return false
+				}
+				matched = matched && ok
+				preambleEnd++
+			}
+			if !matched {
+				fmt.Fprintln(os.Stderr, "brief scan: preamble did not match the installed block; scanned in full")
+				preambleStart, preambleEnd = -1, -1
+			}
+		}
+		break
+	}
+
 	// Trust only the exact installed body immediately before the first brief header.
 	personaStart, personaEnd := -1, -1
 	start, inPreamble, sawPreamble := 0, false, false
@@ -463,7 +552,7 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			}
 		}
 	}
-	preamble, opening, sawRoot := false, true, false
+	sawRoot := false
 	for i, line := range lines {
 		if i >= personaStart && i < personaEnd {
 			continue
@@ -471,21 +560,15 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 		if i >= closing {
 			break
 		}
-		if opening && strings.HasPrefix(line, "- **Never touch a file you did not create.**") {
-			preamble = true
-		}
-		if strings.TrimSpace(line) != "" {
-			opening = false
-		}
-		if preamble {
-			if strings.TrimSpace(line) == "" {
-				preamble = false
-			}
+		if i >= preambleStart && i < preambleEnd {
 			continue
 		}
+
 		if rest, ok := strings.CutPrefix(line, "repo root:"); ok && !sawRoot {
 			sawRoot = true
-			if len(strings.Fields(rest)) == 1 {
+			value := strings.Trim(strings.TrimSpace(rest), "`\"'")
+			resolved, resolveErr := filepath.EvalSymlinks(value)
+			if len(strings.Fields(value)) == 1 && resolveErr == nil && resolved == top {
 				continue
 			}
 		}
