@@ -287,7 +287,8 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      Agy/codex refuse dirty paths named in the original brief; commit
                      the build first or use --allow-dirty. Exempt: dispatch clauses
                      through their first blank line, repo root:, and the closing
-                     template starting <!-- Review-brief closing.
+                     template only as an exact tail, optionally followed by the
+                     requirements addendum.
                      Env-var: REVIEW=1. Use with --runtime agy|codex|claude.
                      For agy and codex, a dirty real tree whose brief names an
                      uncommitted/untracked path REFUSES (exit 2, path listed) before any
@@ -1050,11 +1051,20 @@ sub shell_path {
     my $unquoted = $path;
     $unquoted =~ s/["']//g;
     $unquoted =~ s/\\(.)/$1/sg;
-    # A later brace alternative can clear GLOB_ERROR from a truncated earlier one.
-    # Check the whole prefix, including directory names containing spaces.
-    if ($unquoted =~ /\{[^{}]*,[^{}]*\}/ && $unquoted =~ /[*?\[]/) {
-        print STDERR "dispatch-worker: brace glob with wildcards is not checked\n";
-        exit 2;
+    # Check each comma group and its surrounding whitespace-free run. Path-like
+    # groups can contain spaces (including real directory names).
+    while ($unquoted =~ /\{[^{}]*,[^{}]*\}/g) {
+        my ($group, $start, $end) = ($&, $-[0], $+[0]);
+        my $left = substr($unquoted, 0, $start);
+        $left =~ s/.*\s//s;
+        my $right = substr($unquoted, $end);
+        $right =~ s/\s.*//s;
+        my $run = $left . $group . $right;
+        if (($group =~ m{[/~\$]} && ($group =~ /[*?\[]/ || $run =~ /[*?\[]/)) ||
+            ($group !~ /\s/ && $run =~ /[*?\[]/)) {
+            print STDERR "dispatch-worker: brace glob with wildcards is not checked: " . substr($run, 0, 200) . "\n";
+            exit 2;
+        }
     }
     return $shell_judged{$path} = 1 if judge($unquoted);
     while ($unquoted =~ m{/|\z}g) {
@@ -1449,9 +1459,11 @@ _review_brief_named_dirty_paths() {
     [ -z "$hit" ] || matched="$matched
 $hit"
   done < <(
-    awk -v template="$SCRIPT_DIR/../templates/review-brief-closing.md" \
-        -v addendum="$SCRIPT_DIR/../templates/review-brief-requirements-addendum.md" '
+    DISPATCH_CLOSING_TEMPLATE="$SCRIPT_DIR/../templates/review-brief-closing.md" \
+    DISPATCH_REQUIREMENTS_ADDENDUM="$SCRIPT_DIR/../templates/review-brief-requirements-addendum.md" awk '
       BEGIN {
+        template=ENVIRON["DISPATCH_CLOSING_TEMPLATE"]
+        addendum=ENVIRON["DISPATCH_REQUIREMENTS_ADDENDUM"]
         while ((getline part < template) > 0) tail=tail part "\n"
         close(template)
         while ((getline part < addendum) > 0) extra=extra part "\n"
@@ -1462,6 +1474,7 @@ $hit"
       END {
         closing=0; suffix=""
         for (i=NR; i>=1; i--) {
+          if (length(suffix) > length(tail extra)) break
           suffix=lines[i] "\n" suffix
           if (index(lines[i], "<!-- Review-brief closing") == 1 && tail != "" && (suffix == tail || (extra != "" && suffix == tail extra))) closing=i
         }

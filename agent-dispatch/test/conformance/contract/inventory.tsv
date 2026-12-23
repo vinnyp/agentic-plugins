@@ -1234,12 +1234,13 @@ dispatch-worker	line	text	                     past. Substring match against go.
 dispatch-worker	line	text	                     pins the success-marker path in the injected autonomous preamble to	help/dispatch-worker.txt
 dispatch-worker	line	text	                     preamble (do not edit, no marker, stdout IS the deliverable) — the edit	help/dispatch-worker.txt
 dispatch-worker	line	text	                     preamble otherwise corrupts a review by telling it its output doesn't	help/dispatch-worker.txt
+dispatch-worker	line	text	                     requirements addendum.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     retain exits 5/6. Agy nonce output must be a regular file <= 4 KiB.	help/dispatch-worker.txt
 dispatch-worker	line	text	                     review clone is created or the worker is launched, instead of only	help/dispatch-worker.txt
 dispatch-worker	line	text	                     review running against a tree missing the file it was briefed to	help/dispatch-worker.txt
 dispatch-worker	line	text	                     review. A dirty tree whose dirty files are NOT	help/dispatch-worker.txt
 dispatch-worker	line	text	                     silently fall back to agy's general assistant.	help/dispatch-worker.txt
-dispatch-worker	line	text	                     template starting <!-- Review-brief closing.	help/dispatch-worker.txt
+dispatch-worker	line	text	                     template only as an exact tail, optionally followed by the	help/dispatch-worker.txt
 dispatch-worker	line	text	                     the build first or use --allow-dirty. Exempt: dispatch clauses	help/dispatch-worker.txt
 dispatch-worker	line	text	                     the positive integer bound in seconds (default 35).	help/dispatch-worker.txt
 dispatch-worker	line	text	                     the preferred parent for isolated review workspaces.	help/dispatch-worker.txt
@@ -1399,6 +1400,7 @@ dispatch-worker	line	text	- untracked files hidden by an `info/exclude` change (
 dispatch-worker	line	text	- writes to ignored paths;	docs/commands.md
 dispatch-worker	line	text	0/none or a warning when no timer is usable.	docs/commands.md
 dispatch-worker	line	text	A clone timeout names `DISPATCH_CLONE_TIMEOUT_SECS` in the launch refusal message.	docs/commands.md
+dispatch-worker	line	text	A comma brace group refuses when its whitespace-free run contains `*`, `?` or	docs/commands.md
 dispatch-worker	line	text	A review pin is taken on the workdir for every `--review` regardless of runtime, and released on	docs/commands.md
 dispatch-worker	line	text	A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line	docs/commands.md
 dispatch-worker	line	text	A single briefed review looks like this:	docs/commands.md
@@ -1412,7 +1414,6 @@ dispatch-worker	line	text	Before runtime launch, stderr prints `DISPATCH_ENV env
 dispatch-worker	line	text	Body buffers and probe directories live under the reaped private review state	docs/commands.md
 dispatch-worker	line	text	Both a live file read (tracked file, or Git HEAD for an empty tree) and a physical	docs/commands.md
 dispatch-worker	line	text	Both agy and codex check the original brief before cloning or rewriting. Naming an	docs/commands.md
-dispatch-worker	line	text	Brace alternatives combined with wildcards refuse with	docs/commands.md
 dispatch-worker	line	text	Changing a branch remote to `.` together with its merge target is critical. stderr reports	docs/commands.md
 dispatch-worker	line	text	Codex reviews ignore user config and rules (`--ignore-user-config --ignore-rules`):	docs/commands.md
 dispatch-worker	line	text	Coding runs keep their existing config and sandbox flags. Existing brief and	docs/commands.md
@@ -1457,6 +1458,7 @@ dispatch-worker	line	text	The `agent_dispatch_review` profile extends `:read-onl
 dispatch-worker	line	text	The agy clone mirrors the source's local branches, remote-tracking refs and tags at dispatch time.	docs/commands.md
 dispatch-worker	line	text	The closed skipped-reason set is `not-launched`, `not-a-git-repo`, `snapshot-failed`,	docs/commands.md
 dispatch-worker	line	text	The compare runs under the same bound; a compare timeout is critical. While an	docs/commands.md
+dispatch-worker	line	text	The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with	docs/commands.md
 dispatch-worker	line	text	The drift gate is detective. Under a same-user reviewer, these known limits are	docs/commands.md
 dispatch-worker	line	text	The first single-token `repo root:` value is exempt only when it resolves to the	docs/commands.md
 dispatch-worker	line	text	The general brief-to-runtime entrypoint: peer reviews, non-coding one-shots, and anything that	docs/commands.md
@@ -1467,6 +1469,7 @@ dispatch-worker	line	text	The separate bounded metadata sweep preserves special-
 dispatch-worker	line	text	The single launch probe runs before runtime temporary files or auth checks.	docs/commands.md
 dispatch-worker	line	text	This also bounds output held open by descendants that escape the runtime group.	docs/commands.md
 dispatch-worker	line	text	This boundary is not provided. Do not rely on the gate to block concurrent	docs/commands.md
+dispatch-worker	line	text	This prevents partial brace expansion from hiding a glob error.	docs/commands.md
 dispatch-worker	line	text	Time::HiRes, and `tee`; missing dependencies exit 3 before launch. Non-review runs retain unbounded operation with	docs/commands.md
 dispatch-worker	line	text	Timeout exits 14 with `unavailable/smoke-probe-timeout`; a wrong or missing digest or	docs/commands.md
 dispatch-worker	line	text	Unexpected config changes, hook changes, foreign committers on new local commits, or an	docs/commands.md
@@ -1489,12 +1492,12 @@ dispatch-worker	line	text	`TMPDIR` writable.	docs/commands.md
 dispatch-worker	line	text	`TMPDIR`; these also share the same-user boundary.	docs/commands.md
 dispatch-worker	line	text	`[END TRUNCATED]` on the last line. The reason matches the final `DISPATCH_RESULT`, including	docs/commands.md
 dispatch-worker	line	text	`[TRUNCATED: <reason>]` on the first line, the unchanged body, a newline if needed, then	docs/commands.md
+dispatch-worker	line	text	`[` and the group has no whitespace. A group containing `/`, `~` or `$` also	docs/commands.md
 dispatch-worker	line	text	`^([0-9]+(\.[0-9]*)?|\.[0-9]+)[smhd]?$`; zero and malformed durations are usage	docs/commands.md
 dispatch-worker	line	text	```	docs/commands.md
 dispatch-worker	line	text	```bash	docs/commands.md
 dispatch-worker	line	text	`bin/lib/test-review-probe.sh` in a shell stub to hash the supplied path; the shared helper	docs/commands.md
 dispatch-worker	line	text	`bound`, `thin-review`, `runtime-exit`, `source-drift` and `signal`. Empty or unreadable buffers print	docs/commands.md
-dispatch-worker	line	text	`brace glob with wildcards is not checked`, including clone-relative patterns	docs/commands.md
 dispatch-worker	line	text	`environment`. Cache write failures warn and continue.	docs/commands.md
 dispatch-worker	line	text	`model` and `model_reasoning_effort` strings carry over; an explicit model wins.	docs/commands.md
 dispatch-worker	line	text	`skipped(not-launched)`. The OS self-test runs on cache hits too.	docs/commands.md
@@ -1504,7 +1507,7 @@ dispatch-worker	line	text	agy). Its prompt starts with `SMOKE PROBE`, followed b
 dispatch-worker	line	text	all linked worktrees. Clone and state directories receive read exceptions.	docs/commands.md
 dispatch-worker	line	text	also retain a watchdog fallback. Review runtime launches use the dedicated Perl supervisor.	docs/commands.md
 dispatch-worker	line	text	and `not-checked`. `original_rc` is the exit the run would otherwise have produced before a	docs/commands.md
-dispatch-worker	line	text	and are scanned in full. Both closing checks use the installed template and the	docs/commands.md
+dispatch-worker	line	text	and are scanned in full. A preamble that differs from the installed block is	docs/commands.md
 dispatch-worker	line	text	and exec failures 126 or 127 become 3 (environment); 137 and every other	docs/commands.md
 dispatch-worker	line	text	are exempt.	docs/commands.md
 dispatch-worker	line	text	authoritative text.	docs/commands.md
@@ -1522,10 +1525,12 @@ dispatch-worker	line	text	diagnostic line when normalization changes it. Runtime
 dispatch-worker	line	text	differ by runtime. The byte floor and evidence gate apply to agy, codex and claude:	docs/commands.md
 dispatch-worker	line	text	digest and nonce. The exact digest may be wrapped in Markdown and must have non-hex	docs/commands.md
 dispatch-worker	line	text	directory. EXIT removes clones and heavy state before printing the body and final	docs/commands.md
-dispatch-worker	line	text	dirty declarations must contain repo-relative paths without parent traversal.	docs/commands.md
+dispatch-worker	line	text	dirty declarations must contain repo-relative paths without parent traversal, and	docs/commands.md
+dispatch-worker	line	text	disables the exemption.	docs/commands.md
 dispatch-worker	line	text	dispatch-worker --brief <path> [--runtime codex|agy|claude|workflow|a2a-endpoint]	docs/commands.md
 dispatch-worker	line	text	dispatch-worker --runtime agy --review \	docs/commands.md
 dispatch-worker	line	text	dispatch-worker — dispatch a worker brief to a runtime.	help/dispatch-worker.txt
+dispatch-worker	line	text	each decoded entry must match current Git porcelain status (including both rename	docs/commands.md
 dispatch-worker	line	text	edits. Multi-word overrides stay one argument.	docs/commands.md
 dispatch-worker	line	text	errors (exit 2), naming `--timeout`, `TIMEOUT` or `KILL_AFTER` as appropriate.	docs/commands.md
 dispatch-worker	line	text	exceptions are normalized; permission-profile deny entries remain in the key.	docs/commands.md
@@ -1544,6 +1549,7 @@ dispatch-worker	line	text	have a foreign identity. Commits reachable from baseli
 dispatch-worker	line	text	identity checks remain a second layer; these text checks are not a security boundary.	docs/commands.md
 dispatch-worker	line	text	ignores auth/model/roster calls and preserves non-probe stdin. Conformance recordings mark	docs/commands.md
 dispatch-worker	line	text	including timeouts, refuse as `review-read-probe-failed`. All three report	docs/commands.md
+dispatch-worker	line	text	installed plugin. Both closing checks use the installed template and the	docs/commands.md
 dispatch-worker	line	text	integration; a concurrent pull or rebase during a review is reported as a warning.	docs/commands.md
 dispatch-worker	line	text	interim or after snapshot or the compare is running, the exit status line reads	docs/commands.md
 dispatch-worker	line	text	invalid values exit 2). The review supervisor applies TERM then KILL to the probe group.	docs/commands.md
@@ -1572,10 +1578,12 @@ dispatch-worker	line	text	portable field: review exit numbers do not follow codi
 dispatch-worker	line	text	private and its mode-700 directory is removed on success, failure, timeout and interruption.	docs/commands.md
 dispatch-worker	line	text	probe argv (including runtime, model, agent, permissions and sandbox flags) plus	docs/commands.md
 dispatch-worker	line	text	readers run as background processes; after the runtime exits they may drain	docs/commands.md
+dispatch-worker	line	text	reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.	docs/commands.md
 dispatch-worker	line	text	reason and probe exit code, with a tail of at most five stderr lines redacting the	docs/commands.md
 dispatch-worker	line	text	recorded reason. The cache must be a current-user-owned regular file, never a symlink	docs/commands.md
 dispatch-worker	line	text	refs and branches are private, and the reviewer gets a mode-0600 flattened copy of global Git	docs/commands.md
 dispatch-worker	line	text	refuses launch. A system config containing sandbox text or Unicode escapes also	docs/commands.md
+dispatch-worker	line	text	refuses when the group or its surrounding run contains those wildcards, even	docs/commands.md
 dispatch-worker	line	text	refuses. MDM/cloud-managed layers are unchecked beyond `--include-managed-config`	docs/commands.md
 dispatch-worker	line	text	remain 5/6. For a whole round of lenses, see [the peer-review gate](peer-review-gate.md).	docs/commands.md
 dispatch-worker	line	text	reports `skipped`.	docs/commands.md
@@ -1587,15 +1595,16 @@ dispatch-worker	line	text	reviews refuse), rely on the text checks alone.	docs/c
 dispatch-worker	line	text	role model (exit 9 if missing); the doctor fails if either pinned default is missing.	docs/commands.md
 dispatch-worker	line	text	same 1-86400 validation). Clone timeout never falls back to a non-hermetic review.	docs/commands.md
 dispatch-worker	line	text	scan checkout's Git top-level. Mismatched preambles and closing tails emit a note	docs/commands.md
+dispatch-worker	line	text	scanned in full, which in practice refuses it; re-assemble the brief with the	docs/commands.md
 dispatch-worker	line	text	seconds; anything else uses the default with a warning). The default is 120 seconds	docs/commands.md
 dispatch-worker	line	text	separate user, or a container that does not mount the source repository or the operator's	docs/commands.md
 dispatch-worker	line	text	shared `templates/review-brief-requirements-addendum.md` when present.	docs/commands.md
+dispatch-worker	line	text	sides). `none` is accepted only for a clean tree. An unreadable template or status	docs/commands.md
 dispatch-worker	line	text	source-drift override. The native runtime exit is shown on the `runtime exited`	docs/commands.md
 dispatch-worker	line	text	starting `<!-- Review-brief closing` only when it is an exact tail, optionally	docs/commands.md
 dispatch-worker	line	text	stderr as `REVIEW_OUTFILE=<path> (rc=<n>)`. If **you** set `REVIEW_OUTFILE`, that file is yours and	docs/commands.md
 dispatch-worker	line	text	stderr result lines. A nonzero output-reader exit is an environment failure (3).	docs/commands.md
 dispatch-worker	line	text	stdout live: review body bytes are available only after classification. Coding runs keep streaming.	docs/commands.md
-dispatch-worker	line	text	such as `bin/*.{sh,go}`, because a partial brace expansion can hide a glob error.	docs/commands.md
 dispatch-worker	line	text	table. The result line is on stderr; stdout is the review body. Help emits no	docs/commands.md
 dispatch-worker	line	text	text remain subject to refusal.	docs/commands.md
 dispatch-worker	line	text	that numbered step with a `probe` file; absent or mismatched steps still exit 97.	docs/commands.md
@@ -1610,6 +1619,7 @@ dispatch-worker	line	text	until the kill grace expires, then are abandoned (kill
 dispatch-worker	line	text	wall-clock bound, overridden with `DISPATCH_SNAPSHOT_TIMEOUT_SECS` (1-86400 decimal	docs/commands.md
 dispatch-worker	line	text	with exit 8 for every review runtime when it would otherwise succeed. Codex auth/limit exits	docs/commands.md
 dispatch-worker	line	text	with names only. Review bodies remain on stdout.	docs/commands.md
+dispatch-worker	line	text	with spaces inside the group. This can refuse a path-like brace group in prose.	docs/commands.md
 dispatch-worker	line	text	workdir launch probe HEAD (empty if unavailable).	docs/commands.md
 dispatch-worker	line	text	| 0 | ok | review |	docs/commands.md
 dispatch-worker	line	text	| 1 | error | internal |	docs/commands.md
@@ -2763,6 +2773,7 @@ review-gate	line	text	Field-start and embedded candidates both use the longest e
 review-gate	line	text	For a plain slash-free word, an exact root entry wins; otherwise a case-folded entry	docs/commands.md
 review-gate	line	text	For an ancestor inside the repo, the expanded candidate as written must equal or	docs/commands.md
 review-gate	line	text	For an uncommitted BUILD change, keep the task path list and generated brief outside	docs/commands.md
+review-gate	line	text	Git porcelain status; `none` requires empty status. Unmatched preambles are	docs/commands.md
 review-gate	line	text	Handover rows (only to the second runtime, never a retry):	docs/commands.md
 review-gate	line	text	Immediately before each codex attempt (first or backup), stderr also reports	docs/commands.md
 review-gate	line	text	Local `file:` URLs, including single-slash `file:/etc/passwd`, refuse after trimming	docs/commands.md
@@ -2933,7 +2944,7 @@ review-gate	line	text	is used, falling back to the current directory.	docs/comma
 review-gate	line	text	it passes a vault's note validation; `--project` adds a project key to it. Inert in any other repo.	docs/commands.md
 review-gate	line	text	last resort. The resolved version is stamped into every brief and log header — `persona-version:	docs/commands.md
 review-gate	line	text	line with a single path token resolving to the scan checkout's Git top-level is	docs/commands.md
-review-gate	line	text	matches an installed clause. The dirty slot is syntax-checked without requiring	docs/commands.md
+review-gate	line	text	matches an installed clause. Each decoded dirty-slot entry must match current	docs/commands.md
 review-gate	line	text	meaning `worker could not be started`, plus a `review-gate: worker missing: <path>: <err>`	docs/commands.md
 review-gate	line	text	neither `/`, a system path nor a strict ancestor of logical or physical HOME.	docs/commands.md
 review-gate	line	text	never copied. Output is:	docs/commands.md
@@ -2944,11 +2955,11 @@ review-gate	line	text	onward receive the full scan. Slash-only tokens and bare, 
 review-gate	line	text	or `no-remote` (`not-needed` when codex cannot run), and are printed before any codex attempt.	docs/commands.md
 review-gate	line	text	or `reason=gh-timeout`, exit 17. This checks presence and shape, **not authenticity**:	docs/commands.md
 review-gate	line	text	parents retain their modes. The file is 0600; symlinks at any state-directory component or	docs/commands.md
-review-gate	line	text	paths in HEAD. Older, shorter clause blocks are accepted. Only the first `repo root:`	docs/commands.md
 review-gate	line	text	persona provenance is `UNRESOLVED`. `cross-model` uses the aggregate exits 0/16/17 described	docs/commands.md
 review-gate	line	text	personal data out of what you paste in is the author's job, not the CLI's. If the target repo is an	docs/commands.md
 review-gate	line	text	personas living in a different marketplace than this plugin), then the newest version in	docs/commands.md
 review-gate	line	text	physical Git toplevel, each stripped of trailing slashes. Empty spellings are excluded;	docs/commands.md
+review-gate	line	text	plugin. Older, shorter clause blocks are accepted. Only the first `repo root:`	docs/commands.md
 review-gate	line	text	plugin_root=${CLAUDE_PLUGIN_ROOT:?set to the agent-dispatch plugin directory}	docs/commands.md
 review-gate	line	text	positive integers; review and kill bounds accept positive integer or decimal durations	docs/commands.md
 review-gate	line	text	pr_body=$(mktemp "${TMPDIR:-/tmp}/review-pr-body.XXXXXX")	docs/commands.md
@@ -2978,6 +2989,7 @@ review-gate	line	text	review_range=$(printf '%s\n' "$BUILD_RESULT" | sed -n 's/^
 review-gate	line	text	review_rc=0	docs/commands.md
 review-gate	line	text	reviewer to open them. That is the point: a brief built from pasted excerpts cannot contain what the	docs/commands.md
 review-gate	line	text	root, `-`, and the current branch sanitised to `[a-z0-9._-]` (`detached` without a branch).	docs/commands.md
+review-gate	line	text	scanned in full, which in practice refuses them; re-assemble with the installed	docs/commands.md
 review-gate	line	text	scanned. The Go gate reports mismatched preamble and closing regions on stderr.	docs/commands.md
 review-gate	line	text	scheme, or any scheme with empty, `localhost` or `file` authority. Remote URL matches end at whitespace or comma, semicolon, parentheses, square	docs/commands.md
 review-gate	line	text	secrets in a brief. It is not a security boundary: the text checks do not restrict	docs/commands.md

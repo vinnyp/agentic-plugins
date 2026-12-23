@@ -363,10 +363,88 @@ func pickDiskName(names []string, token string) string {
 	return match
 }
 
-// Dirty declarations describe files that need not exist in HEAD.
-func dirtySlotValid(value string) bool {
+// Decode the porcelain spelling, preserving rename pairs as a single entry.
+func decodedDirtyEntry(value string) (string, bool) {
+	parts := []string{}
+	for len(value) > 0 {
+		part := value
+		rest := ""
+		if value[0] == '"' {
+			end := 1
+			for end < len(value) {
+				if value[end] == '\\' {
+					end += 2
+					continue
+				}
+				if value[end] == '"' {
+					break
+				}
+				end++
+			}
+			if end >= len(value) {
+				return "", false
+			}
+			part, rest = value[:end+1], value[end+1:]
+			decoded, err := strconv.Unquote(part)
+			if err != nil {
+				return "", false
+			}
+			part = decoded
+			if rest != "" {
+				if !strings.HasPrefix(rest, " -> ") {
+					return "", false
+				}
+				rest = rest[4:]
+				if rest == "" {
+					return "", false
+				}
+			}
+		} else if i := strings.Index(value, " -> "); i >= 0 {
+			part, rest = value[:i], value[i+4:]
+			if rest == "" {
+				return "", false
+			}
+		}
+		if part == "" {
+			return "", false
+		}
+		parts = append(parts, part)
+		value = rest
+	}
+	return strings.Join(parts, " -> "), len(parts) > 0
+}
+
+// Both assemblers use porcelain v1; one expands untracked directories.
+func treeDirtyEntries(root string) (map[string]bool, bool) {
+	paths := map[string]bool{}
+	for _, args := range [][]string{{"status", "--porcelain"}, {"status", "--porcelain", "--untracked-files=all", "--", ":/"}} {
+		output, err := gitBytes(root, args...)
+		if err != nil {
+			return nil, false
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(string(output), "\n"), "\n") {
+			if line == "" {
+				continue
+			}
+			if len(line) < 4 {
+				return nil, false
+			}
+			path, ok := decodedDirtyEntry(line[3:])
+			if !ok {
+				return nil, false
+			}
+			paths[path] = true
+		}
+	}
+	return paths, true
+}
+
+func dirtySlotValid(value string, dirty map[string]bool, statusOK bool) bool {
+	if !statusOK {
+		return false
+	}
 	if value == "none" {
-		return true
+		return len(dirty) == 0
 	}
 	entries := backtickToken.FindAllStringSubmatchIndex(value, -1)
 	end := 0
@@ -377,18 +455,15 @@ func dirtySlotValid(value string) bool {
 		if strings.TrimSpace(value[end:entry[0]]) != "" {
 			return false
 		}
-		for _, path := range strings.Split(value[entry[2]:entry[3]], " -> ") {
-			if strings.HasPrefix(path, "\"") {
-				decoded, err := strconv.Unquote(path)
-				if err != nil {
-					return false
-				}
-				path = decoded
-			}
-			if path == "" || strings.HasPrefix(path, "/") || strings.HasPrefix(path, "~") {
+		path, ok := decodedDirtyEntry(value[entry[2]:entry[3]])
+		if !ok || !dirty[path] {
+			return false
+		}
+		for _, part := range strings.Split(path, " -> ") {
+			if part == "" || strings.HasPrefix(part, "/") || strings.HasPrefix(part, "~") {
 				return false
 			}
-			for _, component := range strings.Split(path, "/") {
+			for _, component := range strings.Split(part, "/") {
 				if component == ".." {
 					return false
 				}
@@ -400,7 +475,7 @@ func dirtySlotValid(value string) bool {
 }
 
 // Match individual installed lines so older, shorter clause blocks remain valid.
-func installedPreambleLine(line string, installed []string) (bool, bool) {
+func installedPreambleLine(line string, installed []string, dirty map[string]bool, statusOK bool) (bool, bool) {
 	for _, template := range installed {
 		before, after, slot := strings.Cut(template, "{{DIRTY_PATHS}}")
 		if !slot {
@@ -410,7 +485,10 @@ func installedPreambleLine(line string, installed []string) (bool, bool) {
 			continue
 		}
 		if strings.HasPrefix(line, before) && strings.HasSuffix(line, after) && len(line) >= len(before)+len(after) {
-			return true, dirtySlotValid(line[len(before) : len(line)-len(after)])
+			return true, dirtySlotValid(line[len(before):len(line)-len(after)], dirty, statusOK)
+		}
+		if strings.HasPrefix(line, before) {
+			return false, false
 		}
 	}
 	return false, true
@@ -470,8 +548,13 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 		}
 	}
 	closing := len(lines)
-	if template, err := os.ReadFile(resolveClosingTemplate("")); err == nil {
-		addendum, _ := os.ReadFile(filepath.Join(filepath.Dir(resolveClosingTemplate("")), "review-brief-requirements-addendum.md"))
+	templatePath := resolveClosingTemplate("")
+	closingError := ""
+	if template, err := os.ReadFile(templatePath); err == nil {
+		addendum, addendumErr := os.ReadFile(filepath.Join(filepath.Dir(templatePath), "review-brief-requirements-addendum.md"))
+		if addendumErr != nil {
+			closingError = "; cannot read requirements addendum: " + addendumErr.Error()
+		}
 		trimmed := strings.TrimSuffix(string(b), "\n")
 		for _, tail := range []string{string(template), string(template) + string(addendum)} {
 			tail = strings.TrimSuffix(tail, "\n")
@@ -484,34 +567,48 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			}
 		}
 	}
+	if closingError != "" && closing != len(lines) {
+		fmt.Fprintln(os.Stderr, "brief scan: closing template"+closingError)
+	}
 	if closing == len(lines) && strings.Contains(string(b), "<!-- Review-brief closing") {
-		fmt.Fprintln(os.Stderr, "brief scan: closing region did not match the installed template; scanned in full")
+		fmt.Fprintln(os.Stderr, "brief scan: closing region did not match the installed template; scanned in full"+closingError)
 	}
 	preambleStart, preambleEnd := -1, -1
-	installed, _ := os.ReadFile(filepath.Join(filepath.Dir(resolveClosingTemplate("")), "..", "docs", "dispatch-preamble.md"))
-	_, block, _ := strings.Cut(string(installed), "<!-- PREAMBLE:START -->\n")
-	block, _, _ = strings.Cut(block, "<!-- PREAMBLE:END -->")
+	dirty, statusOK := treeDirtyEntries(top)
+	dirtyMismatch := false
+	var installed []byte
+	if templatePath != "" {
+		var readErr error
+		installed, readErr = os.ReadFile(filepath.Join(filepath.Dir(templatePath), "..", "docs", "dispatch-preamble.md"))
+		if readErr != nil {
+			installed = nil
+		}
+	}
+	_, block, hasStart := strings.Cut(string(installed), "<!-- PREAMBLE:START -->\n")
+	block, _, hasEnd := strings.Cut(block, "<!-- PREAMBLE:END -->")
+	installedOK := hasStart && hasEnd
+
 	for i, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
 		if strings.HasPrefix(line, "- **Never touch a file you did not create.**") {
 			preambleStart, preambleEnd = i, i
-			matched := true
+			matched := installedOK
 			for preambleEnd < len(lines) && strings.TrimSpace(lines[preambleEnd]) != "" {
-				ok, syntax := installedPreambleLine(lines[preambleEnd], strings.Split(strings.TrimSuffix(block, "\n"), "\n"))
+				ok, syntax := installedPreambleLine(lines[preambleEnd], strings.Split(strings.TrimSuffix(block, "\n"), "\n"), dirty, statusOK)
 				if !syntax {
-					fmt.Fprintln(os.Stderr, "brief scan: preamble did not match the installed block; scanned in full")
-					if refusing != nil {
-						*refusing = lines[preambleEnd]
-					}
-					return false
+					dirtyMismatch = true
 				}
-				matched = matched && ok
+				matched = matched && ok && syntax
 				preambleEnd++
 			}
 			if !matched {
-				fmt.Fprintln(os.Stderr, "brief scan: preamble did not match the installed block; scanned in full")
+				if dirtyMismatch {
+					fmt.Fprintln(os.Stderr, "brief scan: dirty slot did not match the tree's dirty paths; scanned in full")
+				} else {
+					fmt.Fprintln(os.Stderr, "brief scan: preamble did not match the installed block; scanned in full")
+				}
 				preambleStart, preambleEnd = -1, -1
 			}
 		}
@@ -750,7 +847,7 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			}
 		}
 	}
-	return true
+	return !dirtyMismatch
 }
 
 func runtimeOrder(value, selected string, explicit bool) ([]string, error) {

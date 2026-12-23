@@ -77,10 +77,15 @@ The worker identity check judges partial glob matches and refuses nonempty
 expansions that report an error.
 
 The Go gate exempts opening preamble lines only when they match installed clauses;
-dirty declarations must contain repo-relative paths without parent traversal.
+dirty declarations must contain repo-relative paths without parent traversal, and
+each decoded entry must match current Git porcelain status (including both rename
+sides). `none` is accepted only for a clean tree. An unreadable template or status
+disables the exemption.
 The first single-token `repo root:` value is exempt only when it resolves to the
 scan checkout's Git top-level. Mismatched preambles and closing tails emit a note
-and are scanned in full. Both closing checks use the installed template and the
+and are scanned in full. A preamble that differs from the installed block is
+scanned in full, which in practice refuses it; re-assemble the brief with the
+installed plugin. Both closing checks use the installed template and the
 shared `templates/review-brief-requirements-addendum.md` when present.
 
 Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
@@ -89,9 +94,13 @@ on direct worker launches. On macOS, the OS read restriction on codex review run
 denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
 these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
-Brace alternatives combined with wildcards refuse with
-`brace glob with wildcards is not checked`, including clone-relative patterns
-such as `bin/*.{sh,go}`, because a partial brace expansion can hide a glob error.
+A comma brace group refuses when its whitespace-free run contains `*`, `?` or
+`[` and the group has no whitespace. A group containing `/`, `~` or `$` also
+refuses when the group or its surrounding run contains those wildcards, even
+with spaces inside the group. This can refuse a path-like brace group in prose.
+The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
+reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
+This prevents partial brace expansion from hiding a glob error.
 
 Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
 an uncommitted or untracked path. Commit the build first (the peer-review gate's

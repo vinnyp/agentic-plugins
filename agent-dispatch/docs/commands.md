@@ -791,10 +791,15 @@ Coding runs keep their existing config and sandbox flags. Existing brief and
 identity checks remain a second layer; these text checks are not a security boundary.
 
 The Go gate exempts opening preamble lines only when they match installed clauses;
-dirty declarations must contain repo-relative paths without parent traversal.
+dirty declarations must contain repo-relative paths without parent traversal, and
+each decoded entry must match current Git porcelain status (including both rename
+sides). `none` is accepted only for a clean tree. An unreadable template or status
+disables the exemption.
 The first single-token `repo root:` value is exempt only when it resolves to the
 scan checkout's Git top-level. Mismatched preambles and closing tails emit a note
-and are scanned in full. Both closing checks use the installed template and the
+and are scanned in full. A preamble that differs from the installed block is
+scanned in full, which in practice refuses it; re-assemble the brief with the
+installed plugin. Both closing checks use the installed template and the
 shared `templates/review-brief-requirements-addendum.md` when present.
 
 Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
@@ -803,9 +808,13 @@ on direct worker launches. On macOS, the OS read restriction on codex review run
 denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
 these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
-Brace alternatives combined with wildcards refuse with
-`brace glob with wildcards is not checked`, including clone-relative patterns
-such as `bin/*.{sh,go}`, because a partial brace expansion can hide a glob error.
+A comma brace group refuses when its whitespace-free run contains `*`, `?` or
+`[` and the group has no whitespace. A group containing `/`, `~` or `$` also
+refuses when the group or its surrounding run contains those wildcards, even
+with spaces inside the group. This can refuse a path-like brace group in prose.
+The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
+reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
+This prevents partial brace expansion from hiding a glob error.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
 deliverable **on stdout**. What "read-only" is enforced by, and whether a *bad* review is caught,
@@ -1795,8 +1804,10 @@ secrets in a brief. It is not a security boundary: the text checks do not restri
 reads. Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-percent-encoding, zero-width characters and plain prose descriptions of a location are not caught.
 The scan exempts the preamble only when its Never-touch clause opens the brief
 (with only blank lines before it), through the first blank line, and every line
-matches an installed clause. The dirty slot is syntax-checked without requiring
-paths in HEAD. Older, shorter clause blocks are accepted. Only the first `repo root:`
+matches an installed clause. Each decoded dirty-slot entry must match current
+Git porcelain status; `none` requires empty status. Unmatched preambles are
+scanned in full, which in practice refuses them; re-assemble with the installed
+plugin. Older, shorter clause blocks are accepted. Only the first `repo root:`
 line with a single path token resolving to the scan checkout's Git top-level is
 exempt. Both checks exempt only a tail byte-identical
 to the resolved closing template or that template followed by the requirements-mode

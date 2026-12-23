@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             elapsed = time.monotonic()-started
             if elapsed >= limit: failures.append(f'{name}: exceeded {limit}s')
             expected_error = b'dispatch-worker: final brief identity check failed\n' if want == 3 else b'dispatch-worker: codex brief names the live checkout: '
-            if brace: expected_error = b'dispatch-worker: brace glob with wildcards is not checked\n'
+            if brace: expected_error = b'dispatch-worker: brace glob with wildcards is not checked: '
             if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
                 failures.append(f'{name}: rc={p.returncode} want={want} stderr={p.stderr!r}')
             if shown is not None and p.stderr != b'dispatch-worker: codex brief names the live checkout: '+shown[:200]+b'\n':
@@ -109,13 +109,15 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('brace clone relative', 'bin/*.{sh,go}', 2, brace=True)
     row('brace live relative', str(live)+'/bin/*.{sh,go}', 2, brace=True)
     dirty_function = '_review_brief_named_dirty_paths() {' + source.split('_review_brief_named_dirty_paths() {',1)[1].split('\n}\n',1)[0] + '\n}\n'
-    (clone/'dirty.txt').write_text('dirty')
+    dirty_name = 'skills/running-the-peer-review-gate/references/different-model-reviews.md'
+    (clone/dirty_name).parent.mkdir(parents=True)
+    (clone/dirty_name).write_text('dirty')
     plugin_dir = pathlib.Path(sys.argv[1]).resolve().parent.parent
     tail = (plugin_dir/'templates'/'review-brief-closing.md').read_text()
     addendum = (plugin_dir/'templates'/'review-brief-requirements-addendum.md').read_text()
-    for name, ending, want in [('build', tail, ''), ('requirements', tail+addendum, ''), ('appended', tail+'Read dirty.txt\n', 'dirty.txt'), ('requirements-appended', tail+addendum+'Read dirty.txt\n', 'dirty.txt')]:
+    for name, ending, want in [('build', tail, ''), ('requirements', tail+addendum, ''), ('appended', tail+'Read '+dirty_name+'\n', dirty_name), ('requirements-appended', tail+addendum+'Read '+dirty_name+'\n', dirty_name)]:
         brief.write_text('Review changes.\n'+ending)
-        script = dirty_function+'\nSCRIPT_DIR=$1; WORKDIR=$2; _review_brief_named_dirty_paths "$3" "$2" " M dirty.txt"\n'
+        script = dirty_function+'\nSCRIPT_DIR=$1; WORKDIR=$2; _review_brief_named_dirty_paths "$3" "$2" " M '+dirty_name+'"\n'
         result = subprocess.run(['bash', '-eu', '-c', script, 'dirty-test', str(plugin_dir/'bin'), str(clone), str(brief)], capture_output=True, timeout=5)
         if result.returncode or result.stdout.decode().strip() != want:
             failures.append(f'closing dirty {name}: rc={result.returncode} got={result.stdout!r} want={want!r} stderr={result.stderr!r}')
@@ -139,8 +141,16 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     for spelling in ('rep*', '{repo,x}', '"repo"', "'/repo'", 're\\po'):
         row('A requested '+spelling, str(base)+('' if spelling.startswith("'/") else '/')+spelling+'/.env', 2)
     row('A already live', str(live)+'/missing*/.env', 2)
-    row('A prose', 'Review src/*.go\nand {a,b} in prose', 0)
-    row('brace prose conservative', 'Review src/*.go and {a,b} in prose', 2, brace=True)
+    row('A prose', 'Review src/*.go and {a,b} in prose', 0)
+    row('brace prose conservative', 'Review src/*.go and {a,b} in prose', 0)
+    row('brace question wildcard', '{'+str(late_dir)+'/0?,/nonexistent}', 2, brace=True)
+    row('brace bracket wildcard', 'bin/[ab].{sh,go}', 2, brace=True)
+    row('brace home wildcard', '{~*,x}', 2, brace=True)
+    row('brace spaced prose question', 'Does the {x, y} case work?', 0)
+    row('brace JSON prose', 'Return {"rows": [1, 2]} from the API', 0)
+    row('brace fields prose', 'Fields {name, type} - see [docs](x)', 0)
+    row('brace bold prose', 'Check {a,b} and **bold**', 0)
+    row('brace source prose', 'Does src/a.go handle the {a,b} pair correctly?', 0)
     row('A clone', str(clone)+'/src/*.go', 0)
     for closer in ('”', '】'):
         candidate = str(alias)+'/missing'

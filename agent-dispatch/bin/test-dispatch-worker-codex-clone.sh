@@ -385,6 +385,11 @@ run 0 codex
 [ -e "$CAPTURE/argv" ]
 printf 'Review src/*.go and {a,b} in prose\nReview ./src/x\n$TMPDIR/x\nC:/Users/foo\n^/api/(v1|v2)/.*$\nhttps://example.com/a/b\n' > "$scratch/brief"
 run 0 codex
+printf 'Review bin/[ab].{sh,go}\n' > "$scratch/brief"
+run 2 codex
+grep -F 'reason=brief-names-live' "$scratch/err" >/dev/null
+grep -F 'brace glob with wildcards is not checked: ' "$scratch/err" >/dev/null
+[ ! -e "$CAPTURE/argv" ]
 if command -v go >/dev/null 2>&1; then
   (cd "$SELF_DIR/../tools/review-gate" && go build -o "$scratch/review-gate" .)
   # Use repository persona bodies read-only: installed plugin bodies are not required.
@@ -474,6 +479,12 @@ Review committed code.
 tracked.txt new.txt
 BRIEF
   if [ "$runtime" = codex ]; then sed "s|repo root: tracked.txt|repo root: $repo|" "$scratch/brief" > "$scratch/brief.fixed"; mv "$scratch/brief.fixed" "$scratch/brief"; fi
+  run 2 "$runtime"
+  grep -F 'reason=dirty-path' "$scratch/err" >/dev/null
+  # The real closing is exempt only as the exact installed tail.
+  sed '/^<!-- Review-brief closing/,$d' "$scratch/brief" > "$scratch/brief.real"
+  cat "$SELF_DIR/../templates/review-brief-closing.md" >> "$scratch/brief.real"
+  mv "$scratch/brief.real" "$scratch/brief"
   run 0 "$runtime"
   for body in 'Persona: inspect tracked.txt' 'Review new.txt'; do
     printf '%s\n\n%s\n' '- **Never touch a file you did not create.**' "$body" > "$scratch/brief"
