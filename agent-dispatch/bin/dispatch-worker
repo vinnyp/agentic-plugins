@@ -1055,6 +1055,7 @@ sub shell_path {
     while ($unquoted =~ m{/|\z}g) {
         my $prefix = substr($unquoted, 0, $-[0]);
         next unless $prefix =~ /[*?\[\]{}]/;
+        brace_limit($prefix, $path);
         my @expanded = bsd_glob($prefix, GLOB_BRACE | GLOB_QUOTE | GLOB_NOSORT | GLOB_LIMIT);
         for my $expanded (@expanded) {
             return $shell_judged{$path} = 1 if judge($expanded);
@@ -1063,37 +1064,89 @@ sub shell_path {
     }
     return 0;
 }
-# Judge comma alternatives separately; only space, tab and newline separate
-# touching text. Keep quotes and original byte offsets intact for diagnostics.
-sub brace_glob {
-    my ($candidate, $shown) = @_;
-    my @stack;
-    for (my $i = 0; $i < length($candidate); $i++) {
-        my $char = substr($candidate, $i, 1);
-        if ($char eq '{') { push @stack, [$i, $i + 1, []]; }
-        elsif ($char eq ',' && @stack) {
-            push @{$stack[-1][2]}, substr($candidate, $stack[-1][1], $i - $stack[-1][1]);
-            $stack[-1][1] = $i + 1;
-        }
+# Bound brace multiplication before File::Glob can enumerate alternatives.
+sub brace_limit {
+    my ($pattern, $shown) = @_;
+    my (@stack, $product);
+    $product = 1;
+    for my $char (split //, $pattern) {
+        if ($char eq '{') { push @stack, 1; }
+        elsif ($char eq ',' && @stack) { $stack[-1]++; }
         elsif ($char eq '}' && @stack) {
-            my ($start, $part, $alternatives) = @{pop @stack};
-            next unless @$alternatives;
-            push @$alternatives, substr($candidate, $part, $i - $part);
-            my $left = substr($candidate, 0, $start);
-            $left =~ s/.*[ \t\n]//s;
-            my $right = substr($candidate, $i + 1);
-            $right =~ s/[ \t\n].*//s;
-            my $alternative_glob = scalar grep { /[*?]|\[[^\]]*\]/s } @$alternatives;
-            my $touching_glob = ($left =~ /[*?]|\[[^\]]*\]/s || $right =~ /[*?]|\[[^\]]*\]/s);
-            if ($alternative_glob || $touching_glob) {
-                $shown = substr($shown, 0, 200);
-                $shown =~ s/[\x00-\x08\x0a-\x1f\x7f]/?/g;
-                print STDERR "dispatch-worker: brace glob with wildcards is not checked: $shown\n";
-                exit 2;
+            $product *= pop @stack;
+            if ($product > 256) { brace_refuse('brace expansion too large to check', $shown); }
+        }
+    }
+}
+sub brace_refuse {
+    my ($reason, $shown) = @_;
+    $shown = substr($shown, 0, 200);
+    $shown =~ s/[\x00-\x08\x0a-\x1f\x7f]/?/g;
+    print STDERR "dispatch-worker: $reason: $shown\n";
+    exit 2;
+}
+# One forward quote scan and prefix indexes make every interval query constant
+# time, including nested groups and lines containing many ordinary words.
+sub brace_glob {
+    my ($line) = @_;
+    my $n = length($line);
+    my (@left, @right, @wild, @opens, @close, @boundaries);
+    my ($quote, $escaped, $boundary, $lastclose) = ('', 0, 0, -1);
+    $wild[0] = $opens[0] = 0;
+    for (my $i = 0; $i < $n; $i++) {
+        my $c = substr($line, $i, 1);
+        my $is_boundary = !$escaped && !$quote && $c =~ /[ \t\n]/;
+        $left[$i] = $boundary;
+        if ($is_boundary) { push @boundaries, $i; $boundary = $i + 1; }
+        if ($escaped) { $escaped = 0; }
+        elsif ($quote eq "'") { $quote = '' if $c eq "'"; }
+        elsif ($c eq "\\") { $escaped = 1; }
+        elsif ($quote) { $quote = '' if $c eq $quote; }
+        elsif ($c eq "'" || $c eq '"') { $quote = $c; }
+        $wild[$i+1] = $wild[$i] + ($c =~ /[*?]/ ? 1 : 0);
+        $opens[$i+1] = $opens[$i] + ($c eq '[' ? 1 : 0);
+        $lastclose = $i if $c eq ']';
+        $close[$i+1] = $lastclose;
+    }
+    my $next = $n;
+    my %boundary = map { $_ => 1 } @boundaries;
+    for (my $i = $n - 1; $i >= 0; $i--) {
+        $next = $i if $boundary{$i};
+        $right[$i] = $next;
+    }
+    $right[$n] = $n;
+    my $glob = sub {
+        my ($a, $b) = @_;
+        return 0 if $a >= $b;
+        return 1 if $wild[$b] > $wild[$a];
+        my $closing = $close[$b];
+        return $closing >= $a && $opens[$closing] > $opens[$a];
+    };
+    my @stack;
+    my %products;
+    for (my $i = 0; $i < $n; $i++) {
+        my $c = substr($line, $i, 1);
+        if ($c eq '{') { push @stack, [$i, $i+1, 0, 0]; }
+        elsif ($c eq ',' && @stack) {
+            $stack[-1][3] ||= $glob->($stack[-1][1], $i);
+            $stack[-1][1] = $i+1;
+            $stack[-1][2]++;
+        }
+        elsif ($c eq '}' && @stack) {
+            my ($start, $part, $commas, $bad) = @{pop @stack};
+            next unless $commas;
+            my ($a, $b) = ($left[$start], $right[$i+1]);
+            if ($bad || $glob->($part, $i) || $glob->($a, $start) || $glob->($i+1, $b)) {
+                brace_refuse('brace glob with wildcards is not checked', substr($line, $a, $b-$a));
+            }
+            $products{$a} = ($products{$a} || 1) * ($commas+1);
+            if ($products{$a} > 256) {
+                brace_refuse('brace expansion too large to check', substr($line, $a, $b-$a));
             }
         }
     }
 }
+brace_glob($_) for split /\n/, $original, -1;
 my ($text, @starts, @ends) = ('');
 while ($original =~ m{\\/|%[0-9a-fA-F]{2}|.}sg) {
     my ($unit, $start, $end) = ($&, $-[0], $+[0]);
@@ -1119,17 +1172,16 @@ sub normalize {
     $path = $workdir . '/' . $path unless $path =~ m{^/|^~|^\$};
     return $path;
 }
-while ($text =~ m{(?=(\{(?=[^`\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.-]+/))}g) {
+while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.-]+/))}g) {
     my $start = pos($text);
     my $candidate = substr($text, $start, 1024);
-    $candidate =~ s/[`\n].*\z//s;
+    $candidate =~ s/[`\r\n].*\z//s;
     # Trim UTF-8 closing quote/bracket bytes before mapping back to the brief.
     # Keep byte offsets intact, including invalid UTF-8 elsewhere in the input.
     $candidate =~ s/(?:\xE2\x80\x9D|\xE3\x80\x91)+\z//;
     next if $candidates{$candidate}++;
     my $bad = $candidate =~ m{\$\([^\n]*?\)/};
     my $original_candidate = substr($original, $starts[$start], $ends[$start + length($candidate) - 1] - $starts[$start]);
-    brace_glob($candidate, $original_candidate);
     my $path = normalize($candidate);
     $bad = 1 unless defined $path;
     if (defined($path) && $path =~ m{^/}) {

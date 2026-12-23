@@ -791,13 +791,17 @@ Coding runs keep their existing config and sandbox flags. Existing brief and
 identity checks remain a second layer; these text checks are not a security boundary.
 
 The Go gate exempts opening preamble lines only when they match installed clauses.
-Each decoded dirty entry must match current Git porcelain status (including both
-rename sides) and pass the body path checks, except the exists-at-HEAD check.
-Entries must be literal repo-relative paths without parent traversal, home or
-variable spellings, schemes, whitespace followed by `/`, `~` or `$`, or symlinks
-resolving outside the scan checkout. `none` names no path and is accepted even
-when the tree is dirty. Status is read only when a listed dirty slot is reached;
-a status failure refuses the brief with a note.
+Each decoded dirty entry must match current Git porcelain status, preserving
+both rename parts separately. Each part must contain one or more components
+separated by single `/` bytes, using only ASCII letters, digits, `.`, `_`, `-`.
+Components cannot start with `-`, equal `.` or `..`, or equal `.git` in any case;
+leading and trailing `/` are forbidden. Spaces and all other bytes are refused.
+A violation prints `brief scan: dirty slot names a path outside the plain-path allowlist; refused`.
+Parts resolve literally from the Git top-level, without trimming. Each existing
+symlink prefix must resolve inside that top-level by filesystem identity; missing
+later components are allowed. `none` names no path and clears even on a dirty tree.
+Status is read only for a listed slot; a status failure keeps its own refusal note.
+Other slot failures print `brief scan: dirty slot did not match the tree's dirty paths; refused`.
 A mismatched dirty slot or a preamble that does not match the installed block
 refuses the brief with a note; re-assemble it with the installed plugin.
 The first single-token `repo root:` value is exempt only when it resolves to the
@@ -812,15 +816,24 @@ denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
 these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
 A comma brace group refuses when any alternative (split on its top-level commas)
-contains `*`, `?`, or a `[` followed later by `]`, or when the text touching either
-side of the group contains one of those wildcard forms. Touching text stops only
-at a space, tab or newline; other whitespace does not stop it. The check runs
-before quote removal and HOME/workdir normalization. Separate prose such as
-`Review src/*.go and {a,b} in prose` clears this rule.
+contains `*`, `?`, or a `[` followed later by `]`, or when either touching side
+contains one of these forms, including quoted wildcards. Whole lines are scanned
+independently of the 1024-byte path candidate window; only LF ends a line.
+Touching text ends at space, tab or newline outside quotes and not escaped by an
+odd number of backslashes. Backslash escapes a byte outside single quotes;
+single quotes end only at another single quote. Unterminated quotes run to EOL.
+CR, vertical tab and form feed are ordinary touching bytes. Separate prose such
+as `Review src/*.go and {a,b} in prose` clears this rule.
 The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
 reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
-The excerpt uses the original candidate bytes, limited to 200 bytes, with control
-bytes other than tab replaced by `?`.
+The excerpt spans the original bytes from the left touching start through the
+right touching end, capped at 200 bytes; control bytes other than tab become `?`.
+Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
+JSON with arrays beside a group, and an unterminated quote with a wildcard
+elsewhere on the line. `Don't change {a,b} here` clears without a wildcard.
+Before brace expansion, alternative counts are multiplied; a product above 256
+refuses with `brace expansion too large to check: <excerpt>` using the same
+excerpt and exit 2. Eight two-way groups (256 patterns) are still checked.
 This prevents partial brace expansion from hiding a glob error.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
@@ -1812,7 +1825,8 @@ reads. Known limits: `\u002f`, Unicode slash look-alikes, HTML entities, double-
 The scan exempts the preamble only when its Never-touch clause opens the brief
 (with only blank lines before it), through the first blank line, and every line
 matches an installed clause. Each decoded dirty-slot entry must match current
-Git porcelain status and pass the body path checks except the HEAD lookup;
+Git porcelain status and pass the plain-path allowlist and literal top-level
+symlink checks described above, with rename parts kept separate;
 `none` names no path and clears even on a dirty tree. A mismatched dirty slot,
 a status failure, or an unmatched preamble refuses the brief with a note;
 re-assemble with the installed plugin. Older, shorter clause blocks are accepted. Only the first `repo root:`

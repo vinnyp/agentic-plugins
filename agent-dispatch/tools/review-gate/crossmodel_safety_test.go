@@ -1626,7 +1626,7 @@ func TestBriefAssemblerDirtySlots(t *testing.T) {
 				t.Fatalf("missing untracked directory: %s", slot)
 			}
 			clear, note := scanWithNote(t, strings.Replace(preamble, "not yours:** none", "not yours:** "+string(slot), 1)+"\nReview changes.\n", root, head)
-			if !clear || note != "" {
+			if clear || note != "brief scan: dirty slot names a path outside the plain-path allowlist; refused\n" {
 				t.Fatalf("real assembler dirty slot clear=%v stderr=%q slot=%s", clear, note, slot)
 			}
 		})
@@ -1727,25 +1727,72 @@ func TestBriefDirtySlotRealPaths(t *testing.T) {
 		{"vertical_tab", "a\v/etc/hosts", "`\"a\\v/etc/hosts\"`", false},
 		{"newline", "a\n/etc/hosts", "`\"a\\n/etc/hosts\"`", false},
 		{"tilde_dir", "~/x", "`~/x`", false},
+		{"equals", "a=/etc/hosts", "`a=/etc/hosts`", false},
+		{"comma", "x,/etc/hosts", "`x,/etc/hosts`", false},
+		{"at", "a@/etc/hosts", "`a@/etc/hosts`", false},
+		{"digit_colon", "1:/etc/hosts", "`1:/etc/hosts`", false},
+		{"bare_equals", "=/etc/hosts", "`=/etc/hosts`", false},
+		{"paren", "see(/etc/hosts", "`see(/etc/hosts`", false},
+		{"sub_colon", "sub/file:/etc/hosts", "`sub/file:/etc/hosts`", false},
 		{"escape", "escape", "`escape`", false},
+		{"escape_dot", "esc.", "`esc.`", false},
+		{"escape_paren", "esc)", "`esc)`", false},
+		{"escape_stars", "esc**", "`esc**`", false},
+		{"escape_open", "(esc", "`(esc`", false},
+		{"escape_arrow", "x -> y", "`\"x -> y\"`", false},
+		{"subdir_root", "escape", "`escape`", false},
 		{"go_escape", "a", "`\"\\x61\"`", false},
 		{"none_dirty", "dirty.txt", "none", true},
-		{"quoted_rename", "", "`\"a\\tb\" -> \"c d\"`", true},
+		{"plain", "dirty.txt", "`dirty.txt`", true},
+		{"nested", "sub/dir/file.go", "`sub/dir/file.go`", true},
+		{"two_entries", "dirty.txt", "`dirty.txt` `other.txt`", true},
+		{"inside_link", "linked/file.go", "`linked/file.go`", true},
+		{"plain_rename", "", "`a.txt -> b.txt`", true},
+		{"unsafe_rename", "", "`ok.txt -> \"see /etc/hosts\"`", false},
+		{"quoted_rename", "", "`\"a\\tb\" -> \"c d\"`", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root, preamble, head := residualBriefFixture(t)
-			if tc.name == "quoted_rename" {
-				if err := os.WriteFile(filepath.Join(root, "a\tb"), []byte("rename"), 0600); err != nil {
+			scanRoot := root
+			if strings.HasSuffix(tc.name, "rename") {
+				from, to := "a.txt", "b.txt"
+				if tc.name == "quoted_rename" {
+					from, to = "a\tb", "c d"
+				}
+				if tc.name == "unsafe_rename" {
+					from, to = "ok.txt", "see /etc/hosts"
+				}
+				if err := os.WriteFile(filepath.Join(root, from), []byte("rename"), 0600); err != nil {
 					t.Fatal(err)
 				}
-				fixtureGit(t, root, "add", "a\tb")
+				fixtureGit(t, root, "add", from)
 				fixtureGit(t, root, "commit", "-qm", "rename fixture")
-				fixtureGit(t, root, "mv", "a\tb", "c d")
-			} else if tc.name == "escape" {
+				if err := os.MkdirAll(filepath.Dir(filepath.Join(root, to)), 0700); err != nil {
+					t.Fatal(err)
+				}
+				fixtureGit(t, root, "mv", from, to)
+			} else if strings.HasPrefix(tc.name, "escape") || tc.name == "subdir_root" {
 				if err := os.Symlink(t.TempDir(), filepath.Join(root, tc.path)); err != nil {
 					t.Fatal(err)
 				}
+				if tc.name == "subdir_root" {
+					scanRoot = filepath.Join(root, "scan")
+					if err := os.Mkdir(scanRoot, 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
 			} else {
+				if tc.name == "inside_link" {
+					target := filepath.Join(root, "target")
+					if err := os.Mkdir(target, 0700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(target, filepath.Join(root, "linked")); err != nil {
+						t.Fatal(err)
+					}
+					// Write through the alias; porcelain names the target child and link.
+					tc.slot = "`linked` `target/file.go`"
+				}
 				path := filepath.Join(root, tc.path)
 				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 					t.Fatal(err)
@@ -1753,10 +1800,18 @@ func TestBriefDirtySlotRealPaths(t *testing.T) {
 				if err := os.WriteFile(path, []byte("dirty"), 0600); err != nil {
 					t.Fatal(err)
 				}
+				if tc.name == "two_entries" {
+					if err := os.WriteFile(filepath.Join(root, "other.txt"), []byte("dirty"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 			text := strings.Replace(preamble, "not yours:** none", "not yours:** "+tc.slot, 1)
-			clear, note := scanWithNote(t, text+"\nReview changes.\n", root, head)
+			clear, note := scanWithNote(t, text+"\nReview changes.\n", scanRoot, head)
 			want := "brief scan: dirty slot did not match the tree's dirty paths; refused\n"
+			if !tc.clear && tc.name != "go_escape" && tc.name != "escape" && tc.name != "escape_dot" && tc.name != "subdir_root" {
+				want = "brief scan: dirty slot names a path outside the plain-path allowlist; refused\n"
+			}
 			if tc.clear {
 				want = ""
 			}

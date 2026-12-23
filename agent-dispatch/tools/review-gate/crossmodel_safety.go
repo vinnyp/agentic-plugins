@@ -364,7 +364,7 @@ func pickDiskName(names []string, token string) string {
 }
 
 // Decode the porcelain spelling, preserving rename pairs as a single entry.
-func decodedDirtyEntry(value string) (string, bool) {
+func decodedDirtyEntry(value string) ([]string, bool) {
 	parts := []string{}
 	for len(value) > 0 {
 		part := value
@@ -382,7 +382,7 @@ func decodedDirtyEntry(value string) (string, bool) {
 				end++
 			}
 			if end >= len(value) {
-				return "", false
+				return nil, false
 			}
 			part, rest = value[:end+1], value[end+1:]
 			// Git C quoting accepts octal bytes and these single-letter escapes only.
@@ -392,48 +392,48 @@ func decodedDirtyEntry(value string) (string, bool) {
 				}
 				i++
 				if i >= len(part)-1 {
-					return "", false
+					return nil, false
 				}
 				if strings.ContainsRune("abtnvfr\"\\", rune(part[i])) {
 					continue
 				}
 				if i+2 >= len(part)-1 {
-					return "", false
+					return nil, false
 				}
 				for j := 0; j < 3; j++ {
 					if part[i+j] < '0' || part[i+j] > '7' {
-						return "", false
+						return nil, false
 					}
 				}
 				i += 2
 			}
 			decoded, err := strconv.Unquote(part)
 			if err != nil {
-				return "", false
+				return nil, false
 			}
 			part = decoded
 			if rest != "" {
 				if !strings.HasPrefix(rest, " -> ") {
-					return "", false
+					return nil, false
 				}
 				rest = rest[4:]
 				if rest == "" {
-					return "", false
+					return nil, false
 				}
 			}
 		} else if i := strings.Index(value, " -> "); i >= 0 {
 			part, rest = value[:i], value[i+4:]
 			if rest == "" {
-				return "", false
+				return nil, false
 			}
 		}
 		if part == "" {
-			return "", false
+			return nil, false
 		}
 		parts = append(parts, part)
 		value = rest
 	}
-	return strings.Join(parts, " -> "), len(parts) > 0
+	return parts, len(parts) > 0 && len(parts) <= 2
 }
 
 // Both assemblers use porcelain v1; one expands untracked directories.
@@ -460,13 +460,13 @@ func treeDirtyEntries(root string) (map[string]bool, bool) {
 			if !ok {
 				return nil, false
 			}
-			paths[path] = true
+			paths[strings.Join(path, "\x00")] = true
 		}
 	}
 	return paths, true
 }
 
-func dirtySlotValid(value string, dirty map[string]bool, checkPath func(string) bool) bool {
+func dirtySlotValid(value string, dirty map[string]bool, checkPath func(string) bool, badPlain *bool) bool {
 	if value == "none" {
 		return true
 	}
@@ -480,37 +480,54 @@ func dirtySlotValid(value string, dirty map[string]bool, checkPath func(string) 
 			return false
 		}
 		path, ok := decodedDirtyEntry(value[entry[2]:entry[3]])
-		if !ok || !dirty[path] {
+		if !ok {
 			return false
 		}
-		for _, part := range strings.Split(path, " -> ") {
-			if !dirtySlotPathSafe(part) || !checkPath(part) {
+		for _, part := range path {
+			if !plainDirtyPath(part) {
+				*badPlain = true
 				return false
 			}
+			if !checkPath(part) {
+				return false
+			}
+		}
+		if !dirty[strings.Join(path, "\x00")] {
+			return false
 		}
 		end = entry[1]
 	}
 	return strings.TrimSpace(value[end:]) == ""
 }
 
-// Apply body path checks to porcelain parts, omitting only the HEAD lookup.
-// Slot entries are always relative, literal paths, never prose or URL citations.
-var dirtySlotScheme = regexp.MustCompile(`^[A-Za-z]+:`)
+// Plain porcelain parts are literal ASCII paths, never shell or prose tokens.
+var plainDirtyComponent = regexp.MustCompile(`^[A-Za-z0-9._][A-Za-z0-9._-]*$`)
 
-func dirtySlotPathSafe(part string) bool {
-	if part == "" || filepath.IsAbs(part) || strings.HasPrefix(part, "~") || strings.Contains(part, "$") || dirtySlotScheme.MatchString(part) {
-		return false
-	}
-	spaced := false
-	for _, char := range part {
-		if spaced && strings.ContainsRune("/~$", char) {
+func plainDirtyPath(part string) bool {
+	for _, component := range strings.Split(part, "/") {
+		if !plainDirtyComponent.MatchString(component) || component == "." || component == ".." || strings.EqualFold(component, ".git") {
 			return false
 		}
-		spaced = unicode.IsSpace(char)
 	}
+	return true
+}
+
+func literalDirtyPathSafe(top, part string, rootInfo os.FileInfo) bool {
+	path := top
 	for _, component := range strings.Split(part, "/") {
-		if component == ".." || strings.EqualFold(component, ".git") {
+		path = filepath.Join(path, component)
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return true
+		}
+		if err != nil {
 			return false
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			resolved, err := filepath.EvalSymlinks(path)
+			if err != nil || !insideIdentity(rootInfo, resolved) {
+				return false
+			}
 		}
 	}
 	return true
@@ -615,7 +632,7 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 	if closing == len(lines) && strings.Contains(string(b), "<!-- Review-brief closing") {
 		fmt.Fprintln(os.Stderr, "brief scan: closing region did not match the installed template; scanned in full"+closingError)
 	}
-	// Dirty-slot parts share the body candidate checks; only the HEAD lookup differs.
+	// Body tokens permit prose punctuation; dirty-slot parts are checked literally.
 	checkCandidate := func(scanned scanToken, skipHEAD bool) bool {
 		raw := scanned.text
 		if refusing != nil {
@@ -785,6 +802,7 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 	preambleStart, preambleEnd := -1, -1
 	var dirty map[string]bool
 	statusOK, statusRead := false, false
+	badPlain := false
 	validateSlot := func(value string) bool {
 		if value == "none" {
 			return true
@@ -796,7 +814,7 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 				fmt.Fprintln(os.Stderr, "brief scan: git status failed; dirty slot not checked; refused")
 			}
 		}
-		return statusOK && dirtySlotValid(value, dirty, func(part string) bool { return checkCandidate(scanToken{part, false, false}, true) })
+		return statusOK && dirtySlotValid(value, dirty, func(part string) bool { return literalDirtyPathSafe(top, part, rootInfo) }, &badPlain)
 	}
 	dirtyMismatch := false
 	var installed []byte
@@ -828,7 +846,11 @@ func scanBrief(brief, root, head string, refusing *string) bool {
 			}
 			if !matched {
 				if dirtyMismatch && (!statusRead || statusOK) {
-					fmt.Fprintln(os.Stderr, "brief scan: dirty slot did not match the tree's dirty paths; refused")
+					if badPlain {
+						fmt.Fprintln(os.Stderr, "brief scan: dirty slot names a path outside the plain-path allowlist; refused")
+					} else {
+						fmt.Fprintln(os.Stderr, "brief scan: dirty slot did not match the tree's dirty paths; refused")
+					}
 				} else if !dirtyMismatch {
 					fmt.Fprintln(os.Stderr, "brief scan: preamble did not match the installed block; refused")
 				}

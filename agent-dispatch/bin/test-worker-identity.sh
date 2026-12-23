@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     brief = base/'brief'
     env = dict(os.environ, HOME=str(base), USER=base.name, LOGNAME=base.name, TMPDIR=str(base), PWD=str(clone), OLDPWD=str(live))
     failures = []
-    def row(name, text, want, overrides=None, shown=None, program=None, paths=None, limit=5, brace=False):
+    def row(name, text, want, overrides=None, shown=None, program=None, paths=None, limit=5, brace=False, cap=False):
         brief.write_bytes(text if isinstance(text, bytes) else text.encode())
         started = time.monotonic()
         try:
@@ -31,6 +31,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             elapsed = time.monotonic()-started
             if elapsed >= limit: failures.append(f'{name}: exceeded {limit}s')
             expected_error = b'dispatch-worker: final brief identity check failed\n' if want == 3 else b'dispatch-worker: codex brief names the live checkout: '
+            if cap: expected_error = b'dispatch-worker: brace expansion too large to check: '
             if brace: expected_error = b'dispatch-worker: brace glob with wildcards is not checked: '
             if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
                 failures.append(f'{name}: rc={p.returncode} want={want} stderr={p.stderr!r}')
@@ -117,12 +118,34 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         candidate = str(late_dir)+suffix
         shown = candidate.encode().replace(b'\v', b'?')
         row('brace '+name, 'Review '+candidate+' now' if name == 'quoted suffix' else candidate, 2, brace=True,
-            shown=shown+b' now' if name == 'quoted suffix' else shown)
+            shown=shown)
         if ' ' in suffix:
             vertical = (str(late_dir)+suffix.replace(' ', '\v')).encode()
             row('brace vertical '+name, vertical, 2, brace=True, shown=vertical.replace(b'\v', b'?'))
             carriage = (str(late_dir)+suffix.replace(' ', '\r')).encode()
             row('brace carriage '+name, carriage, 2, brace=True, shown=carriage.replace(b'\r', b'?').replace(b'\v', b'?'))
+    for name, suffix in [
+        ('escaped prefix space', '/0*\\ {x,y}'),
+        ('double prefix space', '/0*" "{x,y}'),
+        ('quoted prefix space', '/"0* "{x,y}'),
+        ('single prefix space', "/'0* '{x,y}"),
+        ('escaped suffix space', '/{x,y}\\ 0*'),
+        ('double suffix space', '/{x,y}" "0*'),
+        ('quoted suffix space', '/{x,y}" 0*"'),
+        ('single suffix space', "/{x,y}' 0*'"),
+        ('CR touching', '/0*\r{x, y}'),
+    ]:
+        candidate = str(late_dir)+suffix
+        row('brace '+name, candidate, 2, brace=True, shown=candidate.encode().replace(b'\r', b'?'))
+    row('brace beyond candidate', '{x/'+ 'a'*1100+','+str(late_dir)+'/0*}', 2, brace=True)
+    row('brace bare prefix', '0*{x, y}', 2, brace=True, shown=b'0*{x, y}')
+    row('brace prose prefix', 'Review 0*{x,y}/sub now', 2, brace=True, shown=b'0*{x,y}/sub')
+    row('brace regex', '[0-9]{1,3}', 2, brace=True)
+    row('brace apostrophe', "Don't change {a,b} here", 0)
+    row('CRLF live glob', str(base)+'/ali*\r\nReview changes.\r\n', 2)
+    row('CR live glob note', str(base)+'/ali*\rnote', 2)
+    row('brace expansion cap', 'See '+''.join('{a%d,b}'%i for i in range(20))+' now', 2, cap=True, limit=2)
+    row('brace expansion 256', 'See '+''.join('{a%d,b}'%i for i in range(8))+' now', 0)
     capped = b'bin/'+b'x'*220+b'/*.{sh,go}'
     row('brace exact capped', capped, 2, brace=True, shown=capped[:200])
     row('brace exact relative', 'bin/*.{sh,go}', 2, brace=True, shown=b'bin/*.{sh,go}')
@@ -135,13 +158,22 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     plugin_dir = pathlib.Path(sys.argv[1]).resolve().parent.parent
     tail = (plugin_dir/'templates'/'review-brief-closing.md').read_text()
     addendum = (plugin_dir/'templates'/'review-brief-requirements-addendum.md').read_text()
+    # 20,000 long lines discriminate the quadratic suffix-copy mutation:
+    # baseline < 2.4s; removing the early exit exceeds 36s (12s bound).
     for name, ending, want in [('build', tail, ''), ('requirements', tail+addendum, ''), ('large', tail, ''), ('appended', tail+'Read '+dirty_name+'\n', dirty_name), ('requirements-appended', tail+addendum+'Read '+dirty_name+'\n', dirty_name)]:
-        brief.write_text(('Review changes.\n'*20000 if name == 'large' else 'Review changes.\n')+ending)
+        brief.write_text((('a'*2048+'\n')*20000 if name == 'large' else 'Review changes.\n')+ending)
         started = time.monotonic()
         script = dirty_function+'\nSCRIPT_DIR=$1; WORKDIR=$2; _review_brief_named_dirty_paths "$3" "$2" " M '+dirty_name+'"\n'
-        result = subprocess.run(['bash', '-eu', '-c', script, 'dirty-test', str(plugin_dir/'bin'), str(clone), str(brief)], capture_output=True, timeout=5)
-        if name == 'large' and time.monotonic()-started >= 5:
-            failures.append('closing dirty large: exceeded 5s')
+        with subprocess.Popen(['bash', '-eu', '-c', script, 'dirty-test', str(plugin_dir/'bin'), str(clone), str(brief)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
+            try:
+                stdout, stderr = child.communicate(timeout=12)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.communicate()
+                failures.append(f'closing dirty {name}: exceeded 12s')
+                continue
+            result = subprocess.CompletedProcess(child.args, child.returncode, stdout, stderr)
+        if name == 'large': print(f'closing dirty large: {time.monotonic()-started:.3f}s', flush=True)
         if result.returncode or result.stdout.decode().strip() != want:
             failures.append(f'closing dirty {name}: rc={result.returncode} got={result.stdout!r} want={want!r} stderr={result.stderr!r}')
 
