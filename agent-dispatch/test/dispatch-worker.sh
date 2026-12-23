@@ -106,6 +106,118 @@ echo "test 5 (#186 rules live in normative tiers; stub remains pointer-only) PAS
 
 grep -qF "bash agent-dispatch/bin/run-tests.sh" "$ROOT/../.github/workflows/ci.yml" \
   || fail "CI does not execute the canonical agent-dispatch test gate"
+# Deliberately parse only the checked-in indentation and flow-list layout.
+# Missing, duplicate, or reformatted fields fail closed without a YAML dependency.
+check_ci_wiring() {
+awk '
+function need(ok, message) {
+    if (!ok) { print "CI-CHECK FAIL: " message; exit 1 }
+}
+function shards(key,    text, count, n, expected, i, token) {
+    need(seen[key] == 1, key " job block must appear exactly once")
+    text = blocks[key]
+    token = "--shard \\$\\{\\{ matrix\\.shard \\}\\}/[1-9][0-9]*"
+    while (match(text, token)) {
+        n = substr(text, RSTART, RLENGTH)
+        sub(/^.*\//, "", n)
+        count++
+        text = substr(text, RSTART + RLENGTH)
+    }
+    need(count == 1, key " must have exactly one shard command")
+    need(names[key] == 1 && name[key] ~ ("\\$\\{\\{ matrix\\.shard \\}\\}/" n "([^0-9]|$)"),
+         key " name and command denominators agree")
+    expected = "        shard: [1"
+    for (i = 2; i <= n; i++) expected = expected ", " i
+    expected = expected "]"
+    need(matrices[key] == 1 && matrix[key] == expected,
+         key " matrix must be exactly 1.." n)
+}
+/^  [A-Za-z0-9_-]+:/ {
+    job = $0; sub(/^  /, "", job); sub(/:.*/, "", job)
+    seen[job]++
+    env = 0; run = 0
+}
+{
+    blocks[job] = blocks[job] $0 "\n"
+    if ($0 ~ /^    name:/) { names[job]++; name[job] = $0 }
+    if ($0 ~ /^        shard:/) { matrices[job]++; matrix[job] = $0 }
+}
+job == "validate" {
+    if ($0 ~ /^[[:space:]]+(-[[:space:]]+)?continue-on-error:/) unsafe_continue++
+    if ($0 ~ /^      ([[:space:]]+|-[[:space:]]+)if:/) step_conditions++
+    if ($0 ~ /^    if:/) { conditions++; condition = $0 }
+    if ($0 ~ /^    needs:/) { dependencies++; dependency = $0 }
+    if ($0 !~ /^          / && $0 !~ /^[[:space:]]*(#.*)?$/) {
+        env = ($0 == "        env:")
+        run = ($0 == "        run: |")
+    }
+    if (env && $0 ~ /^          [A-Za-z_][A-Za-z0-9_]*: /) {
+        variable = $0; sub(/^          /, "", variable); sub(/:.*/, "", variable)
+        value = $0; sub(/^[^:]*: /, "", value)
+        if (value == "${{ needs.lint.result }}") { lint_count++; lint_var = variable }
+        if (value == "${{ needs.linux-tests.result }}") { linux_count++; linux_var = variable }
+    }
+    if (run && $0 ~ /^          /) {
+        line = $0; sub(/^[[:space:]]+/, "", line); sub(/[[:space:]]+$/, "", line)
+        body = body line "\n"
+    }
+}
+END {
+    if (NR == 0) { print "CI-CHECK FAIL: empty workflow"; exit 1 }
+    shards("linux-tests")
+    shards("stock-macos")
+    need(seen["validate"] == 1, "validate job block must appear exactly once")
+    need(conditions == 1 && condition == "    if: always()", "validate must run always()")
+    need(dependencies == 1 && (dependency == "    needs: [lint, linux-tests]" ||
+         dependency == "    needs: [linux-tests, lint]"), "validate needs lint and linux-tests")
+    need(lint_count == 1, "validate reads lint.result")
+    need(linux_count == 1, "validate reads linux-tests.result")
+    lint_test = "[ \"$" lint_var "\" = success ]"
+    linux_test = "[ \"$" linux_var "\" = success ]"
+    need(!unsafe_continue, "validate forbids continue-on-error")
+    need(!step_conditions, "validate forbids step-level if")
+    expected_body = "echo \"lint result: $" lint_var "\"\n" \
+                    "echo \"linux-tests result: $" linux_var "\"\n" \
+                    lint_test " && " linux_test "\n"
+    need(body == expected_body, "validate run body must be exactly the three expected lines")
+}
+' "$1"
+}
+ci_workflow="$ROOT/../.github/workflows/ci.yml"
+ci_error=$(check_ci_wiring "$ci_workflow" 2>&1) || fail "$ci_error"
+# Each fixture starts from the real workflow and introduces exactly one drift.
+for drift in linux-matrix macos-denominator missing-always missing-needs masked-test extra-exit continue-error step-if; do
+    case "$drift" in
+        linux-matrix) expected='linux-tests matrix must be exactly 1..3' ;;
+        macos-denominator) expected='stock-macos name and command denominators agree' ;;
+        missing-always) expected='validate must run always()' ;;
+        missing-needs) expected='validate needs lint and linux-tests' ;;
+        masked-test|extra-exit) expected='validate run body must be exactly the three expected lines' ;;
+        continue-error) expected='validate forbids continue-on-error' ;;
+        step-if) expected='validate forbids step-level if' ;;
+    esac
+    cp "$ci_workflow" "$TMP/ci-original.yml"
+    awk -v drift="$drift" '
+        /^  [A-Za-z0-9_-]+:/ { job=$0; sub(/^  /, "", job); sub(/:.*/, "", job) }
+        job == "linux-tests" && drift == "linux-matrix" { sub(/shard: \[1, 2, 3\]/, "shard: [1, 2]") }
+        job == "stock-macos" && drift == "macos-denominator" && /--shard/ { sub(/\/4/, "/3") }
+        job == "validate" {
+            if (drift == "missing-always" && /^    if:/) next
+            if (drift == "missing-needs") sub(/needs: \[lint, linux-tests\]/, "needs: [lint]")
+            if (drift == "masked-test" && / = success /) $0=$0 " || true"
+            if (drift == "continue-error" && /^        run:/) print "        continue-on-error: true"
+            if (drift == "step-if" && /^        run:/) print "        if: false"
+        }
+        { print }
+        job == "validate" && drift == "extra-exit" && / = success / { print "          exit 0" }
+    ' "$TMP/ci-original.yml" > "$TMP/ci-drift.yml"
+    if ci_error=$(check_ci_wiring "$TMP/ci-drift.yml" 2>&1); then
+        fail "CI fixture $drift unexpectedly passed"
+    fi
+    printf '%s\n' "$ci_error" | grep -qFx "CI-CHECK FAIL: $expected" \
+        || fail "CI fixture $drift missing expected diagnostic: $ci_error"
+done
+echo "CI-CHECK OK"
 grep -qFx 'for legacy_suite in "$ROOT"/test/*.sh; do' "$ROOT/bin/run-tests.sh" \
   || fail "run-tests does not discover every test/*.sh suite via a directory glob"
 grep -qF 'discovered 0 test suites' "$ROOT/bin/run-tests.sh" \

@@ -287,7 +287,16 @@ nested runs. Internal suite wrappers inherit that invocation’s cached result.
 Runs every `bin/test-*.sh` and `test/*.sh` suite in parallel by default, then
 `shellcheck --severity=warning` over the non-test entrypoints when installed. Use `-j <jobs>`
 to set concurrency and `--changed` or `--only <suite>[,<suite>...]` to iterate on a subset.
-`--shard I/N` partitions the discovered basename order by position modulo N.
+`--shard I/N` balances discovered suites using greedy longest-duration-first
+assignment from `test/suite-durations.tsv`, retaining basename execution order.
+Refresh the table from CI `PASS <suite> (<N>s)` lines, preferring macOS seconds
+and falling back to Linux; map basenames to discovered paths and sort by path.
+Add every new suite to the table. Missing measurements use its median or 1 second
+when unavailable, with a `SHARD NOTE:` diagnostic. `--list` previews selected
+paths without executing suites or shellcheck. If discovery finds no suites, every
+mode exits 1 and reports the error on stderr.
+The four-suite retry bound and `RUN_TESTS_RETRY_BUDGET` apply per invocation;
+each CI shard has its own limits to bound its wall time.
 Run all N shards together to make the gate; only shard 1 runs shellcheck.
 Each passing shard exits 0 with `SHARD PASS I/N`. A shard alone is not the gate.
 A passing partial run exits 4 and is never the gate; run the full gate before each review
@@ -420,8 +429,9 @@ timer’s process group; normal exits preserve background children. Review runs
 clean up their anchored runtime group on normal exit too, and abandon output
 readers after the grace even when escaped descendants hold streams open.
 The stock gate streams its output while retaining a copy for the skip audit.
-`run-stock-gate.sh --shard I/N` runs and audits one shard; CI requires all three
-shards to pass. The audit checks executed suites and rejects manifest owners
+`run-stock-gate.sh --shard I/N` runs and audits one shard; CI requires all four macOS
+shards to pass. Linux runs three balanced shards alongside a separate Lint job;
+the required Validate check succeeds only when Lint and all Linux shards succeed. The audit checks executed suites and rejects manifest owners
 absent from both the executed and full discovered suite lists.
 
 Coding dispatch cancels before launching a worker when signalled and restores rollback

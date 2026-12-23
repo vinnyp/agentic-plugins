@@ -380,9 +380,83 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 fi
 if group shard; then
+# Prove list mode executes nothing before any preview over the real tree.
+fixture weighted
+for name in a b c d e; do suite "bin/test-$name.sh" 'exit 99'; done
+list_run() {
+ rc=0
+ bash "$ROOT/bin/run-tests.sh" --list "$@" > "$TMP/list-out" 2> "$TMP/list-err" || rc=$?
+ check test "$rc" = 0
+ rd=$(sed -n 's/^Run dir: //p' "$TMP/list-err")
+ check test -n "$rd"
+ check test ! -e "$rd"
+}
+list_run --only test-a.sh
+printf 'bin/test-a.sh\n' > "$TMP/weighted-expected"
+check cmp "$TMP/weighted-expected" "$TMP/list-out"
+# Four valid rows: even median 6.5; stale, duplicate and invalid rows cannot shift it.
+printf 'bin/test-a.sh\t8\nbin/test-b.sh\t7\nbin/test-c.sh\t6\nbin/test-d.sh\t5\n' > "$ROOT/test/suite-durations.tsv"
+for variant in clean invalid stale duplicate; do
+ case "$variant" in
+ invalid) printf '# comment\nbin/test-e.sh\t0\textra\nbin/test-e.sh\t0.5\n' >> "$ROOT/test/suite-durations.tsv" ;;
+ stale) printf 'bin/test-gone.sh\t1\n' >> "$ROOT/test/suite-durations.tsv" ;;
+ duplicate)
+  cp "$ROOT/test/suite-durations.tsv" "$TMP/table-before-duplicate"
+  { printf 'bin/test-a.sh\t0\n'; cat "$TMP/table-before-duplicate"; } > "$ROOT/test/suite-durations.tsv" ;;
+ esac
+ for i in 1 2; do
+  list_run --shard "$i/2"
+  grep -qFx 'SHARD NOTE: bin/test-e.sh has no recorded duration; using 6.5s' "$TMP/list-err" || { echo "FAIL: $variant median must remain 6.5s"; cat "$TMP/list-err"; exit 1; }
+  if [ "$i" = 1 ]; then
+   printf 'bin/test-a.sh\nbin/test-c.sh\n' > "$TMP/weighted-expected"
+  else
+   printf 'bin/test-b.sh\nbin/test-d.sh\nbin/test-e.sh\n' > "$TMP/weighted-expected"
+  fi
+  check cmp "$TMP/weighted-expected" "$TMP/list-out"
+ done
+done
+# Real discovery: complete, disjoint, deterministic partitions, raw stdout only.
+real_list() {
+ if ! bash "$SOURCE" --list "$@" 2> "$TMP/real-err"; then
+  cat "$TMP/real-err" >&2
+  echo "FAIL: --list $*" >&2
+  exit 1
+ fi
+}
+real_list > "$TMP/real-full"
+check awk -F '\t' '
+ FILENAME == ARGV[1] { discovered[$0]=1; next }
+ /^#/ || NF == 0 { next }
+ NF != 2 || $2 !~ /^[0-9]+$/ { print "invalid duration row: " $0; bad=1; next }
+ { if (!($1 in discovered) || seen[$1]++) { print "stale or duplicate duration: " $1; bad=1 } }
+ END { for (path in discovered) if (!seen[path]) { print "missing duration: " path; bad=1 }; exit bad }
+' "$TMP/real-full" "$TEST_BIN/../test/suite-durations.tsv"
+for n in 2 3 4 9; do
+ : > "$TMP/real-union"
+ for ((i=1; i<=n; i++)); do
+  real_list --shard "$i/$n" > "$TMP/real-first"
+  real_list --shard "$i/$n" > "$TMP/real-second"
+  check cmp "$TMP/real-first" "$TMP/real-second"
+  cat "$TMP/real-first" >> "$TMP/real-union"
+ done
+ sort "$TMP/real-full" > "$TMP/real-expected"
+ sort "$TMP/real-union" > "$TMP/real-actual"
+ check cmp "$TMP/real-expected" "$TMP/real-actual"
+done
+# Empty and missing tables default to one second and still place every suite.
+: > "$ROOT/test/suite-durations.tsv"
+run --list --shard 1/2
+check grep -qFx 'SHARD NOTE: bin/test-a.sh has no recorded duration; using 1s' "$TMP/out"
+rm "$ROOT/test/suite-durations.tsv"
+run --list --shard 1/2
+check test "$rc" = 0
+check grep -qFx 'SHARD NOTE: bin/test-e.sh has no recorded duration; using 1s' "$TMP/out"
 fixture shards
 for name in a b c d e f; do suite "bin/test-$name.sh" 'exit 0'; done
 suite test/aaa.sh 'exit 0'
+# Equal weights retain the hand-computed path-order round robin for this fixture.
+for name in a b c d e f; do printf 'bin/test-%s.sh\t1\n' "$name"; done > "$ROOT/test/suite-durations.tsv"
+printf 'test/aaa.sh\t1\n' >> "$ROOT/test/suite-durations.tsv"
 export RUN_TESTS_KEEP_LOGS=1
 : > "$TMP/shard-union"
 for i in 1 2 3; do
@@ -404,7 +478,7 @@ for i in 1 2 3; do
  fi
  # ordered is the runner's execution list; suites remains the discovery input.
  tr '\0' '\n' < "$rd/ordered" >> "$TMP/shard-union"
- awk -v i="$i" '((NR-1)%3)+1 == i' "$TMP/discovered-$i" > "$TMP/expected-shard"
+ sort "$TMP/discovered-$i" | awk -v i="$i" '((NR-1)%3)+1 == i' | sort -t / -k2,2 > "$TMP/expected-shard"
  tr '\0' '\n' < "$rd/ordered" > "$TMP/actual-shard"
  check cmp "$TMP/expected-shard" "$TMP/actual-shard"
  sed 's|.*/||' "$TMP/expected-shard" | sort > "$TMP/expected-runs"
@@ -416,12 +490,12 @@ sort "$TMP/discovered-1" > "$TMP/discovered-sorted"
 check cmp "$TMP/discovered-sorted" "$TMP/shard-sorted"
 check test "$(sort "$TMP/shard-union" | uniq -d | wc -l | tr -d ' ')" = 0
 suite bin/test-a.sh 'exit 7'
-run --shard=2/3
+run --shard=1/3
 check test "$rc" = 1
-check grep -qFx 'SHARD FAIL 2/3: 1 of 2 suites failed' "$TMP/out"
-run --shard 1/3
+check grep -qFx 'SHARD FAIL 1/3: 1 of 3 suites failed' "$TMP/out"
+run --shard 2/3
 check test "$rc" = 0
-check grep -q '^SHARD PASS 1/3:' "$TMP/out"
+check grep -q '^SHARD PASS 2/3:' "$TMP/out"
 unset RUN_TESTS_KEEP_LOGS
 for value in 0/3 4/3 1/1 1/10 01/3 a/3 +1/3 1/03 1/-3; do
  run --shard "$value"

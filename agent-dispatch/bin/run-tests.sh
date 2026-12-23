@@ -167,11 +167,12 @@ if [ "${1:-}" = --_run-one ]; then
   exit 0
 fi
 
-usage() { printf 'usage: run-tests.sh [-h|--help] [-j N] [--timeout S] [--only SUITES | --changed [BASE] | --shard I/N]\n'; }
+usage() { printf 'usage: run-tests.sh [-h|--help] [--list] [-j N] [--timeout S] [--only SUITES | --changed [BASE] | --shard I/N]\n'; }
 usage_error() { printf 'run-tests.sh: %s\n' "$1" >&2; usage >&2; exit 2; }
 jobs_label=RUN_TESTS_JOBS; timeout_label=RUN_TESTS_TIMEOUT
 jobs=${RUN_TESTS_JOBS:-}; timeout=${RUN_TESTS_TIMEOUT:-420}
 retry_budget=${RUN_TESTS_RETRY_BUDGET:-900}
+list_only=0
 shard=; shard_i=0; shard_n=0
 partial=0; only=; changed=0; changed_base=; only_set=0
 while [ "$#" -gt 0 ]; do
@@ -180,6 +181,7 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || usage_error "$1 requires a value"
       if [ "$1" = -j ]; then jobs=$2; jobs_label=-j; else timeout=$2; timeout_label=--timeout; fi
       shift 2 ;;
+    --list) list_only=1; shift ;;
     --shard)
       [ "$#" -ge 2 ] || usage_error "$1 requires a value"
       [ -n "$2" ] || usage_error "--shard requires a value"
@@ -315,7 +317,7 @@ done
 shopt -u nullglob
 
 if [ "${#suites[@]}" -eq 0 ]; then
-  echo "run-tests.sh: ERROR: discovered 0 test suites matching $SCRIPT_DIR/test-*.sh or $ROOT/test/*.sh"
+  echo "run-tests.sh: ERROR: discovered 0 test suites matching $SCRIPT_DIR/test-*.sh or $ROOT/test/*.sh" >&2
   exit 1
 fi
 
@@ -356,6 +358,7 @@ if [ "$changed" -eq 1 ] && [ -n "$changed_base" ] &&
   ! git -C "$ROOT" rev-parse --verify --quiet "$changed_base^{commit}" >/dev/null 2>&1; then
   usage_error "unknown base: $changed_base"
 fi
+if [ "$list_only" -eq 1 ]; then exec 3>&1; exec 1>&2; fi
 rundir=$(mktemp -d "${TMPDIR:-/tmp}/run-tests.XXXXXX") || exit 1
 printf 'Run dir: %s\n' "$rundir"
 if [ "$RUN_TESTS__PS_AVAILABLE" = 0 ]; then
@@ -445,14 +448,41 @@ elif [ "$partial" -eq 1 ]; then
   list="$rundir/selection"
 fi
 if [ -n "$shard" ]; then
-  position=0; selected_total=0
-  while IFS= read -r -d '' suite; do
-    if [ "$((position % shard_n + 1))" -eq "$shard_i" ]; then
-      printf '%s\0' "$suite"
-      selected_total=$((selected_total + 1))
-    fi
-    position=$((position + 1))
-  done < "$rundir/discovered" > "$rundir/selection"
+  # Sort valid measurements before computing the median (mean of middle two).
+  durations="$ROOT/test/suite-durations.tsv"
+  if [ -r "$durations" ]; then
+    printf '%s\n' "$suite_list" > "$rundir/discovered-paths"
+    awk -F '\t' 'FILENAME == ARGV[1] { discovered[$0]=1; next }
+      NF == 2 && $1 !~ /^#/ && $2 ~ /^[0-9]+$/ && ($1 in discovered) { seconds[$1]=$2 }
+      END { for (path in seconds) print path "\t" seconds[path] }' "$rundir/discovered-paths" "$durations"
+  fi | LC_ALL=C sort -t $'\t' -k2,2n -k1,1 > "$rundir/durations"
+  # A sentinel separates even an empty table from the discovered suite list.
+  { cat "$rundir/durations"; printf '%s\n' '--SUITES--'; printf '%s\n' "$suite_list"; } |
+    awk -F '\t' '
+      $0 == "--SUITES--" { suites=1; next }
+      !suites { seconds[$1]=$2; values[++count]=$2; next }
+      {
+        fallback=1
+        if (count % 2) fallback=values[(count+1)/2]
+        else if (count) fallback=(values[count/2]+values[count/2+1])/2
+        if ($0 in seconds) duration=seconds[$0]
+        else {
+          duration=fallback
+          printf "SHARD NOTE: %s has no recorded duration; using %ss\n", $0, duration > "/dev/stderr"
+        }
+        printf "%s\t%s\n", duration, $0
+      }' | LC_ALL=C sort -t $'\t' -k1,1nr -k2,2 |
+    awk -F '\t' -v n="$shard_n" -v wanted="$shard_i" '
+      { best=1
+        for (i=2; i<=n; i++) if (total[i]+0 < total[best]+0) best=i
+        total[best]+=$1
+        if (best == wanted) print $2
+      }' > "$rundir/shard-paths"
+  selected_total=0
+  while IFS= read -r suite; do
+    printf '%s\0' "$suite"
+    selected_total=$((selected_total + 1))
+  done < "$rundir/shard-paths" > "$rundir/selection"
   list="$rundir/selection"
   printf 'Shard %s: %s of %s suites\n' "$shard" "$selected_total" "$discovered_total"
   printf 'SHARD RUN: one of %s shards; all %s together make the gate\n' "$shard_n" "$shard_n"
@@ -464,6 +494,12 @@ done < "$list" | sort | while IFS=$'\t' read -r name suite; do
   printf '%s\0' "$suite"
 done > "$rundir/ordered"
 list="$rundir/ordered"
+if [ "$list_only" -eq 1 ]; then
+  exec 1>&3 3>&-
+  while IFS= read -r -d '' suite; do printf '%s\n' "$suite"; done < "$list"
+  rm -rf "$rundir"
+  exit 0
+fi
 trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
 trap 'on_signal HUP' HUP
