@@ -53,24 +53,24 @@ done
 echo 'PASS harness-TERM-output'
 for scale in unset 3 60 abc 0 150; do
  fixture "retry-scale-$scale"
- suite bin/test-a.sh 'if [ ! -e "$TMPDIR/attempt-$DISPATCH_RETRY_CASE" ]; then
- touch "$TMPDIR/attempt-$DISPATCH_RETRY_CASE"; echo first-attempt; sleep 10
+ suite test/test-conformance-scale.sh 'if [ ! -e "$TMPDIR/attempt-$DISPATCH_RETRY_CASE" ]; then
+ touch "$TMPDIR/attempt-$DISPATCH_RETRY_CASE"; echo "FAIL: scenario budget exceeded: x"; exit 1
  else echo "scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-missing}"; fi'
  export DISPATCH_RETRY_CASE=$scale
  unset DISPATCH_CONFORMANCE_BUDGET_SCALE
  [ "$scale" = unset ] || export DISPATCH_CONFORMANCE_BUDGET_SCALE=$scale
- run --timeout 1
+ run --timeout 30
  rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
  check test "$rc" = 0
- check grep -q '^FLAKY-UNDER-LOAD test-a.sh (first: timeout, retry passed)' "$TMP/out"
- check test -f "$rd/bin__test-a.sh.flaky"
- check test -f "$rd/bin__test-a.sh.first.log"
- check test "$(cat "$rd/bin__test-a.sh.first.rc")" = 124
- check test "$(cat "$rd/bin__test-a.sh.first.why")" = timeout
- check test ! -e "$rd/bin__test-a.sh.why"
- check test ! -e "$rd/bin__test-a.sh.termed"
+ check grep -q '^FLAKY-UNDER-LOAD test-conformance-scale.sh (first: budget, retry passed)' "$TMP/out"
+ check test -f "$rd/test__test-conformance-scale.sh.flaky"
+ check test -f "$rd/test__test-conformance-scale.sh.first.log"
+ check test "$(cat "$rd/test__test-conformance-scale.sh.first.rc")" = 1
+ check test ! -e "$rd/test__test-conformance-scale.sh.first.why"
+ check test ! -e "$rd/test__test-conformance-scale.sh.why"
+ check test ! -e "$rd/test__test-conformance-scale.sh.termed"
  case "$scale" in unset|abc|0|150) expected=2 ;; 3) expected=6 ;; 60) expected=99 ;; esac
- check grep -qx "scale=$expected" "$rd/bin__test-a.sh.log"
+ check grep -qx "scale=$expected" "$rd/test__test-conformance-scale.sh.log"
 done
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE DISPATCH_RETRY_CASE
 fixture retry-twice
@@ -181,8 +181,8 @@ if [ -n "$PERL" ]; then
  cat > "$TMP/disposition-probe" <<'PL'
 print defined($SIG{INT}) ? $SIG{INT} : "DEFAULT", "\n";
 PL
- suite bin/test-a.sh '"$RUN_TESTS_TEST_PERL" "$TMPDIR/disposition-probe" >> "$TMPDIR/disposition"; if [ ! -e "$TMPDIR/disposition-once" ]; then touch "$TMPDIR/disposition-once"; sleep 10; fi'
- PATH="$TMP/disposition-path" run --timeout 1
+ suite test/test-conformance-disposition.sh '"$RUN_TESTS_TEST_PERL" "$TMPDIR/disposition-probe" >> "$TMPDIR/disposition"; if [ ! -e "$TMPDIR/disposition-once" ]; then touch "$TMPDIR/disposition-once"; echo "FAIL: scenario budget exceeded: sample"; exit 1; fi'
+ PATH="$TMP/disposition-path" run --timeout 30
  check test "$rc" = 0
  check test "$(cat "$TMP/disposition")" = "$(printf 'DEFAULT\nDEFAULT')"
  unset RUN_TESTS_TEST_PERL
@@ -243,6 +243,8 @@ if [ ! -e "$TMPDIR/killed-once" ]; then
  esac
  exit 137
 fi
+# Passing retries deliberately have no timer: the small limits below test
+# budget forwarding and admission, independent of scheduling delays.
 shift 3
 exec "$@"
 SH
