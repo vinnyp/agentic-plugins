@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     brief = base/'brief'
     env = dict(os.environ, HOME=str(base), USER=base.name, LOGNAME=base.name, TMPDIR=str(base), PWD=str(clone), OLDPWD=str(live))
     failures = []
-    def row(name, text, want, overrides=None, shown=None, program=None, paths=None, limit=5):
+    def row(name, text, want, overrides=None, shown=None, program=None, paths=None, limit=5, brace=False, cap=False):
         brief.write_bytes(text if isinstance(text, bytes) else text.encode())
         started = time.monotonic()
         try:
@@ -31,9 +31,11 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             elapsed = time.monotonic()-started
             if elapsed >= limit: failures.append(f'{name}: exceeded {limit}s')
             expected_error = b'dispatch-worker: final brief identity check failed\n' if want == 3 else b'dispatch-worker: codex brief names the live checkout: '
+            if cap: expected_error = b'dispatch-worker: brace expansion too large to check: '
+            if brace: expected_error = b'dispatch-worker: brace glob with wildcards is not checked: '
             if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
                 failures.append(f'{name}: rc={p.returncode} want={want} stderr={p.stderr!r}')
-            if shown is not None and p.stderr != b'dispatch-worker: codex brief names the live checkout: '+shown[:200]+b'\n':
+            if shown is not None and p.stderr != expected_error+shown[:200]+b'\n':
                 failures.append(f'{name}: diagnostic byte slice differs: {p.stderr!r}')
             if name.startswith('large'): print(f'{name}: {elapsed:.3f}s', flush=True)
         except subprocess.TimeoutExpired:
@@ -104,6 +106,81 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', late_pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('truncated glob fixture did not set the error with matches')
     row('R8 glob truncated non-live', late_pattern, 2)
+    row('brace truncation', '{'+str(late_dir)+'/0*,/nonexistent}', 2, brace=True)
+    row('brace encoded delimiters', '%7B'+str(late_dir)+'/0*,/nonexistent%7D', 2, brace=True,
+        shown=('{'+str(late_dir)+'/0*,/nonexistent}').encode())
+    row('brace encoded comma', '{'+str(late_dir)+'/0*%2C/nonexistent}', 2, brace=True)
+    row('brace encoded lowercase', '%7b'+str(late_dir)+'/0*%2c/nonexistent%7d', 2, brace=True)
+    row('brace clone relative', 'bin/*.{sh,go}', 2, brace=True)
+    for name, suffix in [
+        ('alternative spaced', '/{0*, x}'), ('touching suffix', '/{0, x}*'),
+        ('touching prefix', '/0*{x, y}'), ('touching trailing space', '/0*{x,y }'),
+        ('double quote', '/{*,"a b"}'), ('single quote', "/{*,'a b'}"),
+        ('escaped space', '/{*,a\\ b}'), ('quoted suffix', '/{"a b",0}*'),
+        ('vertical tab', '/0*{x,\v y}'), ('vertical tab touching', '/0*\v{x, y}'),
+    ]:
+        candidate = str(late_dir)+suffix
+        shown = candidate.encode().replace(b'\v', b'?')
+        row('brace '+name, 'Review '+candidate+' now' if name == 'quoted suffix' else candidate, 2, brace=True,
+            shown=shown)
+        if ' ' in suffix:
+            vertical = (str(late_dir)+suffix.replace(' ', '\v')).encode()
+            row('brace vertical '+name, vertical, 2, brace=True, shown=vertical.replace(b'\v', b'?'))
+            carriage = (str(late_dir)+suffix.replace(' ', '\r')).encode()
+            row('brace carriage '+name, carriage, 2, brace=True, shown=carriage.replace(b'\r', b'?').replace(b'\v', b'?'))
+    for name, suffix in [
+        ('escaped prefix space', '/0*\\ {x,y}'),
+        ('double prefix space', '/0*" "{x,y}'),
+        ('quoted prefix space', '/"0* "{x,y}'),
+        ('single prefix space', "/'0* '{x,y}"),
+        ('escaped suffix space', '/{x,y}\\ 0*'),
+        ('double suffix space', '/{x,y}" "0*'),
+        ('quoted suffix space', '/{x,y}" 0*"'),
+        ('single suffix space', "/{x,y}' 0*'"),
+        ('CR touching', '/0*\r{x, y}'),
+    ]:
+        candidate = str(late_dir)+suffix
+        row('brace '+name, candidate, 2, brace=True, shown=candidate.encode().replace(b'\r', b'?'))
+    row('brace beyond candidate', '{x/'+ 'a'*1100+','+str(late_dir)+'/0*}', 2, brace=True)
+    row('brace bare prefix', '0*{x, y}', 2, brace=True, shown=b'0*{x, y}')
+    row('brace prose prefix', 'Review 0*{x,y}/sub now', 2, brace=True, shown=b'0*{x,y}/sub')
+    row('brace regex', '[0-9]{1,3}', 2, brace=True)
+    row('brace apostrophe', "Don't change {a,b} here", 0)
+    row('CRLF live glob', str(base)+'/ali*\r\nReview changes.\r\n', 2)
+    row('CR live glob note', str(base)+'/ali*\rnote', 2)
+    row('brace expansion cap', 'See '+''.join('{a%d,b}'%i for i in range(20))+' now', 2, cap=True, limit=2)
+    row('brace expansion 256', 'See '+''.join('{a%d,b}'%i for i in range(8))+' now', 0)
+    capped = b'bin/'+b'x'*220+b'/*.{sh,go}'
+    row('brace exact capped', capped, 2, brace=True, shown=capped[:200])
+    row('brace exact relative', 'bin/*.{sh,go}', 2, brace=True, shown=b'bin/*.{sh,go}')
+    row('brace exact absolute', str(late_dir)+'/{0*, x}', 2, brace=True, shown=(str(late_dir)+'/{0*, x}').encode())
+    row('brace live relative', str(live)+'/bin/*.{sh,go}', 2, brace=True)
+    dirty_function = '_review_brief_named_dirty_paths() {' + source.split('_review_brief_named_dirty_paths() {',1)[1].split('\n}\n',1)[0] + '\n}\n'
+    dirty_name = 'skills/running-the-peer-review-gate/references/different-model-reviews.md'
+    (clone/dirty_name).parent.mkdir(parents=True)
+    (clone/dirty_name).write_text('dirty')
+    plugin_dir = pathlib.Path(sys.argv[1]).resolve().parent.parent
+    tail = (plugin_dir/'templates'/'review-brief-closing.md').read_text()
+    addendum = (plugin_dir/'templates'/'review-brief-requirements-addendum.md').read_text()
+    # 20,000 long lines discriminate the quadratic suffix-copy mutation:
+    # baseline < 2.4s; removing the early exit exceeds 36s (12s bound).
+    for name, ending, want in [('build', tail, ''), ('requirements', tail+addendum, ''), ('large', tail, ''), ('appended', tail+'Read '+dirty_name+'\n', dirty_name), ('requirements-appended', tail+addendum+'Read '+dirty_name+'\n', dirty_name)]:
+        brief.write_text((('a'*2048+'\n')*20000 if name == 'large' else 'Review changes.\n')+ending)
+        started = time.monotonic()
+        script = dirty_function+'\nSCRIPT_DIR=$1; WORKDIR=$2; _review_brief_named_dirty_paths "$3" "$2" " M '+dirty_name+'"\n'
+        with subprocess.Popen(['bash', '-eu', '-c', script, 'dirty-test', str(plugin_dir/'bin'), str(clone), str(brief)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
+            try:
+                stdout, stderr = child.communicate(timeout=12)
+            except subprocess.TimeoutExpired:
+                os.killpg(child.pid, signal.SIGKILL)
+                child.communicate()
+                failures.append(f'closing dirty {name}: exceeded 12s')
+                continue
+            result = subprocess.CompletedProcess(child.args, child.returncode, stdout, stderr)
+        if name == 'large': print(f'closing dirty large: {time.monotonic()-started:.3f}s', flush=True)
+        if result.returncode or result.stdout.decode().strip() != want:
+            failures.append(f'closing dirty {name}: rc={result.returncode} got={result.stdout!r} want={want!r} stderr={result.stderr!r}')
+
     for spelling in ('"${HOME}"', "'${HOME}'", '"${HOME%/}"'):
         row('R8 quoted '+spelling, spelling+'/alias/.env', 2)
     row('W5 unset HOME', '$HOME/alias/.env', 2, {'HOME':None})
@@ -124,6 +201,14 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         row('A requested '+spelling, str(base)+('' if spelling.startswith("'/") else '/')+spelling+'/.env', 2)
     row('A already live', str(live)+'/missing*/.env', 2)
     row('A prose', 'Review src/*.go and {a,b} in prose', 0)
+    row('brace question wildcard', '{'+str(late_dir)+'/0?,/nonexistent}', 2, brace=True)
+    row('brace bracket wildcard', 'bin/[ab].{sh,go}', 2, brace=True)
+    row('brace home wildcard', '{~*,x}', 2, brace=True)
+    row('brace spaced prose question', 'Does the {x, y} case work?', 0)
+    row('brace JSON prose', 'Return {"rows": [1, 2]} from the API', 0)
+    row('brace fields prose', 'Fields {name, type} - see [docs](x)', 0)
+    row('brace bold prose', 'Check {a,b} and **bold**', 0)
+    row('brace source prose', 'Does src/a.go handle the {a,b} pair correctly?', 0)
     row('A clone', str(clone)+'/src/*.go', 0)
     for closer in ('”', '】'):
         candidate = str(alias)+'/missing'

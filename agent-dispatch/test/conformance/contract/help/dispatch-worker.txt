@@ -20,7 +20,8 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      Agy/codex refuse dirty paths named in the original brief; commit
                      the build first or use --allow-dirty. Exempt: dispatch clauses
                      through their first blank line, repo root:, and the closing
-                     template starting <!-- Review-brief closing.
+                     template only as an exact tail, optionally followed by the
+                     requirements addendum.
                      Env-var: REVIEW=1. Use with --runtime agy|codex|claude.
                      For agy and codex, a dirty real tree whose brief names an
                      uncommitted/untracked path REFUSES (exit 2, path listed) before any

@@ -76,9 +76,24 @@ addendum, byte for byte, allowing one trailing newline.
 The worker identity check judges partial glob matches and refuses nonempty
 expansions that report an error.
 
-The preamble clause block (from the Never-touch clause to the first blank line)
-and the first single-token `repo root:` line are exempt free text; they are not
-compared with the installed preamble.
+The Go gate exempts opening preamble lines only when they match installed clauses.
+Each decoded dirty entry must match current Git porcelain status, preserving
+both rename parts separately. Each part must contain one or more components
+separated by single `/` bytes, using only ASCII letters, digits, `.`, `_`, `-`.
+Components cannot start with `-`, equal `.` or `..`, or equal `.git` in any case;
+leading and trailing `/` are forbidden. Spaces and all other bytes are refused.
+A violation prints `brief scan: dirty slot names a path outside the plain-path allowlist; refused`.
+Parts resolve literally from the Git top-level, without trimming. Each existing
+symlink prefix must resolve inside that top-level by filesystem identity; missing
+later components are allowed. `none` names no path and clears even on a dirty tree.
+Status is read only for a listed slot; a status failure keeps its own refusal note.
+Other slot failures print `brief scan: dirty slot did not match the tree's dirty paths; refused`.
+A mismatched dirty slot or a preamble that does not match the installed block
+refuses the brief with a note; re-assemble it with the installed plugin.
+The first single-token `repo root:` value is exempt only when it resolves to the
+scan checkout's Git top-level. Mismatched closing tails emit a note and are
+scanned in full. Both closing checks use the installed template and the shared
+`templates/review-brief-requirements-addendum.md` when present.
 
 Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),
 a code span splitting a path on a direct worker launch, and no home-secret check
@@ -86,15 +101,34 @@ on direct worker launches. On macOS, the OS read restriction on codex review run
 denies all of HOME, CODEX_HOME, the live checkout and its worktrees and covers
 these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex
 reviews refuse), rely on the text checks alone.
-A truncated glob inside one alternative of a brace pattern is not detected,
-because File::Glob reports the error only for the last alternative.
+A comma brace group refuses when any alternative (split on its top-level commas)
+contains `*`, `?`, or a `[` followed later by `]`, or when either touching side
+contains one of these forms, including quoted wildcards. Raw and decoded lines are scanned
+independently of the 1024-byte path candidate window; only LF ends a line.
+Touching text ends at space, tab or newline outside quotes and not escaped by an
+odd number of backslashes. Backslash escapes a byte outside single quotes;
+single quotes end only at another single quote. Unterminated quotes run to EOL.
+CR, vertical tab and form feed are ordinary touching bytes. Separate prose such
+as `Review src/*.go and {a,b} in prose` clears this rule.
+The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
+reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
+The excerpt spans the checked bytes (raw or decoded) from the left touching start through the
+right touching end, capped at 200 bytes; control bytes other than tab become `?`.
+Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
+JSON with arrays beside a group, and an unterminated quote with a wildcard
+elsewhere on the line. `Don't change {a,b} here` clears without a wildcard.
+Before brace expansion, alternative counts are multiplied; a product above 256
+refuses with `brace expansion too large to check: <excerpt>` using the same
+excerpt and exit 2. Eight two-way groups (256 patterns) are still checked.
+This prevents partial brace expansion from hiding a glob error.
 
 Both agy and codex refuse with exit 2 `dirty-path` when the original brief names
 an uncommitted or untracked path. Commit the build first (the peer-review gate's
 commit-then-review step) and re-run, or pass `--allow-dirty`. Exempt text consists
 of the dispatch clauses starting at `- **Never touch a file you did not create.**`
 through their first blank line, the `repo root:` line, and the closing template
-starting at `<!-- Review-brief closing` through the end. Persona text is checked.
+only when it is an exact tail, optionally followed by the shared requirements
+addendum. Text appended after it is scanned. Persona text is checked.
 
 Comparison rejects malformed snapshot headers and NUL bytes, and reports failed input
 feeds as input errors. Repository-state snapshots hash sensitive config values and replace URL userinfo

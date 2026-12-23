@@ -86,6 +86,13 @@ func briefFixture(t *testing.T) (personaDir, tmpl string) {
 	if err := os.WriteFile(tmpl, []byte("FILE_LINE_CLAUSE_TOKEN\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	addendum, err := os.ReadFile("../../templates/review-brief-requirements-addendum.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmplDir, "review-brief-requirements-addendum.md"), addendum, 0600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("REVIEW_GATE_PERSONA_DIR", personaDir)
 	return
 }
@@ -470,6 +477,10 @@ func TestBriefRequirementsAddendumFollowsClosing(t *testing.T) {
 	if rc != 0 {
 		t.Fatalf("rc=%d out=%s", rc, out)
 	}
+	literalAddendum := "\n**Requirements-mode addendum:** the per-row disposition table required above is part of the return format — append it after your persona's structure. The closing's \"and nothing else\" does not waive it.\n"
+	if !strings.HasSuffix(out, literalAddendum) {
+		t.Fatalf("requirements tail differs from literal addendum: %q", out)
+	}
 	closingIdx := strings.Index(out, "and nothing else.")
 	if closingIdx < 0 {
 		t.Fatalf("brief missing the closing's \"and nothing else.\" text:\n%s", out)
@@ -668,5 +679,17 @@ func TestBriefClosingRequiresExactCleanupPaths(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestBriefMissingRequirementsAddendum(t *testing.T) {
+	_, tmpl := briefFixture(t)
+	if err := os.Remove(filepath.Join(filepath.Dir(tmpl), "review-brief-requirements-addendum.md")); err != nil {
+		t.Fatal(err)
+	}
+	root := targetRoot(t, "prd.md")
+	rc, _, note := runCaptAll(t, "brief", "--persona", "peer-code-reviewer", "--mode", "requirements", "--for", "claude", "--spec", "prd.md", "--repo-root", root, "--closing-template", tmpl)
+	if rc != 2 || !strings.Contains(note, "brief: cannot read requirements addendum:") {
+		t.Fatalf("rc=%d note=%q", rc, note)
 	}
 }

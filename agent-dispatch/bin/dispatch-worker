@@ -287,7 +287,8 @@ dispatch-worker — dispatch a worker brief to a runtime.
                      Agy/codex refuse dirty paths named in the original brief; commit
                      the build first or use --allow-dirty. Exempt: dispatch clauses
                      through their first blank line, repo root:, and the closing
-                     template starting <!-- Review-brief closing.
+                     template only as an exact tail, optionally followed by the
+                     requirements addendum.
                      Env-var: REVIEW=1. Use with --runtime agy|codex|claude.
                      For agy and codex, a dirty real tree whose brief names an
                      uncommitted/untracked path REFUSES (exit 2, path listed) before any
@@ -1054,6 +1055,7 @@ sub shell_path {
     while ($unquoted =~ m{/|\z}g) {
         my $prefix = substr($unquoted, 0, $-[0]);
         next unless $prefix =~ /[*?\[\]{}]/;
+        brace_limit($prefix, $path);
         my @expanded = bsd_glob($prefix, GLOB_BRACE | GLOB_QUOTE | GLOB_NOSORT | GLOB_LIMIT);
         for my $expanded (@expanded) {
             return $shell_judged{$path} = 1 if judge($expanded);
@@ -1062,6 +1064,89 @@ sub shell_path {
     }
     return 0;
 }
+# Bound brace multiplication before File::Glob can enumerate alternatives.
+sub brace_limit {
+    my ($pattern, $shown) = @_;
+    my (@stack, $product);
+    $product = 1;
+    for my $char (split //, $pattern) {
+        if ($char eq '{') { push @stack, 1; }
+        elsif ($char eq ',' && @stack) { $stack[-1]++; }
+        elsif ($char eq '}' && @stack) {
+            $product *= pop @stack;
+            if ($product > 256) { brace_refuse('brace expansion too large to check', $shown); }
+        }
+    }
+}
+sub brace_refuse {
+    my ($reason, $shown) = @_;
+    $shown = substr($shown, 0, 200);
+    $shown =~ s/[\x00-\x08\x0a-\x1f\x7f]/?/g;
+    print STDERR "dispatch-worker: $reason: $shown\n";
+    exit 2;
+}
+# One forward quote scan and prefix indexes make every interval query constant
+# time, including nested groups and lines containing many ordinary words.
+sub brace_glob {
+    my ($line) = @_;
+    my $n = length($line);
+    my (@left, @right, @wild, @opens, @close, @boundaries);
+    my ($quote, $escaped, $boundary, $lastclose) = ('', 0, 0, -1);
+    $wild[0] = $opens[0] = 0;
+    for (my $i = 0; $i < $n; $i++) {
+        my $c = substr($line, $i, 1);
+        my $is_boundary = !$escaped && !$quote && $c =~ /[ \t\n]/;
+        $left[$i] = $boundary;
+        if ($is_boundary) { push @boundaries, $i; $boundary = $i + 1; }
+        if ($escaped) { $escaped = 0; }
+        elsif ($quote eq "'") { $quote = '' if $c eq "'"; }
+        elsif ($c eq "\\") { $escaped = 1; }
+        elsif ($quote) { $quote = '' if $c eq $quote; }
+        elsif ($c eq "'" || $c eq '"') { $quote = $c; }
+        $wild[$i+1] = $wild[$i] + ($c =~ /[*?]/ ? 1 : 0);
+        $opens[$i+1] = $opens[$i] + ($c eq '[' ? 1 : 0);
+        $lastclose = $i if $c eq ']';
+        $close[$i+1] = $lastclose;
+    }
+    my $next = $n;
+    my %boundary = map { $_ => 1 } @boundaries;
+    for (my $i = $n - 1; $i >= 0; $i--) {
+        $next = $i if $boundary{$i};
+        $right[$i] = $next;
+    }
+    $right[$n] = $n;
+    my $glob = sub {
+        my ($a, $b) = @_;
+        return 0 if $a >= $b;
+        return 1 if $wild[$b] > $wild[$a];
+        my $closing = $close[$b];
+        return $closing >= $a && $opens[$closing] > $opens[$a];
+    };
+    my @stack;
+    my %products;
+    for (my $i = 0; $i < $n; $i++) {
+        my $c = substr($line, $i, 1);
+        if ($c eq '{') { push @stack, [$i, $i+1, 0, 0]; }
+        elsif ($c eq ',' && @stack) {
+            $stack[-1][3] ||= $glob->($stack[-1][1], $i);
+            $stack[-1][1] = $i+1;
+            $stack[-1][2]++;
+        }
+        elsif ($c eq '}' && @stack) {
+            my ($start, $part, $commas, $bad) = @{pop @stack};
+            next unless $commas;
+            my ($a, $b) = ($left[$start], $right[$i+1]);
+            if ($bad || $glob->($part, $i) || $glob->($a, $start) || $glob->($i+1, $b)) {
+                brace_refuse('brace glob with wildcards is not checked', substr($line, $a, $b-$a));
+            }
+            $products{$a} = ($products{$a} || 1) * ($commas+1);
+            if ($products{$a} > 256) {
+                brace_refuse('brace expansion too large to check', substr($line, $a, $b-$a));
+            }
+        }
+    }
+}
+brace_glob($_) for split /\n/, $original, -1;
 my ($text, @starts, @ends) = ('');
 while ($original =~ m{\\/|%[0-9a-fA-F]{2}|.}sg) {
     my ($unit, $start, $end) = ($&, $-[0], $+[0]);
@@ -1071,6 +1156,7 @@ while ($original =~ m{\\/|%[0-9a-fA-F]{2}|.}sg) {
     push @starts, $start;
     push @ends, $end;
 }
+brace_glob($_) for split /\n/, $text, -1;
 sub normalize {
     my ($path) = @_;
     $path =~ s{\$\{HOME(?:%/|:-[^\}]*|)\}}{\$HOME}g;
@@ -1087,7 +1173,7 @@ sub normalize {
     $path = $workdir . '/' . $path unless $path =~ m{^/|^~|^\$};
     return $path;
 }
-while ($text =~ m{(?=(/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.-]+/))}g) {
+while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.-]+/))}g) {
     my $start = pos($text);
     my $candidate = substr($text, $start, 1024);
     $candidate =~ s/[`\r\n].*\z//s;
@@ -1096,11 +1182,12 @@ while ($text =~ m{(?=(/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9
     $candidate =~ s/(?:\xE2\x80\x9D|\xE3\x80\x91)+\z//;
     next if $candidates{$candidate}++;
     my $bad = $candidate =~ m{\$\([^\n]*?\)/};
+    my $original_candidate = substr($original, $starts[$start], $ends[$start + length($candidate) - 1] - $starts[$start]);
     my $path = normalize($candidate);
     $bad = 1 unless defined $path;
     if (defined($path) && $path =~ m{^/}) {
-        $bad ||= judge($path);
         $bad ||= shell_path($path);
+        $bad ||= judge($path);
         my $trimmed = $path;
         $trimmed =~ s/[.,;:?!\)\]\}>"'`*_]+\z//;
         $bad ||= judge($trimmed) if length($trimmed) && $trimmed ne $path;
@@ -1443,9 +1530,25 @@ _review_brief_named_dirty_paths() {
     [ -z "$hit" ] || matched="$matched
 $hit"
   done < <(
-    awk '
-      {lines[NR]=$0; if ($0 ~ /^<!-- Review-brief closing/) closing=NR}
+    _dw_closing_template="$SCRIPT_DIR/../templates/review-brief-closing.md" \
+    _dw_requirements_addendum="$SCRIPT_DIR/../templates/review-brief-requirements-addendum.md" awk '
+      BEGIN {
+        template=ENVIRON["_dw_closing_template"]
+        addendum=ENVIRON["_dw_requirements_addendum"]
+        while ((getline part < template) > 0) tail=tail part "\n"
+        close(template)
+        while ((getline part < addendum) > 0) extra=extra part "\n"
+        close(addendum)
+      }
+      {lines[NR]=$0}
+
       END {
+        closing=0; suffix=""
+        for (i=NR; i>=1; i--) {
+          if (length(suffix) > length(tail extra)) break
+          suffix=lines[i] "\n" suffix
+          if (index(lines[i], "<!-- Review-brief closing") == 1 && tail != "" && (suffix == tail || (extra != "" && suffix == tail extra))) closing=i
+        }
         opening=1
         for (i=1; i<=NR; i++) {
           line=lines[i]

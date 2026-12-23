@@ -10,8 +10,6 @@ import (
 
 type repeated []string
 
-const requirementsModeAddendum = "\n**Requirements-mode addendum:** the per-row disposition table required above is part of the return format — append it after your persona's structure. The closing's \"and nothing else\" does not waive it.\n"
-
 func (r *repeated) String() string     { return strings.Join(*r, ",") }
 func (r *repeated) Set(v string) error { *r = append(*r, v); return nil }
 
@@ -262,7 +260,12 @@ func cmdBrief(args []string) int {
 	b.WriteString("\n")
 	b.Write(closing)
 	if *mode == "requirements" {
-		b.WriteString(requirementsModeAddendum)
+		addendum, err := os.ReadFile(filepath.Join(filepath.Dir(resolveClosingTemplate(*tmpl)), "review-brief-requirements-addendum.md"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "brief: cannot read requirements addendum:", err)
+			return 2
+		}
+		b.Write(addendum)
 	}
 	fmt.Fprint(os.Stdout, b.String())
 	return 0
