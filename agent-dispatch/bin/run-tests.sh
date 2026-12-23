@@ -358,6 +358,7 @@ if [ "$changed" -eq 1 ] && [ -n "$changed_base" ] &&
   ! git -C "$ROOT" rev-parse --verify --quiet "$changed_base^{commit}" >/dev/null 2>&1; then
   usage_error "unknown base: $changed_base"
 fi
+if [ "$list_only" -eq 1 ]; then exec 3>&1; exec 1>&2; fi
 rundir=$(mktemp -d "${TMPDIR:-/tmp}/run-tests.XXXXXX") || exit 1
 printf 'Run dir: %s\n' "$rundir"
 if [ "$RUN_TESTS__PS_AVAILABLE" = 0 ]; then
@@ -450,7 +451,10 @@ if [ -n "$shard" ]; then
   # Sort valid measurements before computing the median (mean of middle two).
   durations="$ROOT/test/suite-durations.tsv"
   if [ -r "$durations" ]; then
-    awk -F '\t' 'NF == 2 && $1 !~ /^#/ && $2 ~ /^[0-9]+$/ { print $0 }' "$durations"
+    printf '%s\n' "$suite_list" > "$rundir/discovered-paths"
+    awk -F '\t' 'FILENAME == ARGV[1] { discovered[$0]=1; next }
+      NF == 2 && $1 !~ /^#/ && $2 ~ /^[0-9]+$/ && ($1 in discovered) { seconds[$1]=$2 }
+      END { for (path in seconds) print path "\t" seconds[path] }' "$rundir/discovered-paths" "$durations"
   fi | LC_ALL=C sort -t $'\t' -k2,2n -k1,1 > "$rundir/durations"
   # A sentinel separates even an empty table from the discovered suite list.
   { cat "$rundir/durations"; printf '%s\n' '--SUITES--'; printf '%s\n' "$suite_list"; } |
@@ -491,6 +495,7 @@ done < "$list" | sort | while IFS=$'\t' read -r name suite; do
 done > "$rundir/ordered"
 list="$rundir/ordered"
 if [ "$list_only" -eq 1 ]; then
+  exec 1>&3 3>&-
   while IFS= read -r -d '' suite; do printf '%s\n' "$suite"; done < "$list"
   rm -rf "$rundir"
   exit 0

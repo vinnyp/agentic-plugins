@@ -380,42 +380,62 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 fi
 if group shard; then
-# Real discovery: complete, disjoint, deterministic partitions without executing suites.
-bash "$SOURCE" --list | sed -n '/^bin\//p; /^test\//p' > "$TMP/real-full"
-while IFS= read -r path; do
- awk -F '\t' -v path="$path" '$1 == path { found=1 } END { exit !found }' "$TEST_BIN/../test/suite-durations.tsv" || { echo "FAIL: add $path to test/suite-durations.tsv"; exit 1; }
-done < "$TMP/real-full"
-for n in 2 3 4; do
+# Prove list mode executes nothing before any preview over the real tree.
+fixture weighted
+for name in a b c d e; do suite "bin/test-$name.sh" 'exit 99'; done
+list_run() {
+ rc=0
+ bash "$ROOT/bin/run-tests.sh" --list "$@" > "$TMP/list-out" 2> "$TMP/list-err" || rc=$?
+ check test "$rc" = 0
+ rd=$(sed -n 's/^Run dir: //p' "$TMP/list-err")
+ check test -n "$rd"
+ check test ! -e "$rd"
+}
+list_run --only test-a.sh
+printf 'bin/test-a.sh\n' > "$TMP/weighted-expected"
+check cmp "$TMP/weighted-expected" "$TMP/list-out"
+# Four valid rows: even median 6.5; stale, duplicate and invalid rows cannot shift it.
+printf 'bin/test-a.sh\t8\nbin/test-b.sh\t7\nbin/test-c.sh\t6\nbin/test-d.sh\t5\n' > "$ROOT/test/suite-durations.tsv"
+for variant in clean invalid stale duplicate; do
+ case "$variant" in
+ invalid) printf '# comment\nbin/test-e.sh\t0\textra\nbin/test-e.sh\t0.5\n' >> "$ROOT/test/suite-durations.tsv" ;;
+ stale) printf 'bin/test-gone.sh\t1\n' >> "$ROOT/test/suite-durations.tsv" ;;
+ duplicate)
+  cp "$ROOT/test/suite-durations.tsv" "$TMP/table-before-duplicate"
+  { printf 'bin/test-a.sh\t0\n'; cat "$TMP/table-before-duplicate"; } > "$ROOT/test/suite-durations.tsv" ;;
+ esac
+ for i in 1 2; do
+  list_run --shard "$i/2"
+  grep -qFx 'SHARD NOTE: bin/test-e.sh has no recorded duration; using 6.5s' "$TMP/list-err" || { echo "FAIL: $variant median must remain 6.5s"; cat "$TMP/list-err"; exit 1; }
+  if [ "$i" = 1 ]; then
+   printf 'bin/test-a.sh\nbin/test-c.sh\n' > "$TMP/weighted-expected"
+  else
+   printf 'bin/test-b.sh\nbin/test-d.sh\nbin/test-e.sh\n' > "$TMP/weighted-expected"
+  fi
+  check cmp "$TMP/weighted-expected" "$TMP/list-out"
+ done
+done
+# Real discovery: complete, disjoint, deterministic partitions, raw stdout only.
+bash "$SOURCE" --list > "$TMP/real-full" 2> "$TMP/real-err"
+check awk -F '\t' '
+ FILENAME == ARGV[1] { discovered[$0]=1; next }
+ /^#/ || NF == 0 { next }
+ NF != 2 || $2 !~ /^[0-9]+$/ { print "invalid duration row: " $0; bad=1; next }
+ { if (!($1 in discovered) || seen[$1]++) { print "stale or duplicate duration: " $1; bad=1 } }
+ END { for (path in discovered) if (!seen[path]) { print "missing duration: " path; bad=1 }; exit bad }
+' "$TMP/real-full" "$TEST_BIN/../test/suite-durations.tsv"
+for n in 2 3 4 5 6 7 8 9; do
  : > "$TMP/real-union"
  for ((i=1; i<=n; i++)); do
-  bash "$SOURCE" --list --shard "$i/$n" > "$TMP/real-first"
-  bash "$SOURCE" --list --shard "$i/$n" > "$TMP/real-second"
-  # Run directories are intentionally unique; compare only the selected paths.
-  sed -n '/^bin\//p; /^test\//p' "$TMP/real-first" > "$TMP/real-selection"
-  sed -n '/^bin\//p; /^test\//p' "$TMP/real-second" > "$TMP/real-repeat"
-  check cmp "$TMP/real-selection" "$TMP/real-repeat"
-  cat "$TMP/real-selection" >> "$TMP/real-union"
+  bash "$SOURCE" --list --shard "$i/$n" > "$TMP/real-first" 2> "$TMP/real-err"
+  bash "$SOURCE" --list --shard "$i/$n" > "$TMP/real-second" 2> "$TMP/real-err"
+  check cmp "$TMP/real-first" "$TMP/real-second"
+  cat "$TMP/real-first" >> "$TMP/real-union"
  done
  sort "$TMP/real-full" > "$TMP/real-expected"
  sort "$TMP/real-union" > "$TMP/real-actual"
  check cmp "$TMP/real-expected" "$TMP/real-actual"
 done
-fixture weighted
-for name in a b c d e; do suite "bin/test-$name.sh" 'exit 99'; done
-# Hand-computed LPT partition with a missing measurement and stale row.
-printf 'bin/test-a.sh\t8\nbin/test-b.sh\t7\nbin/test-c.sh\t6\nbin/test-d.sh\t5\nstale.sh\t100\n' > "$ROOT/test/suite-durations.tsv"
-# Stale measurements do not become suites; table median is 7 including stale row.
-# Order a=8, b=7, e=7, c=6, d=5 yields shard 1: a,c,d; shard 2: b,e.
-run --list --shard 1/2
-check test "$rc" = 0
-check grep -qFx 'SHARD NOTE: bin/test-e.sh has no recorded duration; using 7s' "$TMP/out"
-sed -n '/^bin\//p; /^test\//p' "$TMP/out" > "$TMP/weighted-actual"
-printf 'bin/test-a.sh\nbin/test-c.sh\nbin/test-d.sh\n' > "$TMP/weighted-expected"
-check cmp "$TMP/weighted-expected" "$TMP/weighted-actual"
-run --list --shard 2/2
-sed -n '/^bin\//p; /^test\//p' "$TMP/out" > "$TMP/weighted-actual"
-printf 'bin/test-b.sh\nbin/test-e.sh\n' > "$TMP/weighted-expected"
-check cmp "$TMP/weighted-expected" "$TMP/weighted-actual"
 # Empty and missing tables default to one second and still place every suite.
 : > "$ROOT/test/suite-durations.tsv"
 run --list --shard 1/2

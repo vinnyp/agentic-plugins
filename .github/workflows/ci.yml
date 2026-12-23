@@ -410,6 +410,10 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: Install tmux
         run: sudo apt-get update && sudo apt-get install -y tmux
 
@@ -417,6 +421,8 @@ jobs:
         shell: bash
         run: bash agent-dispatch/bin/run-tests.sh --shard ${{ matrix.shard }}/3
 
+  # The only required check: keep this if: always() aggregator over lint and
+  # linux-tests; pass only when both results are exactly success.
   validate:
     name: Validate
     needs: [lint, linux-tests]

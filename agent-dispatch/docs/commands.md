@@ -2264,6 +2264,8 @@ Usage errors print a `run-tests.sh: <reason>` and one-line usage to stderr befor
 creating a run directory.
 `--only`, `--changed`, and `--shard` are mutually exclusive.
 
+The four-suite retry bound and `RUN_TESTS_RETRY_BUDGET` apply per invocation;
+each CI shard has its own limits to bound its wall time.
 `--shard I/N` (also `--shard=I/N`) requires integers without signs or leading zeros,
 with `2 <= N <= 9` and `1 <= I <= N`. Suites are assigned greedily in descending
 recorded duration order (ties: ascending path), to the shard with the lowest total
@@ -2271,13 +2273,13 @@ recorded duration order (ties: ascending path), to the shard with the lowest tot
 `test/suite-durations.tsv` affects balance only; refresh it from CI's
 `PASS <suite> (<N>s)` lines, preferring macOS measurements and using Linux for
 missing suites. Map basenames to discovered paths and sort rows by path. Add a
-row for every new suite. Missing measurements use the table median (mean of the
+row for every new suite. Missing measurements use the median of valid rows for discovered suites only (mean of the
 two middle values for an even count), or 1 second for an empty/unreadable table,
 and print `SHARD NOTE: <suite> has no recorded duration; using <N>s`.
-Stale rows never add suites.
+Stale rows affect neither selection nor the median. Duplicate paths count once; the last valid row wins.
 `--list` prints selected suite paths and exits 0 without running suites or
-shellcheck; it can be combined with any selection mode. Diagnostic lines may
-precede the paths. This is a selection preview, not a passing gate.
+shellcheck; it can be combined with any selection mode. Stdout contains paths alone;
+all diagnostics go to stderr, and no run directory is left behind. This is a selection preview, not a passing gate.
 It prints `Shard I/N: <k> of <discovered> suites` and the notice
 `SHARD RUN: one of N shards; all N together make the gate`. A shard is not the gate.
 Only shard 1 runs entrypoint shellcheck; others print `shellcheck not run (shard I/N)`.

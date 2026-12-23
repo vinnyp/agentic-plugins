@@ -14,6 +14,8 @@ trap 'rm -rf "$TMP"' EXIT
 
 fail() { echo "FAIL: $1"; exit 1; }
 
+# Resolve optional YAML support before the fixture replaces HOME (user site packages).
+CI_YAML_PATH=$(python3 -c 'import os, yaml; print(os.path.dirname(os.path.dirname(yaml.__file__)))' 2>/dev/null) || CI_YAML_PATH=
 mkdir -p "$TMP/bin" "$TMP/plugin-bin" "$TMP/home"
 export HOME="$TMP/home"
 export PATH="$TMP/bin:$PATH"
@@ -106,6 +108,39 @@ echo "test 5 (#186 rules live in normative tiers; stub remains pointer-only) PAS
 
 grep -qF "bash agent-dispatch/bin/run-tests.sh" "$ROOT/../.github/workflows/ci.yml" \
   || fail "CI does not execute the canonical agent-dispatch test gate"
+# Parse YAML structurally; report missing parser support explicitly.
+if [ -n "$CI_YAML_PATH" ]; then
+PYTHONPATH="$CI_YAML_PATH${PYTHONPATH:+:$PYTHONPATH}" python3 - "$ROOT/../.github/workflows/ci.yml" <<'PYCI' || fail "CI structural wiring check failed"
+import re
+import sys
+import yaml
+jobs = yaml.safe_load(open(sys.argv[1]))['jobs']
+def need(condition, message):
+    if not condition:
+        sys.exit('CI-CHECK FAIL: ' + message)
+for key in ('linux-tests', 'stock-macos'):
+    job = jobs[key]
+    runs = '\n'.join(step.get('run', '') for step in job['steps'])
+    denominators = re.findall(r'--shard \$\{\{ matrix\.shard \}\}/([2-9])\b', runs)
+    names = re.findall(r'\$\{\{ matrix\.shard \}\}/([2-9])\b', job['name'])
+    need(len(denominators) == 1 and names == denominators, key + ' name and command denominators agree')
+    n = int(denominators[0])
+    need(job['strategy']['matrix']['shard'] == list(range(1, n + 1)), key + ' matrix must be exactly 1..' + str(n))
+v = jobs['validate']
+need(v.get('if') == 'always()', 'validate must run always()')
+need(sorted(v.get('needs', [])) == ['lint', 'linux-tests'], 'validate needs lint and linux-tests')
+env = {k: value for step in v['steps'] for k, value in step.get('env', {}).items()}
+body = '\n'.join(step.get('run', '') for step in v['steps'])
+for job in ('lint', 'linux-tests'):
+    variables = [k for k, value in env.items() if value == '${{ needs.' + job + '.result }}']
+    need(len(variables) == 1, 'validate reads ' + job + '.result')
+    need('[ "$' + variables[0] + '" = success ]' in body, 'validate compares ' + job + ' result to success')
+need('] && [' in body, 'validate requires both successes')
+print('CI-CHECK OK')
+PYCI
+else
+  echo "SKIP: CI structural wiring check requires python3 + yaml"
+fi
 grep -qFx 'for legacy_suite in "$ROOT"/test/*.sh; do' "$ROOT/bin/run-tests.sh" \
   || fail "run-tests does not discover every test/*.sh suite via a directory glob"
 grep -qF 'discovered 0 test suites' "$ROOT/bin/run-tests.sh" \

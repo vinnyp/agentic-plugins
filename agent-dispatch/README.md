@@ -294,6 +294,8 @@ and falling back to Linux; map basenames to discovered paths and sort by path.
 Add every new suite to the table. Missing measurements use its median or 1 second
 when unavailable, with a `SHARD NOTE:` diagnostic. `--list` previews selected
 paths without executing suites or shellcheck.
+The four-suite retry bound and `RUN_TESTS_RETRY_BUDGET` apply per invocation;
+each CI shard has its own limits to bound its wall time.
 Run all N shards together to make the gate; only shard 1 runs shellcheck.
 Each passing shard exits 0 with `SHARD PASS I/N`. A shard alone is not the gate.
 A passing partial run exits 4 and is never the gate; run the full gate before each review
