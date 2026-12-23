@@ -45,7 +45,7 @@ bin/test-review-repo-access.sh	0
 bin/test-review-runtime-status.sh	5
 bin/test-run-long-gate.sh	29
 bin/test-run-tests-signals.sh	163
-bin/test-run-tests.sh	64
+bin/test-run-tests.sh	94
 bin/test-scrub-env.sh	1
 bin/test-shared-config.sh	80
 bin/test-snapshot.sh	147

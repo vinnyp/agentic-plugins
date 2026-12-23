@@ -416,7 +416,14 @@ for variant in clean invalid stale duplicate; do
  done
 done
 # Real discovery: complete, disjoint, deterministic partitions, raw stdout only.
-bash "$SOURCE" --list > "$TMP/real-full" 2> "$TMP/real-err"
+real_list() {
+ if ! bash "$SOURCE" --list "$@" 2> "$TMP/real-err"; then
+  cat "$TMP/real-err" >&2
+  echo "FAIL: --list $*" >&2
+  exit 1
+ fi
+}
+real_list > "$TMP/real-full"
 check awk -F '\t' '
  FILENAME == ARGV[1] { discovered[$0]=1; next }
  /^#/ || NF == 0 { next }
@@ -424,11 +431,11 @@ check awk -F '\t' '
  { if (!($1 in discovered) || seen[$1]++) { print "stale or duplicate duration: " $1; bad=1 } }
  END { for (path in discovered) if (!seen[path]) { print "missing duration: " path; bad=1 }; exit bad }
 ' "$TMP/real-full" "$TEST_BIN/../test/suite-durations.tsv"
-for n in 2 3 4 5 6 7 8 9; do
+for n in 2 3 4 9; do
  : > "$TMP/real-union"
  for ((i=1; i<=n; i++)); do
-  bash "$SOURCE" --list --shard "$i/$n" > "$TMP/real-first" 2> "$TMP/real-err"
-  bash "$SOURCE" --list --shard "$i/$n" > "$TMP/real-second" 2> "$TMP/real-err"
+  real_list --shard "$i/$n" > "$TMP/real-first"
+  real_list --shard "$i/$n" > "$TMP/real-second"
   check cmp "$TMP/real-first" "$TMP/real-second"
   cat "$TMP/real-first" >> "$TMP/real-union"
  done

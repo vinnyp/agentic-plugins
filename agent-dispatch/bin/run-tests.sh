@@ -317,7 +317,7 @@ done
 shopt -u nullglob
 
 if [ "${#suites[@]}" -eq 0 ]; then
-  echo "run-tests.sh: ERROR: discovered 0 test suites matching $SCRIPT_DIR/test-*.sh or $ROOT/test/*.sh"
+  echo "run-tests.sh: ERROR: discovered 0 test suites matching $SCRIPT_DIR/test-*.sh or $ROOT/test/*.sh" >&2
   exit 1
 fi
 
