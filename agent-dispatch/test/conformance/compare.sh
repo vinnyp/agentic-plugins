@@ -37,6 +37,13 @@ normalise() {
       my ($key, $value) = ($1, $2);
       $value =~ s/\\,\\"(?:(?!\\").)*\\"=\\"read\\"//g;
       $value =~ s/,"[^"\n]*"="read"//g;
+      # Physical roots can sort differently before scratch/home substitution.
+      # Canonicalize table entry order without discarding any deny row.
+      if (substr($value, 0, 2) eq chr(92) . "{" && substr($value, -2) eq chr(92) . "}") {
+        my $body = substr($value, 2, -2);
+        my @entries = split /(?<=\\"deny\\")\\,/, $body;
+        $value = chr(92) . "{" . join(chr(92) . ",", sort @entries) . chr(92) . "}";
+      }
       $key . $value;
     }ge;
     my @known;

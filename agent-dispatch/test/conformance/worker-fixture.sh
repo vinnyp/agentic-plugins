@@ -2,7 +2,8 @@
 set -eu
 : "${id:?}" "${runtime:?}" "${mode:?}"
 here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-mkdir -p "$SCN_REPO" "$SCN_TMP/bin"
+mkdir -p "$SCN_REPO" "$SCN_TMP/bin" "$SCN_TMP/cache"
+export DISPATCH_CODEX_REVIEW_CACHE_DIR="$SCN_TMP/cache"
 git -C "$SCN_REPO" init -q -b main
 printf 'base\n' > "$SCN_REPO/tracked.txt"
 case "$id" in

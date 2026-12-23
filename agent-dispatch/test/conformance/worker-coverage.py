@@ -86,7 +86,7 @@ assert 'AUTONOMOUS-EXECUTION MODE' in read('agy-edit', 'stdin.agy.3')
 assert 'READ-ONLY REVIEW MODE' in read('agy-review', 'stdin.agy.4')
 codex_argv = shlex.split(read('codex-review', 'argv').splitlines()[-1])
 clone = codex_argv[codex_argv.index('-C') + 1]
-assert '/dispatch-review-state.' in clone and '/dispatch-review-wt.' in clone
+assert '/cache/dispatch-codex-review/' in clone and '/dispatch-review-wt.' in clone
 source = read('codex-review', 'scn_tmp').strip() + '/repo'
 assert clone != source
 commit = next(line.split('=', 1)[1] for line in read('codex-review', 'stderr').splitlines()

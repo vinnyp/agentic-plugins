@@ -504,6 +504,13 @@ func cmdCrossModel(args []string) int {
 				drift = true
 			}
 			readRefusal := rc == 2 && contains([]string{"review-read-config", "review-read-unenforced", "review-read-probe-failed"}, reason)
+			if readRefusal {
+				for _, line := range strings.Split(stderr.String(), "\n") {
+					if strings.HasPrefix(line, "codex withheld: the OS read restriction could not be enforced on this host (") {
+						fmt.Fprintln(&summary, line)
+					}
+				}
+			}
 			if headMoved || launchErr != nil || interrupted || (!handover(rc, kind) && !readRefusal) {
 				break
 			}

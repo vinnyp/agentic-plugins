@@ -42,6 +42,14 @@ argv.write_text(reopened)
 def compare():
     return subprocess.run(['bash', str(c/'compare.sh'), str(expected), str(actual)], capture_output=True).returncode
 assert compare() == 0, 'environment-dependent read reopening must normalise'
+# Deny paths may sort differently before scratch and passwd-home substitution.
+entries = original.split('filesystem=', 1)[1].split(' -c default_permissions', 1)[0]
+body = entries[2:-2]
+parts = body.split(r'\,')
+# Fixture paths contain no commas; reversing preserves every key and value.
+reordered = entries[:2] + r'\,'.join(reversed(parts)) + entries[-2:]
+argv.write_text(original.replace(entries, reordered))
+assert compare() == 0, 'permission table order must normalise'
 argv.write_text(reopened.replace(r'=\"deny\"', r'=\"read\"', 1))
 assert compare() != 0, 'changed deny rule must remain visible'
 argv.write_text(reopened + 'other=\\,\\"<outside>\\"=\\"read\\"\n')

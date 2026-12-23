@@ -4,13 +4,25 @@ if [ "${1:-}" = sandbox ]; then
   for _probe_path in "$@"; do :; done
   _probe_kind='cat'
   for _probe_arg in "$@"; do [ "$_probe_arg" != /bin/ls ] || _probe_kind='ls'; done
+  for _probe_arg in "$@"; do [ "$_probe_arg" != /bin/sh ] || _probe_kind='sh'; done
+  case "$_probe_path" in */dispatch-review-read.*) _probe_kind=temp ;; esac
+  if [ "$_probe_kind" = sh ]; then
+    [ "${CODEX_TEST_SANDBOX:-}" != fail-sh ] || exit 1
+    [ -z "${CAPTURE:-}" ] || printf '%s\n' "$@" > "$CAPTURE/sandbox-sh.argv"
+    while [ "$1" != /bin/sh ]; do shift; done
+    exec "$@"
+  fi
+  if [ "$_probe_kind" = temp ]; then
+    [ "${CODEX_TEST_SANDBOX:-}" != allow-temp ] || exit 0
+    echo "cat: $_probe_path: Permission denied" >&2; exit 1
+  fi
   if [ -n "${CAPTURE:-}" ]; then
     printf '%s\n' "$@" > "$CAPTURE/sandbox-$_probe_kind.argv"
     printf '%s\n' "${CODEX_HOME:-}" > "$CAPTURE/sandbox-$_probe_kind.home"
     find "$CODEX_HOME" -mindepth 1 -print > "$CAPTURE/sandbox-$_probe_kind.contents"
   fi
   case "${CODEX_TEST_SANDBOX:-deny}" in
-    deny)
+    deny|allow-temp|fail-sh)
       _probe_expected=''
       case "$_probe_kind" in
         ls) _probe_expected=${CODEX_TEST_EXPECT_LS:-} ;;

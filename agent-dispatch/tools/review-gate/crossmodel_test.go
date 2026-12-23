@@ -389,8 +389,11 @@ func TestCrossModelReadRefusalHandover(t *testing.T) {
 	t.Cleanup(func() { visibilityLookup = oldLookup })
 	for _, reason := range []string{"review-read-config", "review-read-unenforced", "review-read-probe-failed"} {
 		t.Run(reason, func(t *testing.T) {
-			log := stubDispatchWorkerScript(t, "#!/bin/bash\nprintf '%s\\n' \"$*\" >> 'CALLLOG'\ncase \"$*\" in *'--runtime codex'*) echo 'DISPATCH_RESULT kind=error reason="+reason+"' >&2; exit 2 ;; esac\necho 'DISPATCH_RESULT kind=ok reason=review' >&2\n")
+			log := stubDispatchWorkerScript(t, "#!/bin/bash\nprintf '%s\\n' \"$*\" >> 'CALLLOG'\ncase \"$*\" in *'--runtime codex'*) echo 'codex withheld: the OS read restriction could not be enforced on this host ("+reason+"); text checks alone do not bound reads' >&2; echo 'DISPATCH_RESULT kind=error reason="+reason+"' >&2; exit 2 ;; esac\necho 'DISPATCH_RESULT kind=ok reason=review' >&2\n")
 			rc, out := runCapt(t, "cross-model", "--codex-approved", "--runtime", "codex", "--brief", writeBrief(t, "brief"))
+			if !strings.Contains(out, "codex withheld: the OS read restriction could not be enforced on this host ("+reason+"); text checks alone do not bound reads") {
+				t.Fatalf("FAIL withheld explanation %s: %s", reason, out)
+			}
 			if rc != 0 || !strings.Contains(out, "outcome=ran runtime=agy") || strings.Count(readFile(t, log), "\n") != 2 {
 				t.Fatalf("FAIL refusal handover %s: rc=%d %s calls=%s", reason, rc, out, readFile(t, log))
 			}
