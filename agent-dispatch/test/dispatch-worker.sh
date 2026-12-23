@@ -14,8 +14,6 @@ trap 'rm -rf "$TMP"' EXIT
 
 fail() { echo "FAIL: $1"; exit 1; }
 
-# Resolve optional YAML support before the fixture replaces HOME (user site packages).
-CI_YAML_PATH=$(python3 -c 'import os, yaml; print(os.path.dirname(os.path.dirname(yaml.__file__)))' 2>/dev/null) || CI_YAML_PATH=
 mkdir -p "$TMP/bin" "$TMP/plugin-bin" "$TMP/home"
 export HOME="$TMP/home"
 export PATH="$TMP/bin:$PATH"
@@ -108,39 +106,73 @@ echo "test 5 (#186 rules live in normative tiers; stub remains pointer-only) PAS
 
 grep -qF "bash agent-dispatch/bin/run-tests.sh" "$ROOT/../.github/workflows/ci.yml" \
   || fail "CI does not execute the canonical agent-dispatch test gate"
-# Parse YAML structurally; report missing parser support explicitly.
-if [ -n "$CI_YAML_PATH" ]; then
-PYTHONPATH="$CI_YAML_PATH${PYTHONPATH:+:$PYTHONPATH}" python3 - "$ROOT/../.github/workflows/ci.yml" <<'PYCI' || fail "CI structural wiring check failed"
-import re
-import sys
-import yaml
-jobs = yaml.safe_load(open(sys.argv[1]))['jobs']
-def need(condition, message):
-    if not condition:
-        sys.exit('CI-CHECK FAIL: ' + message)
-for key in ('linux-tests', 'stock-macos'):
-    job = jobs[key]
-    runs = '\n'.join(step.get('run', '') for step in job['steps'])
-    denominators = re.findall(r'--shard \$\{\{ matrix\.shard \}\}/([2-9])\b', runs)
-    names = re.findall(r'\$\{\{ matrix\.shard \}\}/([2-9])\b', job['name'])
-    need(len(denominators) == 1 and names == denominators, key + ' name and command denominators agree')
-    n = int(denominators[0])
-    need(job['strategy']['matrix']['shard'] == list(range(1, n + 1)), key + ' matrix must be exactly 1..' + str(n))
-v = jobs['validate']
-need(v.get('if') == 'always()', 'validate must run always()')
-need(sorted(v.get('needs', [])) == ['lint', 'linux-tests'], 'validate needs lint and linux-tests')
-env = {k: value for step in v['steps'] for k, value in step.get('env', {}).items()}
-body = '\n'.join(step.get('run', '') for step in v['steps'])
-for job in ('lint', 'linux-tests'):
-    variables = [k for k, value in env.items() if value == '${{ needs.' + job + '.result }}']
-    need(len(variables) == 1, 'validate reads ' + job + '.result')
-    need('[ "$' + variables[0] + '" = success ]' in body, 'validate compares ' + job + ' result to success')
-need('] && [' in body, 'validate requires both successes')
-print('CI-CHECK OK')
-PYCI
-else
-  echo "SKIP: CI structural wiring check requires python3 + yaml"
-fi
+# Deliberately parse only the checked-in indentation and flow-list layout.
+# Missing, duplicate, or reformatted fields fail closed without a YAML dependency.
+ci_error=$(awk '
+function need(ok, message) {
+    if (!ok) { print "CI-CHECK FAIL: " message; exit 1 }
+}
+function shards(key,    text, count, n, expected, i, token) {
+    need(seen[key] == 1, key " job block must appear exactly once")
+    text = blocks[key]
+    token = "--shard \\$\\{\\{ matrix\\.shard \\}\\}/[1-9][0-9]*"
+    while (match(text, token)) {
+        n = substr(text, RSTART, RLENGTH)
+        sub(/^.*\//, "", n)
+        count++
+        text = substr(text, RSTART + RLENGTH)
+    }
+    need(count == 1, key " must have exactly one shard command")
+    need(names[key] == 1 && name[key] ~ ("\\$\\{\\{ matrix\\.shard \\}\\}/" n "([^0-9]|$)"),
+         key " name and command denominators agree")
+    expected = "        shard: [1"
+    for (i = 2; i <= n; i++) expected = expected ", " i
+    expected = expected "]"
+    need(matrices[key] == 1 && matrix[key] == expected,
+         key " matrix must be exactly 1.." n)
+}
+/^  [A-Za-z0-9_-]+:/ {
+    job = $0; sub(/^  /, "", job); sub(/:.*/, "", job)
+    seen[job]++
+    env = 0; run = 0
+}
+{
+    blocks[job] = blocks[job] $0 "\n"
+    if ($0 ~ /^    name:/) { names[job]++; name[job] = $0 }
+    if ($0 ~ /^        shard:/) { matrices[job]++; matrix[job] = $0 }
+}
+job == "validate" {
+    if ($0 ~ /^    if:/) { conditions++; condition = $0 }
+    if ($0 ~ /^    needs:/) { dependencies++; dependency = $0 }
+    if ($0 !~ /^          / && $0 !~ /^[[:space:]]*(#.*)?$/) {
+        env = ($0 == "        env:")
+        run = ($0 == "        run: |")
+    }
+    if (env && $0 ~ /^          [A-Za-z_][A-Za-z0-9_]*: /) {
+        variable = $0; sub(/^          /, "", variable); sub(/:.*/, "", variable)
+        value = $0; sub(/^[^:]*: /, "", value)
+        if (value == "${{ needs.lint.result }}") { lint_count++; lint_var = variable }
+        if (value == "${{ needs.linux-tests.result }}") { linux_count++; linux_var = variable }
+    }
+    if (run && $0 ~ /^          /) body = body $0 "\n"
+}
+END {
+    if (NR == 0) { print "CI-CHECK FAIL: empty workflow"; exit 1 }
+    shards("linux-tests")
+    shards("stock-macos")
+    need(seen["validate"] == 1, "validate job block must appear exactly once")
+    need(conditions == 1 && condition == "    if: always()", "validate must run always()")
+    need(dependencies == 1 && (dependency == "    needs: [lint, linux-tests]" ||
+         dependency == "    needs: [linux-tests, lint]"), "validate needs lint and linux-tests")
+    need(lint_count == 1, "validate reads lint.result")
+    need(linux_count == 1, "validate reads linux-tests.result")
+    lint_test = "[ \"$" lint_var "\" = success ]"
+    linux_test = "[ \"$" linux_var "\" = success ]"
+    need(index(body, lint_test " && " linux_test) || index(body, linux_test " && " lint_test),
+         "validate requires both successes on one run line")
+}
+' "$ROOT/../.github/workflows/ci.yml" 2>&1) || fail "$ci_error"
+echo "CI-CHECK OK"
 grep -qFx 'for legacy_suite in "$ROOT"/test/*.sh; do' "$ROOT/bin/run-tests.sh" \
   || fail "run-tests does not discover every test/*.sh suite via a directory glob"
 grep -qF 'discovered 0 test suites' "$ROOT/bin/run-tests.sh" \
