@@ -34,6 +34,22 @@ if (defined $ENV{TMPDIR} && $ENV{TMPDIR} =~ m{^/}) {
     my $temp = physical($ENV{TMPDIR});
     push @denied, $temp unless $temp eq '/';
 }
+my $user_temp = $ENV{DISPATCH_CODEX_USER_TEMP_DIR};
+if (!defined $user_temp) {
+    $user_temp = `getconf DARWIN_USER_TEMP_DIR 2>/dev/null`;
+    chomp $user_temp;
+}
+if ($user_temp =~ m{^/} && $user_temp ne '/') {
+    push @denied, physical($user_temp);
+}
+my $clone_parent = dirname($clone);
+opendir my $siblings, $clone_parent or die "cannot inspect sibling clones\n";
+while (my $name = readdir $siblings) {
+    next unless $name =~ /^dispatch-review-wt\./;
+    my $sibling = physical("$clone_parent/$name");
+    push @denied, $sibling unless $sibling eq $clone;
+}
+closedir $siblings or die "cannot close sibling clones\n";
 # /Volumes/Macintosh HD aliases /: its targets are denied by their own rows.
 push @denied, '/private/tmp', '/Volumes';
 push @denied, $codex_home unless $codex_home eq $home || index($codex_home, "$home/") == 0;
@@ -52,13 +68,13 @@ close $worktrees or die "cannot list worktrees\n";
 my $system = $ENV{DISPATCH_CODEX_SYSTEM_CONFIG} // '/etc/codex/config.toml';
 if (-e $system) {
     open my $fh, '<', $system or die "cannot inspect system config\n";
-    while (<$fh>) { die "unsafe system config\n" if /sandbox|\\u/i; }
+    while (<$fh>) { die "unsafe system config\n" if /sandbox|\\/i; }
     close $fh or die "cannot read system config\n";
 }
 my $managed = $ENV{DISPATCH_CODEX_MANAGED_CONFIG} // '/etc/codex/managed_config.toml';
 if (-e $managed) {
     open my $fh, '<', $managed or die "cannot inspect managed config\n";
-    while (<$fh>) { die "unsafe managed config\n" if /permissions|default_permissions|sandbox|\\u/i; }
+    while (<$fh>) { die "unsafe managed config\n" if /permissions|default_permissions|sandbox|\\/i; }
     close $fh or die "cannot read managed config\n";
 }
 my %policy = map { $_ => 'deny' } @denied;

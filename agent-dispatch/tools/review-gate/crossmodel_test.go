@@ -388,7 +388,7 @@ func TestCrossModelReadRefusalHandover(t *testing.T) {
 	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
 	t.Cleanup(func() { visibilityLookup = oldLookup })
 	for _, reason := range []string{"review-read-config", "review-read-unenforced", "review-read-probe-failed"} {
-		t.Run(reason, func(t *testing.T) {
+		t.Run(strings.ReplaceAll(reason, "-", "_"), func(t *testing.T) {
 			log := stubDispatchWorkerScript(t, "#!/bin/bash\nprintf '%s\\n' \"$*\" >> 'CALLLOG'\ncase \"$*\" in *'--runtime codex'*) echo 'codex withheld: the OS read restriction could not be enforced on this host ("+reason+"); text checks alone do not bound reads' >&2; echo 'DISPATCH_RESULT kind=error reason="+reason+"' >&2; exit 2 ;; esac\necho 'DISPATCH_RESULT kind=ok reason=review' >&2\n")
 			rc, out := runCapt(t, "cross-model", "--codex-approved", "--runtime", "codex", "--brief", writeBrief(t, "brief"))
 			if !strings.Contains(out, "codex withheld: the OS read restriction could not be enforced on this host ("+reason+"); text checks alone do not bound reads") {
@@ -399,4 +399,37 @@ func TestCrossModelReadRefusalHandover(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWorkerReadRefusalWording(t *testing.T) {
+	worker := readFile(t, "../../bin/dispatch-worker")
+	if !strings.Contains(worker, "printf '"+codexReadRefusalFormat+"\\n'") {
+		t.Fatal("FAIL worker withheld format differs from relay")
+	}
+}
+
+func TestCrossModelReadRefusalExactLine(t *testing.T) {
+	t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "codex,agy")
+	oldLookup := visibilityLookup
+	visibilityLookup = func(string) (string, error) { return "", fmt.Errorf("test lookup disabled") }
+	t.Cleanup(func() { visibilityLookup = oldLookup })
+	t.Run("exact_line", func(t *testing.T) {
+		log := stubDispatchWorkerScript(t, `#!/bin/bash
+printf '%s\n' "$*" >> 'CALLLOG'
+case "$*" in *'--runtime codex'*)
+ echo 'codex withheld: the OS read restriction could not be enforced on this host (review-read-config); text checks alone do not bound reads EXTRA' >&2
+ echo 'codex withheld: the OS read restriction could not be enforced on this host (review-read-unenforced); text checks alone do not bound reads' >&2
+ echo 'DISPATCH_RESULT kind=error reason=review-read-config' >&2
+ exit 2 ;;
+esac
+echo 'DISPATCH_RESULT kind=ok reason=review' >&2
+`)
+		rc, out := runCapt(t, "cross-model", "--codex-approved", "--runtime", "codex", "--workdir", recordRepo(t), "--brief", writeBrief(t, "brief"))
+		if rc != 0 || strings.Count(readFile(t, log), "\n") != 2 {
+			t.Fatalf("FAIL exact withheld relay fixture did not dispatch both workers: rc=%d %s", rc, out)
+		}
+		if strings.Contains(out, "codex withheld:") {
+			t.Fatal("FAIL exact withheld relay: unexpected prefixed line")
+		}
+	})
 }

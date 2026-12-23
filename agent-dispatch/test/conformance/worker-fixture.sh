@@ -3,6 +3,10 @@ set -eu
 : "${id:?}" "${runtime:?}" "${mode:?}"
 here=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 mkdir -p "$SCN_REPO" "$SCN_TMP/bin" "$SCN_TMP/cache"
+mkdir -p "$SCN_TMP/cache" "$SCN_TMP/tmp"
+export DISPATCH_CODEX_USER_TEMP_DIR="$SCN_TMP/tmp"
+printf '#!/usr/bin/env bash\ncase "${1:-}" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n' > "$SCN_TMP/bin/uname"
+chmod +x "$SCN_TMP/bin/uname"
 export DISPATCH_CODEX_REVIEW_CACHE_DIR="$SCN_TMP/cache"
 git -C "$SCN_REPO" init -q -b main
 printf 'base\n' > "$SCN_REPO/tracked.txt"

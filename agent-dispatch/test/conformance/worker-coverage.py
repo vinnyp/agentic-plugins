@@ -128,8 +128,9 @@ assert 'result 1' in read('codex-orphan', 'state')
 tags = {r[0]: r for r in rows('goldens.tsv')[1:]}
 for name in ('codex-orphan',):
     assert tags['worker-'+name][1:3] == ['known-defect', 'README.md#worker-known-defects']
+# Codex reviews run the complete filesystem probe sequence before dispatch.
 assert sum(int(r[3]) * (1 + int(r[4])) for r in tags.values()
-           if r[0].startswith('worker-')) < 400
+           if r[0].startswith('worker-')) < 510, 'worker scenario budgets exceed 510 seconds'
 
 for name in ('row-align', 'row-object', 'row-abstain'):
     assert len(read('agy-'+name, 'stdout')) < 1200

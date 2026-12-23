@@ -7,6 +7,11 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/review-clone-diagnostics.XXXXXX")
 [ -n "$scratch" ] || exit 1
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/bin" "$scratch/temp" "$scratch/repo"
+mkdir -p "$scratch/review-cache" "$scratch/user-temp"
+export DISPATCH_CODEX_REVIEW_CACHE_DIR="$scratch/review-cache"
+export DISPATCH_CODEX_USER_TEMP_DIR="$scratch/user-temp"
+printf '#!/usr/bin/env bash\ncase "${1:-}" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n' > "$scratch/bin/uname"
+chmod +x "$scratch/bin/uname"
 export TMPDIR="$scratch/temp"
 export REAL_GIT DIAG_MODE=failure DIAG_PID="$scratch/git.pid"
 REAL_GIT=$(command -v git)

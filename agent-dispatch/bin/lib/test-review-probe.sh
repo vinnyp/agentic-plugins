@@ -1,48 +1,69 @@
 # shellcheck shell=bash
 # Local sandbox probes never consume a model request or stdin.
 if [ "${1:-}" = sandbox ]; then
-  for _probe_path in "$@"; do :; done
-  _probe_kind='cat'
-  for _probe_arg in "$@"; do [ "$_probe_arg" != /bin/ls ] || _probe_kind='ls'; done
-  for _probe_arg in "$@"; do [ "$_probe_arg" != /bin/sh ] || _probe_kind='sh'; done
-  case "$_probe_path" in */dispatch-review-read.*) _probe_kind=temp ;; esac
-  if [ "$_probe_kind" = sh ]; then
-    [ "${CODEX_TEST_SANDBOX:-}" != fail-sh ] || exit 1
-    [ -z "${CAPTURE:-}" ] || printf '%s\n' "$@" > "$CAPTURE/sandbox-sh.argv"
-    while [ "$1" != /bin/sh ]; do shift; done
-    exec "$@"
-  fi
-  if [ "$_probe_kind" = temp ]; then
-    [ "${CODEX_TEST_SANDBOX:-}" != allow-temp ] || exit 0
-    echo "cat: $_probe_path: Permission denied" >&2; exit 1
-  fi
+  _probe_kind="cat"
+  _probe_table=''
+  for _probe_arg in "$@"; do
+    case "$_probe_arg" in
+      /bin/ls) _probe_kind="ls" ;;
+      /bin/sh) _probe_kind="sh" ;;
+      permissions.agent_dispatch_review.filesystem=*) _probe_table=${_probe_arg#*=} ;;
+    esac
+    _probe_path=$_probe_arg
+  done
+  _probe_capture=$_probe_kind
+  case "$_probe_path" in */dispatch-review-read.*/probe) _probe_capture=temp ;; /Volumes) _probe_capture=volumes ;; esac
   if [ -n "${CAPTURE:-}" ]; then
-    printf '%s\n' "$@" > "$CAPTURE/sandbox-$_probe_kind.argv"
-    printf '%s\n' "${CODEX_HOME:-}" > "$CAPTURE/sandbox-$_probe_kind.home"
-    find "$CODEX_HOME" -mindepth 1 -print > "$CAPTURE/sandbox-$_probe_kind.contents"
+    printf '%s\n' "$@" > "$CAPTURE/sandbox-$_probe_capture.argv"
+    printf '%s\n' "${CODEX_HOME:-}" > "$CAPTURE/sandbox-$_probe_capture.home"
+    find "$CODEX_HOME" -mindepth 1 -print > "$CAPTURE/sandbox-$_probe_capture.contents"
+    printf '%s\n' "$_probe_capture" >> "$CAPTURE/probe-kinds"
   fi
   case "${CODEX_TEST_SANDBOX:-deny}" in
-    deny|allow-temp|fail-sh)
-      _probe_expected=''
-      case "$_probe_kind" in
-        ls) _probe_expected=${CODEX_TEST_EXPECT_LS:-} ;;
-        cat) _probe_expected=${CODEX_TEST_EXPECT_CAT:-} ;;
-      esac
-      if [ -n "$_probe_expected" ] && [ "$_probe_path" != "$_probe_expected" ]; then
-        echo "FAIL $_probe_kind unexpected probe target: $_probe_path" >&2
-        exit 98
-      fi
-      echo "$_probe_kind: $_probe_path: Operation not permitted" >&2; exit 1 ;;
-    allow-cat|allow-ls)
-      if [ "${CODEX_TEST_SANDBOX#allow-}" = "$_probe_kind" ]; then exit 0; fi
-      echo "$_probe_kind: $_probe_path: Permission denied" >&2; exit 1 ;;
+    fail-sh) [ "$_probe_kind" != sh ] || exit 1 ;;
+    sh-wrong-pwd) [ "$_probe_kind" != sh ] || { echo /different/path; exit 0; } ;;
+    allow-temp) [ "$_probe_capture" != temp ] || exit 0 ;;
+    allow-cat|allow-ls) [ "${CODEX_TEST_SANDBOX#allow-}" != "$_probe_kind" ] || exit 0 ;;
     fail1) echo 'Error: bad config' >&2; exit 1 ;;
     wrong-path) echo "$_probe_kind: /different/path: Operation not permitted" >&2; exit 1 ;;
     hang) echo "$$" > "$CAPTURE/hang.pid"; exec sleep 600 ;;
     allow) exit 0 ;;
     usage) echo 'unsupported sandbox usage' >&2; exit 2 ;;
+    deny) ;;
     *) echo 'unknown CODEX_TEST_SANDBOX' >&2; exit 99 ;;
   esac
+  if perl - "$_probe_table" "$_probe_path" <<'POLICY'
+use strict;
+use warnings;
+use Cwd qw(abs_path);
+use File::Basename qw(dirname basename);
+use JSON::PP qw(decode_json);
+use Encode qw(encode_utf8);
+sub physical {
+    my ($p) = @_;
+    my $real = abs_path($p);
+    return $real if defined $real;
+    my $parent = dirname($p);
+    die "unresolvable probe" if $parent eq $p;
+    return physical($parent) . '/' . basename($p);
+}
+my ($table, $target) = @ARGV;
+my $path = physical($target);
+my ($length, $access) = (-1, 'read');
+while ($table =~ /("(?:[^"\\]|\\.)*")\s*=\s*("(?:deny|read)")/g) {
+    my ($prefix, $mode) = (encode_utf8(decode_json($1)), decode_json($2));
+    if (($prefix eq '/' || $path eq $prefix || index($path, "$prefix/") == 0) && length($prefix) > $length) {
+        ($length, $access) = (length($prefix), $mode);
+    }
+}
+exit($access eq 'deny' ? 0 : 1);
+POLICY
+  then
+    echo "$_probe_kind: $_probe_path: Operation not permitted" >&2
+    exit 1
+  fi
+  while [ "$1" != "/bin/$_probe_kind" ]; do shift; done
+  exec "$@"
 fi
 # Source once at a runtime stub's entry. Auth/roster calls do not consume stdin.
 case "${1:-}" in models|agent) return 0 ;; esac

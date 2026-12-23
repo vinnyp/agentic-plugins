@@ -178,8 +178,9 @@ environment inventory rows. `worker-exemptions.tsv` gives a reason for each
 remaining row: documentation context, historical rejected runtime flags,
 coding-only census attribution, and state/clone/signal/environment details
 reserved for later slices. Both lists are closed: adding an inventory row of
-any of the four kinds fails the suite. The worker scenario budgets sum to 394
-seconds, with no harness retries.
+any of the four kinds fails the suite. The worker scenario budgets sum to 505
+seconds, with no harness retries. Codex review scenarios allow 20 seconds for the
+filesystem self-tests and review lifecycle; the registry stays below 510 seconds.
 
 ### Worker known defects
 
