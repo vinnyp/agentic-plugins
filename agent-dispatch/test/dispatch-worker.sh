@@ -252,5 +252,36 @@ fi
 grep -Fx 'FAIL codex review isolation: bin/test-dispatch-env.sh' "$TMP/isolation-error" >/dev/null || fail "codex uncalled setup guard lost caller name"
 cp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh"
 cmp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh" || fail "codex uncalled setup fixture restore"
+python3 - "$ROOT" "$TMP" <<'ISOLATION'
+import pathlib, subprocess, sys
+root, tmp = map(pathlib.Path, sys.argv[1:])
+caller = tmp/'isolation-copy/bin/test-dispatch-env.sh'
+original = caller.read_bytes()
+baseline = '\n'.join([
+    'export DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"',
+    'export DISPATCH_CODEX_USER_TEMP_DIR="$fixture/temp"',
+    'printf stub > "$fixture/bin/getconf"',
+    'printf stub > "$fixture/bin/uname"',
+    'dispatch-worker --re'+'view --runtime codex',
+])
+cases = {
+    'comment seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR=', '# export DISPATCH_CODEX_REVIEW_CACHE_DIR='),
+    'read seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"', '[ -z "$DISPATCH_CODEX_REVIEW_CACHE_DIR" ] || :'),
+    'unset seam': baseline+'\nunset DISPATCH_CODEX_USER_TEMP_DIR',
+    'comment getconf stub': baseline.replace('printf stub > "$fixture/bin/getconf"', '# printf stub > "$fixture/bin/getconf"'),
+    'reset after setup': baseline+'\nreset_dispatch_env',
+}
+try:
+    for name, text in cases.items():
+        caller.write_text(text)
+        result = subprocess.run(['python3', str(root/'test/check-codex-review-isolation.py'), str(tmp/'isolation-copy')], capture_output=True, text=True)
+        if result.returncode == 0 or 'FAIL codex review isolation: bin/test-dispatch-env.sh' not in result.stderr:
+            raise SystemExit('FAIL codex isolation guard accepted '+name)
+        print('PASS codex isolation guard rejects '+name)
+finally:
+    caller.write_bytes(original)
+ISOLATION
+[ "$?" = 0 ] || fail "codex isolation negative cases"
+cmp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh" || fail "codex isolation negative fixture restore"
 echo "PASS codex review caller isolation search and mutation"
 echo "ALL PASS"

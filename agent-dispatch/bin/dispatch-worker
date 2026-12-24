@@ -471,6 +471,14 @@ if [ "$REVIEW" = 1 ]; then
     echo 'dispatch-worker: codex review timeout exceeds 330 minutes' >&2
     exit 2
   fi
+  if [ "$RUNTIME" = codex ] && ! "$DISPATCH_PERL" -e '
+    my $t = shift; my %scale = (s=>1, m=>60, h=>3600, d=>86400);
+    $t =~ /^([0-9.]+)([smhd]?)$/ or exit 1;
+    exit($1 * ($scale{$2} || 1) > 300 ? 1 : 0);
+  ' "$REVIEW_KILL_AFTER"; then
+    echo 'dispatch-worker: codex review KILL_AFTER exceeds 300 seconds' >&2
+    exit 2
+  fi
 fi
 
 if [ "$REVIEW" = 1 ] && { [ "$RUNTIME" = agy ] || [ "$RUNTIME" = codex ]; }; then
@@ -1304,6 +1312,9 @@ review_codex_read_permissions() {
         printf 'denied read probe\n' > "$user_probe"
       fi
     fi ;;
+    *) DISPATCH_REASON=review-read-config
+       echo 'dispatch-worker: cannot resolve per-user temp directory from getconf' >&2
+       return 2 ;;
   esac
   for kind in cat ls volumes temp usertemp; do
     [ "$kind" != usertemp ] || [ -n "$user_probe" ] || continue
@@ -1402,7 +1413,7 @@ review_codex_prepare() {
   case "$user_temp" in
     /*) if [ "$user_temp" != / ]; then
       user_temp=$(cd -P "$user_temp" 2>/dev/null && pwd -P) || {
-        DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: review cache temp root unavailable' >&2; return 2;
+        DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: cannot resolve per-user temp read self-test directory' >&2; return 2;
       }
       case "$cache/" in "$user_temp/"*)
         DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: review cache is inside the per-user temp root' >&2; return 2 ;;

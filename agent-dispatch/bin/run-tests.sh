@@ -361,22 +361,13 @@ fi
 if [ "$list_only" -eq 1 ]; then exec 3>&1; exec 1>&2; fi
 rundir=$(mktemp -d "${TMPDIR:-/tmp}/run-tests.XXXXXX") || exit 1
 printf 'Run dir: %s\n' "$rundir"
-real_review_cache=$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null) || real_review_cache=''
-real_review_temp=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || real_review_temp=''
-review_host_listing() {
-  local kind=$1 directory=$2
-  [ -n "$directory" ] || return 0
-  if [ "$kind" = cache ]; then
-    directory=${directory%/}/dispatch-codex-review
-    [ ! -e "$directory" ] || find "$directory" -mindepth 0 -print
-  else
-    for entry in "${directory%/}"/dispatch-review-read.*; do
-      [ ! -e "$entry" ] || printf '%s\n' "$entry"
-    done
-  fi | LC_ALL=C sort
-}
-review_host_listing cache "$real_review_cache" > "$rundir/host-cache.before"
-review_host_listing temp "$real_review_temp" > "$rundir/host-temp.before"
+real_getconf=$(command -v getconf) || { echo 'run-tests.sh: getconf not found' >&2; exit 1; }
+mkdir -m 700 "$rundir/host-shim" "$rundir/host-cache" "$rundir/host-temp" || exit 1
+# Bake owned paths into the shim; unknown names retain the caller's getconf.
+printf '#!/usr/bin/env bash\ncase "$1" in\n DARWIN_USER_CACHE_DIR) printf "%%s\\n" %q ;;\n DARWIN_USER_TEMP_DIR) printf "%%s\\n" %q ;;\n *) exec %q "$@" ;;\nesac\n' \
+  "$rundir/host-cache" "$rundir/host-temp" "$real_getconf" > "$rundir/host-shim/getconf"
+chmod +x "$rundir/host-shim/getconf"
+export PATH="$rundir/host-shim:$PATH"
 if [ "$RUN_TESTS__PS_AVAILABLE" = 0 ]; then
   printf 'run-tests.sh: NOTICE: ps not found; runner identity check disabled (liveness only)\n'
 fi
@@ -646,12 +637,13 @@ elif [ "$partial" -eq 0 ]; then
 fi
 
 for host_kind in cache temp; do
-  host_directory=$real_review_cache
-  [ "$host_kind" != temp ] || host_directory=$real_review_temp
-  review_host_listing "$host_kind" "$host_directory" > "$rundir/host-$host_kind.after"
-  additions=$(LC_ALL=C comm -13 "$rundir/host-$host_kind.before" "$rundir/host-$host_kind.after")
+  if [ "$host_kind" = cache ]; then
+    additions=$(find "$rundir/host-cache" -mindepth 1 -print)
+  else
+    additions=$(find "$rundir/host-temp" -mindepth 1 -maxdepth 1 -name 'dispatch-review-read.*' -print)
+  fi
   if [ -n "$additions" ]; then
-    printf 'FAIL host codex review %s gained entries: %s\n' "$host_kind" "$additions" >&2
+    printf 'FAIL host codex review %s reached by a suite: %s\n' "$host_kind" "$additions" >&2
     status=1
   fi
 done

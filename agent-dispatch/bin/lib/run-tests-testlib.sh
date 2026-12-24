@@ -126,7 +126,7 @@ changed_full() {
 }
 shim="$TMP/shim"
 mkdir -p "$shim"
-for command in awk mkdir cp grep ln sed bash dirname readlink mktemp find wc tr sort xargs date basename mv rm cat tail head getconf sysctl timeout gtimeout sleep touch ps; do
+for command in awk mkdir chmod cp grep ln sed bash dirname readlink mktemp find wc tr sort xargs date basename mv rm cat tail head getconf sysctl timeout gtimeout sleep touch ps; do
  target=$(command -v "$command" || :)
  [ -z "$target" ] || ln -s "$target" "$shim/$command"
 done

@@ -978,7 +978,10 @@ while IFS="$(printf '\t')" read -r want evidence; do
   # Reuse the file:line stub, placing the fixture at line start.
   TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31P" >"$TMP/parity.out" 2>"$TMP/parity.err"
   rc=$?
-  [ "$rc" -eq "$want" ] || fail "evidence parity '$evidence': rc $rc, want $want"
+  if [ "$rc" -ne "$want" ]; then
+    cat "$TMP/parity.err" >&2
+    fail "evidence parity '$evidence': rc $rc, want $want"
+  fi
 done < "$SELF_DIR/../test/review-evidence.tsv"
 unset EVIDENCE_FIXTURE
 echo "test 31c-d (both file:line evidence alternatives pass independently) PASS"

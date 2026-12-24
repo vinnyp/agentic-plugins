@@ -42,7 +42,9 @@ if (exists $ENV{DISPATCH_CODEX_USER_TEMP_DIR}) {
 }
 my $real_user_temp = `getconf DARWIN_USER_TEMP_DIR 2>/dev/null`;
 chomp $real_user_temp;
-push @user_temps, $real_user_temp if $real_user_temp =~ m{^/};
+die "cannot resolve per-user temp directory from getconf\n"
+    unless $? == 0 && $real_user_temp =~ m{^/};
+push @user_temps, $real_user_temp;
 for my $temp (@user_temps) {
     $temp = physical($temp);
     push @denied, $temp;
@@ -57,13 +59,18 @@ for my $temp (@user_temps) {
     closedir $children or die "cannot close per-user root\n";
 }
 my $clone_parent = dirname($clone);
-opendir my $siblings, $clone_parent or die "cannot inspect sibling clones\n";
-while (my $name = readdir $siblings) {
-    next unless $name =~ /^dispatch-review-wt\./;
-    my $sibling = physical("$clone_parent/$name");
-    push @denied, $sibling unless $sibling eq $clone;
+die "review clone parent must be dispatch-codex-review\n"
+    unless basename($clone_parent) eq 'dispatch-codex-review';
+for my $directory (dirname($clone_parent), $clone_parent) {
+    opendir my $children, $directory or die "cannot inspect clone ancestor children\n";
+    while (my $name = readdir $children) {
+        next if $name eq '.' || $name eq '..';
+        my $child = physical("$directory/$name");
+        next if $clone eq $child || index($clone, "$child/") == 0;
+        push @denied, $child;
+    }
+    closedir $children or die "cannot close clone ancestor children\n";
 }
-closedir $siblings or die "cannot close sibling clones\n";
 # /Volumes/Macintosh HD aliases /: its targets are denied by their own rows.
 push @denied, '/private/tmp', '/private/var/tmp', '/Volumes';
 push @denied, $codex_home unless $codex_home eq $home || index($codex_home, "$home/") == 0;
@@ -79,11 +86,11 @@ open my $worktrees, '-|', 'git', '-C', $live, 'worktree', 'list', '--porcelain',
     }
 }
 close $worktrees or die "cannot list worktrees\n";
-for my $kind (qw(system managed)) {
-    my $name = $kind eq 'system' ? 'config.toml' : 'managed_config.toml';
+for my $kind (qw(system managed requirements)) {
+    my $name = $kind eq 'system' ? 'config.toml' : $kind eq 'managed' ? 'managed_config.toml' : 'requirements.toml';
     my @configs = ("/etc/codex/$name");
     my $seam = $kind eq 'system' ? 'DISPATCH_CODEX_SYSTEM_CONFIG' : 'DISPATCH_CODEX_MANAGED_CONFIG';
-    push @configs, $ENV{$seam} if exists $ENV{$seam};
+    push @configs, $ENV{$seam} if $kind ne 'requirements' && exists $ENV{$seam};
     for my $config (@configs) {
         next unless -e $config;
         open my $fh, '<', $config or die "cannot inspect $kind config\n";

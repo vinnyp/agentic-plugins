@@ -3,6 +3,7 @@
 setup_codex_review_isolation() {
   local root=$1
   mkdir -p "$root/bin" "$root/review-cache" "$root/user-temp" "$root/temp"
+  export PATH="$root/bin:$PATH"
   export TMPDIR="$root/temp"
   export DISPATCH_CODEX_REVIEW_CACHE_DIR="$root/review-cache"
   export DISPATCH_CODEX_USER_TEMP_DIR="$root/user-temp"

@@ -380,7 +380,10 @@ done
 worker_run() {
   local rc=0
   (cd "$scratch/repo"; "$BIN_DIR/dispatch-worker" --brief "$scratch/brief" --runtime "$runtime" --model custom-id --timeout 5s "$@") > "$scratch/worker.out" 2> "$scratch/worker.err" || rc=$?
-  [ "$rc" = 0 ] || fail "worker $runtime exit $rc"
+  if [ "$rc" != 0 ]; then
+    cat "$scratch/worker.err" >&2
+    fail "worker $runtime ${mode:-edit} exit $rc"
+  fi
 }
 for runtime in codex agy claude; do
   for mode in edit review; do

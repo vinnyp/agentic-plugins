@@ -1,16 +1,18 @@
 # shellcheck shell=bash
 # Local sandbox probes never consume a model request or stdin.
 if [ "${1:-}" = sandbox ]; then
-  _probe_kind="cat"
+  _probe_kind=""
   _probe_table=''
   for _probe_arg in "$@"; do
     case "$_probe_arg" in
+      /bin/cat) _probe_kind="cat" ;;
       /bin/ls) _probe_kind="ls" ;;
       /bin/sh) _probe_kind="sh" ;;
       permissions.agent_dispatch_review.filesystem=*) _probe_table=${_probe_arg#*=} ;;
     esac
     _probe_path=$_probe_arg
   done
+  [ -n "$_probe_kind" ] || { echo "probe stub: no command" >&2; exit 98; }
   _probe_capture=$_probe_kind
   case "$_probe_path" in */dispatch-review-read.*/usertemp-probe) _probe_capture=usertemp ;; */dispatch-review-read.*/probe) _probe_capture=temp ;; /Volumes) _probe_capture=volumes ;; esac
   if [ -n "${CAPTURE:-}" ]; then
@@ -59,13 +61,13 @@ while ($table =~ /("(?:[^"\\]|\\.)*")\s*=\s*("(?:deny|read)")/g) {
     }
 }
 if ($kind eq 'sh' && $denied_ancestor) {
-    print STDERR "getcwd: cannot access parent directories: Operation not permitted\n";
+    print STDERR "sh: line 0: cd: $path: Not a directory\n";
     exit 0;
 }
 exit($access eq 'deny' ? 0 : 1);
 POLICY
   then
-    echo "$_probe_kind: $_probe_path: Operation not permitted" >&2
+    [ "$_probe_kind" = sh ] || echo "$_probe_kind: $_probe_path: Operation not permitted" >&2
     exit 1
   fi
   while [ "$#" -gt 0 ] && [ "$1" != "/bin/$_probe_kind" ]; do shift; done

@@ -936,7 +936,7 @@ dispatch-worker	env	DISPATCH_CLONE_TIMEOUT_SECS	`DISPATCH_CLONE_TIMEOUT_SECS` bo
 dispatch-worker	env	DISPATCH_CODEX_MANAGED_CONFIG	`DISPATCH_CODEX_SYSTEM_CONFIG` and `DISPATCH_CODEX_MANAGED_CONFIG` add files to scan	docs/commands.md
 dispatch-worker	env	DISPATCH_CODEX_REVIEW_CACHE_DIR	`DISPATCH_CODEX_REVIEW_CACHE_DIR` overrides the cache for test/advanced use.	docs/commands.md
 dispatch-worker	env	DISPATCH_CODEX_SYSTEM_CONFIG	`DISPATCH_CODEX_SYSTEM_CONFIG` and `DISPATCH_CODEX_MANAGED_CONFIG` add files to scan	docs/commands.md
-dispatch-worker	env	DISPATCH_CODEX_USER_TEMP_DIR	`DISPATCH_CODEX_USER_TEMP_DIR` adds a per-user temp deny directory for test/advanced use; the real getconf directory is always denied too. Empty or relative values refuse.	docs/commands.md
+dispatch-worker	env	DISPATCH_CODEX_USER_TEMP_DIR	`DISPATCH_CODEX_USER_TEMP_DIR` adds a per-user temp deny directory for test/advanced use; the real getconf directory is always denied too. Empty or relative values refuse. A failed or non-absolute real temp getconf answer refuses with `review-read-config`.	docs/commands.md
 dispatch-worker	env	DISPATCH_LIMIT_NOOP_BYTES	| `DISPATCH_LIMIT_NOOP_BYTES` | `dispatch-worker` | `200` — stdout below this, plus a rate-limit signature, is read as a limit no-op (exit 6) |	docs/commands.md
 dispatch-worker	env	DISPATCH_MIN_REVIEW_BYTES	  gates decide whether the review counts: a byte backstop (`DISPATCH_MIN_REVIEW_BYTES`, default	docs/commands.md
 dispatch-worker	env	DISPATCH_MIN_REVIEW_BYTES	| `DISPATCH_MIN_REVIEW_BYTES` | `dispatch-worker` | `1200` byte backstop for `--review` |	docs/commands.md
@@ -955,6 +955,7 @@ dispatch-worker	env	GIT_INDEX_FILE	`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`,
 dispatch-worker	env	GIT_OBJECT_DIRECTORY	`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and	docs/commands.md
 dispatch-worker	env	GIT_PREFIX	`GIT_PREFIX` are cleared for repository operations and the review child.	docs/commands.md
 dispatch-worker	env	GIT_WORK_TREE	`GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY` and	docs/commands.md
+dispatch-worker	env	KILL_AFTER	Codex review timeouts above 330 minutes and `KILL_AFTER` above 300 seconds refuse with the existing `usage` reason.	docs/commands.md
 dispatch-worker	env	KILL_AFTER	Group signals, including Ctrl-C, reach the agent on every path within `KILL_AFTER`.	docs/commands.md
 dispatch-worker	env	KILL_AFTER	`--timeout ''` means the default. Both `TIMEOUT` and `KILL_AFTER` use	docs/commands.md
 dispatch-worker	env	KILL_AFTER	errors (exit 2), naming `--timeout`, `TIMEOUT` or `KILL_AFTER` as appropriate.	docs/commands.md
@@ -1430,7 +1431,7 @@ dispatch-worker	line	text	Both agy and codex check the original brief before clo
 dispatch-worker	line	text	Bundles and clone diagnostics stay in the private per-run state directory.	docs/commands.md
 dispatch-worker	line	text	CR, vertical tab and form feed are ordinary touching bytes. Separate prose such	docs/commands.md
 dispatch-worker	line	text	Changing a branch remote to `.` together with its merge target is critical. stderr reports	docs/commands.md
-dispatch-worker	line	text	Codex review timeouts above 330 minutes refuse with the existing `usage` reason.	docs/commands.md
+dispatch-worker	line	text	Codex review timeouts above 330 minutes and `KILL_AFTER` above 300 seconds refuse with the existing `usage` reason.	docs/commands.md
 dispatch-worker	line	text	Codex reviews are macOS-only; Linux refuses before any read probe with exit 2	docs/commands.md
 dispatch-worker	line	text	Codex reviews ignore user config and rules (`--ignore-user-config --ignore-rules`):	docs/commands.md
 dispatch-worker	line	text	Coding runs keep their existing config and sandbox flags. Existing brief and	docs/commands.md
@@ -1441,7 +1442,7 @@ dispatch-worker	line	text	Dispatch priority (the calling agent's contract):	help
 dispatch-worker	line	text	Each decoded dirty entry must match current Git porcelain status, preserving	docs/commands.md
 dispatch-worker	line	text	Every review snapshot, and every `repo-state-check` snapshot or compare, has a	docs/commands.md
 dispatch-worker	line	text	Every runtime's `--review`, including fallback, snapshots source state before and after.	docs/commands.md
-dispatch-worker	line	text	Existing sibling clones are denied. Sibling clones created after policy construction and other applications’ data in the cache directory `C/` remain readable: denying any clone ancestor breaks `getcwd`, even with a read exception for the clone. Direct children of the physical per-user root that are not clone ancestors, including `0/`, `X/` and `T/` on macOS, are denied. `/private/var/tmp` is also denied.	docs/commands.md
+dispatch-worker	line	text	Existing children of the cache directory and `dispatch-codex-review/` are denied except the clone and its ancestors. The clone also gets a redundant, harmless read row. Entries created after policy construction remain readable: denying any clone ancestor breaks `getcwd`, even with a read exception for the clone. Direct children of the physical per-user root that are not clone ancestors, including `0/`, `X/` and `T/` on macOS, are denied. `/private/var/tmp` is also denied.	docs/commands.md
 dispatch-worker	line	text	Failed agy probes still run the after-snapshot and compare source drift. A failed probe leaves the review not launched;	docs/commands.md
 dispatch-worker	line	text	For every review, trust only the last stderr line,	docs/commands.md
 dispatch-worker	line	text	Group signals, including Ctrl-C, reach the agent on every path within `KILL_AFTER`.	docs/commands.md
@@ -1513,10 +1514,11 @@ dispatch-worker	line	text	`--pass-env NAME` (or `--pass-env=NAME`) passes an add
 dispatch-worker	line	text	`--probe-cache <file>` optionally caches passes and ordinary failures by the full	docs/commands.md
 dispatch-worker	line	text	`--timeout ''` means the default. Both `TIMEOUT` and `KILL_AFTER` use	docs/commands.md
 dispatch-worker	line	text	`/etc/codex/managed_config.toml` refuses permissions, default_permissions or sandbox	docs/commands.md
+dispatch-worker	line	text	`/etc/codex/requirements.toml` is always scanned with the same refusal rules.	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_CLONE_TIMEOUT_SECS` bounds the entire clone operation (default 600 seconds;	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_CODEX_REVIEW_CACHE_DIR` overrides the cache for test/advanced use.	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_CODEX_SYSTEM_CONFIG` and `DISPATCH_CODEX_MANAGED_CONFIG` add files to scan	docs/commands.md
-dispatch-worker	line	text	`DISPATCH_CODEX_USER_TEMP_DIR` adds a per-user temp deny directory for test/advanced use; the real getconf directory is always denied too. Empty or relative values refuse.	docs/commands.md
+dispatch-worker	line	text	`DISPATCH_CODEX_USER_TEMP_DIR` adds a per-user temp deny directory for test/advanced use; the real getconf directory is always denied too. Empty or relative values refuse. A failed or non-absolute real temp getconf answer refuses with `review-read-config`.	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_PROBE_TIMEOUT_SECS` is a positive integer bound in seconds (default 35;	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_RESULT kind=<kind> reason=<reason>`, and the exit code. Kinds are the	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_REVIEW_COMMIT=<sha>` beside the state line: the private clone commit	docs/commands.md
@@ -1548,7 +1550,7 @@ dispatch-worker	line	text	and `not-checked`. `original_rc` is the exit the run w
 dispatch-worker	line	text	and are out of reach of this scan. The bounded self-test includes managed config	docs/commands.md
 dispatch-worker	line	text	and exec failures 126 or 127 become 3 (environment); 137 and every other	docs/commands.md
 dispatch-worker	line	text	and print `codex withheld: the OS read restriction could not be enforced on this host (<reason>); text checks alone do not bound reads`.	docs/commands.md
-dispatch-worker	line	text	and uses an empty CODEX_HOME under the state directory.	docs/commands.md
+dispatch-worker	line	text	and uses an empty CODEX_HOME under the state directory. Cloud-delivered managed requirements need auth: the real run uses the real CODEX_HOME, so those requirements can apply to the run without applying to the self-test.	docs/commands.md
 dispatch-worker	line	text	are exempt.	docs/commands.md
 dispatch-worker	line	text	as `Review src/*.go and {a,b} in prose` clears this rule.	docs/commands.md
 dispatch-worker	line	text	authoritative text.	docs/commands.md
