@@ -1221,11 +1221,11 @@ sub shell_path {
             my @expanded = $pre_wild ? expand_prefix($prefix)
                 : (@{info($prefix, 0)} ? ($prefix) : ());
             my $error = $pre_wild && File::Glob::GLOB_ERROR();
+            return 0 if $tolerant && $error && @expanded;
             for my $expanded (@expanded) {
                 return $shell_judged{$key} = 1 if $pre_wild && judge($expanded);
             }
             if ($error && @expanded) {
-                return 0 if $tolerant;
                 brace_refuse('glob too large to check', $shown);
             }
             $globbed{$prefix} = 1;
@@ -1291,11 +1291,11 @@ sub shell_path {
             if (!@expanded && !$error && !$has_brace && !@{info($prefix, 0)}) {
                 $empty_prefix{$prefix} = 1; $blocked = $prefix; last;
             }
+            return 0 if $tolerant && $error && @expanded;
             for my $expanded (@expanded) {
                 return $shell_judged{$key} = 1 if judge($expanded);
             }
             if ($error && @expanded) {
-                return 0 if $tolerant;
                 brace_refuse('glob too large to check', $shown);
             }
             $globbed{$prefix} = 1;

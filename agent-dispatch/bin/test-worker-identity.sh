@@ -121,6 +121,18 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', late_pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('truncated glob fixture did not set the error with matches')
     row('R8 glob truncated non-live', late_pattern, 3, glob_error=True)
+    # Every partial match carries the sentinel, independent of readdir order.
+    # Keep the directory itself ordinary so judging literal prefixes still works.
+    sentinel = 'partial-judge-sentinel'
+    for entry in late_dir.iterdir():
+        entry.rename(entry.with_name(entry.name+sentinel))
+    partial_judge = patched('sub judge {\n    my ($path) = @_;\n',
+        'sub judge {\n    my ($path) = @_;\n    failed() if index($path, "'+sentinel+'") >= 0;\n', 1)
+    overflow_clone = base/'overflow-clone'; overflow_clone.mkdir()
+    for name, prefix in (('midword', 'e.g.'), ('Markdown', '**')):
+        row('W2a tolerant overflow '+name, prefix+late_pattern, 0, program=partial_judge,
+            paths=(live, overflow_clone, state))
+    row('W2a strict overflow sentinel', 'Review '+late_pattern, 3, program=partial_judge)
     mixed_memo = patched('brace_glob($_) for split',
         'shell_path($original, $original, 0, 1); shell_path($original, $original, 0, 0); exit 0;\nbrace_glob($_) for split', 1)
     row('R2 tolerant then strict memo', late_pattern, 3, program=mixed_memo, glob_error=True)

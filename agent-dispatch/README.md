@@ -123,8 +123,8 @@ identity checks remain a second layer; these text checks are not a security boun
 The review-gate brief scan exempts the closing tail only when it matches the
 resolved closing template, or the template followed by the requirements-mode
 addendum, byte for byte, allowing one trailing newline.
-The worker identity check judges partial glob matches and refuses nonempty
-expansions that report an error.
+In strict mode, the worker identity check judges partial glob matches and refuses
+nonempty expansions that report an error.
 
 The Go gate exempts opening preamble lines only when they match installed clauses.
 Each decoded dirty entry must match current Git porcelain status, preserving
@@ -171,7 +171,8 @@ Absolute path candidates beginning inside a word (a preceding byte in
 `[A-Za-z0-9_.*?\]}-]`) are expanded with a tolerant limit: a candidate whose expansion
 is too large to check is not refused, since the relative reading is checked too
 (for example, `projects/*/*/*` and `src/*/*.go`). Leading Markdown root globs
-use the same tolerant rule. Partial expansions are judged for live hits first.
+use the same tolerant rule. Tolerant overflow returns before judging the truncated
+list; strict mode judges partial expansions for live hits before refusing overflow.
 Quoted absolute roots, `--root=`, parentheses and colon prefixes
 remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
