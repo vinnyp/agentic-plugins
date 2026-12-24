@@ -19,7 +19,7 @@ normalise() {
       length $path or die "empty $key";
       push @paths, [$path, $key eq "impl_bin" ? "<IMPL_BIN>" : $key eq "scn_tmp" ? "<SCN_TMP>" : "<RUN>"];
     }
-    my $passwd_home = (getpwuid $<)[7];
+    my $passwd_home = $ENV{DISPATCH_TEST_PASSWD_HOME} // (getpwuid $<)[7];
     push @paths, [$passwd_home, "<PASSWD_HOME>"] if defined $passwd_home && length $passwd_home;
     open my $fh,"<","$dir/$file" or die "$file: $!";
     my $text=<$fh> // "";

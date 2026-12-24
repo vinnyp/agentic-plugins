@@ -70,6 +70,24 @@ git -C "$clone" remote > "$CAPTURE/remotes"
 git -C "$clone" rev-parse HEAD > "$CAPTURE/head"
 [ ! -e "$clone/.git/objects/info/alternates" ] || touch "$CAPTURE/alternates"
 [ ! -e "$clone/.env" ] || touch "$CAPTURE/env"
+find "$TMPDIR" -maxdepth 1 -name 'dispatch-codex-*' -print > "$CAPTURE/runtime-temp-files"
+if [ "${CODEX_TEST_REVIEW_FAIL:-}" = term ]; then
+  ancestor=$PPID
+  while [ "$ancestor" -gt 1 ]; do
+    command=$(ps -p "$ancestor" -o command=)
+    case "$command" in
+      *dispatch-worker*) kill -TERM "$ancestor"; sleep 0.2; exit 0 ;;
+    esac
+    ancestor=$(ps -p "$ancestor" -o ppid= | tr -d ' ')
+  done
+  exit 98
+fi
+case "${CODEX_TEST_REVIEW_FAIL:-}" in
+  auth) echo 'all models are rejected' >&2; exit 1 ;;
+  limit) echo 'usage limit reached' >&2; exit 0 ;;
+  timeout) exit 124 ;;
+esac
+[ "${CODEX_TEST_REVIEW_FAIL:-0}" != 1 ] || exit 1
 cat "$VALID_REVIEW"
 STUB
 # Capture before Bash starts: Bash 3.2 clears inherited OLDPWD on startup.
@@ -80,6 +98,9 @@ use warnings;
 open my $out, '>>', "$ENV{CAPTURE}/probe-environment" or die $!;
 print $out "$_=$ENV{$_}\n" for sort keys %ENV;
 close $out or die $!;
+open my $calls, '>>', "$ENV{CAPTURE}/calls" or die $!;
+print $calls join("\t", $ARGV[0], ($ENV{CODEX_HOME} // '<unset>'), @ARGV), "\n";
+close $calls or die $!;
 open my $call, '>', "$ENV{CAPTURE}/$ARGV[0]-policy" or die $!;
 print $call "$_=", ($ENV{$_} // '<unset>'), "\n"
     for qw(HOME CODEX_HOME CODEX_READ_ENV_SENTINEL);
@@ -104,11 +125,24 @@ case "${1:-}" in
 esac
 cat > "$CAPTURE/stdin"
 touch "$CAPTURE/agy-launched"
+find "$TMPDIR" -maxdepth 1 \( -name 'dispatch-agy-brief.*' -o -name 'dispatch-review.*' \) -print > "$CAPTURE/agy-temp-files"
+if [ "${CODEX_TEST_REVIEW_FAIL:-}" = term ]; then
+  ancestor=$PPID
+  while [ "$ancestor" -gt 1 ]; do
+    command=$(ps -p "$ancestor" -o command=)
+    case "$command" in
+      *dispatch-worker*) kill -TERM "$ancestor"; sleep 0.2; exit 0 ;;
+    esac
+    ancestor=$(ps -p "$ancestor" -o ppid= | tr -d ' ')
+  done
+  exit 98
+fi
+
 cat "$VALID_REVIEW"
 STUB
 chmod +x "$scratch/bin/codex" "$scratch/bin/agy"
 export PATH="$scratch/bin:$PATH" CAPTURE="$scratch/capture" VALID_REVIEW="$SELF_DIR/../test/fixtures/review-valid.txt"
-export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG DISPATCH_CODEX_MANAGED_CONFIG'
+export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG DISPATCH_CODEX_MANAGED_CONFIG CODEX_TEST_REVIEW_FAIL'
 export DISPATCH_REVIEW_WT_DIR="$scratch/reviews"
 # Ensure Bash preserves the exported attribute when cd updates OLDPWD.
 export OLDPWD="$repo"
@@ -503,6 +537,85 @@ assert len(list(barrier.glob('ready.*'))) == 2, 'FAIL cache parent race barrier'
 print('PASS racing cache parent creation')
 PYTEST
   fi
+  if [ "${1:-all}" = all ] || [ "$1" = hygiene ]; then
+    hygiene_old_home=$HOME
+    export HOME="$scratch/hygiene-home"
+    mkdir -p "$HOME"
+    export CODEX_HOME="$scratch/caller-codex-home"
+    mkdir -p "$CODEX_HOME"
+    : > "$CAPTURE/calls"
+    run 0 codex
+    [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo 'FAIL successful review temp residue'; exit 1; }
+    python3 - "$CAPTURE/calls" "$TMPDIR" <<'PY_CALLS'
+import pathlib, sys
+calls = [line.rstrip('\n').split('\t') for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+probes = [row for row in calls if row[0] == 'sandbox']
+assert len(probes) >= 6, 'FAIL all sandbox calls captured'
+for row in probes:
+    args = row[2:]
+    table = next(arg for arg in args if arg.startswith('permissions.agent_dispatch_review.filesystem='))
+    import re
+    states = re.findall(r'"([^" ]*/dispatch-review-state\.[^"/]+)"="read"', table)
+    assert len(states) == 1 and row[1] == states[0] + '/codex-probe-home', 'FAIL every probe CODEX_HOME matches run state'
+    assert '--include-managed-config' in args, 'FAIL every probe includes managed config'
+execs = [row for row in calls if row[0] == 'exec']
+assert execs, 'FAIL review exec captured'
+for row in execs:
+    assert '--ignore-user-config' in row[2:], 'FAIL review exec ignores user config'
+    assert '--ignore-rules' in row[2:], 'FAIL review exec ignores rules'
+print('PASS probe and exec config stacks')
+PY_CALLS
+    unset CODEX_HOME
+    for step in probe-home temp-probe usertemp-probe; do
+      case "$step" in
+        probe-home) diagnostic='cannot create read self-test home' ;;
+        temp-probe) diagnostic='cannot create temp-sibling read self-test' ;;
+        usertemp-probe) diagnostic='cannot create per-user temp read self-test' ;;
+      esac
+      : > "$CAPTURE/calls"
+      DISPATCH_TEST_FAIL_PROBE_SETUP=$step run 2 codex
+      grep -Fx "dispatch-worker: refusal forced by DISPATCH_TEST_FAIL_PROBE_SETUP=$step" "$scratch/err" >/dev/null || { echo "FAIL $step forced-refusal diagnostic"; exit 1; }
+      ! grep '^exec' "$CAPTURE/calls" >/dev/null || { echo "FAIL $step reviewer launched"; exit 1; }
+      withheld review-read-probe-failed
+      grep -E '^DISPATCH_RESULT .*reason=review-read-probe-failed( |$)' "$scratch/err" >/dev/null || { echo "FAIL $step setup reason"; exit 1; }
+      grep -Fx "dispatch-worker: $diagnostic" "$scratch/err" >/dev/null || { echo "FAIL $step setup diagnostic"; exit 1; }
+      echo "PASS $step setup refusal"
+    done
+    # Nest it below a container: the per-user-temp sibling scan must not
+    # independently add the exact worktree row this test attributes to Git.
+    mkdir "$scratch/hygiene-worktrees"
+    git -C "$repo" worktree add -qb hygiene-sibling "$scratch/hygiene-worktrees/sibling"
+    sibling=$(cd -P "$scratch/hygiene-worktrees/sibling" && pwd -P)
+    perl "$SELF_DIR/lib/review-codex-read-policy" "$repo" "$repo/.git" "$cache_root/dispatch-codex-review/dispatch-review-wt.fixture" "$scratch/temp/state" > "$scratch/hygiene-table"
+    grep -F "\"$sibling\"=\"deny\"" "$scratch/hygiene-table" >/dev/null || { echo 'FAIL sibling worktree deny row'; exit 1; }
+    echo 'PASS sibling worktree deny row'
+    # The fixture's private TMPDIR contains no test-owned files.
+    CODEX_TEST_REVIEW_FAIL=1 run 15 codex
+    [ "$(wc -l < "$CAPTURE/runtime-temp-files" | tr -d ' ')" -ge 2 ] || { echo 'FAIL runtime captures use private TMPDIR'; exit 1; }
+    [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo 'FAIL failing review temp residue'; exit 1; }
+    echo 'PASS failing review temp cleanup'
+    for mode in auth limit timeout term; do
+      case "$mode" in auth) expected_rc=5 ;; limit) expected_rc=6 ;; timeout) expected_rc=124 ;; term) expected_rc=143 ;; esac
+      CODEX_TEST_REVIEW_FAIL=$mode run "$expected_rc" codex
+      [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo "FAIL codex $mode temp residue in TMPDIR"; exit 1; }
+    done
+    # Model BSD -t resolution without ever visiting the host per-user temp.
+    real_mktemp=$(command -v mktemp)
+    mkdir "$scratch/bsd-temp"
+    printf '#!/usr/bin/env bash\nif [ "${1:-}" = -t ]; then shift; exec "%s" "%s/bsd-temp/$1"; fi\nexec "%s" "$@"\n' "$real_mktemp" "$scratch" "$real_mktemp" > "$scratch/bin/mktemp"
+    chmod +x "$scratch/bin/mktemp"
+    for mode in success term; do
+      expected_rc=0
+      [ "$mode" != term ] || expected_rc=143
+      CODEX_TEST_REVIEW_FAIL=$mode run "$expected_rc" agy
+      [ "$(wc -l < "$CAPTURE/agy-temp-files" | tr -d ' ')" -eq 2 ] || { echo "FAIL agy $mode temp files outside TMPDIR"; exit 1; }
+      [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo "FAIL agy $mode temp residue in TMPDIR"; exit 1; }
+    done
+    rm "$scratch/bin/mktemp"
+    export HOME="$hygiene_old_home"
+    git -C "$repo" worktree remove --force "$sibling"
+    git -C "$repo" branch -D hygiene-sibling >/dev/null
+  fi
   unset READ_GAP_ROW
 }
 if [ "$#" -gt 0 ]; then
@@ -545,7 +658,7 @@ cmp "$scratch/expected-cat" "$scratch/actual-cat" >/dev/null || { echo 'FAIL cat
 grep -Fx "CODEX_HOME=$CODEX_HOME" "$CAPTURE/exec-policy" >/dev/null || { echo 'FAIL exec CODEX_HOME'; exit 1; }
 grep -Fx 'CODEX_READ_ENV_SENTINEL=<unset>' "$CAPTURE/exec-policy" >/dev/null || { echo 'FAIL environment sentinel leaked'; exit 1; }
 unset CODEX_HOME CODEX_READ_ENV_SENTINEL
-CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG DISPATCH_CODEX_MANAGED_CONFIG'
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG DISPATCH_CODEX_MANAGED_CONFIG CODEX_TEST_REVIEW_FAIL'
 # Bash 3.2 clears OLDPWD before the worker can pass it through.
 host_bash_version=$(bash -c 'printf "%s" "$BASH_VERSION"')
 if [ "${host_bash_version#3.2.}" = "$host_bash_version" ]; then

@@ -42,6 +42,17 @@ argv.write_text(reopened)
 def compare():
     return subprocess.run(['bash', str(c/'compare.sh'), str(expected), str(actual)], capture_output=True).returncode
 assert compare() == 0, 'environment-dependent read reopening must normalise'
+# Use a fake passwd home distinct from HOME and all fixture metadata paths.
+import os
+fake_home = '/fake-passwd-home-for-conformance'
+argv.write_text(original.replace('<PASSWD_HOME>', fake_home))
+assert argv.read_text() != original, 'FAIL passwd home fixture exercises substitution'
+result = subprocess.run(['bash', str(c/'compare.sh'), str(expected), str(actual)],
+                        env=dict(os.environ, DISPATCH_TEST_PASSWD_HOME=fake_home), capture_output=True)
+assert result.returncode == 0, 'FAIL fake passwd home golden substitution'
+assert compare() != 0, 'FAIL unsubstituted passwd home must differ'
+argv.write_text(reopened)
+
 # Deny paths may sort differently before scratch and passwd-home substitution.
 entries = original.split('filesystem=', 1)[1].split(' -c default_permissions', 1)[0]
 body = entries[2:-2]
