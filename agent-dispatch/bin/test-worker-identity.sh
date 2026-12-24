@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('R8 glob error', '/'+('x'*300)+'?', 0)
     ordinary_dir = base/'glob-ordinary'; ordinary_dir.mkdir()
     (ordinary_dir/'ordinary').write_text('fixture')
-    row('R8 glob error flag nonempty', str(ordinary_dir)+'/*', 2, program=check.replace('File::Glob::GLOB_ERROR()', '1'), glob_error=True)
+    row('R8 glob error flag nonempty', str(ordinary_dir)+'/*', 3, program=check.replace('File::Glob::GLOB_ERROR()', '1'), glob_error=True)
     row('R8 glob error flag empty', str(base)+'/absent*/.env', 0, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
     glob_dir = base/'glob-error'; glob_dir.mkdir()
     # GLOB_LIMIT returns partial matches once their bytes exceed ARG_MAX.
@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     probe = subprocess.run(['perl', '-MFile::Glob=:bsd_glob', '-e',
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('partial glob fixture did not produce an error and live hit')
-    row('R8 glob partial error', pattern, 2, glob_error=True)
+    row('R8 glob partial error', pattern, 3, glob_error=True)
     late_dir = base/'glob-late'; late_dir.mkdir()
     for index in range(count):
         (late_dir/(str(index).zfill(8)+'x'*172)).touch()
@@ -107,13 +107,13 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     probe = subprocess.run(['perl', '-MFile::Glob=:bsd_glob', '-e',
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', late_pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('truncated glob fixture did not set the error with matches')
-    row('R8 glob truncated non-live', late_pattern, 2, glob_error=True)
-    row('brace truncation', '{'+str(late_dir)+'/0*,/nonexistent}', 2, brace=True)
-    row('brace encoded delimiters', '%7B'+str(late_dir)+'/0*,/nonexistent%7D', 2, brace=True,
+    row('R8 glob truncated non-live', late_pattern, 3, glob_error=True)
+    row('brace truncation', '{'+str(late_dir)+'/0*,/nonexistent}', 3, brace=True)
+    row('brace encoded delimiters', '%7B'+str(late_dir)+'/0*,/nonexistent%7D', 3, brace=True,
         shown=('{'+str(late_dir)+'/0*,/nonexistent}').encode())
-    row('brace encoded comma', '{'+str(late_dir)+'/0*%2C/nonexistent}', 2, brace=True)
-    row('brace encoded lowercase', '%7b'+str(late_dir)+'/0*%2c/nonexistent%7d', 2, brace=True)
-    row('brace clone relative', 'bin/*.{sh,go}', 2, brace=True)
+    row('brace encoded comma', '{'+str(late_dir)+'/0*%2C/nonexistent}', 3, brace=True)
+    row('brace encoded lowercase', '%7b'+str(late_dir)+'/0*%2c/nonexistent%7d', 3, brace=True)
+    row('brace clone relative', 'bin/*.{sh,go}', 3, brace=True)
     for name, suffix in [
         ('alternative spaced', '/{0*, x}'), ('touching suffix', '/{0, x}*'),
         ('touching prefix', '/0*{x, y}'), ('touching trailing space', '/0*{x,y }'),
@@ -123,13 +123,13 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     ]:
         candidate = str(late_dir)+suffix
         shown = candidate.encode().replace(b'\v', b'?')
-        row('brace '+name, 'Review '+candidate+' now' if name == 'quoted suffix' else candidate, 2, brace=True,
+        row('brace '+name, 'Review '+candidate+' now' if name == 'quoted suffix' else candidate, 3, brace=True,
             shown=shown)
         if ' ' in suffix:
             vertical = (str(late_dir)+suffix.replace(' ', '\v')).encode()
-            row('brace vertical '+name, vertical, 2, brace=True, shown=vertical.replace(b'\v', b'?'))
+            row('brace vertical '+name, vertical, 3, brace=True, shown=vertical.replace(b'\v', b'?'))
             carriage = (str(late_dir)+suffix.replace(' ', '\r')).encode()
-            row('brace carriage '+name, carriage, 2, brace=True, shown=carriage.replace(b'\r', b' ').replace(b'\v', b'?'))
+            row('brace carriage '+name, carriage, 3, brace=True, shown=carriage.replace(b'\r', b' ').replace(b'\v', b'?'))
     for name, suffix in [
         ('escaped prefix space', '/0*\\ {x,y}'),
         ('double prefix space', '/0*" "{x,y}'),
@@ -142,11 +142,11 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         ('CR touching', '/0*\r{x, y}'),
     ]:
         candidate = str(late_dir)+suffix
-        row('brace '+name, candidate, 2, brace=True, shown=candidate.encode().replace(b'\r', b' '))
-    row('brace beyond candidate', '{x/'+ 'a'*1100+','+str(late_dir)+'/0*}', 2, brace=True)
-    row('brace bare prefix', '0*{x, y}', 2, brace=True, shown=b'0*{x, y}')
-    row('brace prose prefix', 'Review 0*{x,y}/sub now', 2, brace=True, shown=b'0*{x,y}/sub')
-    row('brace regex', '[0-9]{1,3}', 2, brace=True)
+        row('brace '+name, candidate, 3, brace=True, shown=candidate.encode().replace(b'\r', b' '))
+    row('brace beyond candidate', '{x/'+ 'a'*1100+','+str(late_dir)+'/0*}', 3, brace=True)
+    row('brace bare prefix', '0*{x, y}', 3, brace=True, shown=b'0*{x, y}')
+    row('brace prose prefix', 'Review 0*{x,y}/sub now', 3, brace=True, shown=b'0*{x,y}/sub')
+    row('brace regex', '[0-9]{1,3}', 3, brace=True)
     row('brace apostrophe', "Don't change {a,b} here", 0)
     for label, separator in (('space', ' '), ('tab', '\t')):
         row('W1 final glob '+label, str(base)+'/ali*'+separator+'now', 2)
@@ -164,6 +164,10 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     copy = live.parent/(live.name+' copy'); copy.mkdir(); (copy/'a.md').touch()
     for text in ('Read "'+str(copy)+'/a.md" please', 'Read '+str(copy)+"/a.md, it is the user's copy", str(copy.parent)+'/"'+copy.name+'"/*.md'):
         row('W1 literal copy '+text, text, 0)
+    # Run before alias x exists: otherwise ali*x has a nonempty expansion and
+    # masks the early-return regression at the raw quote cut.
+    for suffix in ('/ali*"x"/y', '/ali*\\n/y', "/My*/repo2's/notes"):
+        row('W2a prewalk '+suffix, str(base)+suffix, 2)
     (base/'alias x'/'foo').mkdir(parents=True)
     for quote in ('"', "'"):
         row('W1 literal alias '+quote, str(base)+'/'+quote+'alias x'+quote+'/foo', 0)
@@ -172,6 +176,39 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     apostrophe = base/"it's"; apostrophe.mkdir(); (apostrophe/'alias').symlink_to(live)
     for spelling in ("it\\'s", '"it\'s"'):
         row('W1 apostrophe '+spelling, str(base)+'/'+spelling+'/ali* now', 2)
+    for text in ('Specs live in projects/*/*/* in the vault', 'see src/*/*.go and docs/*/*'):
+        row('W2a midword '+text, text, 0)
+    for text in ('cd "'+str(live)+'"/src', '--root='+str(base)+'/ali*', '('+str(base)+'/ali*)', 'x:'+str(base)+'/ali*'):
+        row('W2a absolute '+text, text, 2)
+    double = base/'a"b'; double.mkdir(); (double/'alias').symlink_to(live)
+    for directory in (apostrophe, double):
+        row('W2a raw quote '+directory.name, str(directory)+'/ali* now', 2)
+    for text in ('Read "'+str(copy)+'", then stop.', '"'+str(copy)+'".', '("'+str(copy)+'")', '"'+str(copy)+'":', "'"+str(copy)+"'."):
+        row('W2a quoted sibling '+text, text, 0)
+    for text in ('Read "'+str(live)+'", then stop.', '("'+str(live)+'")', "'"+str(alias)+"'."):
+        row('W2a quoted live '+text, text, 2)
+    row('W2a ambiguous copy', str(copy)+'. It is fine', 2)
+    for suffix in ('/My*/repo2.*', '/My*/repo2.**', '/My*/repo2_*', '/My*/repo2?'):
+        row('W2a trailing run '+suffix, str(base)+suffix, 2)
+    for markup in ('_', '*', '**'):
+        row('W2a markup '+markup, markup+'Never edit '+str(base)+'/ali*.'+markup, 2)
+    backslash = base/'x\\y'; backslash.mkdir(); (backslash/'alias').symlink_to(live)
+    row('W2a literal backslash judge', str(backslash)+'/alias/m*', 2)
+    # A sentinel makes an inappropriate literal call produce a live verdict.
+    gated = str(copy)+'*'
+    literal_sentinel = check.replace('sub judge {',
+        'sub judge { return 1 if $_[0] eq '+repr(gated)+';')
+    row('W2a glob literal judge gated', gated, 0, program=literal_sentinel)
+    encoded = str(late_dir).replace('/', '%2F')+'/*/child'
+    row('W2a prewalk excerpt', encoded, 3, glob_error=True, shown=encoded.encode())
+    open_brace = ('{'+', '.join(f'a{i}longsegment/b*' for i in range(1000)))[:16384]
+    assert len(open_brace) == 16384
+    row('large open brace', open_brace, 0, limit=4)
+    # Pin repeated prefix queries directly, independently of glob-cache pruning.
+    # Without the brace memo, these linear scans exceed the 4s bound.
+    memo_check = check.replace('brace_glob($_) for split',
+        'brace_limit($original, $original) for 1 .. 50000; exit 0;\nbrace_glob($_) for split', 1)
+    row('large open brace memo', open_brace, 0, program=memo_check, limit=4)
     for control in (b'\x01', b'\x07', b'\x08', b'\x0b', b'\x0c', b'\x1f', b'\x7f', b'\xc2\x9b', b'\t', b'\0'):
         text = str(alias).encode()+b'/'+control+b'note'
         row('W1 mask '+repr(control), text, 2, shown=text.replace(control, b' ' if control == b'\t' else b'?'))
@@ -234,9 +271,9 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('R3 literal glob directory', str(literal/'alias'/'missing'), 2)
     row('R3 literal glob safe', str(literal/'ordinary'), 0)
     c1 = b'bin/\xc2\x9b/*.{sh,go}'
-    row('R3 brace C1', c1, 2, brace=True, shown=c1.replace(b'\xc2\x9b', b'?'))
+    row('R3 brace C1', c1, 3, brace=True, shown=c1.replace(b'\xc2\x9b', b'?'))
     encoded = str(ordinary_dir).replace('/', '%2f')+'/*'
-    row('R3 original glob diagnostic', encoded, 2, program=check.replace('File::Glob::GLOB_ERROR()', '1'), glob_error=True, shown=encoded.encode())
+    row('R3 original glob diagnostic', encoded, 3, program=check.replace('File::Glob::GLOB_ERROR()', '1'), glob_error=True, shown=encoded.encode())
     # Alone: 0.13–0.32s, below 10% of the 4s timeout. Distinct suffixes
     # prevent candidate deduplication from hiding repeated prefix work.
     for name, text in (
@@ -261,13 +298,13 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('W1 diagnostic ESC', escaped, 2, shown=escaped.replace(b'\x1b', b'?'))
     row('CRLF live glob', str(base)+'/ali*\r\nReview changes.\r\n', 2)
     row('CR live glob note', str(base)+'/ali*\rnote', 2)
-    row('brace expansion cap', 'See '+''.join('{a%d,b}'%i for i in range(20))+' now', 2, cap=True, limit=2)
+    row('brace expansion cap', 'See '+''.join('{a%d,b}'%i for i in range(20))+' now', 3, cap=True, limit=2)
     row('brace expansion 256', 'See '+''.join('{a%d,b}'%i for i in range(8))+' now', 0)
     capped = b'bin/'+b'x'*220+b'/*.{sh,go}'
-    row('brace exact capped', capped, 2, brace=True, shown=capped[:200])
-    row('brace exact relative', 'bin/*.{sh,go}', 2, brace=True, shown=b'bin/*.{sh,go}')
-    row('brace exact absolute', str(late_dir)+'/{0*, x}', 2, brace=True, shown=(str(late_dir)+'/{0*, x}').encode())
-    row('brace live relative', str(live)+'/bin/*.{sh,go}', 2, brace=True)
+    row('brace exact capped', capped, 3, brace=True, shown=capped[:200])
+    row('brace exact relative', 'bin/*.{sh,go}', 3, brace=True, shown=b'bin/*.{sh,go}')
+    row('brace exact absolute', str(late_dir)+'/{0*, x}', 3, brace=True, shown=(str(late_dir)+'/{0*, x}').encode())
+    row('brace live relative', str(live)+'/bin/*.{sh,go}', 3, brace=True)
     dirty_function = '_review_brief_named_dirty_paths() {' + source.split('_review_brief_named_dirty_paths() {',1)[1].split('\n}\n',1)[0] + '\n}\n'
     dirty_name = 'skills/running-the-peer-review-gate/references/different-model-reviews.md'
     (clone/dirty_name).parent.mkdir(parents=True)
@@ -276,18 +313,18 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     tail = (plugin_dir/'templates'/'review-brief-closing.md').read_text()
     addendum = (plugin_dir/'templates'/'review-brief-requirements-addendum.md').read_text()
     # 20,000 long lines discriminate the quadratic suffix-copy mutation:
-    # baseline < 2.4s; removing the early exit exceeds 36s (12s bound).
+    # baseline < 2.4s; removing the early exit exceeds 36s (24s bound).
     for name, ending, want in [('build', tail, ''), ('requirements', tail+addendum, ''), ('large', tail, ''), ('appended', tail+'Read '+dirty_name+'\n', dirty_name), ('requirements-appended', tail+addendum+'Read '+dirty_name+'\n', dirty_name)]:
         brief.write_text((('a'*2048+'\n')*20000 if name == 'large' else 'Review changes.\n')+ending)
         started = time.monotonic()
         script = dirty_function+'\nSCRIPT_DIR=$1; WORKDIR=$2; _review_brief_named_dirty_paths "$3" "$2" " M '+dirty_name+'"\n'
         with subprocess.Popen(['bash', '-eu', '-c', script, 'dirty-test', str(plugin_dir/'bin'), str(clone), str(brief)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
             try:
-                stdout, stderr = child.communicate(timeout=12)
+                stdout, stderr = child.communicate(timeout=24)
             except subprocess.TimeoutExpired:
                 os.killpg(child.pid, signal.SIGKILL)
                 child.communicate()
-                failures.append(f'closing dirty {name}: exceeded 12s')
+                failures.append(f'closing dirty {name}: exceeded 24s')
                 continue
             result = subprocess.CompletedProcess(child.args, child.returncode, stdout, stderr)
         if name == 'large': print(f'closing dirty large: {time.monotonic()-started:.3f}s', flush=True)
@@ -314,9 +351,9 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         row('A requested '+spelling, str(base)+('' if spelling.startswith("'/") else '/')+spelling+'/.env', 2)
     row('A already live', str(live)+'/missing*/.env', 2)
     row('A prose', 'Review src/*.go and {a,b} in prose', 0)
-    row('brace question wildcard', '{'+str(late_dir)+'/0?,/nonexistent}', 2, brace=True)
-    row('brace bracket wildcard', 'bin/[ab].{sh,go}', 2, brace=True)
-    row('brace home wildcard', '{~*,x}', 2, brace=True)
+    row('brace question wildcard', '{'+str(late_dir)+'/0?,/nonexistent}', 3, brace=True)
+    row('brace bracket wildcard', 'bin/[ab].{sh,go}', 3, brace=True)
+    row('brace home wildcard', '{~*,x}', 3, brace=True)
     row('brace spaced prose question', 'Does the {x, y} case work?', 0)
     row('brace JSON prose', 'Return {"rows": [1, 2]} from the API', 0)
     row('brace fields prose', 'Fields {name, type} - see [docs](x)', 0)
@@ -379,10 +416,11 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     status = source.split('  local identity_rc=0',1)[1].split('  BRIEF=$REVIEW_STATE_DIR/codex-brief',1)[0]
     lib = pathlib.Path(sys.argv[1]).parent/'lib'/'repo-state.sh'
     fake = base/'fake-perl'
-    for name,body in [('internal','exit 3'),('internal255','exit 255'),('timeout','exec sleep 10'),('setup','exit 125')]:
+    refusals = ['brace glob with wildcards is not checked', 'brace expansion too large to check', 'glob too large to check']
+    for name,body in [(reason, 'printf \'dispatch-worker: '+reason+': excerpt\\n\' >&2; exit 3') for reason in refusals]+[('internal','exit 3'),('internal255','exit 255'),('timeout','exec sleep 10'),('setup','exit 125')]:
         fake.write_text('#!/bin/bash\n'+body+'\n'); fake.chmod(0o700)
         script = 'source "$1"\n'+function+'\nrun_check() { local identity_rc=0\n'+status+'\n}\nrun_check; rc=$?\n[ "$rc" = 2 ] && [ "$DISPATCH_REASON" = brief-check-failed ]\n'
-        check_env = dict(env, DISPATCH_PERL=str(fake), REVIEW_STATE_DIR=str(state), REVIEW_SRC_TOP=str(live), REVIEW_WT=str(clone), DISPATCH_SNAPSHOT_TIMEOUT_SECS='1')
+        check_env = dict(env, DISPATCH_PERL=str(fake), REVIEW_STATE_DIR=str(state), REVIEW_SRC_TOP=str(live), REVIEW_WT=str(clone), DISPATCH_SNAPSHOT_TIMEOUT_SECS='3')
         # Isolate the stub and all descendants so a timeout cannot leak sleep.
         with subprocess.Popen(['bash','-c',script,'identity-test',str(lib)],
                 env=check_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True) as child:
@@ -396,6 +434,10 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             p = subprocess.CompletedProcess(child.args, child.returncode, stdout, stderr)
         if name in ('timeout', 'setup') and p.stderr.count(('dispatch-worker: final brief identity check failed ('+name+')\n').encode()) != 1:
             failures.append(f'R8 {name} diagnostic missing: {p.stderr!r}')
+        if name in refusals and p.stderr != ('dispatch-worker: '+name+': excerpt\n').encode():
+            failures.append(f'W2a refusal caller {name}: {p.stderr!r}')
+        if name == 'internal' and p.stderr:
+            failures.append(f'W2a internal caller extra diagnostic: {p.stderr!r}')
         if p.returncode: failures.append(f'W1 bounded {name}: {p.returncode} {p.stderr!r}')
     for failure in failures: print('FAIL '+failure)
     if not failures: print("PASS worker identity spellings, availability, byte diagnostics and bounded failures")

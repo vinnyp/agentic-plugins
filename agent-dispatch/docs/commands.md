@@ -852,7 +852,7 @@ single quotes end only at another single quote. Unterminated quotes run to EOL.
 CR, vertical tab and form feed are ordinary touching bytes. Separate prose such
 as `Review src/*.go and {a,b} in prose` clears this rule.
 The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
-reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
+reason `brief-check-failed`, including clone-relative `bin/*.{sh,go}` patterns.
 The excerpt spans the checked bytes (raw or decoded) from the left touching start through the
 right touching end, capped at 200 bytes; tab/CR/LF become spaces; other C0, DEL and UTF-8-encoded C1 become `?`.
 Glob prefixes are checked before prose and glued suffixes, including Markdown
@@ -872,9 +872,25 @@ refusal: prefix checks cut at those bytes.
 Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
 JSON with arrays beside a group, and an unterminated quote with a wildcard
 elsewhere on the line. `Don't change {a,b} here` clears without a wildcard.
+Absolute path candidates beginning inside a word (a preceding byte in
+`[A-Za-z0-9_.*?\]}-]`) retain literal identity and glued-punctuation checks but
+skip shell expansion; relative candidates still cover `projects/*/*/*` and
+`src/*/*.go`. Quoted absolute roots, `--root=`, parentheses and colon prefixes
+remain checked. Raw quote bytes in directory names also use the slash-prefix
+walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
+punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+The three diagnostics `brace glob with wildcards is not checked`,
+`brace expansion too large to check`, and `glob too large to check` mean the
+brief could not be checked: the child exits 3 with exactly one diagnostic and
+the worker returns 2 with `brief-check-failed` (no reviewer launched).
+Open-brace prefix cost is linear and memoized. Known fail-closed refusals include
+an unquoted sibling `<copy>. It is fine`. Dense globs over a large real directory,
+such as hundreds of `/usr/*/*/qN` tokens on one line, can take tens of seconds
+and fail closed at the 120 s bound.
+
 Before brace expansion, alternative counts are multiplied; a product above 256
 refuses with `brace expansion too large to check: <excerpt>` using the same
-excerpt and exit 2. Eight two-way groups (256 patterns) are still checked.
+excerpt and child exit 3. Eight two-way groups (256 patterns) are still checked.
 This prevents partial brace expansion from hiding a glob error.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the

@@ -139,6 +139,22 @@ Markdown brackets, pipes, underscores, Unicode punctuation, NBSP, `#readme`,
 while trying suffix-stripped alternatives. Diagnostics turn tab/CR/LF into spaces
 and other C0, DEL and UTF-8-encoded C1 into `?`. Partial oversized expansions
 refuse with `glob too large to check: <original brief excerpt>`.
+Absolute path candidates beginning inside a word (a preceding byte in
+`[A-Za-z0-9_.*?\]}-]`) retain literal identity and glued-punctuation checks but
+skip shell expansion; relative candidates still cover `projects/*/*/*` and
+`src/*/*.go`. Quoted absolute roots, `--root=`, parentheses and colon prefixes
+remain checked. Raw quote bytes in directory names also use the slash-prefix
+walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
+punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+The three diagnostics `brace glob with wildcards is not checked`,
+`brace expansion too large to check`, and `glob too large to check` mean the
+brief could not be checked: the child exits 3 with exactly one diagnostic and
+the worker returns 2 with `brief-check-failed` (no reviewer launched).
+Open-brace prefix cost is linear and memoized. Known fail-closed refusals include
+an unquoted sibling `<copy>. It is fine`. Dense globs over a large real directory,
+such as hundreds of `/usr/*/*/qN` tokens on one line, can take tens of seconds
+and fail closed at the 120 s bound.
+
 Before the first glob character, the fallback judges existing literals after
 unquoting and stripping trailing punctuation, then checks existing prefixes at
 non-path bytes when the stripped literal is missing.
