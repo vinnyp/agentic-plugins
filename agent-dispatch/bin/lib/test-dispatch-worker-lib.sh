@@ -30,6 +30,13 @@ mkdir -p "$TMPDIR"
 REAL_TEE="$(command -v tee)"
 export REAL_TEE
 mkdir -p "$TMP/bin"
+mkdir -p "$TMP/review-cache" "$TMP/user-temp"
+export DISPATCH_CODEX_REVIEW_CACHE_DIR="$TMP/review-cache"
+export DISPATCH_CODEX_USER_TEMP_DIR="$TMP/user-temp"
+printf '#!/usr/bin/env bash\ncase "${1:-}" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n' > "$TMP/bin/uname"
+chmod +x "$TMP/bin/uname"
+printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/user-temp" ;; *) exit 1 ;; esac\n' "$TMP" > "$TMP/bin/getconf"
+chmod +x "$TMP/bin/getconf"
 cat > "$TMP/bin/tee" <<'STUB'
 #!/usr/bin/env bash
 # Hold the stderr tee before its first read to expose an unwaited capture.

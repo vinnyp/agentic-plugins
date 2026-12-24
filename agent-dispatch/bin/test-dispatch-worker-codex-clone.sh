@@ -6,9 +6,19 @@ reset_dispatch_env
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/codex-clone-test.XXXXXX")
 [ -n "$scratch" ] || exit 1
 scratch=$(cd "$scratch" && pwd -P)
-trap 'rm -rf "$scratch"' EXIT
+cache_root=$(mktemp -d "${TMPDIR:-/tmp}/codex-cache-test.XXXXXX")
+[ -n "$cache_root" ] || exit 1
+cache_root=$(cd "$cache_root" && pwd -P)
+trap 'rm -rf "$scratch" "$cache_root"' EXIT
 repo=$scratch/repo
 mkdir "$repo" "$scratch/bin" "$scratch/capture" "$scratch/temp"
+mkdir "$scratch/user-temp"
+export DISPATCH_CODEX_USER_TEMP_DIR="$scratch/user-temp"
+printf '#!/usr/bin/env bash\ncase "${1:-}" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n' > "$scratch/bin/uname"
+chmod +x "$scratch/bin/uname"
+printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/user-temp" ;; *) exit 1 ;; esac\n' "$scratch" > "$scratch/bin/getconf"
+chmod +x "$scratch/bin/getconf"
+export DISPATCH_CODEX_REVIEW_CACHE_DIR="$cache_root"
 export TMPDIR="$scratch/temp"
 git -C "$repo" init -q
 printf 'base\n' > "$repo/tracked.txt"
@@ -50,6 +60,8 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 printf '%s\n' "$clone" > "$CAPTURE/clone"
+perl -e 'printf "%o\n", (stat $ARGV[0])[2] & 0777' "$clone" > "$CAPTURE/clone-mode"
+perl -e 'printf "%o\n", (stat $ARGV[0])[2] & 0777' "${clone%/*}" > "$CAPTURE/clone-parent-mode"
 git -C "$clone" cat-file --batch-all-objects --batch-check > "$CAPTURE/objects"
 git -C "$clone" rev-parse --verify HEAD~1 > "$CAPTURE/parent" 2>/dev/null || :
 pwd -P > "$CAPTURE/cwd"
@@ -96,20 +108,409 @@ cat "$VALID_REVIEW"
 STUB
 chmod +x "$scratch/bin/codex" "$scratch/bin/agy"
 export PATH="$scratch/bin:$PATH" CAPTURE="$scratch/capture" VALID_REVIEW="$SELF_DIR/../test/fixtures/review-valid.txt"
-export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG'
+export CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG DISPATCH_CODEX_MANAGED_CONFIG'
 export DISPATCH_REVIEW_WT_DIR="$scratch/reviews"
 # Ensure Bash preserves the exported attribute when cd updates OLDPWD.
 export OLDPWD="$repo"
 run() {
+  local READ_GAP_ROW=${READ_GAP_ROW:-"line ${BASH_LINENO[0]}"}
   expected=$1; runtime=$2; shift 2
   rm -f "$CAPTURE/argv" "$CAPTURE/agy-launched"
   rc=0
   "$SELF_DIR/dispatch-worker" --review --runtime "$runtime" --workdir "$scratch/logical" --brief "$scratch/brief" --timeout 20s "$@" > "$scratch/out" 2> "$scratch/err.raw" || rc=$?
   sed -E '/^.*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted$/d' "$scratch/err.raw" > "$scratch/err"
-  residue=$(find "$TMPDIR" \( -name 'dispatch-review-body.*' -o -name 'dispatch-smoke-probe.*' -o -name 'dispatch-review-state.*' -o -name 'dispatch-review-wt.*' \) -print)
+  residue=$(find "$scratch/temp" "$scratch/user-temp" "$cache_root" \( -name 'dispatch-review-body.*' -o -name 'dispatch-smoke-probe.*' -o -name 'dispatch-review-state.*' -o -name 'dispatch-review-wt.*' ! -name 'dispatch-review-wt.sibling' -o -name 'dispatch-review-read.*' \) -print)
   [ -z "$residue" ] || { echo "FAIL review residue: $residue"; exit 1; }
-  if [ "$rc" != "$expected" ]; then cat "$scratch/err"; echo "FAIL runtime=$runtime expected=$expected actual=$rc"; exit 1; fi
+  if [ "$rc" != "$expected" ]; then
+    # Retain raw smoke-probe stderr when launch fails at the smoke stage.
+    if [ "$rc" = 14 ]; then cat "$scratch/err.raw"; else cat "$scratch/err"; fi
+    echo "FAIL $READ_GAP_ROW expected=$expected actual=$rc"
+    exit 1
+  fi
 }
+# A selected row keeps mutation proofs focused on the changed contract.
+read_gap_cases() {
+  READ_GAP_ROW=${1:-all}
+  withheld() {
+    grep -Fx "codex withheld: the OS read restriction could not be enforced on this host ($1); text checks alone do not bound reads" "$scratch/err" >/dev/null || { echo "FAIL withheld $1"; exit 1; }
+  }
+  for mode in allow-temp fail-sh sh-wrong-pwd; do
+    [ "${1:-all}" = all ] || [ "$1" = "$mode" ] || continue
+    READ_GAP_ROW=$mode
+    export CODEX_TEST_SANDBOX=$mode
+    run 2 codex
+    case "$mode" in
+      allow-temp) reason=review-read-unenforced; line='temp-sibling self-test allowed a denied read' ;;
+      fail-sh|sh-wrong-pwd) reason=review-read-probe-failed; line='positive sh cd self-test failed' ;;
+    esac
+    grep -F "$line" "$scratch/err" >/dev/null || { echo "FAIL $mode self-test diagnostic"; exit 1; }
+    withheld "$reason"
+    echo "PASS $mode self-test refusal"
+  done
+  unset CODEX_TEST_SANDBOX
+  if [ "${1:-all}" = all ] || [ "$1" = contract ]; then
+    READ_GAP_ROW='deny ancestor refusal'
+    HOME=$cache_root run 2 codex
+    withheld review-read-config
+    grep -F "deny ancestor of review clone: $cache_root" "$scratch/err" >/dev/null || { echo 'FAIL deny ancestor refusal'; exit 1; }
+    echo 'PASS deny ancestor refusal'
+    # A read exception permits files, but cannot make a denied cwd ancestor usable.
+    mkdir "$scratch/stub-cwd"
+    table="{\"$scratch\"=\"deny\",\"$scratch/stub-cwd\"=\"read\"}"
+    probe_rc=0
+    codex sandbox -c "permissions.agent_dispatch_review.filesystem=$table" /bin/sh -c 'cd "$1" && pwd -P' _ "$scratch/stub-cwd" > "$scratch/direct.out" 2> "$scratch/direct.err" || probe_rc=$?
+    [ "$probe_rc" != 0 ] && [ ! -s "$scratch/direct.out" ] || { echo 'FAIL cache-under-denied-root stub'; exit 1; }
+    echo 'PASS cache-under-denied-root stub'
+    for duration in 330m 19800s 331m 19801s 5.6h 0.25d; do
+      READ_GAP_ROW="timeout boundary $duration"
+      case "$duration" in 330m|19800s) expected=0 ;; *) expected=2 ;; esac
+      run "$expected" codex --timeout "$duration"
+      if [ "$expected" = 2 ]; then
+        grep -F 'codex review timeout exceeds 330 minutes' "$scratch/err" >/dev/null || { echo "FAIL $READ_GAP_ROW ceiling"; exit 1; }
+        grep -E 'reason=usage($| )' "$scratch/err" >/dev/null || { echo "FAIL $READ_GAP_ROW usage"; exit 1; }
+      else
+        ! grep -F 'exceeds 330 minutes' "$scratch/err" >/dev/null || { echo "FAIL $READ_GAP_ROW accepted"; exit 1; }
+      fi
+      echo "PASS $READ_GAP_ROW"
+    done
+    for grace in 300s 301s 6m; do
+      READ_GAP_ROW="KILL_AFTER boundary $grace"
+      expected=2; [ "$grace" != 300s ] || expected=0
+      KILL_AFTER=$grace run "$expected" codex
+      if [ "$expected" = 2 ]; then
+        grep -F 'codex review KILL_AFTER exceeds 300 seconds' "$scratch/err" >/dev/null && grep -E 'reason=usage($| )' "$scratch/err" >/dev/null || { echo "FAIL $READ_GAP_ROW ceiling"; exit 1; }
+      else
+        ! grep -F 'KILL_AFTER exceeds' "$scratch/err" >/dev/null || { echo "FAIL $READ_GAP_ROW accepted"; exit 1; }
+      fi
+      echo "PASS $READ_GAP_ROW"
+    done
+    READ_GAP_ROW='getconf temp failure'
+    cp "$scratch/bin/getconf" "$scratch/getconf.saved"
+    printf '#!/usr/bin/env bash\nexit 1\n' > "$scratch/bin/getconf"
+    run 2 codex
+    withheld review-read-config
+    cp "$scratch/getconf.saved" "$scratch/bin/getconf"
+    cmp "$scratch/getconf.saved" "$scratch/bin/getconf" || exit 1
+    echo 'PASS getconf temp failure'
+    READ_GAP_ROW='absent usertemp seam'
+    DISPATCH_CODEX_USER_TEMP_DIR=$scratch/absent-temp run 2 codex
+    withheld review-read-probe-failed
+    grep -F 'cannot resolve per-user temp read self-test directory' "$scratch/err" >/dev/null || { echo 'FAIL absent usertemp diagnostic'; exit 1; }
+    echo 'PASS absent usertemp seam'
+    READ_GAP_ROW='unreadable per-user root'
+    mkdir -p "$scratch/unreadable-root/T"
+    (
+      trap 'chmod 700 "$scratch/unreadable-root"; cp "$scratch/getconf.saved" "$scratch/bin/getconf"' EXIT
+      printf '#!/usr/bin/env bash\necho "%s/unreadable-root/T"\n' "$scratch" > "$scratch/bin/getconf"
+      chmod 000 "$scratch/unreadable-root"
+      run 2 codex
+      withheld review-read-config
+      grep -F 'cannot inspect per-user root' "$scratch/err" >/dev/null || { echo 'FAIL unreadable per-user root'; exit 1; }
+    )
+    echo 'PASS unreadable per-user root'
+    READ_GAP_ROW='root deny refusal'
+    DISPATCH_CODEX_USER_TEMP_DIR=/ run 2 codex
+    withheld review-read-config
+    grep -F 'deny ancestor of review clone: /' "$scratch/err" >/dev/null || { echo 'FAIL root deny refusal'; exit 1; }
+    echo 'PASS root deny refusal'
+    READ_GAP_ROW='invalid usertemp seam'
+    for value in '' relative; do
+      DISPATCH_CODEX_USER_TEMP_DIR=$value run 2 codex
+      withheld review-read-config
+    done
+    echo 'PASS invalid usertemp seam'
+    READ_GAP_ROW="usertemp probe"
+    rm -f "$CAPTURE/probe-kinds"
+    run 0 codex
+    grep -Fx usertemp "$CAPTURE/probe-kinds" >/dev/null || { echo 'FAIL missing usertemp sandbox probe'; exit 1; }
+    echo 'PASS usertemp sandbox probe'
+    mkdir -p "$scratch/contract-home" "$scratch/user-root/0" "$scratch/user-root/X" "$scratch/user-root/T" "$scratch/user-root/C"
+    READ_GAP_ROW='cache ancestor children'
+    mkdir -p "$scratch/user-root/C/unrelated-app" "$scratch/user-root/C/dispatch-codex-review"
+    chmod 700 "$scratch/user-root/C/dispatch-codex-review"
+    mkdir "$scratch/user-root/C/dispatch-codex-review/unrelated-entry"
+    printf fixture > "$scratch/user-root/file"
+    HOME=$scratch/contract-home DISPATCH_CODEX_USER_TEMP_DIR=$scratch/user-root/T DISPATCH_CODEX_REVIEW_CACHE_DIR=$scratch/user-root/C run 0 codex
+    for name in 0 X T file; do
+      grep -F "\"$scratch/user-root/$name\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL non-ancestor child deny'; exit 1; }
+    done
+    ! grep -F "\"$scratch/user-root/C\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL clone ancestor denied'; exit 1; }
+    grep -F "\"$scratch/user-temp\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL real getconf deny with seam'; exit 1; }
+    for child in "$scratch/user-root/C/unrelated-app" "$scratch/user-root/C/dispatch-codex-review/unrelated-entry"; do
+      grep -F "\"$child\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL cache ancestor children deny'; exit 1; }
+    done
+    clone=$(cat "$CAPTURE/clone")
+    for parent in "$clone" "${clone%/*}" "$scratch/user-root/C"; do
+      ! grep -F "\"$parent\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL cache ancestor denied'; exit 1; }
+    done
+    echo 'PASS cache ancestor children deny'
+    echo 'PASS non-ancestor children and real getconf deny with seam'
+    READ_GAP_ROW='state-parent usertemp probe deduplication'
+    rm -f "$CAPTURE/probe-kinds"
+    DISPATCH_CODEX_USER_TEMP_DIR=$scratch/temp run 0 codex
+    ! grep -Fx usertemp "$CAPTURE/probe-kinds" >/dev/null || { echo 'FAIL duplicate usertemp probe'; exit 1; }
+    grep -Fx temp "$CAPTURE/probe-kinds" >/dev/null || { echo 'FAIL state-parent temp probe'; exit 1; }
+    grep -F "\"$scratch/temp\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL state-parent deny'; exit 1; }
+    echo 'PASS state-parent usertemp probe deduplication'
+    python3 - "$SELF_DIR" "$scratch" "$repo" <<'REALCONFIG'
+import os, pathlib, subprocess, sys
+bin_dir, root, repo = map(pathlib.Path, sys.argv[1:])
+# Redirect the fixed OS files into owned fixtures; seams stay distinct.
+source = (bin_dir/'lib/review-codex-read-policy').read_text()
+assert '/etc/codex/' in source, 'FAIL real config source path'
+source = source.replace('/etc/codex/', str(root/'system-files')+'/')
+assert str(root/'system-files')+'/' in source, 'FAIL rewritten real config fixture path'
+policy = root/'policy-system-copy'; policy.write_text(source)
+folder = root/'system-files'; folder.mkdir()
+seam = root/'safe-system-seam'; seam.write_text('model = "safe"\n')
+for kind, name in [('system', 'config.toml'), ('managed', 'managed_config.toml'), ('requirements', 'requirements.toml')]:
+    config = folder/name; config.write_text('permissions = "unsafe"\n')
+    env = dict(os.environ, **{'DISPATCH_CODEX_'+kind.upper()+'_CONFIG': str(seam)})
+    result = subprocess.run(['perl', str(policy), str(repo), str(repo/'.git'), str(pathlib.Path(os.environ['DISPATCH_CODEX_REVIEW_CACHE_DIR'])/'dispatch-codex-review'/'dispatch-review-wt.fixture'), str(root/'temp/state')], env=env, text=True, capture_output=True)
+    assert result.returncode != 0 and 'unsafe '+kind+' config' in result.stderr, 'FAIL real '+kind+' scan with seam'
+    print('PASS real '+kind+' scan with seam')
+    config.unlink()
+REALCONFIG
+  fi
+  if [ "${1:-all}" = all ] || [ "$1" = cache ]; then
+    READ_GAP_ROW=cache
+    ln -s "$TMPDIR" "$scratch/temp-cache-alias"
+    ln -s /private/tmp "$scratch/private-temp-cache-alias"
+    for cache in "$TMPDIR" relative "$scratch/unavailable" '' "$scratch/temp-cache-alias" "$scratch/private-temp-cache-alias"; do
+      DISPATCH_CODEX_REVIEW_CACHE_DIR=$cache run 2 codex
+      withheld review-read-probe-failed
+      grep -F 'review cache' "$scratch/err" >/dev/null || { echo 'FAIL cache refusal'; exit 1; }
+    done
+    (
+      unset DISPATCH_CODEX_REVIEW_CACHE_DIR
+      for getconf_status in 0 1; do
+        printf '#!/usr/bin/env bash\nexit %s\n' "$getconf_status" > "$scratch/bin/getconf"
+        chmod +x "$scratch/bin/getconf"
+        run 2 codex
+        withheld review-read-probe-failed
+        grep -F 'review cache' "$scratch/err" >/dev/null || { echo 'FAIL getconf cache diagnostic'; exit 1; }
+      done
+      printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/user-temp" ;; *) exit 1 ;; esac\n' "$scratch" > "$scratch/bin/getconf"
+      chmod +x "$scratch/bin/getconf"
+    )
+    run 0 codex
+    clone=$(cat "$CAPTURE/clone")
+    case "$clone" in "$cache_root/dispatch-codex-review/dispatch-review-wt."*) ;; *) echo 'FAIL cache-dir clone location'; exit 1 ;; esac
+    [ "$(cat "$CAPTURE/clone-mode")" = 700 ] && [ ! -e "$clone" ] || { echo 'FAIL cache-dir clone mode or cleanup'; exit 1; }
+    [ "$(cat "$CAPTURE/clone-parent-mode")" = 700 ] || { echo 'FAIL cache-dir parent mode'; exit 1; }
+    echo 'PASS cache-dir clone location mode and cleanup'
+  fi
+  if [ "${1:-all}" = all ] || [ "$1" = managed ]; then
+    READ_GAP_ROW="managed permissions fixture"
+    export DISPATCH_CODEX_MANAGED_CONFIG="$scratch/managed.toml"
+    for value in '[permissions.agent_dispatch_review.filesystem]' 'Default_Permissions = "unrestricted"' 'name = "\u0061"' '"default_permi\x73sions" = "x"' 'name = "\e"' 'sandbox_mode = "danger-full-access"'; do
+      printf '%s\n' "$value" > "$DISPATCH_CODEX_MANAGED_CONFIG"
+      run 2 codex
+      grep -F 'reason=review-read-config' "$scratch/err" >/dev/null || { echo 'FAIL managed permissions fixture'; exit 1; }
+      withheld review-read-config
+      echo 'PASS managed permissions fixture'
+    done
+    chmod 000 "$DISPATCH_CODEX_MANAGED_CONFIG"
+    run 2 codex
+    withheld review-read-config
+    chmod 600 "$DISPATCH_CODEX_MANAGED_CONFIG"
+    printf 'model = "safe"\n' > "$DISPATCH_CODEX_MANAGED_CONFIG"
+    run 0 codex
+    unset DISPATCH_CODEX_MANAGED_CONFIG
+  fi
+  if [ "${1:-all}" = all ] || [ "$1" = linux ]; then
+    READ_GAP_ROW="non-Darwin refusal"
+    cat > "$scratch/bin/uname" <<'STUB'
+#!/usr/bin/env bash
+echo Linux
+STUB
+    chmod +x "$scratch/bin/uname"
+    rm -f "$CAPTURE/probe-kinds"
+    run 2 codex
+    [ ! -e "$CAPTURE/probe-kinds" ] || { echo 'FAIL non-Darwin launched sandbox'; exit 1; }
+    withheld review-read-probe-failed
+    grep -Fx 'codex reviews are macOS-only: the OS read restriction is not verified on Linux' "$scratch/err" >/dev/null || { echo 'FAIL non-Darwin refusal'; exit 1; }
+    run 0 agy
+    printf '#!/usr/bin/env bash\necho Darwin\n' > "$scratch/bin/uname"
+    echo 'PASS non-Darwin refusal'
+  fi
+  if [ "${1:-all}" = all ] || [ "$1" = policy ]; then
+    READ_GAP_ROW=policy
+    run 0 codex
+    for deny in "$TMPDIR" "$DISPATCH_CODEX_USER_TEMP_DIR" /private/tmp /private/var/tmp /Volumes; do
+      grep -F "\"$deny\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL policy-table temp roots'; exit 1; }
+    done
+    clone=$(cat "$CAPTURE/clone")
+    [ "$(tail -n 1 "$CAPTURE/sandbox-sh.argv")" = "$clone/sub" ] || { echo 'FAIL positive first tracked subdirectory'; exit 1; }
+    echo 'PASS policy-table temp roots'
+    python3 - "$SELF_DIR" "$scratch" <<'POLICYTEST'
+import json, os, pathlib, subprocess, sys
+bin_dir, root = map(pathlib.Path, sys.argv[1:])
+folder = root/'policy-é'; folder.mkdir()
+read = folder/'read'; read.mkdir()
+for target in (folder/'secret', read/'secret', root/'allowed'):
+    target.write_text('fixture')
+def physical(path):
+    return subprocess.check_output(['perl', '-MCwd=abs_path', '-e', 'print abs_path($ARGV[0])', str(path)]).decode()
+table = '{'+json.dumps(physical(folder))+'="deny",'+json.dumps(physical(read))+'="read"}'
+env = dict(os.environ); env.pop('CAPTURE', None)
+for target, expected in ((folder/'secret', 1), (read/'secret', 0), (root/'allowed', 0)):
+    result = subprocess.run(['bash', '-c', 'helper=$1; shift; . "$helper"', '_', str(bin_dir/'lib/test-review-probe.sh'), 'sandbox', '-c', 'permissions.agent_dispatch_review.filesystem='+table, '/bin/cat', str(target)], env=env, capture_output=True, text=True)
+    assert result.returncode == expected, 'FAIL stub longest-prefix Unicode policy'
+    assert ('Operation not permitted' in result.stderr) if expected else result.stdout == 'fixture', 'FAIL stub command execution'
+result = subprocess.run(['bash', '-c', 'helper=$1; shift; . "$helper"', '_', str(bin_dir/'lib/test-review-probe.sh'), 'sandbox', '-c', 'unused'], env=env, capture_output=True, text=True)
+assert result.returncode == 98 and result.stdout == '' and result.stderr.strip() == 'probe stub: no command', 'FAIL stub missing command'
+print('PASS stub missing command')
+print('PASS stub longest-prefix Unicode policy and unmatched reads')
+POLICYTEST
+    mkdir -p "$cache_root/dispatch-codex-review"
+    for temp in unset '' relative /; do
+      if [ "$temp" = unset ]; then
+        env -u TMPDIR perl "$SELF_DIR/lib/review-codex-read-policy" "$repo" "$repo/.git" "$cache_root/dispatch-codex-review/dispatch-review-wt.fixture" "$scratch/temp/state" > "$scratch/table"
+      else
+        TMPDIR=$temp perl "$SELF_DIR/lib/review-codex-read-policy" "$repo" "$repo/.git" "$cache_root/dispatch-codex-review/dispatch-review-wt.fixture" "$scratch/temp/state" > "$scratch/table"
+      fi
+      ! grep -E '"(/|relative)"="deny"' "$scratch/table" >/dev/null || { echo 'FAIL invalid TMPDIR root deny'; exit 1; }
+    done
+    ln -s "$TMPDIR" "$scratch/temp-policy-alias"
+    TMPDIR="$scratch/temp-policy-alias" perl "$SELF_DIR/lib/review-codex-read-policy" "$repo" "$repo/.git" "$cache_root/dispatch-codex-review/dispatch-review-wt.fixture" "$scratch/temp/state" > "$scratch/table"
+    grep -F "\"$TMPDIR\"=\"deny\"" "$scratch/table" >/dev/null || { echo 'FAIL physical TMPDIR deny'; exit 1; }
+  fi
+  if [ "${1:-all}" = all ] || [ "$1" = parent ]; then
+    READ_GAP_ROW=parent
+    mkdir -p "$cache_root/dispatch-codex-review"
+    chmod 755 "$cache_root/dispatch-codex-review"
+    run 2 codex
+    grep -F 'review cache parent mode is not 0700' "$scratch/err" >/dev/null || { echo 'FAIL cache parent mode'; exit 1; }
+    rmdir "$cache_root/dispatch-codex-review"
+    mkdir "$scratch/cache-target"
+    chmod 700 "$scratch/cache-target"
+    ln -s "$scratch/cache-target" "$cache_root/dispatch-codex-review"
+    run 2 codex
+    grep -F 'review cache parent is a symlink' "$scratch/err" >/dev/null || { echo 'FAIL symlink cache parent'; exit 1; }
+    rm "$cache_root/dispatch-codex-review"
+    echo 'PASS cache parent mode and symlink'
+  fi
+  if [ "${1:-all}" = all ] || [ "$1" = sibling ]; then
+    READ_GAP_ROW=sibling
+    mkdir -p "$cache_root/dispatch-codex-review"
+    chmod 700 "$cache_root/dispatch-codex-review"
+    sibling=$cache_root/dispatch-codex-review/dispatch-review-wt.sibling
+    mkdir "$sibling"
+    printf secret > "$sibling/secret"
+    run 0 codex
+    grep -F "\"$sibling\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL sibling clone deny row'; exit 1; }
+    table=$(sed -n 's/^permissions.agent_dispatch_review.filesystem=//p' "$CAPTURE/argv")
+    rc=0
+    codex sandbox -c "permissions.agent_dispatch_review.filesystem=$table" /bin/cat "$sibling/secret" > "$scratch/sibling.out" 2> "$scratch/sibling.err" || rc=$?
+    [ "$rc" = 1 ] && grep -F 'Operation not permitted' "$scratch/sibling.err" >/dev/null || { echo 'FAIL sibling clone read denied'; exit 1; }
+    rm -rf "$sibling"
+    echo 'PASS sibling clone deny and stub'
+  fi
+  if [ "${1:-all}" = all ] || [ "$1" = usertemp ]; then
+    READ_GAP_ROW='temp roots stub'
+    # HOME outside both temp roots ensures no broader deny can mask a missing row.
+    saved_home=$HOME
+    mkdir "$scratch/separate-home"
+    HOME=$scratch/separate-home run 0 codex
+    HOME=$scratch/separate-home DISPATCH_CODEX_REVIEW_CACHE_DIR=$DISPATCH_CODEX_USER_TEMP_DIR run 2 codex
+    grep -F 'review cache' "$scratch/err" >/dev/null || { echo 'FAIL per-user temp cache refusal'; exit 1; }
+    printf 'denied read probe\n' > "$DISPATCH_CODEX_USER_TEMP_DIR/probe"
+    mkdir -p "$cache_root/dispatch-codex-review"
+    mkdir "$scratch/other-tmp"
+    for temp in unset "$scratch/other-tmp"; do
+      if [ "$temp" = unset ]; then
+        env -u TMPDIR HOME="$scratch/separate-home" perl "$SELF_DIR/lib/review-codex-read-policy" "$repo" "$repo/.git" "$cache_root/dispatch-codex-review/dispatch-review-wt.fixture" "$scratch/temp/state" > "$scratch/user-temp-policy"
+      else
+        HOME="$scratch/separate-home" TMPDIR=$temp perl "$SELF_DIR/lib/review-codex-read-policy" "$repo" "$repo/.git" "$cache_root/dispatch-codex-review/dispatch-review-wt.fixture" "$scratch/temp/state" > "$scratch/user-temp-policy"
+      fi
+      table=$(head -n 1 "$scratch/user-temp-policy")
+      rc=0
+      codex sandbox -c "permissions.agent_dispatch_review.filesystem=$table" /bin/cat "$DISPATCH_CODEX_USER_TEMP_DIR/probe" > "$scratch/user-temp.out" 2> "$scratch/user-temp.err" || rc=$?
+      [ "$rc" = 1 ] && grep -F 'Operation not permitted' "$scratch/user-temp.err" >/dev/null || { echo 'FAIL per-user temp policy stub'; exit 1; }
+    done
+    rmdir "$scratch/other-tmp"
+    rm "$DISPATCH_CODEX_USER_TEMP_DIR/probe"
+    HOME=$saved_home
+    rmdir "$scratch/separate-home"
+    echo 'PASS per-user temp stub'
+  fi
+  if [ "${1:-all}" = all ] || [ "$1" = scratch ]; then
+    READ_GAP_ROW=scratch
+    python3 - "$SELF_DIR" "$scratch" "$repo" <<'PYTEST'
+import pathlib, subprocess, sys
+bin_dir, root, repo = map(pathlib.Path, sys.argv[1:])
+parent = root/'parallel-cache'; parent.mkdir()
+(parent/'review.bundle').write_text('foreign bundle')
+(parent/'review.bundle.lock').write_text('foreign lock')
+children = []
+for i in range(2):
+    scratch = root/('clone-scratch-'+str(i)); scratch.mkdir()
+    dest = parent/('dispatch-review-wt.'+str(i))
+    children.append(subprocess.Popen(['bash', '-c', '. "$1"; review_clone_build "$2" "$3" "" minimal "$4"', '_', str(bin_dir/'lib/review-clone.sh'), str(repo), str(dest), str(scratch)], stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+failed = False
+for child in children:
+    out, err = child.communicate(timeout=60)
+    if child.returncode:
+        print(err.decode()); failed = True
+if failed:
+    raise SystemExit('FAIL concurrent minimal clone scratch')
+assert (parent/'review.bundle').read_text() == 'foreign bundle', 'FAIL cache parent bundle changed'
+assert (parent/'review.bundle.lock').read_text() == 'foreign lock', 'FAIL cache parent lock changed'
+print('PASS concurrent minimal clone scratch and planted bundle lock')
+PYTEST
+    rm -rf "$scratch/parallel-cache" "$scratch/clone-scratch-0" "$scratch/clone-scratch-1"
+  fi
+  if [ "${1:-all}" = all ] || [ "$1" = race ]; then
+    python3 - "$SELF_DIR" "$scratch" "$repo" <<'PYTEST'
+import os, pathlib, shlex, shutil, subprocess, sys
+bin_dir, root, repo = map(pathlib.Path, sys.argv[1:])
+cache = pathlib.Path(os.environ['DISPATCH_CODEX_REVIEW_CACHE_DIR'])/'race-cache'; cache.mkdir()
+race_bin = root/'race-bin'; race_bin.mkdir()
+barrier = root/'race-barrier'; barrier.mkdir()
+stub = race_bin/'mkdir'
+stub.write_text("""#!/usr/bin/env bash
+case "$*" in
+  */race-cache/dispatch-codex-review)
+    : > "$RACE_ROOT/ready.$$"
+    attempts=0
+    while :; do
+      set -- "$RACE_ROOT"/ready.*
+      [ "$#" -lt 2 ] || break
+      attempts=$((attempts+1))
+      [ "$attempts" -lt 250 ] || exit 99
+      sleep 0.02
+    done
+    exec """+shlex.quote(shutil.which('mkdir'))+""" "$RACE_PARENT"
+    ;;
+esac
+exec """+shlex.quote(shutil.which('mkdir'))+""" "$@"
+""")
+stub.chmod(0o755)
+children = []
+for i in range(2):
+    capture = root/('race-capture-'+str(i)); capture.mkdir()
+    env = dict(os.environ, CAPTURE=str(capture), DISPATCH_CODEX_REVIEW_CACHE_DIR=str(cache), PATH=str(race_bin)+':'+os.environ['PATH'], RACE_ROOT=str(barrier), RACE_PARENT=str(cache/'dispatch-codex-review'))
+    children.append(subprocess.Popen([str(bin_dir/'dispatch-worker'), '--review', '--runtime', 'codex', '--brief', str(root/'brief'), '--workdir', str(repo)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+failed = False
+for child in children:
+    out, err = child.communicate(timeout=90)
+    if child.returncode:
+        print(err.decode()); failed = True
+if failed:
+    raise SystemExit('FAIL racing cache parent creation')
+assert len(list(barrier.glob('ready.*'))) == 2, 'FAIL cache parent race barrier'
+print('PASS racing cache parent creation')
+PYTEST
+  fi
+  unset READ_GAP_ROW
+}
+if [ "$#" -gt 0 ]; then
+  export HOME="$scratch"
+  printf 'Review tracked.txt\n' > "$scratch/brief"
+  read_gap_cases "$1"
+  exit 0
+fi
 printf 'repo root: %s\nReview %s/tracked.txt and %s/tracked.txt and %s/tracked.txt\n' "$scratch/logical" "$physical" "$scratch/logical" "$logical_normal" > "$scratch/brief"
 # Exercise every punctuation boundary and home-relative spelling under a fixture HOME.
 export HOME="$scratch"
@@ -118,9 +519,9 @@ for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' 
   printf '%s. %s, %s: %s; %s\n' "$root" "$root" "$root" "$root" "$root" >> "$scratch/brief"
 done
 # Pass OLDPWD through the allowlist so only the worker's own unset can remove it.
-CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG OLDPWD CODEX_TEST_EXPECT_LS CODEX_TEST_EXPECT_CAT'
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG DISPATCH_CODEX_MANAGED_CONFIG OLDPWD CODEX_TEST_EXPECT_LS CODEX_TEST_EXPECT_CAT'
 export CODEX_HOME="$scratch/runtime-codex-home" CODEX_READ_ENV_SENTINEL=foreign
-export CODEX_TEST_EXPECT_LS="$scratch" CODEX_TEST_EXPECT_CAT="$physical/.gitignore"
+export CODEX_TEST_EXPECT_LS="$HOME" CODEX_TEST_EXPECT_CAT="$physical/.gitignore"
 run 0 codex
 unset CODEX_TEST_EXPECT_LS CODEX_TEST_EXPECT_CAT
 for kind in cat ls; do
@@ -134,7 +535,7 @@ for call in sandbox exec; do
   sed '/^HOME=/d; /^CODEX_HOME=/d; /^CODEX_READ_ENV_SENTINEL=/d' "$CAPTURE/$call-policy" > "$CAPTURE/$call-args"
 done
 cmp "$CAPTURE/sandbox-args" "$CAPTURE/exec-args" >/dev/null || { echo 'FAIL sandbox/exec permission args differ'; exit 1; }
-printf '/bin/ls\n%s\n' "$scratch" > "$scratch/expected-ls"
+printf '/bin/ls\n%s\n' "$HOME" > "$scratch/expected-ls"
 tail -n 2 "$CAPTURE/sandbox-ls.argv" > "$scratch/actual-ls"
 cmp "$scratch/expected-ls" "$scratch/actual-ls" >/dev/null || { echo 'FAIL ls probe target'; exit 1; }
 printf '/bin/cat\n%s/.gitignore\n' "$physical" > "$scratch/expected-cat"
@@ -144,7 +545,7 @@ cmp "$scratch/expected-cat" "$scratch/actual-cat" >/dev/null || { echo 'FAIL cat
 grep -Fx "CODEX_HOME=$CODEX_HOME" "$CAPTURE/exec-policy" >/dev/null || { echo 'FAIL exec CODEX_HOME'; exit 1; }
 grep -Fx 'CODEX_READ_ENV_SENTINEL=<unset>' "$CAPTURE/exec-policy" >/dev/null || { echo 'FAIL environment sentinel leaked'; exit 1; }
 unset CODEX_HOME CODEX_READ_ENV_SENTINEL
-CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG'
+CODING_DISPATCH_PASS_ENV='CAPTURE VALID_REVIEW CODEX_TEST_SANDBOX DISPATCH_CODEX_SYSTEM_CONFIG DISPATCH_CODEX_MANAGED_CONFIG'
 # Bash 3.2 clears OLDPWD before the worker can pass it through.
 host_bash_version=$(bash -c 'printf "%s" "$BASH_VERSION"')
 if [ "${host_bash_version#3.2.}" = "$host_bash_version" ]; then
@@ -167,7 +568,10 @@ for root in "$physical" "$scratch/logical" '~/repo' '$HOME/repo' '${HOME}/repo' 
   ! grep -F "$root" "$CAPTURE/stdin" || { echo 'FAIL punctuation/home root rewrite'; exit 1; }
 done
 grep -F "$clone. $clone, $clone: $clone; $clone" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL rewritten boundaries'; exit 1; }
-[ "$(grep -c '^CAPTURE=' "$CAPTURE/probe-environment")" = 4 ] || { echo 'FAIL expected sandbox, probe and review environments'; exit 1; }
+for kind in cat ls volumes temp usertemp sh; do
+  grep -Fx "$kind" "$CAPTURE/probe-kinds" >/dev/null || { echo "FAIL missing $kind sandbox probe"; exit 1; }
+done
+[ -s "$CAPTURE/argv" ] || { echo 'FAIL missing review invocation'; exit 1; }
 ! grep '^OLDPWD=' "$CAPTURE/probe-environment" "$CAPTURE/environment" || { echo 'FAIL OLDPWD exposes live checkout'; exit 1; }
 grep -Fx 'permissions.agent_dispatch_review.extends=":read-only"' "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
 grep -Fx 'default_permissions="agent_dispatch_review"' "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
@@ -227,7 +631,7 @@ for value in 'gpt space' 'gpt"; x'; do
 done
 unset CODEX_HOME
 export DISPATCH_CODEX_SYSTEM_CONFIG="$scratch/system-config.toml"
-for value in 'sandbox_mode = "read-only"' 'name = "\u0061"'; do
+for value in '[permissions]' 'sandbox_mode = "read-only"' 'name = "\u0061"' '"default_permi\x73sions" = "x"' 'name = "\e"'; do
   printf '%s\n' "$value" > "$DISPATCH_CODEX_SYSTEM_CONFIG"
   rm -f "$CAPTURE/probe-environment"
   run 2 codex
@@ -237,6 +641,7 @@ done
 printf 'model = "safe"\n' > "$DISPATCH_CODEX_SYSTEM_CONFIG"
 run 0 codex
 unset DISPATCH_CODEX_SYSTEM_CONFIG
+read_gap_cases all
 printf 'Review tracked.txt\n' > "$scratch/brief"
 for home_mode in unset empty; do
   if [ "$home_mode" = unset ]; then unset HOME; else export HOME=; fi
@@ -251,7 +656,7 @@ clone=$(cat "$CAPTURE/clone")
 for deny in "$repo/.git" "$scratch/linked" "$repo" "$HOME"; do
   grep -F "\"$deny\"=\"deny\"" "$CAPTURE/argv" >/dev/null || { echo "FAIL linked deny $deny"; exit 1; }
 done
-for read in "$clone" "${clone%/*}"; do
+for read in "$clone" "$(dirname "$(cat "$CAPTURE/sandbox-cat.home")")"; do
   grep -F "\"$read\"=\"read\"" "$CAPTURE/argv" >/dev/null || { echo "FAIL linked read $read"; exit 1; }
 done
 printf 'repo root: .\nSentence ends.\n' > "$scratch/brief"
@@ -415,15 +820,20 @@ printf 'Review %s/tracked.txt\n' "$physical" > "$scratch/brief"
 # in-repository TMPDIR, independently of the final-brief identity check.
 run 0 codex --probe-cache "$scratch/nested-probe-cache"
 printf 'stale\n' > "$CAPTURE/sandbox-cat.argv"
-export TMPDIR="$repo/tmp"
 run 0 codex --probe-cache "$scratch/nested-probe-cache"
-grep -F 'smoke probe cache hit' "$scratch/err" >/dev/null || { echo 'FAIL nested read entries missed cache'; exit 1; }
+grep -F 'smoke probe cache hit' "$scratch/err" >/dev/null || { echo 'FAIL read entries missed cache'; exit 1; }
 ! grep -Fx stale "$CAPTURE/sandbox-cat.argv" >/dev/null || { echo 'FAIL cache hit skipped OS probe'; exit 1; }
-clone=$(cat "$CAPTURE/clone")
-grep -F "\"${clone%/*}\"=\"read\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL nested state read'; exit 1; }
-case "$clone" in "$repo/tmp/dispatch-review-state."*/dispatch-review-wt.*) ;; *) echo 'FAIL state not nested'; exit 1 ;; esac
-grep -F "\"$clone\"=\"read\"" "$CAPTURE/argv" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
-grep -F "Review $clone/tracked.txt" "$CAPTURE/stdin" >/dev/null || { echo 'FAIL nested clone path rewritten more than once'; exit 1; }
+export TMPDIR="$repo/tmp"
+# TMPDIR is now a deny row: changing it must invalidate the capability cache.
+# Read self-tests still pass, but a fresh nonce in a repository is refused.
+run 3 codex --probe-cache "$scratch/nested-probe-cache"
+grep -F 'smoke probe cache miss' "$scratch/err" >/dev/null || { echo 'FAIL changed temp deny reused cache'; exit 1; }
+grep -F 'smoke probe TMPDIR must be outside a repository' "$scratch/err" >/dev/null || { echo 'FAIL nested temp smoke refusal'; exit 1; }
+clone=$(awk 'p {print; exit} $0 == "-C" {p=1}' "$CAPTURE/sandbox-cat.argv")
+grep -F "\"$(dirname "$(cat "$CAPTURE/sandbox-cat.home")")\"=\"read\"" "$CAPTURE/sandbox-policy" >/dev/null || { echo 'FAIL nested state read'; exit 1; }
+case "$clone" in "$cache_root/dispatch-codex-review/dispatch-review-wt."*) ;; *) echo 'FAIL cache clone location'; exit 1 ;; esac
+grep -F "\"$clone\"=\"read\"" "$CAPTURE/sandbox-policy" >/dev/null || { echo 'FAIL review permission argv'; exit 1; }
+[ ! -e "$CAPTURE/argv" ] || { echo 'FAIL nested temp launched model'; exit 1; }
 # Changing the worktree deny set must invalidate the capability cache.
 git -C "$repo" worktree add -qb cache-sibling "$scratch/cache-sibling"
 export TMPDIR="$old_tmpdir"
@@ -435,12 +845,12 @@ rm -f "$CAPTURE/probe-environment"
 run 2 codex
 grep -F 'reason=brief-names-live' "$scratch/err" >/dev/null
 [ ! -e "$CAPTURE/argv" ] && [ ! -e "$CAPTURE/probe-environment" ]
-printf 'Also read ../../../.env\n' > "$scratch/brief"
+printf 'Also read ../../../%s/repo/.env\n' "${scratch##*/}" > "$scratch/brief"
 run 2 codex --probe-cache "$scratch/nested-probe-cache"
 grep -F 'reason=brief-names-live' "$scratch/err" >/dev/null
 [ ! -e "$CAPTURE/argv" ]
 export TMPDIR="$old_tmpdir"
-echo 'PASS nested clone permits rewritten paths and refuses live sibling'
+echo 'PASS cache clone and nested state probes; changed temp denies invalidate cache'
 printf 'Review tracked.txt\n' > "$scratch/brief"
 mkdir "$repo/.git/lfs"
 run 3 codex

@@ -30,6 +30,49 @@ my ($live, $common, $clone, $state) = map { physical($_) } @ARGV;
 my $home = physical($ENV{HOME});
 my $codex_home = physical($ENV{CODEX_HOME} || "$home/.codex");
 my @denied = ($live, $common, $home);
+if (defined $ENV{TMPDIR} && $ENV{TMPDIR} =~ m{^/}) {
+    my $temp = physical($ENV{TMPDIR});
+    push @denied, $temp unless $temp eq '/';
+}
+my @user_temps;
+if (exists $ENV{DISPATCH_CODEX_USER_TEMP_DIR}) {
+    die "DISPATCH_CODEX_USER_TEMP_DIR must be absolute\n"
+        unless $ENV{DISPATCH_CODEX_USER_TEMP_DIR} =~ m{^/};
+    push @user_temps, $ENV{DISPATCH_CODEX_USER_TEMP_DIR};
+}
+my $real_user_temp = `getconf DARWIN_USER_TEMP_DIR 2>/dev/null`;
+chomp $real_user_temp;
+die "cannot resolve per-user temp directory from getconf\n"
+    unless $? == 0 && $real_user_temp =~ m{^/};
+push @user_temps, $real_user_temp;
+for my $temp (@user_temps) {
+    $temp = physical($temp);
+    push @denied, $temp;
+    my $root = dirname($temp);
+    opendir my $children, $root or die "cannot inspect per-user root\n";
+    while (my $name = readdir $children) {
+        next if $name eq '.' || $name eq '..';
+        my $child = physical("$root/$name");
+        next if $clone eq $child || index($clone, "$child/") == 0;
+        push @denied, $child;
+    }
+    closedir $children or die "cannot close per-user root\n";
+}
+my $clone_parent = dirname($clone);
+die "review clone parent must be dispatch-codex-review\n"
+    unless basename($clone_parent) eq 'dispatch-codex-review';
+for my $directory (dirname($clone_parent), $clone_parent) {
+    opendir my $children, $directory or die "cannot inspect clone ancestor children\n";
+    while (my $name = readdir $children) {
+        next if $name eq '.' || $name eq '..';
+        my $child = physical("$directory/$name");
+        next if $clone eq $child || index($clone, "$child/") == 0;
+        push @denied, $child;
+    }
+    closedir $children or die "cannot close clone ancestor children\n";
+}
+# /Volumes/Macintosh HD aliases /: its targets are denied by their own rows.
+push @denied, '/private/tmp', '/private/var/tmp', '/Volumes';
 push @denied, $codex_home unless $codex_home eq $home || index($codex_home, "$home/") == 0;
 my $passwd_home = (getpwuid $<)[7];
 push @denied, physical($passwd_home) if defined $passwd_home && -d $passwd_home;
@@ -43,15 +86,25 @@ open my $worktrees, '-|', 'git', '-C', $live, 'worktree', 'list', '--porcelain',
     }
 }
 close $worktrees or die "cannot list worktrees\n";
-my $system = $ENV{DISPATCH_CODEX_SYSTEM_CONFIG} // '/etc/codex/config.toml';
-if (-e $system) {
-    open my $fh, '<', $system or die "cannot inspect system config\n";
-    while (<$fh>) { die "unsafe system config\n" if /sandbox|\\u/i; }
-    close $fh or die "cannot read system config\n";
+for my $kind (qw(system managed requirements)) {
+    my $name = $kind eq 'system' ? 'config.toml' : $kind eq 'managed' ? 'managed_config.toml' : 'requirements.toml';
+    my @configs = ("/etc/codex/$name");
+    my $seam = $kind eq 'system' ? 'DISPATCH_CODEX_SYSTEM_CONFIG' : 'DISPATCH_CODEX_MANAGED_CONFIG';
+    push @configs, $ENV{$seam} if $kind ne 'requirements' && exists $ENV{$seam};
+    for my $config (@configs) {
+        next unless -e $config;
+        open my $fh, '<', $config or die "cannot inspect $kind config\n";
+        while (<$fh>) { die "unsafe $kind config\n" if /permissions|sandbox|\\/i; }
+        close $fh or die "cannot read $kind config\n";
+    }
+}
+for my $deny (@denied) {
+    die "deny ancestor of review clone: $deny\n"
+        if $deny eq '/' || $clone eq $deny || index($clone, "$deny/") == 0;
 }
 my %policy = map { $_ => 'deny' } @denied;
 for my $read ($clone, $state) {
-    $policy{$read} = 'read' if grep { $read eq $_ || index($read, "$_/") == 0 } keys %policy;
+    $policy{$read} = 'read';
 }
 # TOML inline tables use '='; JSON supplies the required string escaping.
 my $table = '{' . join(',', map { quoted_path($_) . '=' . encode_json($policy{$_}) } sort keys %policy) . '}';

@@ -65,6 +65,10 @@ classify_dispatch_result() {
 }
 emit_dispatch_result() {
   classify_dispatch_result "$1"
+  case "$_DW_RESULT_REASON" in
+    review-read-config|review-read-unenforced|review-read-probe-failed)
+      printf 'codex withheld: the OS read restriction could not be enforced on this host (%s); text checks alone do not bound reads\n' "$_DW_RESULT_REASON" >&2 ;;
+  esac
   printf 'DISPATCH_RESULT kind=%s reason=%s\n' "$_DW_RESULT_KIND" "$_DW_RESULT_REASON" >&2
 }
 
@@ -158,6 +162,9 @@ REVIEW_WT_PARENT_CREATED=0
 REVIEW_SRC_TOP=""
 REVIEW_PIN_DIR=""
 REVIEW_PIN_MARKER=""
+REVIEW_TEMP_PROBE=""
+REVIEW_TEMP_PROBE_DIR=""
+REVIEW_USER_TEMP_PROBE_DIR=""
 REVIEW_STATE_DIR=""
 REVIEW_BEFORE='' REVIEW_CURRENT='' REVIEW_CHANGES=''
 export -n REVIEW_BEFORE REVIEW_CURRENT REVIEW_CHANGES
@@ -236,6 +243,8 @@ cleanup_dispatch_worker() {
   if [ -n "${REVIEW_WT:-}" ]; then
     review_clone_guarded_rm "$REVIEW_WT_RM_PARENT" "$REVIEW_WT" 2>/dev/null || true
   fi
+  [ -z "${REVIEW_TEMP_PROBE_DIR:-}" ] || rm -rf "$REVIEW_TEMP_PROBE_DIR"
+  [ -z "${REVIEW_USER_TEMP_PROBE_DIR:-}" ] || rm -rf "$REVIEW_USER_TEMP_PROBE_DIR"
   if [ -n "${REVIEW_STATE_DIR:-}" ]; then
     rm -rf "$REVIEW_STATE_DIR"
   fi
@@ -454,6 +463,22 @@ if [ "$REVIEW" = 1 ]; then
       echo "dispatch-worker: $_review_duration_source requires a positive review duration" >&2; exit 2;
     }
   done
+  if [ "$RUNTIME" = codex ] && ! "$DISPATCH_PERL" -e '
+    my $t = shift; my %scale = (s=>1, m=>60, h=>3600, d=>86400);
+    $t =~ /^([0-9.]+)([smhd]?)$/ or exit 1;
+    exit($1 * ($scale{$2} || 1) > 19800 ? 1 : 0);
+  ' "$TIMEOUT"; then
+    echo 'dispatch-worker: codex review timeout exceeds 330 minutes' >&2
+    exit 2
+  fi
+  if [ "$RUNTIME" = codex ] && ! "$DISPATCH_PERL" -e '
+    my $t = shift; my %scale = (s=>1, m=>60, h=>3600, d=>86400);
+    $t =~ /^([0-9.]+)([smhd]?)$/ or exit 1;
+    exit($1 * ($scale{$2} || 1) > 300 ? 1 : 0);
+  ' "$REVIEW_KILL_AFTER"; then
+    echo 'dispatch-worker: codex review KILL_AFTER exceeds 300 seconds' >&2
+    exit 2
+  fi
 fi
 
 if [ "$REVIEW" = 1 ] && { [ "$RUNTIME" = agy ] || [ "$RUNTIME" = codex ]; }; then
@@ -551,6 +576,11 @@ review_launch_failure() {
 REPO_STATE_SRC=''
 REVIEW_GIT_DIR='' REVIEW_GIT_COMMON_DIR='' REVIEW_PROBE_TOP='' REVIEW_PROBE_INSIDE=''
 REVIEW_SOURCE_HEAD='' REVIEW_PROBE_HEAD='' REVIEW_GLOBAL_RECORDS='' REVIEW_DIRTY_STATUS=''
+if [ "$REVIEW" = 1 ] && [ "$RUNTIME" = codex ] && [ "$(uname -s)" != Darwin ]; then
+  DISPATCH_REASON=review-read-probe-failed
+  echo 'codex reviews are macOS-only: the OS read restriction is not verified on Linux' >&2
+  exit 2
+fi
 if [ "$REVIEW" = 1 ]; then
   _review_source=${WORKDIR:-$PWD}
   [ "$RUNTIME" != claude ] || _review_source=$PWD
@@ -1218,8 +1248,12 @@ IDENTITY
 # One permission policy for both the local OS probe and the model run.
 review_codex_read_permissions() {
   local policy_rc=0 policy probe_path home_path settings setting
+  local policy_env=()
+  [ "${DISPATCH_CODEX_USER_TEMP_DIR+x}" != x ] || policy_env+=("DISPATCH_CODEX_USER_TEMP_DIR=$DISPATCH_CODEX_USER_TEMP_DIR")
+  [ "${DISPATCH_CODEX_SYSTEM_CONFIG+x}" != x ] || policy_env+=("DISPATCH_CODEX_SYSTEM_CONFIG=$DISPATCH_CODEX_SYSTEM_CONFIG")
+  [ "${DISPATCH_CODEX_MANAGED_CONFIG+x}" != x ] || policy_env+=("DISPATCH_CODEX_MANAGED_CONFIG=$DISPATCH_CODEX_MANAGED_CONFIG")
   worker_env_prefix agent --runtime codex || return "$?"
-  policy=$(${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-codex-read-policy" "$REVIEW_SRC_TOP" "$REVIEW_GIT_COMMON_DIR" "$REVIEW_WT" "$REVIEW_STATE_DIR") || policy_rc=$?
+  policy=$(${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} env ${policy_env[@]+"${policy_env[@]}"} "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-codex-read-policy" "$REVIEW_SRC_TOP" "$REVIEW_GIT_COMMON_DIR" "$REVIEW_WT" "$REVIEW_STATE_DIR") || policy_rc=$?
   if [ "$policy_rc" != 0 ]; then
     DISPATCH_REASON=review-read-config
     echo 'dispatch-worker: review read policy/config refused; no reviewer was launched' >&2
@@ -1244,14 +1278,58 @@ review_codex_read_permissions() {
     -c 'shell_environment_policy.set.GIT_CONFIG_GLOBAL="/dev/null"')
   local probe_rc kind path
   local REPO_STATE_BOUND_VARS="${REPO_STATE_BOUND_VARS:-} WORKER_ENV_PREFIX"
-  mkdir "$REVIEW_STATE_DIR/codex-probe-home" || return 2
-  for kind in cat ls; do
+  mkdir "$REVIEW_STATE_DIR/codex-probe-home" || {
+    DISPATCH_REASON=review-read-probe-failed
+    echo 'dispatch-worker: cannot create read self-test home' >&2
+    return 2
+  }
+  REVIEW_TEMP_PROBE_DIR=$(mktemp -d "${REVIEW_STATE_DIR%/*}/dispatch-review-read.XXXXXX") || {
+    DISPATCH_REASON=review-read-probe-failed
+    echo 'dispatch-worker: cannot create temp-sibling read self-test' >&2
+    return 2
+  }
+  REVIEW_TEMP_PROBE=$REVIEW_TEMP_PROBE_DIR/probe
+  printf 'denied read probe\n' > "$REVIEW_TEMP_PROBE"
+  local user_temp user_probe=''
+  user_temp=${DISPATCH_CODEX_USER_TEMP_DIR-}
+  if [ "${DISPATCH_CODEX_USER_TEMP_DIR+x}" != x ]; then
+    user_temp=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || user_temp=''
+  fi
+  case "$user_temp" in
+    /*) if [ "$user_temp" != / ]; then
+      user_temp=$(cd -P "$user_temp" 2>/dev/null && pwd -P) || {
+        DISPATCH_REASON=review-read-probe-failed
+        echo 'dispatch-worker: cannot resolve per-user temp read self-test directory' >&2
+        return 2
+      }
+      if [ "$user_temp" != "$(cd -P "${REVIEW_STATE_DIR%/*}" && pwd -P)" ]; then
+        REVIEW_USER_TEMP_PROBE_DIR=$(mktemp -d "$user_temp/dispatch-review-read.XXXXXX") || {
+          DISPATCH_REASON=review-read-probe-failed
+          echo 'dispatch-worker: cannot create per-user temp read self-test' >&2
+          return 2
+        }
+        user_probe=$REVIEW_USER_TEMP_PROBE_DIR/usertemp-probe
+        printf 'denied read probe\n' > "$user_probe"
+      fi
+    fi ;;
+    *) DISPATCH_REASON=review-read-config
+       echo 'dispatch-worker: cannot resolve per-user temp directory from getconf' >&2
+       return 2 ;;
+  esac
+  for kind in cat ls volumes temp usertemp; do
+    [ "$kind" != usertemp ] || [ -n "$user_probe" ] || continue
     path=$probe_path
     [ "$kind" != ls ] || path=$home_path
+    [ "$kind" != temp ] || path=$REVIEW_TEMP_PROBE
+    [ "$kind" != usertemp ] || path=$user_probe
+    [ "$kind" != volumes ] || path=/Volumes
+    local command_kind=$kind
+    case "$kind" in temp|usertemp) command_kind="cat" ;; volumes) command_kind="ls" ;; esac
     probe_rc=0
-    repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_codex_read_probe_child "$REVIEW_WT" "$REVIEW_STATE_DIR" "$kind" "$path" "${REVIEW_CODEX_PERMISSION_ARGS[@]}" || probe_rc=$?
+    repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_codex_read_probe_child "$REVIEW_WT" "$REVIEW_STATE_DIR" "$command_kind" "$path" "${REVIEW_CODEX_PERMISSION_ARGS[@]}" || probe_rc=$?
     if [ "$probe_rc" = 0 ]; then
       DISPATCH_REASON=review-read-unenforced
+      [ "$kind" != temp ] || echo 'dispatch-worker: temp-sibling self-test allowed a denied read' >&2
       echo 'dispatch-worker: review read self-test allowed a denied read; no reviewer was launched' >&2
       return 2
     fi
@@ -1260,18 +1338,39 @@ review_codex_read_permissions() {
       open my $fh, "<", $file or exit 1;
       while (<$fh>) { chomp; exit 0 if $_ eq "$kind: $path: Operation not permitted" || $_ eq "$kind: $path: Permission denied" || $_ eq "/bin/$kind: $path: Operation not permitted" || $_ eq "/bin/$kind: $path: Permission denied"; }
       exit 1;
-    ' "$REVIEW_STATE_DIR/read-probe.stderr" "$kind" "$path"; then
+    ' "$REVIEW_STATE_DIR/read-probe.stderr" "$command_kind" "$path"; then
       DISPATCH_REASON=review-read-probe-failed
+      [ "$kind" != temp ] || echo 'dispatch-worker: temp-sibling read self-test failed' >&2
       echo 'dispatch-worker: review read self-test failed (timeout, setup or unsupported sandbox); no reviewer was launched' >&2
       return 2
     fi
   done
+  rm -rf "$REVIEW_TEMP_PROBE_DIR"
+  [ -z "$REVIEW_USER_TEMP_PROBE_DIR" ] || rm -rf "$REVIEW_USER_TEMP_PROBE_DIR"
+  REVIEW_TEMP_PROBE_DIR=''
+  REVIEW_USER_TEMP_PROBE_DIR=''
+  REVIEW_TEMP_PROBE=''
+  local cd_path
+  cd_path=$("$DISPATCH_PERL" -e 'use Cwd qw(abs_path); my $root=shift; open my $git,"-|","git","-C",$root,"ls-files","-z" or die $!; local $/="\0"; my $dir=$root; while (<$git>) { chop; if (m{^([^/]+)/} && -d "$root/$1" && !-l "$root/$1") { $dir="$root/$1"; last } } print abs_path($dir);' "$REVIEW_WT") || {
+    DISPATCH_REASON=review-read-probe-failed
+    echo 'dispatch-worker: positive sh cd self-test setup failed; no reviewer was launched' >&2
+    return 2
+  }
+  probe_rc=0
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_codex_read_probe_child "$REVIEW_WT" "$REVIEW_STATE_DIR" sh "$cd_path" "${REVIEW_CODEX_PERMISSION_ARGS[@]}" || probe_rc=$?
+  if [ "$probe_rc" != 0 ] || ! "$DISPATCH_PERL" -e 'local $/; open my $fh,"<",$ARGV[0] or exit 1; exit((<$fh> // "") eq "$ARGV[1]\n" ? 0 : 1)' "$REVIEW_STATE_DIR/read-probe.stdout" "$cd_path"; then
+    DISPATCH_REASON=review-read-probe-failed
+    echo 'dispatch-worker: positive sh cd self-test failed; no reviewer was launched' >&2
+    return 2
+  fi
 }
 
 review_codex_read_probe_child() {
   local clone=$1 state=$2 kind=$3 probe_path=$4
   shift 4
-  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} env CODEX_HOME="$state/codex-probe-home" codex sandbox --include-managed-config -P agent_dispatch_review "$@" -C "$clone" "/bin/$kind" "$probe_path" > /dev/null 2> "$state/read-probe.stderr"
+  local command=("/bin/$kind" "$probe_path")
+  [ "$kind" != sh ] || command=(/bin/sh -c 'cd "$1" && /bin/pwd' sh "$probe_path")
+  ${WORKER_ENV_PREFIX[@]+"${WORKER_ENV_PREFIX[@]}"} env CODEX_HOME="$state/codex-probe-home" codex sandbox --include-managed-config -P agent_dispatch_review "$@" -C "$clone" "${command[@]}" > "$state/read-probe.stdout" 2> "$state/read-probe.stderr"
 }
 
 review_codex_prepare() {
@@ -1288,10 +1387,58 @@ review_codex_prepare() {
   repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_codex_brief_child "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-codex-brief" "$BRIEF" "$REVIEW_SRC_TOP" "$REVIEW_PROBE_HEAD" "${WORKDIR:-$PWD}" "$REVIEW_STATE_DIR/resolved-brief" || validation_rc=$?
   case "$validation_rc" in 0|2) ;; *) echo "dispatch-worker: brief validation failed or timed out" >&2; return 3 ;; esac
   [ "$validation_rc" = 0 ] || return "$validation_rc"
-  REVIEW_WT=$(mktemp -d "$REVIEW_STATE_DIR/dispatch-review-wt.XXXXXX") || { DISPATCH_REASON=no-isolated-clone; return 3; }
-  REVIEW_WT_RM_PARENT=$REVIEW_STATE_DIR
+  local cache cache_temp user_temp
+  user_temp=${DISPATCH_CODEX_USER_TEMP_DIR-}
+  if [ "${DISPATCH_CODEX_USER_TEMP_DIR+x}" != x ]; then
+    user_temp=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || user_temp=''
+  fi
+  cache=${DISPATCH_CODEX_REVIEW_CACHE_DIR-}
+  if [ "${DISPATCH_CODEX_REVIEW_CACHE_DIR+x}" != x ]; then
+    cache=$(getconf DARWIN_USER_CACHE_DIR) || cache=''
+  fi
+  case "$cache" in
+    /*) ;;
+    *) DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: review cache unavailable or not absolute' >&2; return 2 ;;
+  esac
+  cache=$(cd -P "$cache" 2>/dev/null && pwd -P) || {
+    DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: review cache physical directory unavailable' >&2; return 2;
+  }
+  cache_temp=$(cd -P "${TMPDIR:-/tmp}" && pwd -P) || {
+    DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: cannot resolve review temp root' >&2; return 2;
+  }
+  case "$cache/" in
+    "$cache_temp/"*|/private/tmp/*)
+      DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: review cache is inside a denied temp root' >&2; return 2 ;;
+  esac
+  case "$user_temp" in
+    /*) if [ "$user_temp" != / ]; then
+      user_temp=$(cd -P "$user_temp" 2>/dev/null && pwd -P) || {
+        DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: cannot resolve per-user temp read self-test directory' >&2; return 2;
+      }
+      case "$cache/" in "$user_temp/"*)
+        DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: review cache is inside the per-user temp root' >&2; return 2 ;;
+      esac
+    fi ;;
+  esac
+  REVIEW_WT_RM_PARENT=$cache/dispatch-codex-review
+  if [ ! -e "$REVIEW_WT_RM_PARENT" ] && [ ! -L "$REVIEW_WT_RM_PARENT" ]; then
+    (umask 077; mkdir "$REVIEW_WT_RM_PARENT") 2>/dev/null || [ -d "$REVIEW_WT_RM_PARENT" ] || {
+      DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: cannot create review cache parent' >&2; return 2;
+    }
+  fi
+  if [ -L "$REVIEW_WT_RM_PARENT" ]; then
+    DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: review cache parent is a symlink' >&2; return 2
+  fi
+  if [ ! -d "$REVIEW_WT_RM_PARENT" ] || [ ! -O "$REVIEW_WT_RM_PARENT" ]; then
+    DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: review cache parent is not an owned directory' >&2; return 2
+  fi
+  if [ "$(pstat_mode "$REVIEW_WT_RM_PARENT")" != 700 ]; then
+    DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: review cache parent mode is not 0700' >&2; return 2
+  fi
+  reap_stale_review_workspaces "$REVIEW_WT_RM_PARENT"
+  REVIEW_WT=$(mktemp -d "$REVIEW_WT_RM_PARENT/dispatch-review-wt.XXXXXX") || { DISPATCH_REASON=review-read-probe-failed; echo 'dispatch-worker: cannot create review cache clone' >&2; return 2; }
   local clone_rc=0 physical logical logical_normal physical_work suffix
-  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 600 DISPATCH_CLONE_TIMEOUT_SECS)" review_clone_bounded_child "$SCRIPT_DIR/lib/review-clone.sh" "$REVIEW_SRC_TOP" "$REVIEW_WT" "$REVIEW_PROBE_HEAD" minimal 2>> "$REVIEW_STATE_DIR/clone.stderr" || clone_rc=$?
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 600 DISPATCH_CLONE_TIMEOUT_SECS)" review_clone_bounded_child "$SCRIPT_DIR/lib/review-clone.sh" "$REVIEW_SRC_TOP" "$REVIEW_WT" "$REVIEW_PROBE_HEAD" minimal "$REVIEW_STATE_DIR" 2>> "$REVIEW_STATE_DIR/clone.stderr" || clone_rc=$?
   if [ "$clone_rc" != 0 ]; then
     [ "$clone_rc" != 124 ] || echo 'dispatch-worker: isolated clone timed out (DISPATCH_CLONE_TIMEOUT_SECS)' >&2
     [ ! -f "$REVIEW_STATE_DIR/clone.stderr" ] || tail -n 5 "$REVIEW_STATE_DIR/clone.stderr" >&2

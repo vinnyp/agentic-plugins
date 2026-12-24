@@ -79,10 +79,10 @@ echo "test 4 (codex --review forces read-only) PASS"
 
 # 4b. codex --review replaces the requested workdir with its private clone.
 TIMEOUT=60 "$DW" --runtime codex --review --workdir "$CODEX_WORKDIR" --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
-grep -qE -- "-C .*/dispatch-review-state\.[^/]+/dispatch-review-wt\." "$CODEX_ARGS_FILE" \
+grep -qE -- "-C .*/dispatch-codex-review/dispatch-review-wt\." "$CODEX_ARGS_FILE" \
   || fail "codex --review did not thread the clone as -C (got: $(cat "$CODEX_ARGS_FILE"))"
 TIMEOUT=60 "$DW" --runtime codex --review --workdir "$CODEX_WORKDIR" --model gpt-5.4-mini --brief "$BRIEF" --workdir "$CODEX_WORKDIR" >/dev/null 2>&1
-grep -qE -- "-C .*/dispatch-review-state\.[^/]+/dispatch-review-wt\." "$CODEX_ARGS_FILE" \
+grep -qE -- "-C .*/dispatch-codex-review/dispatch-review-wt\." "$CODEX_ARGS_FILE" \
   || fail "codex --review with --model did not thread the clone as -C (got: $(cat "$CODEX_ARGS_FILE"))"
 echo "test 4b (codex --review threads clone via -C) PASS"
 
@@ -978,7 +978,10 @@ while IFS="$(printf '\t')" read -r want evidence; do
   # Reuse the file:line stub, placing the fixture at line start.
   TIMEOUT=60 "$DW" --runtime agy --review --brief "$BRIEF" --workdir "$R31P" >"$TMP/parity.out" 2>"$TMP/parity.err"
   rc=$?
-  [ "$rc" -eq "$want" ] || fail "evidence parity '$evidence': rc $rc, want $want"
+  if [ "$rc" -ne "$want" ]; then
+    cat "$TMP/parity.err" >&2
+    fail "evidence parity '$evidence': rc $rc, want $want"
+  fi
 done < "$SELF_DIR/../test/review-evidence.tsv"
 unset EVIDENCE_FIXTURE
 echo "test 31c-d (both file:line evidence alternatives pass independently) PASS"

@@ -348,6 +348,8 @@ done
 # dispatch-worker shares the allowlist for one-shot work and review bodies.
 export PATH="$scratch/bin:$PATH"
 reset_dispatch_env
+. "$BIN_DIR/lib/test-codex-isolation.sh"
+setup_codex_review_isolation "$scratch"
 unset CODEX_API_KEY
 export OPENAI_API_KEY=dummy GEMINI_API_KEY=dummy ANTHROPIC_API_KEY=dummy
 cat > "$scratch/bin/worker-runtime" <<'STUB'
@@ -378,7 +380,10 @@ done
 worker_run() {
   local rc=0
   (cd "$scratch/repo"; "$BIN_DIR/dispatch-worker" --brief "$scratch/brief" --runtime "$runtime" --model custom-id --timeout 5s "$@") > "$scratch/worker.out" 2> "$scratch/worker.err" || rc=$?
-  [ "$rc" = 0 ] || fail "worker $runtime exit $rc"
+  if [ "$rc" != 0 ]; then
+    cat "$scratch/worker.err" >&2
+    fail "worker $runtime ${mode:-edit} exit $rc"
+  fi
 }
 for runtime in codex agy claude; do
   for mode in edit review; do

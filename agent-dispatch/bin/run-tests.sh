@@ -361,6 +361,13 @@ fi
 if [ "$list_only" -eq 1 ]; then exec 3>&1; exec 1>&2; fi
 rundir=$(mktemp -d "${TMPDIR:-/tmp}/run-tests.XXXXXX") || exit 1
 printf 'Run dir: %s\n' "$rundir"
+real_getconf=$(command -v getconf) || { echo 'run-tests.sh: getconf not found' >&2; exit 1; }
+mkdir -m 700 "$rundir/host-shim" "$rundir/host-cache" "$rundir/host-temp" || exit 1
+# Bake owned paths into the shim; unknown names retain the caller's getconf.
+printf '#!/usr/bin/env bash\ncase "$1" in\n DARWIN_USER_CACHE_DIR) printf "%%s\\n" %q ;;\n DARWIN_USER_TEMP_DIR) printf "%%s\\n" %q ;;\n *) exec %q "$@" ;;\nesac\n' \
+  "$rundir/host-cache" "$rundir/host-temp" "$real_getconf" > "$rundir/host-shim/getconf"
+chmod +x "$rundir/host-shim/getconf"
+export PATH="$rundir/host-shim:$PATH"
 if [ "$RUN_TESTS__PS_AVAILABLE" = 0 ]; then
   printf 'run-tests.sh: NOTICE: ps not found; runner identity check disabled (liveness only)\n'
 fi
@@ -629,6 +636,17 @@ elif [ "$partial" -eq 0 ]; then
   shellcheck_state="skipped (not installed)"
 fi
 
+for host_kind in cache temp; do
+  if [ "$host_kind" = cache ]; then
+    additions=$(find "$rundir/host-cache" -mindepth 1 -print)
+  else
+    additions=$(find "$rundir/host-temp" -mindepth 1 -maxdepth 1 -name 'dispatch-review-read.*' -print)
+  fi
+  if [ -n "$additions" ]; then
+    printf 'FAIL host codex review %s reached by a suite: %s\n' "$host_kind" "$additions" >&2
+    status=1
+  fi
+done
 printf 'Total wall: %ss\n' "$(( $(date +%s) - started ))"
 if [ "$status" -eq 0 ] && [ "${RUN_TESTS_KEEP_LOGS:-}" != 1 ]; then rm -rf "$rundir"; fi
 if [ -n "$shard" ]; then

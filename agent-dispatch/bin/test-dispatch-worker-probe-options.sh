@@ -7,6 +7,13 @@ scratch=$(mktemp -d "${TMPDIR:-/tmp}/review-probe-options.XXXXXX")
 [ -n "$scratch" ] || exit 1
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/bin" "$scratch/temp" "$scratch/repo"
+mkdir -p "$scratch/review-cache" "$scratch/user-temp"
+export DISPATCH_CODEX_REVIEW_CACHE_DIR="$scratch/review-cache"
+export DISPATCH_CODEX_USER_TEMP_DIR="$scratch/user-temp"
+printf '#!/usr/bin/env bash\ncase "${1:-}" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n' > "$scratch/bin/uname"
+chmod +x "$scratch/bin/uname"
+printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/user-temp" ;; *) exit 1 ;; esac\n' "$scratch" > "$scratch/bin/getconf"
+chmod +x "$scratch/bin/getconf"
 export TMPDIR="$scratch/temp" PATH="$scratch/bin:$PATH"
 export BODY="$SELF_DIR/../test/fixtures/review-valid.txt" CALLS="$scratch/calls" CACHE_WRITE_FAIL=''
 export CODING_DISPATCH_PASS_ENV='BODY CALLS CACHE_WRITE_FAIL'

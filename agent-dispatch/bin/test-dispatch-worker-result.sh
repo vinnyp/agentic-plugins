@@ -21,8 +21,10 @@ bin_dir, root = map(Path, sys.argv[1:])
 repo = root / 'repo'
 repo.mkdir()
 env = {k: v for k, v in os.environ.items() if k in ('PATH', 'SYSTEMROOT', 'LANG')}
-env.update(HOME=str(root), GIT_CONFIG_GLOBAL=str(root/'global'), GIT_CONFIG_NOSYSTEM='1',
-           TMPDIR=str(root), XDG_CACHE_HOME=str(root/'cache'))
+env.update(HOME=str(root/'home'), GIT_CONFIG_GLOBAL=str(root/'global'), GIT_CONFIG_NOSYSTEM='1',
+           TMPDIR=str(root/'temp'), XDG_CACHE_HOME=str(root/'cache'),
+           DISPATCH_CODEX_REVIEW_CACHE_DIR=str(root/'review-cache'), DISPATCH_CODEX_USER_TEMP_DIR=str(root/'user-temp'))
+for folder in ('home', 'temp', 'review-cache', 'user-temp'): (root/folder).mkdir()
 (root/'global').touch()
 def git(*args):
     return subprocess.check_output(['git', '-C', str(repo), *args], env=env, text=True).strip()
@@ -38,6 +40,8 @@ def executable(name, body):
     p = stubs/name
     p.write_text('#!/usr/bin/env bash\n'+body+'\n')
     p.chmod(0o755)
+executable('uname', 'echo Darwin')
+executable('getconf', 'case "$1" in DARWIN_USER_TEMP_DIR) echo "'+str(root/'user-temp')+'" ;; *) exit 1 ;; esac')
 for runtime in ('codex', 'agy', 'claude'):
     executable(runtime, '''. test-review-probe.sh
 case "${1:-}" in

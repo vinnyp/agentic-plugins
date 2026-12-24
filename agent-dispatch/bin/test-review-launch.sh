@@ -10,6 +10,13 @@ TASK_TMP=$(mktemp -d "${TMPDIR:-/tmp}/review-launch.XXXXXX")
 [ -n "$TASK_TMP" ] || exit 1
 trap 'rm -rf "$TASK_TMP"' EXIT
 mkdir "$TASK_TMP/bin" "$TASK_TMP/repo"
+mkdir -p "$TASK_TMP/review-cache" "$TASK_TMP/user-temp"
+export DISPATCH_CODEX_REVIEW_CACHE_DIR="$TASK_TMP/review-cache"
+export DISPATCH_CODEX_USER_TEMP_DIR="$TASK_TMP/user-temp"
+printf '#!/usr/bin/env bash\ncase "${1:-}" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n' > "$TASK_TMP/bin/uname"
+chmod +x "$TASK_TMP/bin/uname"
+printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/user-temp" ;; *) exit 1 ;; esac\n' "$TASK_TMP" > "$TASK_TMP/bin/getconf"
+chmod +x "$TASK_TMP/bin/getconf"
 git -C "$TASK_TMP/repo" init -q
 git -C "$TASK_TMP/repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m initial
 printf 'Review source\n' > "$TASK_TMP/brief"

@@ -16,7 +16,9 @@ root, tmp = map(pathlib.Path, sys.argv[1:])
 tmp=tmp.resolve()
 bin = tmp / 'bin'; bin.mkdir()
 repo = tmp / 'repo'; repo.mkdir()
-env = dict(os.environ, PATH=str(bin)+':'+os.environ['PATH'], GIT_CONFIG_GLOBAL=str(tmp/'global'), GIT_CONFIG_NOSYSTEM='1', TMPDIR=str(tmp), DISPATCH_SNAPSHOT_TIMEOUT_SECS='15', DISPATCH_MIN_REVIEW_BYTES='0', DISPATCH_REVIEW_REQUIRE_EVIDENCE='0')
+env = dict(os.environ, PATH=str(bin)+':'+os.environ['PATH'], GIT_CONFIG_GLOBAL=str(tmp/'global'), GIT_CONFIG_NOSYSTEM='1', TMPDIR=str(tmp/'temp'), DISPATCH_CODEX_REVIEW_CACHE_DIR=str(tmp/'review-cache'), DISPATCH_CODEX_USER_TEMP_DIR=str(tmp/'platform'/'T'), DISPATCH_SNAPSHOT_TIMEOUT_SECS='15', DISPATCH_MIN_REVIEW_BYTES='0', DISPATCH_REVIEW_REQUIRE_EVIDENCE='0')
+# Keep hostile repository names outside the simulated per-user root.
+for folder in ('temp', 'review-cache', 'platform/T'): (tmp/folder).mkdir(parents=True)
 (tmp/'global').write_text('[user]\n name = Fixture\n')
 real_git = shutil.which('git')
 def git(*args):
@@ -30,6 +32,8 @@ def check(ok, message):
         print('FAIL: '+message, flush=True); failures.append(message)
 def stub(name, body):
     path=bin/name; path.write_text('#!/usr/bin/env bash\n'+('. test-review-probe.sh\n' if name in ('codex','agy') else '')+body+'\n'); path.chmod(0o755)
+stub('uname', 'echo Darwin')
+stub('getconf', 'case "$1" in DARWIN_USER_TEMP_DIR) echo "'+str(tmp/'platform'/'T')+'" ;; *) exit 1 ;; esac')
 stub('agy', 'case "${1:-}" in models) printf "%s\\tModel\\n" "${AGY_MODEL_REVIEW_DEFAULT:-gemini-3.1-pro-high}"; exit 0;; agent) exit 0;; esac\ncat >/dev/null\nprintf launched > "$LAUNCH_MARKER"\nprintf "Minor: src/main.sh:1 evidence\\n"')
 stub('mktemp', 'if [ "${1:-}" = -t ]; then shift; exec '+shutil.which('mktemp')+' "$TMPDIR/$1"; fi\nexec '+shutil.which('mktemp')+' "$@"')
 # Read the published default without duplicating its value.

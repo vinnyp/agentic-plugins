@@ -64,6 +64,9 @@ _review_clone_failed() {
 # The review worker invokes this entire operation in one bounded child that
 # sources this library. Git statuses are mapped to library statuses below; a
 # timeout belongs to the caller and must never become the rc-4 fallback.
+# Arguments: source, destination, commit, mode, optional private scratch directory.
+# Minimal bundles (including Git locks) and diagnostics use scratch, defaulting
+# to the destination parent for existing callers.
 review_clone_build() {
   local src=${1:-} dest=${2:-} sha=${3:-} parent common config key value
   local path attributes target source_refs dest_refs status mode attempt entry
@@ -167,14 +170,15 @@ review_clone_build() {
   # Minimal mode shares the destination and suitability checks above with agy.
   # A HEAD-only bundle never imports unrelated refs or a live object alternate.
   if [ "${4:-}" = minimal ]; then
-    local bundle="$parent/review.bundle" ref refs bundle_head
-    if ! _review_clone_git -C "$src" bundle create "$bundle" HEAD 2>>"$parent/clone.stderr" ||
-       ! bundle_head=$(_review_clone_git -C "$src" bundle list-heads "$bundle" HEAD 2>>"$parent/clone.stderr") ||
+    local scratch=${5:-$parent}
+    local bundle="$scratch/review.bundle" ref refs bundle_head
+    if ! _review_clone_git -C "$src" bundle create "$bundle" HEAD 2>>"$scratch/clone.stderr" ||
+       ! bundle_head=$(_review_clone_git -C "$src" bundle list-heads "$bundle" HEAD 2>>"$scratch/clone.stderr") ||
        [ "$bundle_head" != "$sha HEAD" ] ||
-       ! _review_clone_git clone --quiet --no-tags "$bundle" "$dest" 2>>"$parent/clone.stderr" ||
+       ! _review_clone_git clone --quiet --no-tags "$bundle" "$dest" 2>>"$scratch/clone.stderr" ||
        ! chmod 700 "$dest" ||
-       ! _review_clone_git -C "$dest" checkout --quiet --detach "$sha" 2>>"$parent/clone.stderr" ||
-       ! _review_clone_git -C "$dest" remote remove origin 2>>"$parent/clone.stderr"; then
+       ! _review_clone_git -C "$dest" checkout --quiet --detach "$sha" 2>>"$scratch/clone.stderr" ||
+       ! _review_clone_git -C "$dest" remote remove origin 2>>"$scratch/clone.stderr"; then
       rm -f "$bundle"
       _review_clone_failed 'minimal clone failed' "$parent" "$dest"; return 4
     fi

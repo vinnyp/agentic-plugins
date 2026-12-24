@@ -28,7 +28,7 @@ printf '%s\n' "$2" | tr ',' '\n' | awk '!seen[$0]++' > "$work/ids"
 n=0
 while IFS= read -r id; do
   n=$((n + 1))
-  # run.sh selects prefixes. Discard any additional matches, including their files.
+  # Exact IDs select one scenario; stage only its observations.
   bash "$here/run.sh" --impl "$impl" --out "$work/run-$n" --only "$id"
   python3 - "$here" "$work/run-$n/$id" "$work/staged/$id" <<'PY'
 from pathlib import Path

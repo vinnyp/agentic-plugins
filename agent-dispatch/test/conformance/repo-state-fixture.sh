@@ -3,6 +3,13 @@
 set -euo pipefail
 BIN=$IMPL_BIN
 TMP=$SCN_TMP
+mkdir -p "$TMP/platform/bin" "$TMP/platform/review-cache" "$TMP/platform/user-temp"
+export DISPATCH_CODEX_REVIEW_CACHE_DIR="$TMP/platform/review-cache"
+export DISPATCH_CODEX_USER_TEMP_DIR="$TMP/platform/user-temp"
+printf '#!/usr/bin/env bash\necho Darwin\n' > "$TMP/platform/bin/uname"
+printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/platform/user-temp" ;; *) exit 1 ;; esac\n' "$TMP" > "$TMP/platform/bin/getconf"
+chmod +x "$TMP/platform/bin/uname" "$TMP/platform/bin/getconf"
+export PATH="$TMP/platform/bin:$PATH"
 export GIT_CONFIG_GLOBAL="$TMP/global" GIT_CONFIG_NOSYSTEM=1
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 printf '[user]\n name = Fixture\n email = fixture@example.invalid\n' > "$GIT_CONFIG_GLOBAL"

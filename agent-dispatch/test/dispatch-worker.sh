@@ -232,4 +232,56 @@ grep -qF '"$ROOT"/test/*.sh' "$ROOT/bin/run-tests.sh" \
 [ -f "$ROOT/test/stray_commit.sh" ] || fail "#184 stray_commit.sh suite is missing"
 echo "test 6 (CI and all 16 suites, including stray_commit.sh, are wired) PASS"
 
+python3 "$ROOT/test/check-codex-review-isolation.py" "$ROOT" || fail "codex review isolation guard"
+mkdir -p "$TMP/isolation-copy/bin/lib" "$TMP/isolation-copy/test"
+cp "$ROOT/bin/test-dispatch-env.sh" "$TMP/isolation-copy/bin/"
+cp "$ROOT/bin/lib/test-codex-isolation.sh" "$TMP/isolation-copy/bin/lib/"
+cp "$TMP/isolation-copy/bin/test-dispatch-env.sh" "$TMP/isolation-original"
+sed '/test-codex-isolation.sh/d; /setup_codex_review_isolation/d' "$TMP/isolation-original" > "$TMP/isolation-copy/bin/test-dispatch-env.sh"
+if python3 "$ROOT/test/check-codex-review-isolation.py" "$TMP/isolation-copy" > "$TMP/isolation-error" 2>&1; then
+  fail "codex isolation guard accepted missing setup"
+fi
+grep -Fx 'FAIL codex review isolation: bin/test-dispatch-env.sh' "$TMP/isolation-error" >/dev/null || fail "codex isolation guard lost caller name"
+cp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh"
+cmp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh" || fail "codex isolation fixture restore"
+python3 "$ROOT/test/check-codex-review-isolation.py" "$TMP/isolation-copy" || fail "codex isolation fixture setup"
+sed '/^setup_codex_review_isolation /d' "$TMP/isolation-original" > "$TMP/isolation-copy/bin/test-dispatch-env.sh"
+if python3 "$ROOT/test/check-codex-review-isolation.py" "$TMP/isolation-copy" > "$TMP/isolation-error" 2>&1; then
+  fail "codex isolation guard accepted an uncalled setup helper"
+fi
+grep -Fx 'FAIL codex review isolation: bin/test-dispatch-env.sh' "$TMP/isolation-error" >/dev/null || fail "codex uncalled setup guard lost caller name"
+cp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh"
+cmp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh" || fail "codex uncalled setup fixture restore"
+python3 - "$ROOT" "$TMP" <<'ISOLATION'
+import pathlib, subprocess, sys
+root, tmp = map(pathlib.Path, sys.argv[1:])
+caller = tmp/'isolation-copy/bin/test-dispatch-env.sh'
+original = caller.read_bytes()
+baseline = '\n'.join([
+    'export DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"',
+    'export DISPATCH_CODEX_USER_TEMP_DIR="$fixture/temp"',
+    'printf stub > "$fixture/bin/getconf"',
+    'printf stub > "$fixture/bin/uname"',
+    'dispatch-worker --re'+'view --runtime codex',
+])
+cases = {
+    'comment seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR=', '# export DISPATCH_CODEX_REVIEW_CACHE_DIR='),
+    'read seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"', '[ -z "$DISPATCH_CODEX_REVIEW_CACHE_DIR" ] || :'),
+    'unset seam': baseline+'\nunset DISPATCH_CODEX_USER_TEMP_DIR',
+    'comment getconf stub': baseline.replace('printf stub > "$fixture/bin/getconf"', '# printf stub > "$fixture/bin/getconf"'),
+    'reset after setup': baseline+'\nreset_dispatch_env',
+}
+try:
+    for name, text in cases.items():
+        caller.write_text(text)
+        result = subprocess.run(['python3', str(root/'test/check-codex-review-isolation.py'), str(tmp/'isolation-copy')], capture_output=True, text=True)
+        if result.returncode == 0 or 'FAIL codex review isolation: bin/test-dispatch-env.sh' not in result.stderr:
+            raise SystemExit('FAIL codex isolation guard accepted '+name)
+        print('PASS codex isolation guard rejects '+name)
+finally:
+    caller.write_bytes(original)
+ISOLATION
+[ "$?" = 0 ] || fail "codex isolation negative cases"
+cmp "$TMP/isolation-original" "$TMP/isolation-copy/bin/test-dispatch-env.sh" || fail "codex isolation negative fixture restore"
+echo "PASS codex review caller isolation search and mutation"
 echo "ALL PASS"

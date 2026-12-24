@@ -17,6 +17,8 @@ import (
 	"unicode"
 )
 
+const codexReadRefusalFormat = "codex withheld: the OS read restriction could not be enforced on this host (%s); text checks alone do not bound reads"
+
 // workerPath is replaceable by tests; production never searches PATH.
 var workerPath = siblingWorkerPath
 var waitDelayMargin = 10 * time.Second
@@ -504,6 +506,13 @@ func cmdCrossModel(args []string) int {
 				drift = true
 			}
 			readRefusal := rc == 2 && contains([]string{"review-read-config", "review-read-unenforced", "review-read-probe-failed"}, reason)
+			if readRefusal {
+				for _, line := range strings.Split(stderr.String(), "\n") {
+					if line == fmt.Sprintf(codexReadRefusalFormat, reason) {
+						fmt.Fprintln(&summary, line)
+					}
+				}
+			}
 			if headMoved || launchErr != nil || interrupted || (!handover(rc, kind) && !readRefusal) {
 				break
 			}

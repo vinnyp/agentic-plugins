@@ -86,7 +86,7 @@ assert 'AUTONOMOUS-EXECUTION MODE' in read('agy-edit', 'stdin.agy.3')
 assert 'READ-ONLY REVIEW MODE' in read('agy-review', 'stdin.agy.4')
 codex_argv = shlex.split(read('codex-review', 'argv').splitlines()[-1])
 clone = codex_argv[codex_argv.index('-C') + 1]
-assert '/dispatch-review-state.' in clone and '/dispatch-review-wt.' in clone
+assert '/cache/dispatch-codex-review/' in clone and '/dispatch-review-wt.' in clone
 source = read('codex-review', 'scn_tmp').strip() + '/repo'
 assert clone != source
 commit = next(line.split('=', 1)[1] for line in read('codex-review', 'stderr').splitlines()
@@ -128,8 +128,9 @@ assert 'result 1' in read('codex-orphan', 'state')
 tags = {r[0]: r for r in rows('goldens.tsv')[1:]}
 for name in ('codex-orphan',):
     assert tags['worker-'+name][1:3] == ['known-defect', 'README.md#worker-known-defects']
+# Codex reviews run the complete filesystem probe sequence before dispatch.
 assert sum(int(r[3]) * (1 + int(r[4])) for r in tags.values()
-           if r[0].startswith('worker-')) < 400
+           if r[0].startswith('worker-')) < 426, 'worker scenario budgets exceed 426 seconds'
 
 for name in ('row-align', 'row-object', 'row-abstain'):
     assert len(read('agy-'+name, 'stdout')) < 1200

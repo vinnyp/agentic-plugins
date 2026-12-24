@@ -46,7 +46,7 @@ edit-phase-dispatch-refused	preserve		6	0
 edit-committed-fail-worktree	preserve		6	0
 edit-tdd-fail	preserve		6	0
 edit-tdd-signal	preserve		10	1
-worker-codex-review	preserve		8	0
+worker-codex-review	preserve		15	0
 worker-codex-edit	preserve		8	0
 worker-agy-review	preserve		10	0
 worker-agy-edit	preserve		10	0
@@ -69,8 +69,8 @@ worker-agy-no-retry	preserve		12	0
 worker-agy-bound-once	preserve		12	0
 worker-agy-evidence-off	preserve		10	0
 worker-agy-floor-env	preserve		10	0
-worker-codex-drift	preserve		8	0
-worker-codex-timeout	preserve		12	0
+worker-codex-drift	preserve		15	0
+worker-codex-timeout	preserve		18	0
 worker-agy-drift	preserve		10	0
 worker-agy-timeout	preserve		18	0
 worker-claude-drift	preserve		8	0
@@ -116,7 +116,7 @@ state-long-symlink	preserve	-	12	0
 state-long-missing	preserve	-	12	0
 state-long-pending	preserve	-	12	0
 state-pin-invalid	preserve	-	12	0
-worker-codex-dep-pass	preserve		5	0
+worker-codex-dep-pass	preserve		8	0
 worker-pin-fail	known-defect	README.md#worker-known-defects	5	0
 state-compare-alternates	preserve	-	5	0
 state-compare-grafts	preserve	-	5	0
@@ -157,9 +157,9 @@ repo-state-cli-13-hostile-output-path	preserve		180	0
 repo-state-inputs	preserve		60	0
 repo-state-parallel-pin	preserve		60	0
 repo-state-limits	preserve		60	0
-repo-state-worker-snapshot-bound	preserve		45	0
-repo-state-worker-compare-bound	preserve		45	0
-repo-state-worker-limits	preserve		120	0
+repo-state-worker-snapshot-bound	preserve		30	0
+repo-state-worker-compare-bound	preserve		30	0
+repo-state-worker-limits	preserve		101	0
 repo-state-hash-failure	preserve		30	0
 probe-agy-auth-preflight	preserve		120	0
 probe-agy-print-form-probe	preserve		120	0
