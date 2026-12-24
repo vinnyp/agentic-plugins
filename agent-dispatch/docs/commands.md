@@ -854,7 +854,21 @@ as `Review src/*.go and {a,b} in prose` clears this rule.
 The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
 reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
 The excerpt spans the checked bytes (raw or decoded) from the left touching start through the
-right touching end, capped at 200 bytes; control bytes other than tab become `?`.
+right touching end, capped at 200 bytes; tab/CR/LF become spaces; other C0, DEL and UTF-8-encoded C1 become `?`.
+Glob prefixes are checked before prose and glued suffixes, including Markdown
+brackets, pipes, underscores, Unicode punctuation, NBSP, `#readme`, `:42` and
+commas without a space. Original patterns are retained alongside stripped ones.
+`glob too large to check: <original brief excerpt>` refuses partial oversized
+expansions. Before the first glob character, the fallback judges existing literals after
+unquoting and stripping trailing punctuation, then checks existing prefixes at
+non-path bytes when the stripped literal is missing.
+Known fail-closed refusals include `"<P>/repo? copy/a.md"` when its
+sibling name globs to the live root, and `Did you mean "<P>/repo"?` when the
+trailing question mark matches a sibling.
+A sibling glob whose glob component has `+ @ ( = # ~` or a UTF-8 byte after
+the wildcard (for example, `<parent>/repo*+old/x`) is also a known fail-closed
+refusal: prefix checks cut at those bytes.
+
 Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
 JSON with arrays beside a group, and an unterminated quote with a wildcard
 elsewhere on the line. `Don't change {a,b} here` clears without a wildcard.
