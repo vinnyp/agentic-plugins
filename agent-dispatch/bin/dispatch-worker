@@ -1118,6 +1118,11 @@ my @root_names;
 my $root_names_ready;
 sub shell_path {
     my ($path, $shown, $raw, $tolerant) = @_;
+    # All-glob root prose names no specific component and is host-dependent.
+    if ($tolerant && $path =~ m{^/}) {
+        my @components = split m{/}, substr($path, 1), -1;
+        return 0 if @components && !grep { !/[*?\[\]{}]/ } @components;
+    }
     # Literal raw and unquoted readings are judged by the caller fallback.
     return 0 unless $path =~ /[*?\[\]{}]/;
     return 1 if !$raw && $path =~ /["']/ && shell_path($path, $shown, 1, $tolerant);

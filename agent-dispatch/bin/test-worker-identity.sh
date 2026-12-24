@@ -48,9 +48,14 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             if name.startswith('large'): print(f'{name}: {elapsed:.3f}s', flush=True)
         except subprocess.TimeoutExpired:
             failures.append(f'{name}: exceeded {limit}s')
+    root_expansion_check = patched('my ($prefix) = @_;',
+        r'my ($prefix) = @_; failed() if $prefix =~ m{^/[*?\[\]{}]};', 1)
     # Exercise prose before adding the clone-relative live-link fixture.
     for text in ('Review */*/*/* in the vault', 'Review **/*/*/* in the vault'):
         row('R2 Markdown root '+text, text, 0)
+        row('R2d no root expansion '+text, text, 0, program=root_expansion_check)
+    for text in ('Review e.g./*/*.go now', '**/*/* text'):
+        row('R2d all-glob prose '+text, text, 0)
     (clone/'live').symlink_to(live)
     root_component = pathlib.Path('/')/base.parts[1]
     for suffix in ('?', '?./child'):
@@ -225,6 +230,8 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         row('W1 apostrophe '+spelling, str(base)+'/'+spelling+'/ali* now', 2)
     for text in ('Specs live in projects/*/*/* in the vault', 'see src/*/*.go and docs/*/*'):
         row('W2a midword '+text, text, 0)
+        if text == 'Specs live in projects/*/*/* in the vault':
+            row('R2d no root expansion '+text, text, 0, program=root_expansion_check)
     for text in ('cd "'+str(live)+'"/src', '--root='+str(base)+'/ali*', '('+str(base)+'/ali*)', 'x:'+str(base)+'/ali*'):
         row('W2a absolute '+text, text, 2)
     double = base/'a"b'; double.mkdir(); (double/'alias').symlink_to(live)

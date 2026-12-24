@@ -1708,7 +1708,7 @@ dispatch-worker	line	text	uncommitted or untracked path refuses with exit 2 `dir
 dispatch-worker	line	text	unquoting and stripping trailing punctuation, then checks existing prefixes at	docs/commands.md
 dispatch-worker	line	text	unreadable after-snapshot exit 10, overriding every post-launch result. A compare that	docs/commands.md
 dispatch-worker	line	text	until the kill grace expires, then are abandoned (killed if still running).	docs/commands.md
-dispatch-worker	line	text	use the same tolerant rule. Partial expansions are judged for live hits first.	docs/commands.md
+dispatch-worker	line	text	use the same tolerant rule. A mid-word or Markdown-prefixed candidate made only of glob components under `/` is not expanded (it names nothing specific, and its expansion depends on the host); one with a literal component after its glob is. Partial expansions are judged for live hits first.	docs/commands.md
 dispatch-worker	line	text	walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing	docs/commands.md
 dispatch-worker	line	text	wall-clock bound, overridden with `DISPATCH_SNAPSHOT_TIMEOUT_SECS` (1-86400 decimal	docs/commands.md
 dispatch-worker	line	text	with exit 8 for every review runtime when it would otherwise succeed. Codex auth/limit exits	docs/commands.md

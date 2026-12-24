@@ -876,7 +876,7 @@ Absolute path candidates beginning inside a word (a preceding byte in
 `[A-Za-z0-9_.*?\]}-]`) are expanded with a tolerant limit: a candidate whose expansion
 is too large to check is not refused, since the relative reading is checked too
 (for example, `projects/*/*/*` and `src/*/*.go`). Leading Markdown root globs
-use the same tolerant rule. Partial expansions are judged for live hits first.
+use the same tolerant rule. A mid-word or Markdown-prefixed candidate made only of glob components under `/` is not expanded (it names nothing specific, and its expansion depends on the host); one with a literal component after its glob is. Partial expansions are judged for live hits first.
 Quoted absolute roots, `--root=`, parentheses and colon prefixes
 remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
