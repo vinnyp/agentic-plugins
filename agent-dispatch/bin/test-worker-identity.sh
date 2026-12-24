@@ -8,6 +8,8 @@ check = source.split("<<'IDENTITY'", 1)[1].split('\nIDENTITY', 1)[0].split('\n',
 with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('TMPDIR') or '/tmp') as tmp:
     base = pathlib.Path(tmp).resolve()
     live = base/'My Repos'/'repo2'; live.mkdir(parents=True)
+    (live/'src').mkdir()
+    (live/'src'/'a.go').write_text('fixture')
     state = live/'tmp'/'state'; state.mkdir(parents=True)
     clone = state/'clone'; clone.mkdir()
     alias = base/'alias'; alias.symlink_to(live)
@@ -192,6 +194,14 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         ('bracket literal', 'See [live/.env] now'),
         ('bracket glob', 'See [liv*/.env](x)'),
     ): row('R3 '+name, text, 2)
+    for name, text in (
+        ('wrapped live', 'See ('+str(live)+')/src/*.go now'),
+        ('comma live', 'See '+str(live)+',/src/*.go now'),
+        ('closing live', 'See '+str(live)+')/x*'),
+        ('closing alias', 'See '+str(alias)+')/src/*.go'),
+        ('comma alias', 'See '+str(alias)+',src/*.go'),
+    ): row('R3b glued glob '+name, text, 2)
+    row('R3b glued glob missing', 'See '+str(base/'nope')+')/src/*.go', 0)
     row('R3 markdown safe', '[src/a.md](src/a.md)', 0)
     for suffix in ('_', '] now', '](x)', '|', '} now', '—now', '…', '” now', '\u00a0now', '#readme', ':42', ',now'):
         row('R3 suffix '+repr(suffix), str(base)+'/ali*'+suffix, 2)

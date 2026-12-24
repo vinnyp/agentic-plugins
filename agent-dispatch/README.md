@@ -46,6 +46,8 @@ Markdown brackets, pipes, underscores, Unicode punctuation, NBSP, `#readme`,
 while trying suffix-stripped alternatives. Diagnostics turn tab/CR/LF into spaces
 and other C0, DEL and UTF-8-encoded C1 into `?`. Partial oversized expansions
 refuse with `glob too large to check: <original brief excerpt>`.
+Glued punctuation before a glob also checks existing literal prefixes, even when
+the shell expansion is empty; this fallback stops at the first glob character.
 Known fail-closed refusals include a quoted sibling whose name globs to the live
 root (`"<P>/repo? copy/a.md"`) and a trailing question mark matching a sibling
 (`Did you mean "<P>/repo"?`).

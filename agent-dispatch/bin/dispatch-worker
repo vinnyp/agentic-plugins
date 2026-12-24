@@ -1344,7 +1344,6 @@ while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(
         # Preserve literal filenames containing shell punctuation too.
         $bad ||= judge($path) if $path =~ /["'\\]/ || @{info($path, 0)};
         $bad ||= shell_path($path, $original_candidate);
-        next if !$bad && $shell_empty{$path};
         $bad ||= judge($path) if $path !~ /[*?\[{]/ || @{info($path, 0)};
         my $trimmed = $path;
         $trimmed =~ s/[.,;:?!\)\]\}>"'`*_]+\z//;
@@ -1352,13 +1351,16 @@ while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(
         # At a missing component, punctuation may be prose glued to a root.
         # Keep spaces: a real directory name can contain them.
         # A quoted sibling glob that could reach the root remains fail-closed.
-        my $literal_source = $path;
+        # Shell expansion handles the suffix from the first glob onward.
+        my $fallback = $path;
+        $fallback =~ s/[*?\[{].*\z//s;
+        my $literal_source = $fallback;
         $literal_source = $1 if $path =~ /^([^"'\\]*)["'](?:[ \t].*)?\z/;
         my $literal = shell_unquote($literal_source);
         $literal =~ s/[.,;:!)>"'\]}|]+\z//;
-        unless ($path =~ /[*?\[{]/ || @{info($literal, 0)}) {
+        unless (@{info($literal, 0)}) {
             my $ancestor = existing($literal);
-            while ($path =~ /[^A-Za-z0-9._-]/g) {
+            while ($fallback =~ /[^A-Za-z0-9._-]/g) {
                 my $end = $-[0];
                 next unless $end > length($ancestor);
                 my $prefix = shell_unquote(substr($path, 0, $end));
