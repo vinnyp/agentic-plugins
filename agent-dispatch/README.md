@@ -40,14 +40,24 @@ A `repo root:` line must identify the source top-level; range endpoints must res
 to ancestors of HEAD. Violations exit 2 before cloning. Symbolic ranges are rewritten
 to full SHAs because the clone contains only HEAD history and no symbolic refs.
 
+The worker also checks glob prefixes before prose and glued suffixes, including
+Markdown brackets, pipes, underscores, Unicode punctuation, NBSP, `#readme`,
+`:42` and commas without a following space. It preserves the original pattern
+while trying suffix-stripped alternatives. Diagnostics turn tab/CR/LF into spaces
+and other C0, DEL and UTF-8-encoded C1 into `?`. Partial oversized expansions
+refuse with `glob too large to check: <original brief excerpt>`.
+Known fail-closed refusals include a quoted sibling whose name globs to the live
+root (`"<P>/repo? copy/a.md"`) and a trailing question mark matching a sibling
+(`Did you mean "<P>/repo"?`).
+
 These brief checks guard against accidentally naming the live checkout or home secrets;
 they are not a security boundary. The OS permission profile supplies the read restriction described below.
 The bounded worker check covers glued roots (including spaces), lexical and resolved
 symlinks, dangling targets, clone-relative paths and common shell home/environment
 spellings, glob/brace prefixes (including glob-first relative paths and final globs
 followed by quoted or unquoted spaces, tabs, or sentence punctuation) and
-quote/backslash segments. Live-checkout diagnostics mask C0, DEL and UTF-8 C1
-controls before printing; oversized glob expansions refuse with a specific
+quote/backslash segments. Live-checkout diagnostics turn tab/CR/LF into spaces and mask other C0, DEL
+and UTF-8-encoded C1 controls as `?` before printing; oversized glob expansions refuse with a specific
 diagnostic. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
 that and `brief-names-live` record `not-run`. The scan checks the whole Git toplevel
 under subdirectory workdirs, embedded outside/home paths, paths after URL delimiters,
@@ -144,7 +154,7 @@ as `Review src/*.go and {a,b} in prose` clears this rule.
 The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
 reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
 The excerpt spans the checked bytes (raw or decoded) from the left touching start through the
-right touching end, capped at 200 bytes; control bytes other than tab become `?`.
+right touching end, capped at 200 bytes; tab/CR/LF become spaces; other C0, DEL and UTF-8-encoded C1 become `?`.
 Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
 JSON with arrays beside a group, and an unterminated quote with a wildcard
 elsewhere on the line. `Don't change {a,b} here` clears without a wildcard.

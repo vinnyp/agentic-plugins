@@ -133,6 +133,16 @@ Only the opening preamble, first single-path repo-root line and last closing tem
 exempt. Operator approval does not bypass the scan. See the command reference for exact tokens
 and system exemptions.
 
+The worker also checks glob prefixes before prose and glued suffixes, including
+Markdown brackets, pipes, underscores, Unicode punctuation, NBSP, `#readme`,
+`:42` and commas without a following space. It preserves the original pattern
+while trying suffix-stripped alternatives. Diagnostics turn tab/CR/LF into spaces
+and other C0, DEL and UTF-8-encoded C1 into `?`. Partial oversized expansions
+refuse with `glob too large to check: <original brief excerpt>`.
+Known fail-closed refusals include a quoted sibling whose name globs to the live
+root (`"<P>/repo? copy/a.md"`) and a trailing question mark matching a sibling
+(`Did you mean "<P>/repo"?`).
+
 These brief checks guard against accidentally naming the live checkout or home secrets;
 they are not a security boundary. The OS permission profile supplies the read restriction described below.
 The bounded worker check covers glued roots (including spaces), lexical and resolved

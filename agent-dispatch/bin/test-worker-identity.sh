@@ -74,11 +74,10 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('W4 clone', './src/x', 0)
     for index, text in enumerate(('"$HOME"/alias/.env', "'$HOME'/alias/.env", '${HOME%/}/alias/.env', '${HOME:-/unused}/alias/.env', str(base.parent)+'/$USER/alias/.env', '$(echo ~)/alias/.env', '$OLDPWD/.env')):
         row(f'W5 shell {index}', text, 2)
+    # Read-only named-home coverage: no fixture is written into the passwd home.
     user = pwd.getpwuid(os.getuid())
-    with tempfile.TemporaryDirectory(prefix='identity-home-', dir=user.pw_dir) as home_tmp:
-        home_link = pathlib.Path(home_tmp)/'live'
-        home_link.symlink_to(live)
-        row('W5 named home', '~'+user.pw_name+'/'+str(home_link.relative_to(user.pw_dir))+'/.env', 2)
+    row('W5 named home', '~'+user.pw_name+'/.identity-missing', 2,
+        paths=(pathlib.Path(user.pw_dir), clone, state))
     row('R8 preamble', '(`ps e`, `ps -E`, `/proc/*/environ`)', 0)
     row('R8 substitution', '`$(echo ~)/x`', 2)
     row('R8 glob error', '/'+('x'*300)+'?', 0)
@@ -178,10 +177,57 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('W1 closing double quote', str(base)+"/\"space dir\"/'ali\"as'/.env", 2)
     text = str(alias).encode()+b'/\xc3\x9bnote'
     row('W1 UTF8 continuation', text, 2, shown=text)
+    # Refusal catches the old-lookbehind mutant here, rather than timing:
+    # ???? matches the fixture's four-letter clone/live link.
     row('large W1 glob run', '?'*4000+'/file', 0, limit=4)
     row('large W1 prose', ('Does a/b work? Or the c/d case? See e/f and g/h. '*92), 0, limit=4)
     row('large W1 question', '?/? '*256, 0, limit=4)
-    row('large W1 table', ('| '+' | '.join(['src/*']*6)+' |\n')*200, 0, limit=4)
+    row('large W1 table', '| '+' | '.join(f'src{j}/*' for j in range(150))+' |', 0, limit=4)
+    for name, text in (
+        ('middle', 'Read '+str(base)+'/My*/repo2 now'),
+        ('middle space', 'Read '+str(base)+'/My Rep*/repo2 for context'),
+        ('middle tab', str(base)+'/My*/repo2\tnow'),
+        ('middle alias', 'See '+str(base)+'/space d*/alias now'),
+        ('bracket literal link', 'See [live/.env](x) now'),
+        ('bracket literal', 'See [live/.env] now'),
+        ('bracket glob', 'See [liv*/.env](x)'),
+    ): row('R3 '+name, text, 2)
+    row('R3 markdown safe', '[src/a.md](src/a.md)', 0)
+    for suffix in ('_', '] now', '](x)', '|', '} now', '—now', '…', '” now', '\u00a0now', '#readme', ':42', ',now'):
+        row('R3 suffix '+repr(suffix), str(base)+'/ali*'+suffix, 2)
+    row('R3 bracket wrapper', '['+str(base)+'/ali*](x)', 2)
+    row('R3 quote wrapper', '“'+str(base)+'/ali*” now', 2)
+    row('R3 underscore wrapper', '_'+str(base)+'/ali*_', 2)
+    for text in ('Read "'+str(copy)+'" please', '"'+str(copy)+'"/a.md', "'"+str(copy)+"'/a.md", str(copy).replace(' ', '\\ ' )+'/a.md'):
+        row('R3 quoted sibling '+text, text, 0)
+    for directory, spelling in [('x"y', '"x\\"y"'), ('single\\"x', "'single\\\"x'"), ('double\\x', '"double\\x"')]:
+        target = base/directory; target.mkdir(); (target/'alias').symlink_to(live)
+        row('R3 unquote '+directory, str(base)+'/'+spelling+'/ali* now', 2)
+    for name in ('literal[live]', 'literal{one,two}'):
+        (base/name).symlink_to(live)
+        row('R3 literal glob link '+name, str(base/name)+'/missing', 2)
+    literal = base/'outside[dirs]'; literal.mkdir(); (literal/'alias').symlink_to(live)
+    row('R3 literal glob directory', str(literal/'alias'/'missing'), 2)
+    row('R3 literal glob safe', str(literal/'ordinary'), 0)
+    c1 = b'bin/\xc2\x9b/*.{sh,go}'
+    row('R3 brace C1', c1, 2, brace=True, shown=c1.replace(b'\xc2\x9b', b'?'))
+    encoded = str(ordinary_dir).replace('/', '%2f')+'/*'
+    row('R3 original glob diagnostic', encoded, 2, program=check.replace('File::Glob::GLOB_ERROR()', '1'), glob_error=True, shown=encoded.encode())
+    # Alone: 0.13–0.32s, below 10% of the 4s timeout. Distinct suffixes
+    # prevent candidate deduplication from hiding repeated prefix work.
+    for name, text in (
+        ('unique questions', ' '.join(f'?/?{i}' for i in range(300))),
+        ('unique packages', ', '.join(f'pkg/m{i}/*.go' for i in range(200))),
+        ('unique sources', ' '.join(f'src{i}/*' for i in range(300))),
+        ('unique tails', ' '.join(f'x/{i}?' for i in range(600))),
+    ): row('large R3 '+name, text, 0, limit=4)
+    # Empty quote pairs share one unquoted prefix: baseline <0.2s; reverting
+    # the linear scan must exceed 6s (three times this row's bound).
+    row('large R3 quoted boundaries', '\n'.join('/missing'+str(i)+'*'+('""'*450) for i in range(120)), 0, limit=2)
+    # The shared empty glob precedes many slash prefixes. Without pruning each
+    # prefix enumerates the populated outside directory again. Baseline <0.8s
+    # (10% of the bound); the pruning mutant must exceed 24s.
+    row('large R3 empty subtree', '\n'.join(str(late_dir)+'/absent*/n'+str(i)+'/'+('x/'*350)+'file' for i in range(60)), 0, limit=8)
     escaped = str(alias).encode()+b'/\x1bnote'
     row('W1 diagnostic ESC', escaped, 2, shown=escaped.replace(b'\x1b', b'?'))
     row('CRLF live glob', str(base)+'/ali*\r\nReview changes.\r\n', 2)
@@ -275,7 +321,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         personas = plugin/'peer-reviewer-agents'/'agents'
         print('Availability uses repository persona bodies read-only (fixture HOME has no installed plugin).', flush=True)
         gate = base/'review-gate'
-        subprocess.run(['go', 'build', '-o', str(gate), '.'], cwd=plugin/'agent-dispatch'/'tools'/'review-gate', check=True)
+        subprocess.run(['go', 'build', '-o', str(gate), '.'], cwd=plugin/'agent-dispatch'/'tools'/'review-gate', env=dict(env, GOCACHE=str(base/'go-cache'), GOPATH=str(base/'go-path'), GOENV='off'), check=True)
         fixture = base/'fixture'; fixture.mkdir()
         def git(*args):
             subprocess.run(['git', '-C', str(fixture), '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', *args], check=True, capture_output=True)
