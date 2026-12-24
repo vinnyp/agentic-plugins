@@ -109,7 +109,8 @@ def check(case, expected_rc, kind, reason, runtime='codex', extra=(), commit=Tru
     assert sum(x.startswith('DISPATCH_RESULT ') for x in lines) == 1, (case, p.stderr)
     assert lines[-3].startswith('DISPATCH_REVIEW_STATE='), (case, p.stderr)
     assert lines[-2] == 'DISPATCH_REVIEW_COMMIT='+ (sha if commit else ''), (case, p.stderr)
-    assert not list(root.glob('dispatch-codex-*')), ('capture files leaked', case)
+    assert (root/'temp').is_dir(), 'FAIL capture TMPDIR missing'
+    assert not list((root/'temp').glob('dispatch-codex-*')), ('FAIL capture files leaked', case)
     if p.stdout and expected_rc and commit:
         assert p.stdout.startswith(f'[TRUNCATED: {reason}]\n'), (case, 'frame header', p.stdout)
         assert p.stdout.endswith('\n[END TRUNCATED]\n'), (case, 'frame footer', p.stdout)

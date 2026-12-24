@@ -71,6 +71,22 @@ git -C "$clone" rev-parse HEAD > "$CAPTURE/head"
 [ ! -e "$clone/.git/objects/info/alternates" ] || touch "$CAPTURE/alternates"
 [ ! -e "$clone/.env" ] || touch "$CAPTURE/env"
 find "$TMPDIR" -maxdepth 1 -name 'dispatch-codex-*' -print > "$CAPTURE/runtime-temp-files"
+if [ "${CODEX_TEST_REVIEW_FAIL:-}" = term ]; then
+  ancestor=$PPID
+  while [ "$ancestor" -gt 1 ]; do
+    command=$(ps -p "$ancestor" -o command=)
+    case "$command" in
+      *dispatch-worker*) kill -TERM "$ancestor"; sleep 0.2; exit 0 ;;
+    esac
+    ancestor=$(ps -p "$ancestor" -o ppid= | tr -d ' ')
+  done
+  exit 98
+fi
+case "${CODEX_TEST_REVIEW_FAIL:-}" in
+  auth) echo 'all models are rejected' >&2; exit 1 ;;
+  limit) echo 'usage limit reached' >&2; exit 0 ;;
+  timeout) exit 124 ;;
+esac
 [ "${CODEX_TEST_REVIEW_FAIL:-0}" != 1 ] || exit 1
 cat "$VALID_REVIEW"
 STUB
@@ -109,6 +125,19 @@ case "${1:-}" in
 esac
 cat > "$CAPTURE/stdin"
 touch "$CAPTURE/agy-launched"
+find "$TMPDIR" -maxdepth 1 \( -name 'dispatch-agy-brief.*' -o -name 'dispatch-review.*' \) -print > "$CAPTURE/agy-temp-files"
+if [ "${CODEX_TEST_REVIEW_FAIL:-}" = term ]; then
+  ancestor=$PPID
+  while [ "$ancestor" -gt 1 ]; do
+    command=$(ps -p "$ancestor" -o command=)
+    case "$command" in
+      *dispatch-worker*) kill -TERM "$ancestor"; sleep 0.2; exit 0 ;;
+    esac
+    ancestor=$(ps -p "$ancestor" -o ppid= | tr -d ' ')
+  done
+  exit 98
+fi
+
 cat "$VALID_REVIEW"
 STUB
 chmod +x "$scratch/bin/codex" "$scratch/bin/agy"
@@ -509,12 +538,14 @@ print('PASS racing cache parent creation')
 PYTEST
   fi
   if [ "${1:-all}" = all ] || [ "$1" = hygiene ]; then
+    hygiene_old_home=$HOME
     export HOME="$scratch/hygiene-home"
     mkdir -p "$HOME"
     export CODEX_HOME="$scratch/caller-codex-home"
     mkdir -p "$CODEX_HOME"
     : > "$CAPTURE/calls"
     run 0 codex
+    [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo 'FAIL successful review temp residue'; exit 1; }
     python3 - "$CAPTURE/calls" "$TMPDIR" <<'PY_CALLS'
 import pathlib, sys
 calls = [line.rstrip('\n').split('\t') for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
@@ -541,7 +572,11 @@ PY_CALLS
         temp-probe) diagnostic='cannot create temp-sibling read self-test' ;;
         usertemp-probe) diagnostic='cannot create per-user temp read self-test' ;;
       esac
+      : > "$CAPTURE/calls"
       DISPATCH_TEST_FAIL_PROBE_SETUP=$step run 2 codex
+      grep -Fx "dispatch-worker: refusal forced by DISPATCH_TEST_FAIL_PROBE_SETUP=$step" "$scratch/err" >/dev/null || { echo "FAIL $step forced-refusal diagnostic"; exit 1; }
+      ! grep '^exec' "$CAPTURE/calls" >/dev/null || { echo "FAIL $step reviewer launched"; exit 1; }
+      withheld review-read-probe-failed
       grep -E '^DISPATCH_RESULT .*reason=review-read-probe-failed( |$)' "$scratch/err" >/dev/null || { echo "FAIL $step setup reason"; exit 1; }
       grep -Fx "dispatch-worker: $diagnostic" "$scratch/err" >/dev/null || { echo "FAIL $step setup diagnostic"; exit 1; }
       echo "PASS $step setup refusal"
@@ -559,6 +594,27 @@ PY_CALLS
     [ "$(wc -l < "$CAPTURE/runtime-temp-files" | tr -d ' ')" -ge 2 ] || { echo 'FAIL runtime captures use private TMPDIR'; exit 1; }
     [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo 'FAIL failing review temp residue'; exit 1; }
     echo 'PASS failing review temp cleanup'
+    for mode in auth limit timeout term; do
+      case "$mode" in auth) expected_rc=5 ;; limit) expected_rc=6 ;; timeout) expected_rc=124 ;; term) expected_rc=143 ;; esac
+      CODEX_TEST_REVIEW_FAIL=$mode run "$expected_rc" codex
+      [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo "FAIL codex $mode temp residue in TMPDIR"; exit 1; }
+    done
+    # Model BSD -t resolution without ever visiting the host per-user temp.
+    real_mktemp=$(command -v mktemp)
+    mkdir "$scratch/bsd-temp"
+    printf '#!/usr/bin/env bash\nif [ "${1:-}" = -t ]; then shift; exec "%s" "%s/bsd-temp/$1"; fi\nexec "%s" "$@"\n' "$real_mktemp" "$scratch" "$real_mktemp" > "$scratch/bin/mktemp"
+    chmod +x "$scratch/bin/mktemp"
+    for mode in success term; do
+      expected_rc=0
+      [ "$mode" != term ] || expected_rc=143
+      CODEX_TEST_REVIEW_FAIL=$mode run "$expected_rc" agy
+      [ "$(wc -l < "$CAPTURE/agy-temp-files" | tr -d ' ')" -eq 2 ] || { echo "FAIL agy $mode temp files outside TMPDIR"; exit 1; }
+      [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo "FAIL agy $mode temp residue in TMPDIR"; exit 1; }
+    done
+    rm "$scratch/bin/mktemp"
+    export HOME="$hygiene_old_home"
+    git -C "$repo" worktree remove --force "$sibling"
+    git -C "$repo" branch -D hygiene-sibling >/dev/null
   fi
   unset READ_GAP_ROW
 }
