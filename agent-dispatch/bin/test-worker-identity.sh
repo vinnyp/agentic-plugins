@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     brief = base/'brief'
     env = dict(os.environ, HOME=str(base), USER=base.name, LOGNAME=base.name, TMPDIR=str(base), PWD=str(clone), OLDPWD=str(live))
     failures = []
-    def row(name, text, want, overrides=None, shown=None, program=None, paths=None, limit=5, brace=False, cap=False):
+    def row(name, text, want, overrides=None, shown=None, program=None, paths=None, limit=5, brace=False, cap=False, glob_error=False):
         brief.write_bytes(text if isinstance(text, bytes) else text.encode())
         started = time.monotonic()
         try:
@@ -31,9 +31,10 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             elapsed = time.monotonic()-started
             if elapsed >= limit: failures.append(f'{name}: exceeded {limit}s')
             expected_error = b'dispatch-worker: final brief identity check failed\n' if want == 3 else b'dispatch-worker: codex brief names the live checkout: '
+            if glob_error: expected_error = b'dispatch-worker: glob too large to check: '
             if cap: expected_error = b'dispatch-worker: brace expansion too large to check: '
             if brace: expected_error = b'dispatch-worker: brace glob with wildcards is not checked: '
-            if p.returncode != want or (p.stderr and (want == 0 or not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
+            if p.returncode != want or ((bool(p.stderr) if want == 0 else not p.stderr.startswith(expected_error) or p.stderr.count(b'\n') != 1)):
                 failures.append(f'{name}: rc={p.returncode} want={want} stderr={p.stderr!r}')
             if shown is not None and p.stderr != expected_error+shown[:200]+b'\n':
                 failures.append(f'{name}: diagnostic byte slice differs: {p.stderr!r}')
@@ -83,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('R8 glob error', '/'+('x'*300)+'?', 0)
     ordinary_dir = base/'glob-ordinary'; ordinary_dir.mkdir()
     (ordinary_dir/'ordinary').write_text('fixture')
-    row('R8 glob error flag nonempty', str(ordinary_dir)+'/*', 2, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
+    row('R8 glob error flag nonempty', str(ordinary_dir)+'/*', 2, program=check.replace('File::Glob::GLOB_ERROR()', '1'), glob_error=True)
     row('R8 glob error flag empty', str(base)+'/absent*/.env', 0, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
     glob_dir = base/'glob-error'; glob_dir.mkdir()
     # GLOB_LIMIT returns partial matches once their bytes exceed ARG_MAX.
@@ -95,7 +96,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     probe = subprocess.run(['perl', '-MFile::Glob=:bsd_glob', '-e',
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('partial glob fixture did not produce an error and live hit')
-    row('R8 glob partial error', pattern, 2)
+    row('R8 glob partial error', pattern, 2, glob_error=True)
     late_dir = base/'glob-late'; late_dir.mkdir()
     for index in range(count):
         (late_dir/(str(index).zfill(8)+'x'*172)).touch()
@@ -105,7 +106,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     probe = subprocess.run(['perl', '-MFile::Glob=:bsd_glob', '-e',
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', late_pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('truncated glob fixture did not set the error with matches')
-    row('R8 glob truncated non-live', late_pattern, 2)
+    row('R8 glob truncated non-live', late_pattern, 2, glob_error=True)
     row('brace truncation', '{'+str(late_dir)+'/0*,/nonexistent}', 2, brace=True)
     row('brace encoded delimiters', '%7B'+str(late_dir)+'/0*,/nonexistent%7D', 2, brace=True,
         shown=('{'+str(late_dir)+'/0*,/nonexistent}').encode())
@@ -127,7 +128,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             vertical = (str(late_dir)+suffix.replace(' ', '\v')).encode()
             row('brace vertical '+name, vertical, 2, brace=True, shown=vertical.replace(b'\v', b'?'))
             carriage = (str(late_dir)+suffix.replace(' ', '\r')).encode()
-            row('brace carriage '+name, carriage, 2, brace=True, shown=carriage.replace(b'\r', b'?').replace(b'\v', b'?'))
+            row('brace carriage '+name, carriage, 2, brace=True, shown=carriage.replace(b'\r', b' ').replace(b'\v', b'?'))
     for name, suffix in [
         ('escaped prefix space', '/0*\\ {x,y}'),
         ('double prefix space', '/0*" "{x,y}'),
@@ -140,7 +141,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         ('CR touching', '/0*\r{x, y}'),
     ]:
         candidate = str(late_dir)+suffix
-        row('brace '+name, candidate, 2, brace=True, shown=candidate.encode().replace(b'\r', b'?'))
+        row('brace '+name, candidate, 2, brace=True, shown=candidate.encode().replace(b'\r', b' '))
     row('brace beyond candidate', '{x/'+ 'a'*1100+','+str(late_dir)+'/0*}', 2, brace=True)
     row('brace bare prefix', '0*{x, y}', 2, brace=True, shown=b'0*{x, y}')
     row('brace prose prefix', 'Review 0*{x,y}/sub now', 2, brace=True, shown=b'0*{x,y}/sub')
@@ -153,9 +154,34 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     spaced = base/'space dir'; spaced.mkdir()
     (spaced/'alias').symlink_to(live)
     row('W1 final glob spaced directory', str(spaced)+'/ali* now', 2)
-    (base/'space name').symlink_to(live)
-    for spelling in ('"space name"', 'space\\ name'):
+    protected = base/'space name'; protected.mkdir()
+    (protected/'alias').symlink_to(live)
+    for spelling in ('"space name"', "'space name'", 'space\\ name', '"space dir"', "'space dir'", 'space\\ dir'):
         row('W1 final glob protected '+spelling, str(base)+'/'+spelling+'/ali* now', 2)
+    for text in ('Review "'+str(base)+'/ali*" now', "Review '"+str(base)+"/ali*' now", 'Review "'+str(base)+'/ali*".', '"'+str(base)+'"/ali* now', '"'+str(spaced)+'"/ali* now'):
+        row('W1 quoted before '+text, text, 2)
+    copy = live.parent/(live.name+' copy'); copy.mkdir(); (copy/'a.md').touch()
+    for text in ('Read "'+str(copy)+'/a.md" please', 'Read '+str(copy)+"/a.md, it is the user's copy", str(copy.parent)+'/"'+copy.name+'"/*.md'):
+        row('W1 literal copy '+text, text, 0)
+    (base/'alias x'/'foo').mkdir(parents=True)
+    for quote in ('"', "'"):
+        row('W1 literal alias '+quote, str(base)+'/'+quote+'alias x'+quote+'/foo', 0)
+    for suffix in ('.', ', now', ') now', ': now'):
+        row('W1 punctuation '+suffix, ('(' if suffix.startswith(')') else '')+str(base)+'/ali*'+suffix, 2)
+    apostrophe = base/"it's"; apostrophe.mkdir(); (apostrophe/'alias').symlink_to(live)
+    for spelling in ("it\\'s", '"it\'s"'):
+        row('W1 apostrophe '+spelling, str(base)+'/'+spelling+'/ali* now', 2)
+    for control in (b'\x01', b'\x07', b'\x08', b'\x0b', b'\x0c', b'\x1f', b'\x7f', b'\xc2\x9b', b'\t', b'\0'):
+        text = str(alias).encode()+b'/'+control+b'note'
+        row('W1 mask '+repr(control), text, 2, shown=text.replace(control, b' ' if control == b'\t' else b'?'))
+    (spaced/'ali\"as').symlink_to(live)
+    row('W1 closing double quote', str(base)+"/\"space dir\"/'ali\"as'/.env", 2)
+    text = str(alias).encode()+b'/\xc3\x9bnote'
+    row('W1 UTF8 continuation', text, 2, shown=text)
+    row('large W1 glob run', '?'*4000+'/file', 0, limit=4)
+    row('large W1 prose', ('Does a/b work? Or the c/d case? See e/f and g/h. '*92), 0, limit=4)
+    row('large W1 question', '?/? '*256, 0, limit=4)
+    row('large W1 table', ('| '+' | '.join(['src/*']*6)+' |\n')*200, 0, limit=4)
     escaped = str(alias).encode()+b'/\x1bnote'
     row('W1 diagnostic ESC', escaped, 2, shown=escaped.replace(b'\x1b', b'?'))
     row('CRLF live glob', str(base)+'/ali*\r\nReview changes.\r\n', 2)

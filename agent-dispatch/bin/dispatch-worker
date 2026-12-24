@@ -997,6 +997,7 @@ review_codex_identity_child() {
   "$1" - "$2" "$3" "$4" "$5" <<'IDENTITY'
 use strict;
 use warnings;
+no warnings 'syscalls';
 use Cwd qw(abs_path);
 use File::Basename qw(dirname);
 use Errno qw(ENOENT ENOTDIR ENAMETOOLONG EACCES EPERM ELOOP);
@@ -1078,19 +1079,19 @@ sub judge {
 }
 # Interpret shell punctuation without invoking a shell or running substitutions.
 # Expand existing prefixes, since the named child itself may not exist.
-my %shell_judged;
+my (%shell_judged, %globbed);
 sub shell_path {
     my ($path) = @_;
     return $shell_judged{$path} if exists $shell_judged{$path};
     $shell_judged{$path} = 0;
     return 0 unless $path =~ /[*?\[\]{}"'\\]/;
     # Also expand prefixes at shell boundaries when prose follows a final glob.
-    # Quoted and escaped whitespace belongs to the path, not the boundary.
+    # Quote state may start before the candidate; only escaped whitespace is safe.
     my @patterns = ($path);
     my ($quote, $escaped) = ('', 0);
     for (my $i = 0; $i < length($path); $i++) {
         my $c = substr($path, $i, 1);
-        if (!$escaped && !$quote && $c =~ /[ \t]/) {
+        if (!$escaped && $c =~ /[ \t]/ && substr($path, 0, $i) =~ m{[*?\[\]{}][^/]*\z}) {
             push @patterns, substr($path, 0, $i);
         }
         if ($escaped) { $escaped = 0; }
@@ -1099,20 +1100,36 @@ sub shell_path {
         elsif ($quote) { $quote = '' if $c eq $quote; }
         elsif ($c eq "'" || $c eq '"') { $quote = $c; }
     }
+    # Sentence punctuation is not part of the glob, including closing quotes.
+    push @patterns, map { my $p = $_; $p =~ s/[.,;:!)>"']+\z//; $p } @patterns;
+    my %patterns;
     for my $pattern (@patterns) {
-        my $unquoted = $pattern;
-        $unquoted =~ s/["']//g;
-        $unquoted =~ s/\\(.)/$1/sg;
+        next if $patterns{$pattern}++;
+        my ($unquoted, $q) = ('', '');
+        $unquoted = $pattern unless $pattern =~ /[\"'\\]/;
+        for (my $i = 0; $pattern =~ /[\"'\\]/ && $i < length($pattern); $i++) {
+            my $c = substr($pattern, $i, 1);
+            if ($q eq "'") {
+                if ($c eq "'") { $q = ''; } else { $unquoted .= $c; }
+            } elsif ($c eq "\\" && $i + 1 < length($pattern)
+                     && (!$q || substr($pattern, $i + 1, 1) =~ /["\\\$`]/)) {
+                $unquoted .= substr($pattern, ++$i, 1);
+            } elsif ($q) {
+                if ($c eq $q) { $q = ''; } else { $unquoted .= $c; }
+            } elsif ($c eq "'" || $c eq '"') { $q = $c; }
+            else { $unquoted .= $c; }
+        }
         return $shell_judged{$path} = 1 if judge($unquoted);
         while ($unquoted =~ m{/|\z}g) {
             my $prefix = substr($unquoted, 0, $-[0]);
             next unless $prefix =~ /[*?\[\]{}]/;
+            next if $globbed{$prefix}++;
             brace_limit($prefix, $path);
             my @expanded = bsd_glob($prefix, GLOB_BRACE | GLOB_QUOTE | GLOB_NOSORT | GLOB_LIMIT);
+            brace_refuse('glob too large to check', $path) if File::Glob::GLOB_ERROR() && @expanded;
             for my $expanded (@expanded) {
                 return $shell_judged{$path} = 1 if judge($expanded);
             }
-            return $shell_judged{$path} = 1 if File::Glob::GLOB_ERROR() && @expanded;
         }
     }
     return 0;
@@ -1134,7 +1151,8 @@ sub brace_limit {
 sub brace_refuse {
     my ($reason, $shown) = @_;
     $shown = substr($shown, 0, 200);
-    $shown =~ s/[\x00-\x08\x0a-\x1f\x7f]/?/g;
+    $shown =~ s/[\t\r\n]/ /g;
+    $shown =~ s/\xc2[\x80-\x9f]|[\x00-\x08\x0a-\x1f\x7f]/?/g;
     print STDERR "dispatch-worker: $reason: $shown\n";
     exit 2;
 }
@@ -1226,7 +1244,7 @@ sub normalize {
     $path = $workdir . '/' . $path unless $path =~ m{^/|^~|^\$};
     return $path;
 }
-while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.*?\[\]-]+/))}g) {
+while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d*?\[\]-])[A-Za-z0-9_.*?\[\]-]+/))}g) {
     my $start = pos($text);
     my $candidate = substr($text, $start, 1024);
     $candidate =~ s/[`\r\n].*\z//s;
@@ -1260,7 +1278,7 @@ while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(
         my $shown = substr($original, $starts[$start], $ends[$start + length($candidate) - 1] - $starts[$start]);
         $shown = substr($shown, 0, 200);
         $shown =~ s/[\t\r\n]/ /g;
-        $shown =~ s/[\x00-\x08\x0a-\x1f\x7f]/?/g;
+        $shown =~ s/\xc2[\x80-\x9f]|[\x00-\x08\x0a-\x1f\x7f]/?/g;
         print STDERR "dispatch-worker: codex brief names the live checkout: $shown\n";
         exit 2;
     }

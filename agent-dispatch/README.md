@@ -45,8 +45,10 @@ they are not a security boundary. The OS permission profile supplies the read re
 The bounded worker check covers glued roots (including spaces), lexical and resolved
 symlinks, dangling targets, clone-relative paths and common shell home/environment
 spellings, glob/brace prefixes (including glob-first relative paths and final globs
-followed by unquoted spaces or tabs) and quote/backslash segments. Live-checkout
-diagnostics replace control bytes before printing. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
+followed by quoted or unquoted spaces, tabs, or sentence punctuation) and
+quote/backslash segments. Live-checkout diagnostics mask C0, DEL and UTF-8 C1
+controls before printing; oversized glob expansions refuse with a specific
+diagnostic. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
 that and `brief-names-live` record `not-run`. The scan checks the whole Git toplevel
 under subdirectory workdirs, embedded outside/home paths, paths after URL delimiters,
 local `file:` URLs and terminal parent paths wrapped in emphasis or sentence punctuation.
