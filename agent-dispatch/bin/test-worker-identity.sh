@@ -146,6 +146,18 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('brace prose prefix', 'Review 0*{x,y}/sub now', 2, brace=True, shown=b'0*{x,y}/sub')
     row('brace regex', '[0-9]{1,3}', 2, brace=True)
     row('brace apostrophe', "Don't change {a,b} here", 0)
+    for label, separator in (('space', ' '), ('tab', '\t')):
+        row('W1 final glob '+label, str(base)+'/ali*'+separator+'now', 2)
+    for spelling in ('li*e', 'liv?', '[l]ive', '*ive', '?ive'):
+        row('W1 relative glob '+spelling, spelling+'/.env', 2)
+    spaced = base/'space dir'; spaced.mkdir()
+    (spaced/'alias').symlink_to(live)
+    row('W1 final glob spaced directory', str(spaced)+'/ali* now', 2)
+    (base/'space name').symlink_to(live)
+    for spelling in ('"space name"', 'space\\ name'):
+        row('W1 final glob protected '+spelling, str(base)+'/'+spelling+'/ali* now', 2)
+    escaped = str(alias).encode()+b'/\x1bnote'
+    row('W1 diagnostic ESC', escaped, 2, shown=escaped.replace(b'\x1b', b'?'))
     row('CRLF live glob', str(base)+'/ali*\r\nReview changes.\r\n', 2)
     row('CR live glob note', str(base)+'/ali*\rnote', 2)
     row('brace expansion cap', 'See '+''.join('{a%d,b}'%i for i in range(20))+' now', 2, cap=True, limit=2)

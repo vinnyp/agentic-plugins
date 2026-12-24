@@ -1084,19 +1084,36 @@ sub shell_path {
     return $shell_judged{$path} if exists $shell_judged{$path};
     $shell_judged{$path} = 0;
     return 0 unless $path =~ /[*?\[\]{}"'\\]/;
-    my $unquoted = $path;
-    $unquoted =~ s/["']//g;
-    $unquoted =~ s/\\(.)/$1/sg;
-    return $shell_judged{$path} = 1 if judge($unquoted);
-    while ($unquoted =~ m{/|\z}g) {
-        my $prefix = substr($unquoted, 0, $-[0]);
-        next unless $prefix =~ /[*?\[\]{}]/;
-        brace_limit($prefix, $path);
-        my @expanded = bsd_glob($prefix, GLOB_BRACE | GLOB_QUOTE | GLOB_NOSORT | GLOB_LIMIT);
-        for my $expanded (@expanded) {
-            return $shell_judged{$path} = 1 if judge($expanded);
+    # Also expand prefixes at shell boundaries when prose follows a final glob.
+    # Quoted and escaped whitespace belongs to the path, not the boundary.
+    my @patterns = ($path);
+    my ($quote, $escaped) = ('', 0);
+    for (my $i = 0; $i < length($path); $i++) {
+        my $c = substr($path, $i, 1);
+        if (!$escaped && !$quote && $c =~ /[ \t]/) {
+            push @patterns, substr($path, 0, $i);
         }
-        return $shell_judged{$path} = 1 if File::Glob::GLOB_ERROR() && @expanded;
+        if ($escaped) { $escaped = 0; }
+        elsif ($quote eq "'") { $quote = '' if $c eq "'"; }
+        elsif ($c eq "\\") { $escaped = 1; }
+        elsif ($quote) { $quote = '' if $c eq $quote; }
+        elsif ($c eq "'" || $c eq '"') { $quote = $c; }
+    }
+    for my $pattern (@patterns) {
+        my $unquoted = $pattern;
+        $unquoted =~ s/["']//g;
+        $unquoted =~ s/\\(.)/$1/sg;
+        return $shell_judged{$path} = 1 if judge($unquoted);
+        while ($unquoted =~ m{/|\z}g) {
+            my $prefix = substr($unquoted, 0, $-[0]);
+            next unless $prefix =~ /[*?\[\]{}]/;
+            brace_limit($prefix, $path);
+            my @expanded = bsd_glob($prefix, GLOB_BRACE | GLOB_QUOTE | GLOB_NOSORT | GLOB_LIMIT);
+            for my $expanded (@expanded) {
+                return $shell_judged{$path} = 1 if judge($expanded);
+            }
+            return $shell_judged{$path} = 1 if File::Glob::GLOB_ERROR() && @expanded;
+        }
     }
     return 0;
 }
@@ -1209,7 +1226,7 @@ sub normalize {
     $path = $workdir . '/' . $path unless $path =~ m{^/|^~|^\$};
     return $path;
 }
-while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.-]+/))}g) {
+while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<![A-Za-z0-9_./\x24\x7b\x7d-])[A-Za-z0-9_.*?\[\]-]+/))}g) {
     my $start = pos($text);
     my $candidate = substr($text, $start, 1024);
     $candidate =~ s/[`\r\n].*\z//s;
@@ -1242,7 +1259,8 @@ while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(
     if ($bad) {
         my $shown = substr($original, $starts[$start], $ends[$start + length($candidate) - 1] - $starts[$start]);
         $shown = substr($shown, 0, 200);
-        $shown =~ s/[\r\n]/ /g;
+        $shown =~ s/[\t\r\n]/ /g;
+        $shown =~ s/[\x00-\x08\x0a-\x1f\x7f]/?/g;
         print STDERR "dispatch-worker: codex brief names the live checkout: $shown\n";
         exit 2;
     }
