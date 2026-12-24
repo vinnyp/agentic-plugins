@@ -1317,6 +1317,7 @@ dispatch-worker	line	text	  7   agy not authenticated (run `agy` to sign in) —
 dispatch-worker	line	text	  8   review ran but output is below the byte floor or lacks review evidence	help/dispatch-worker.txt
 dispatch-worker	line	text	  9   agy effective model missing from live models; update bin/lib/agy-models.sh	help/dispatch-worker.txt
 dispatch-worker	line	text	  A `repo root:` line must identify the source top-level, and each range endpoint	docs/commands.md
+dispatch-worker	line	text	  A symlink the worker's user cannot read is not followed.	docs/commands.md
 dispatch-worker	line	text	  A timeout, internal check error, or could-not-check diagnostic	docs/commands.md
 dispatch-worker	line	text	  Adjacent Markdown code spans separated by `/` remain prose.	docs/commands.md
 dispatch-worker	line	text	  After rewriting, a bounded identity check scans the final brief before any codex	docs/commands.md

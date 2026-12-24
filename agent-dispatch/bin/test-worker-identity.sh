@@ -67,6 +67,25 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     for index, text in enumerate(('Also read ../../../.env', 'see:live/.env', 'read:./live/.env')):
         row(f'W4 relative {index}', text, 2)
     row('W3 subdir link', str(base/'sublink'/'y'), 2)
+    unreadable = base/'unreadable-link-sentinel'; unreadable.symlink_to(live)
+    unreadable_brief = 'Review '+str(unreadable/'x')+' now'
+    # A denied link cannot be followed by stat or abs_path either; prevent
+    # the readable fixture from resolving before the injected readlink failure.
+    for errno, want in (('EACCES', 0), ('EPERM', 0), ('EIO', 3)):
+        denied_check = patched('my $resolved = abs_path($ancestor);',
+            'my $resolved = index($ancestor, "unreadable-link-sentinel") >= 0 ? undef : abs_path($ancestor);', 1)
+        stat_before = 'my ($path, $follow, $required) = @_;'
+        stat_after = stat_before+'\n    return [] if $follow && index($path, "unreadable-link-sentinel") >= 0;'
+        denied_stat = denied_check.replace(stat_before, stat_after, 1)
+        assert denied_stat != denied_check, 'replace-applied stat assert failed'
+        denied_check = denied_stat
+        before = 'my $target = readlink($ancestor);'
+        after = ('my $target = index($ancestor, "unreadable-link-sentinel") >= 0 '
+                 '? do { $! = Errno::'+errno+'(); undef } : readlink($ancestor);')
+        denied_check_new = denied_check.replace(before, after, 1)
+        assert denied_check_new != denied_check, 'replace-applied readlink assert failed'
+        row('W2a unreadable symlink '+errno, unreadable_brief, want, program=denied_check_new)
+    row('W2a readable symlink twin', unreadable_brief, 2)
     outside_denied = base/'denied'
     inside_denied = live/'denied'
     outside_denied.mkdir(); inside_denied.mkdir()

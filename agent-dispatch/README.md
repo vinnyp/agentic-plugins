@@ -125,6 +125,7 @@ resolved closing template, or the template followed by the requirements-mode
 addendum, byte for byte, allowing one trailing newline.
 In strict mode, the worker identity check judges partial glob matches and refuses
 nonempty expansions that report an error.
+A symlink the worker's user cannot read is not followed.
 
 The Go gate exempts opening preamble lines only when they match installed clauses.
 Each decoded dirty entry must match current Git porcelain status, preserving

@@ -1070,6 +1070,7 @@ sub judge {
     return $judged{$path} = 1 if defined($resolved) && chain($resolved, 1);
     if (S_ISLNK(info($ancestor, 0)->[2])) {
         my $target = readlink($ancestor);
+        return $judged{$path} = 0 if !defined($target) && ($! == EACCES || $! == EPERM);
         failed() unless defined $target;
         $target = dirname($ancestor) . '/' . $target unless $target =~ m{^/};
         return $judged{$path} = judge($target);
