@@ -5,6 +5,12 @@ python3 - "$SELF_DIR/dispatch-worker" <<'PY'
 import os, pathlib, pwd, re, shutil, signal, subprocess, sys, tempfile, time
 source = pathlib.Path(sys.argv[1]).read_text()
 check = source.split("<<'IDENTITY'", 1)[1].split('\nIDENTITY', 1)[0].split('\n', 1)[1]
+def patched(old, new, count=-1):
+    changed = check.replace(old, new, count)
+    if changed == check: print('FAIL replace-applied assert failed: '+old, flush=True)
+    assert changed != check, 'replace-applied assert failed: '+old
+    return changed
+
 with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('TMPDIR') or '/tmp') as tmp:
     base = pathlib.Path(tmp).resolve()
     live = base/'My Repos'/'repo2'; live.mkdir(parents=True)
@@ -18,7 +24,6 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     (base/'outside-link').symlink_to(live/'missing')
     (live/'extlink').symlink_to(base)
     (live/'private-link').symlink_to(clone)
-    (clone/'live').symlink_to(live)
     (live/'sub').mkdir()
     (live/'sub'/'y').write_text('fixture')
     (base/'sublink').symlink_to(live/'sub')
@@ -43,6 +48,14 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             if name.startswith('large'): print(f'{name}: {elapsed:.3f}s', flush=True)
         except subprocess.TimeoutExpired:
             failures.append(f'{name}: exceeded {limit}s')
+    # Exercise prose before adding the clone-relative live-link fixture.
+    for text in ('Review */*/*/* in the vault', 'Review **/*/*/* in the vault'):
+        row('R2 Markdown root '+text, text, 0)
+    (clone/'live').symlink_to(live)
+    root_component = pathlib.Path('/')/base.parts[1]
+    for suffix in ('?', '?./child'):
+        row('R2 root glob punctuation '+suffix, str(root_component)+suffix, 2,
+            paths=(root_component, clone, state))
     for index, root in enumerate((alias, live, pathlib.Path(str(live).replace("/private/var/", "/var/")))):
         for suffix in ('.', '_', ',', '—dirty', "'s .env", ':42', '(live)', ','+str(base), '|x', '#readme', '@HEAD', '=x', '+x', '\\x', '"x', '…'):
             row(f'W2 root {index} '+suffix, 'see:'+str(root)+suffix, 2)
@@ -85,8 +98,8 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('R8 glob error', '/'+('x'*300)+'?', 0)
     ordinary_dir = base/'glob-ordinary'; ordinary_dir.mkdir()
     (ordinary_dir/'ordinary').write_text('fixture')
-    row('R8 glob error flag nonempty', str(ordinary_dir)+'/*', 3, program=check.replace('File::Glob::GLOB_ERROR()', '1'), glob_error=True)
-    row('R8 glob error flag empty', str(base)+'/absent*/.env', 0, program=check.replace('File::Glob::GLOB_ERROR()', '1'))
+    row('R8 glob error flag nonempty', str(ordinary_dir)+'/*', 3, program=patched('File::Glob::GLOB_ERROR()', '1'), glob_error=True)
+    row('R8 glob error flag empty', str(base)+'/absent*/.env', 0, program=patched('File::Glob::GLOB_ERROR()', '1'))
     glob_dir = base/'glob-error'; glob_dir.mkdir()
     # GLOB_LIMIT returns partial matches once their bytes exceed ARG_MAX.
     # Unreadable directories alone are ignored without GLOB_ERR on some systems.
@@ -97,7 +110,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     probe = subprocess.run(['perl', '-MFile::Glob=:bsd_glob', '-e',
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('partial glob fixture did not produce an error and live hit')
-    row('R8 glob partial error', pattern, 3, glob_error=True)
+    row('R8 glob partial error', pattern, 2)
     late_dir = base/'glob-late'; late_dir.mkdir()
     for index in range(count):
         (late_dir/(str(index).zfill(8)+'x'*172)).touch()
@@ -108,6 +121,9 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', late_pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('truncated glob fixture did not set the error with matches')
     row('R8 glob truncated non-live', late_pattern, 3, glob_error=True)
+    mixed_memo = patched('brace_glob($_) for split',
+        'shell_path($original, $original, 0, 1); shell_path($original, $original, 0, 0); exit 0;\nbrace_glob($_) for split', 1)
+    row('R2 tolerant then strict memo', late_pattern, 3, program=mixed_memo, glob_error=True)
     row('brace truncation', '{'+str(late_dir)+'/0*,/nonexistent}', 3, brace=True)
     row('brace encoded delimiters', '%7B'+str(late_dir)+'/0*,/nonexistent%7D', 3, brace=True,
         shown=('{'+str(late_dir)+'/0*,/nonexistent}').encode())
@@ -185,6 +201,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         row('W2a raw quote '+directory.name, str(directory)+'/ali* now', 2)
     for text in ('Read "'+str(copy)+'", then stop.', '"'+str(copy)+'".', '("'+str(copy)+'")', '"'+str(copy)+'":', "'"+str(copy)+"'."):
         row('W2a quoted sibling '+text, text, 0)
+        row('R2 quoted live twin '+text, text.replace(str(copy), str(live)), 2)
     for text in ('Read "'+str(live)+'", then stop.', '("'+str(live)+'")', "'"+str(alias)+"'."):
         row('W2a quoted live '+text, text, 2)
     row('W2a ambiguous copy', str(copy)+'. It is fine', 2)
@@ -193,10 +210,37 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     for markup in ('_', '*', '**'):
         row('W2a markup '+markup, markup+'Never edit '+str(base)+'/ali*.'+markup, 2)
     backslash = base/'x\\y'; backslash.mkdir(); (backslash/'alias').symlink_to(live)
+    for directory in (apostrophe, double, backslash):
+        for suffix in (' now', ', next', '. Then'):
+            row('R2 raw prefix '+directory.name+suffix, 'Review '+str(directory)+'/alias'+suffix, 2)
+    for text in ('Read '+str(copy)+'", then stop.', "'"+str(copy)+'", then stop.', 'Read '+str(copy)+'"), see x'):
+        row('R2 unbalanced quote '+text, text, 2)
+    row('R2 balanced then unbalanced duplicate',
+        'Read "'+str(copy)+'", then stop.\nRead '+str(copy)+'", then stop.', 2)
+    for lead, tail in (('*', '**'), ('**', '***')):
+        row('R2 Markdown lead '+lead, 'Review '+lead+str(base)+'/ali'+tail+' now', 2)
+        # Both the inner absolute candidate and clone-relative wildcard can
+        # find this hit. Gate those out to pin leading Markdown independently.
+        markdown_check = patched('my ($path, $shown, $raw, $tolerant) = @_;',
+            'my ($path, $shown, $raw, $tolerant) = @_; return 0 unless $shown =~ /^\\*/ && index($path, '+repr(str(base)+'/ali')+') == 0;')
+        row('R2 Markdown branch '+lead, 'Review '+lead+str(base)+'/ali'+tail+' now', 2, program=markdown_check)
+    glued = ('-C'+str(base)+'/ali*/src', 'git -C'+str(base)+'/ali*',
+        '-I'+str(base)+'/My*/repo2/src', '${UNSET}'+str(base)+'/ali*',
+        '...'+str(base)+'/ali*', 'e.g.'+str(base)+'/My*/repo2',
+        'i.e.'+str(base)+'/alias/s*', 'x'+str(base)+'/My*/repo2',
+        '[x]'+str(base)+'/ali*', '1.'+str(base)+'/ali*',
+        'cp x.txt'+str(base)+'/ali*', 'build-'+str(base)+'/ali*',
+        'path_'+str(base)+'/ali*', 'a]'+str(base)+'/My*/repo2',
+        '{{a}}'+str(base)+'/ali*', '**bold**'+str(base)+'/ali*',
+        'src/*'+str(base)+'/ali*', '-C'+str(base)+'/My Repos/rep*/src',
+        'x'+str(base)+'/alias/sr?/a.go',
+        'e.g./*/'+'/'.join(base.parts[2:])+'/alias')
+    for text in glued:
+        row('R2 glued '+text, 'Review '+text+' now', 2)
     row('W2a literal backslash judge', str(backslash)+'/alias/m*', 2)
     # A sentinel makes an inappropriate literal call produce a live verdict.
     gated = str(copy)+'*'
-    literal_sentinel = check.replace('sub judge {',
+    literal_sentinel = patched('sub judge {',
         'sub judge { return 1 if $_[0] eq '+repr(gated)+';')
     row('W2a glob literal judge gated', gated, 0, program=literal_sentinel)
     encoded = str(late_dir).replace('/', '%2F')+'/*/child'
@@ -205,8 +249,8 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     assert len(open_brace) == 16384
     row('large open brace', open_brace, 0, limit=4)
     # Pin repeated prefix queries directly, independently of glob-cache pruning.
-    # Without the brace memo, these linear scans exceed the 4s bound.
-    memo_check = check.replace('brace_glob($_) for split',
+    # The memo is defensive: no real brief found slow without it; this row pins its existence.
+    memo_check = patched('brace_glob($_) for split',
         'brace_limit($original, $original) for 1 .. 50000; exit 0;\nbrace_glob($_) for split', 1)
     row('large open brace memo', open_brace, 0, program=memo_check, limit=4)
     for control in (b'\x01', b'\x07', b'\x08', b'\x0b', b'\x0c', b'\x1f', b'\x7f', b'\xc2\x9b', b'\t', b'\0'):
@@ -273,7 +317,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     c1 = b'bin/\xc2\x9b/*.{sh,go}'
     row('R3 brace C1', c1, 3, brace=True, shown=c1.replace(b'\xc2\x9b', b'?'))
     encoded = str(ordinary_dir).replace('/', '%2f')+'/*'
-    row('R3 original glob diagnostic', encoded, 3, program=check.replace('File::Glob::GLOB_ERROR()', '1'), glob_error=True, shown=encoded.encode())
+    row('R3 original glob diagnostic', encoded, 3, program=patched('File::Glob::GLOB_ERROR()', '1'), glob_error=True, shown=encoded.encode())
     # Alone: 0.13–0.32s, below 10% of the 4s timeout. Distinct suffixes
     # prevent candidate deduplication from hiding repeated prefix work.
     for name, text in (
@@ -404,7 +448,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             print('Checked availability '+persona.stem, flush=True)
     # Inject a runtime exception to exercise the production Perl die handler.
     died = subprocess.run(['perl', '-', str(brief), str(live), str(clone), str(state)],
-        input=check.replace("open my $fh", 'die "identity fixture failure\\n";\nopen my $fh', 1).encode(),
+        input=patched("open my $fh", 'die "identity fixture failure\\n";\nopen my $fh', 1).encode(),
         capture_output=True, timeout=5)
     if died.returncode != 3 or died.stderr != b'dispatch-worker: final brief identity check failed\n':
         failures.append(f'W1 Perl die: rc={died.returncode} want=3 stderr={died.stderr!r}')

@@ -873,12 +873,15 @@ Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
 JSON with arrays beside a group, and an unterminated quote with a wildcard
 elsewhere on the line. `Don't change {a,b} here` clears without a wildcard.
 Absolute path candidates beginning inside a word (a preceding byte in
-`[A-Za-z0-9_.*?\]}-]`) retain literal identity and glued-punctuation checks but
-skip shell expansion; relative candidates still cover `projects/*/*/*` and
-`src/*/*.go`. Quoted absolute roots, `--root=`, parentheses and colon prefixes
-remain checked. Raw quote bytes in directory names also use the slash-prefix
+`[A-Za-z0-9_.*?\]}-]`) are expanded with a tolerant limit: a candidate whose expansion
+is too large to check is not refused, since the relative reading is checked too
+(for example, `projects/*/*/*` and `src/*/*.go`). Leading Markdown root globs
+use the same tolerant rule. Partial expansions are judged for live hits first.
+Quoted absolute roots, `--root=`, parentheses and colon prefixes
+remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
 punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+The sibling exemption requires an unmatched opening quote of the same kind on that line.
 The three diagnostics `brace glob with wildcards is not checked`,
 `brace expansion too large to check`, and `glob too large to check` mean the
 brief could not be checked: the child exits 3 with exactly one diagnostic and
@@ -944,7 +947,9 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   Candidate stat errors ENOENT, ENOTDIR, ENAMETOOLONG, EACCES, EPERM and ELOOP
   walk to the parent; denied paths inside the live root still refuse at that root.
   The live root, clone workdir and state directory must stat successfully; other
-  stat errors end with `brief-check-failed`.
+  stat errors end with `brief-check-failed`. That reason also covers the diagnostics
+  `brace glob with wildcards is not checked`, `brace expansion too large to check`,
+  and `glob too large to check`.
   Shell spellings include quoted `$HOME`, `${HOME%/}`, `${HOME:-...}`, real `~user/`
   homes and environment expansions of USER, LOGNAME, TMPDIR, PWD and OLDPWD (also
   braced). Unknown variables stay literal; home forms without HOME and `$(...)`
@@ -959,7 +964,9 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   Refusal prints `dispatch-worker: codex brief names the live checkout: <candidate>`
   on stderr, trimming terminal `”` / `】` then slicing the original bytes up to 200 bytes without UTF-8 re-encoding,
   and exits 2 with reason `brief-names-live` and `skipped(not-launched)`.
-  A timeout or internal check error instead exits 2 with `brief-check-failed` and
+  A timeout, internal check error, or could-not-check diagnostic
+  (`brace glob with wildcards is not checked`, `brace expansion too large to check`,
+  or `glob too large to check`) instead exits 2 with `brief-check-failed` and
   `skipped(not-launched)`; it never launches codex. Bound statuses 124 and 125 print
   `dispatch-worker: final brief identity check failed (timeout)` and
   `dispatch-worker: final brief identity check failed (setup)`, respectively.

@@ -140,12 +140,15 @@ while trying suffix-stripped alternatives. Diagnostics turn tab/CR/LF into space
 and other C0, DEL and UTF-8-encoded C1 into `?`. Partial oversized expansions
 refuse with `glob too large to check: <original brief excerpt>`.
 Absolute path candidates beginning inside a word (a preceding byte in
-`[A-Za-z0-9_.*?\]}-]`) retain literal identity and glued-punctuation checks but
-skip shell expansion; relative candidates still cover `projects/*/*/*` and
-`src/*/*.go`. Quoted absolute roots, `--root=`, parentheses and colon prefixes
-remain checked. Raw quote bytes in directory names also use the slash-prefix
+`[A-Za-z0-9_.*?\]}-]`) are expanded with a tolerant limit: a candidate whose expansion
+is too large to check is not refused, since the relative reading is checked too
+(for example, `projects/*/*/*` and `src/*/*.go`). Leading Markdown root globs
+use the same tolerant rule. Partial expansions are judged for live hits first.
+Quoted absolute roots, `--root=`, parentheses and colon prefixes
+remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
 punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+The sibling exemption requires an unmatched opening quote of the same kind on that line.
 The three diagnostics `brace glob with wildcards is not checked`,
 `brace expansion too large to check`, and `glob too large to check` mean the
 brief could not be checked: the child exits 3 with exactly one diagnostic and
@@ -170,7 +173,9 @@ These brief checks guard against accidentally naming the live checkout or home s
 they are not a security boundary. The OS permission profile supplies the read restriction described below.
 The bounded worker check covers glued roots (including spaces), lexical and resolved
 symlinks, dangling targets, clone-relative paths and common shell home/environment
-spellings. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
+spellings. Internal errors, timeouts, or the could-not-check diagnostics
+`brace glob with wildcards is not checked`, `brace expansion too large to check`,
+and `glob too large to check` refuse before launch as exit 2 `brief-check-failed`;
 that and `brief-names-live` record `not-run`. The scan checks the whole Git toplevel
 under subdirectory workdirs, embedded outside/home paths, paths after URL delimiters,
 local `file:` URLs and terminal parent paths wrapped in emphasis or sentence punctuation.

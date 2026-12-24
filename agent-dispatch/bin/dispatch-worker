@@ -1111,15 +1111,82 @@ sub expand_prefix {
     $prefix =~ s/\\/\\\\/g;
     return bsd_glob($prefix, GLOB_BRACE | GLOB_QUOTE | GLOB_NOSORT | GLOB_LIMIT);
 }
+# Root candidates recur inside ordinary relative prose. Cache only the root
+# names for an optional empty-match shortcut; real expansions still use Glob.
+my @root_names;
+my $root_names_ready;
 sub shell_path {
-    my ($path, $shown, $raw) = @_;
-    return 1 if !$raw && $path =~ /["']/ && shell_path($path, $shown, 1);
-    my $key = ($raw ? "raw:" : "shell:") . $path;
+    my ($path, $shown, $raw, $tolerant) = @_;
+    # Literal raw and unquoted readings are judged by the caller fallback.
+    return 0 unless $path =~ /[*?\[\]{}]/;
+    return 1 if !$raw && $path =~ /["']/ && shell_path($path, $shown, 1, $tolerant);
+    my $key = ($tolerant ? "tolerant:" : "strict:") . ($raw ? "raw:" : "shell:") . $path;
     return $shell_judged{$key} if exists $shell_judged{$key};
     $shell_judged{$key} = 0;
-    return 0 unless $path =~ /[*?\[\]{}"'\\]/;
-    # Without a glob, the raw walk reduces to the memoized literal judge.
-    return $shell_judged{$key} = judge($path) if $raw && $path !~ /[*?\[\]{}]/;
+    return $shell_judged{$key} = 1 if judge('/');
+    # Prune plain missing directory prefixes before unquoting a long prose tail.
+    # Braces and shell quoting retain the full walk and its refusal semantics.
+    if ($path !~ /[{}]/ && $path =~ m{^(/[A-Za-z0-9._/-]+)(?=/)}) {
+        my $head = $1;
+        return $shell_judged{$key} = 1 if judge($head);
+        return 0 unless @{info($head, 0)};
+    }
+    if ($path !~ /[{}]/ && $path =~ m{^/([A-Za-z0-9._*?-]+)}) {
+        my $component = $1;
+        my $component_end = $+[0];
+        if ($component =~ /[*?]/) {
+            unless (defined $root_names_ready) {
+                if (opendir(my $root_dir, '/')) {
+                    @root_names = readdir($root_dir);
+                    closedir($root_dir);
+                    $root_names_ready = 1;
+                } else { $root_names_ready = 0; }
+            }
+            if ($root_names_ready) {
+                my $pattern = quotemeta($component);
+                $pattern =~ s/\\\*/.*/g;
+                $pattern =~ s/\\\?/./g;
+                my $trimmed_component = $component;
+                $trimmed_component =~ s/[._*?]+\z//;
+                if (length($trimmed_component) && $trimmed_component ne $component) {
+                    my $trimmed_pattern = quotemeta($trimmed_component);
+                    $trimmed_pattern =~ s/\\\*/.*/g;
+                    $trimmed_pattern =~ s/\\\?/./g;
+                    $pattern = "(?:$pattern|$trimmed_pattern)";
+                }
+                $pattern .= ".*" if $component_end < length($path)
+                    && substr($path, $component_end, 1) ne "/";
+                return 0 unless grep {
+                    (substr($component, 0, 1) eq '.' || substr($_, 0, 1) ne '.')
+                        && /\A$pattern\z/s
+                } @root_names;
+            }
+        }
+    }
+    # A missing first root component can still have a live punctuation prefix.
+    # Check those shorter readings once, then avoid rebuilding long prose tails.
+    if ($path !~ /[{}]/ && $root_names_ready
+            && $path =~ m{^/([^/]+)/}) {
+        my $component = $1;
+        if ($component =~ /[*?]/ && $component !~ /["'\\\[\]]/) {
+            my $pattern = quotemeta($component);
+            $pattern =~ s/\\\*/.*/g;
+            $pattern =~ s/\\\?/./g;
+            unless (grep {
+                (substr($component, 0, 1) eq '.' || substr($_, 0, 1) ne '.')
+                    && /\A$pattern\z/s
+            } @root_names) {
+                while ($component =~ /[^A-Za-z0-9._*?-]/g) {
+                    my $prefix = '/' . substr($component, 0, $-[0]);
+                    return $shell_judged{$key} = 1
+                        if shell_path($prefix, $shown, $raw, $tolerant);
+                }
+                return $shell_judged{$key} = 1
+                    if shell_path('/' . $component, $shown, $raw, $tolerant);
+                return 0;
+            }
+        }
+    }
     my @offsets;
     my $full;
     if ($raw) { $full = $path; @offsets = (0 .. length($path)); }
@@ -1154,9 +1221,12 @@ sub shell_path {
             my @expanded = $pre_wild ? expand_prefix($prefix)
                 : (@{info($prefix, 0)} ? ($prefix) : ());
             my $error = $pre_wild && File::Glob::GLOB_ERROR();
-            brace_refuse('glob too large to check', $shown) if $error && @expanded;
             for my $expanded (@expanded) {
                 return $shell_judged{$key} = 1 if $pre_wild && judge($expanded);
+            }
+            if ($error && @expanded) {
+                return 0 if $tolerant;
+                brace_refuse('glob too large to check', $shown);
             }
             $globbed{$prefix} = 1;
             # An existing literal glob-character prefix can lead to a live link
@@ -1214,17 +1284,21 @@ sub shell_path {
             if (!$has_brace && $empty_prefix{$prefix}) { $blocked = $prefix; last; }
             next unless $has_glob;
             brace_limit($prefix, $shown) if $has_brace;
-            next if $globbed{$prefix}++;
+            next if $globbed{$prefix};
             return $shell_judged{$key} = 1 if @{info($prefix, 0)} && judge($prefix);
             my @expanded = expand_prefix($prefix);
             my $error = File::Glob::GLOB_ERROR();
-            brace_refuse('glob too large to check', $shown) if $error && @expanded;
             if (!@expanded && !$error && !$has_brace && !@{info($prefix, 0)}) {
                 $empty_prefix{$prefix} = 1; $blocked = $prefix; last;
             }
             for my $expanded (@expanded) {
                 return $shell_judged{$key} = 1 if judge($expanded);
             }
+            if ($error && @expanded) {
+                return 0 if $tolerant;
+                brace_refuse('glob too large to check', $shown);
+            }
+            $globbed{$prefix} = 1;
         }
         $walk = length($unquoted);
         next if defined($blocked) && index($unquoted, $blocked . '/') == 0;
@@ -1346,21 +1420,31 @@ sub normalize {
     $path = $workdir . '/' . $path unless $path =~ m{^/|^~|^\$};
     return $path;
 }
+# Candidate identity includes same-line opening-quote parity. Identical path
+# text on a later unbalanced line must not reuse a balanced sibling verdict.
+my ($quote_scan, $line_quotes) = (0, 0);
 while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<=\[)[A-Za-z0-9_.*?-]+/|(?<![A-Za-z0-9_./\x24\x7b\x7d*?\[\]-])[A-Za-z0-9_.*?\[\]-]+/))}g) {
     my $start = pos($text);
+    my $between = substr($text, $quote_scan, $start - $quote_scan);
+    while ($between =~ /["'\r\n]/g) {
+        my $byte = $&;
+        if ($byte eq "\n" || $byte eq "\r") { $line_quotes = 0; }
+        else { $line_quotes ^= ($byte eq "'" ? 1 : 2); }
+    }
+    $quote_scan = $start;
     my $candidate = substr($text, $start, 1024);
     $candidate =~ s/[`\r\n].*\z//s;
     # Trim UTF-8 closing quote/bracket bytes before mapping back to the brief.
     # Keep byte offsets intact, including invalid UTF-8 elsewhere in the input.
     $candidate =~ s/(?:\xE2\x80\x9D|\xE3\x80\x91)+\z//;
-    next if $candidates{$candidate}++;
+    next if $candidates{$line_quotes . ":" . $candidate}++;
     my $bad = $candidate =~ m{\$\([^\n]*?\)/};
     my $original_candidate = substr($original, $starts[$start], $ends[$start + length($candidate) - 1] - $starts[$start]);
     my $path = normalize($candidate);
     # Markdown wrapping is an additional relative-candidate interpretation.
     # Keep the ordinary spelling too, including real directories named `_`.
     if ($candidate =~ m{^[_*]+(/.*)}s) {
-        $bad ||= shell_path($1, $original_candidate);
+        $bad ||= shell_path($1, $original_candidate, 0, 1);
     }
     $bad = 1 unless defined $path;
     if (defined($path) && $path =~ m{^/}) {
@@ -1368,7 +1452,14 @@ while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(
         $bad ||= judge($path) if $path =~ /["'\\]/ || @{info($path, 0)};
         my $midword = substr($text, $start, 1) eq '/' && $start > 0
             && substr($text, $start - 1, 1) =~ /[A-Za-z0-9_.*?\]}-]/;
-        $bad ||= shell_path($path, $original_candidate) unless $midword;
+        $bad ||= shell_path($path, $original_candidate, 0, $midword);
+        # A plain missing slash component blocks both raw and shell readings.
+        # Other embedded candidates are still visited by the outer scan.
+        if ($path !~ /[{}]/ && $path =~ m{^(/[A-Za-z0-9._/-]+)(?=/)}) {
+            my $head = $1;
+            $bad ||= judge($head);
+            next if !$bad && !@{info($head, 0)};
+        }
         $bad ||= judge($path) if $path !~ /[*?\[{]/ || @{info($path, 0)};
         my $trimmed = $path;
         $trimmed =~ s/[.,;:?!\)\]\}>"'`*_]+\z//;
@@ -1380,8 +1471,13 @@ while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(
         my $fallback = $path;
         $fallback =~ s/[*?\[{].*\z//s;
         my $literal_source = $fallback;
-        $literal_source = $1 if $path =~ /^([^"'\\]*)["'][.,;:!?)\]}]*(?:[ \t].*)?\z/;
+        if ($path =~ /^([^"'\\]*)(["'])[.,;:!?)\]}]*(?:[ \t].*)?\z/) {
+            my ($before_quote, $closing_quote) = ($1, $2);
+            my $quote_bit = $closing_quote eq "'" ? 1 : 2;
+            $literal_source = $before_quote if $line_quotes & $quote_bit;
+        }
         my $literal = shell_unquote($literal_source);
+        $bad ||= judge($literal) if $path !~ /[*?\[\]{}]/;
         $literal =~ s/[.,;:!)>"'\]}|]+\z//;
         $bad ||= judge($literal) if length($literal) && @{info($literal, 0)};
         my $terminal_literal = $literal;
@@ -1392,9 +1488,18 @@ while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(
             my $ancestor = existing($literal);
             my @unquote_at;
             my $unquoted_path = shell_unquote($path, \@unquote_at);
+            my $has_raw = $path =~ /["'\\]/;
+            # No longer raw prefix can exist beyond a missing slash component.
+            my $raw_stop = $has_raw ? index($path, '/', length(existing($path)) + 1) : -1;
             while ($fallback =~ /[^A-Za-z0-9._-]/g) {
                 my $end = $-[0];
                 next unless $end > length($ancestor);
+                if ($has_raw && ($raw_stop < 0 || $end <= $raw_stop)) {
+                    my $raw_prefix = substr($path, 0, $end);
+                    $bad ||= judge($raw_prefix) if @{info($raw_prefix, 0)};
+                    $raw_prefix =~ s/[.,;:!)>"'\]}|]+\z//;
+                    $bad ||= judge($raw_prefix) if @{info($raw_prefix, 0)};
+                }
                 my $prefix = substr($unquoted_path, 0, $unquote_at[$end]);
                 next unless length($prefix) > length($ancestor);
                 $bad ||= judge($prefix) if @{info($prefix, 0)};
