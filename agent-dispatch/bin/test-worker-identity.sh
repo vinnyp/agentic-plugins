@@ -201,6 +201,19 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         ('closing alias', 'See '+str(alias)+')/src/*.go'),
         ('comma alias', 'See '+str(alias)+',src/*.go'),
     ): row('R3b glued glob '+name, text, 2)
+    for index, text in enumerate((
+        f'Read "{live}" please', f"Read '{live}' please", f'Read "{alias}" please',
+        f'"{live}"\tplease', f'cd "{live}" && make', f"git -C '{alias}' status",
+        f'Is it "{live}" or not', f'Is it ({live})?',
+        f'Should I read the live checkout ({live})?', f'Is it the symlink ({alias})?',
+        f'*Never edit {live}.*', f'**Never edit {live}.**',
+        f'**Live checkout ({live})** is off limits.', f'*Do not edit {live}!*',
+        f'Repo {alias}:* only', f'See {live},{{a,b}}', f'Avoid {live}_*',
+    )):
+        row(f'R4 literal {index}', text, 2)
+    row('R4 escaped offset', str(base)+'/zz*\\) now', 0)
+    notes = base/'notes [v2] x'; notes.mkdir(); (notes/'alias').symlink_to(live)
+    row('R4 literal spaced glob directory', str(notes/'alias'/'missing'), 2)
     row('R3b glued glob missing', 'See '+str(base/'nope')+')/src/*.go', 0)
     row('R3 markdown safe', '[src/a.md](src/a.md)', 0)
     for suffix in ('_', '] now', '](x)', '|', '} now', '—now', '…', '” now', '\u00a0now', '#readme', ':42', ',now'):
@@ -210,6 +223,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('R3 underscore wrapper', '_'+str(base)+'/ali*_', 2)
     for text in ('Read "'+str(copy)+'" please', '"'+str(copy)+'"/a.md', "'"+str(copy)+"'/a.md", str(copy).replace(' ', '\\ ' )+'/a.md'):
         row('R3 quoted sibling '+text, text, 0)
+        row('R4 quoted live twin '+text, text.replace(str(copy), str(live)).replace(str(copy).replace(' ', '\\ '), str(live).replace(' ', '\\ ')), 2)
     for directory, spelling in [('x"y', '"x\\"y"'), ('single\\"x', "'single\\\"x'"), ('double\\x', '"double\\x"')]:
         target = base/directory; target.mkdir(); (target/'alias').symlink_to(live)
         row('R3 unquote '+directory, str(base)+'/'+spelling+'/ali* now', 2)
@@ -231,6 +245,11 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         ('unique sources', ' '.join(f'src{i}/*' for i in range(300))),
         ('unique tails', ' '.join(f'x/{i}?' for i in range(600))),
     ): row('large R3 '+name, text, 0, limit=4)
+    # Distinct prose fragments exercise quote offsets without glob expansion.
+    # Baseline must stay below 10% of the bound; per-byte unquoting exceeds it.
+    prose = ' '.join(f'chapter{i}/ '+ ' '.join(f'"{i*j}" isn\'t' for j in range(30)) for i in range(120))
+    assert len(prose.encode()) >= 12000
+    row('large R4 quote offsets', prose, 0, limit=5)
     # Empty quote pairs share one unquoted prefix: baseline <0.2s; reverting
     # the linear scan must exceed 6s (three times this row's bound).
     row('large R3 quoted boundaries', '\n'.join('/missing'+str(i)+'*'+('""'*450) for i in range(120)), 0, limit=2)

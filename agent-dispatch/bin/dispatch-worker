@@ -1079,7 +1079,7 @@ sub judge {
 }
 # Interpret shell punctuation without invoking a shell or running substitutions.
 # Expand existing prefixes, since the named child itself may not exist.
-my (%shell_judged, %globbed, %empty_prefix, %shell_empty);
+my (%shell_judged, %globbed, %empty_prefix);
 sub shell_unquote {
     my ($pattern, $offsets) = @_;
     unless ($pattern =~ /["'\\]/) {
@@ -1133,7 +1133,7 @@ sub shell_path {
             last if $pre_brace;
             next unless $c eq '/' && $i;
             my $prefix = substr($full, 0, $i);
-            if ($empty_prefix{$prefix}) { $shell_empty{$path} = 1; return 0; }
+            if ($empty_prefix{$prefix}) { return 0; }
             next if $globbed{$prefix};
             return $shell_judged{$path} = 1
                 if $pre_wild && @{info($prefix, 0)} && judge($prefix);
@@ -1149,7 +1149,6 @@ sub shell_path {
             # even when shell expansion of that prefix is empty.
             if (!@expanded && !$error && !@{info($prefix, 0)} && !judge($prefix)) {
                 $empty_prefix{$prefix} = 1;
-                $shell_empty{$path} = 1;
                 return 0;
             }
         }
@@ -1358,12 +1357,19 @@ while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(
         $literal_source = $1 if $path =~ /^([^"'\\]*)["'](?:[ \t].*)?\z/;
         my $literal = shell_unquote($literal_source);
         $literal =~ s/[.,;:!)>"'\]}|]+\z//;
+        $bad ||= judge($literal) if length($literal) && @{info($literal, 0)};
+        my $terminal_literal = $literal;
+        $terminal_literal =~ s/[_.,;:!)>"'\]}|]+\z//;
+        $bad ||= judge($terminal_literal)
+            if length($terminal_literal) && $terminal_literal ne $literal && @{info($terminal_literal, 0)};
         unless (@{info($literal, 0)}) {
             my $ancestor = existing($literal);
+            my @unquote_at;
+            my $unquoted_path = shell_unquote($path, \@unquote_at);
             while ($fallback =~ /[^A-Za-z0-9._-]/g) {
                 my $end = $-[0];
                 next unless $end > length($ancestor);
-                my $prefix = shell_unquote(substr($path, 0, $end));
+                my $prefix = substr($unquoted_path, 0, $unquote_at[$end]);
                 next unless length($prefix) > length($ancestor);
                 $bad ||= judge($prefix) if @{info($prefix, 0)};
             }

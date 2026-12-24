@@ -1415,6 +1415,7 @@ dispatch-worker	line	text	A mismatched dirty slot or a preamble that does not ma
 dispatch-worker	line	text	A positive `/bin/sh` cd into the first tracked clone subdirectory (or the clone	docs/commands.md
 dispatch-worker	line	text	A review pin is taken on the workdir for every `--review` regardless of runtime, and released on	docs/commands.md
 dispatch-worker	line	text	A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line	docs/commands.md
+dispatch-worker	line	text	A sibling glob whose glob component has `+ @ ( = # ~` or a UTF-8 byte after	docs/commands.md
 dispatch-worker	line	text	A single briefed review looks like this:	docs/commands.md
 dispatch-worker	line	text	A violation prints `brief scan: dirty slot names a path outside the plain-path allowlist; refused`.	docs/commands.md
 dispatch-worker	line	text	After launch, snapshot timeouts are unreadable state and critical (exit 10).	docs/commands.md
@@ -1455,6 +1456,7 @@ dispatch-worker	line	text	If any gate reports drift, run `agy models` and edit `
 dispatch-worker	line	text	Inconclusive auth probes and unparseable lists skip model validation with a warning.	docs/commands.md
 dispatch-worker	line	text	It asks the shell tool to run `shasum -a 256` on a random private nonce file outside any	docs/commands.md
 dispatch-worker	line	text	JSON with arrays beside a group, and an unterminated quote with a wildcard	docs/commands.md
+dispatch-worker	line	text	Known fail-closed refusals include `"<P>/repo? copy/a.md"` when its	docs/commands.md
 dispatch-worker	line	text	Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified	docs/commands.md
 dispatch-worker	line	text	Known limits of the TEXT checks are a path glued to a short flag (`-i~/.ssh/x`),	docs/commands.md
 dispatch-worker	line	text	Launch-time setup, including the before snapshot, fails closed with exit 3 on timeout	docs/commands.md
@@ -1586,7 +1588,7 @@ dispatch-worker	line	text	exceptions are normalized; permission-profile deny ent
 dispatch-worker	line	text	excerpt and exit 2. Eight two-way groups (256 patterns) are still checked.	docs/commands.md
 dispatch-worker	line	text	exit (see [`review-pin.sh`](#review-pinsh)).	docs/commands.md
 dispatch-worker	line	text	exits 5 and 6 instead) with `unavailable/smoke-probe-failed`. Stderr reports the	docs/commands.md
-dispatch-worker	line	text	expansions. Known fail-closed refusals include `"<P>/repo? copy/a.md"` when its	docs/commands.md
+dispatch-worker	line	text	expansions. Before the first glob character, the fallback judges existing literals after	docs/commands.md
 dispatch-worker	line	text	expiry within the configured limit plus five seconds of kill grace is guaranteed.	docs/commands.md
 dispatch-worker	line	text	failures are never cached. Coding runs and claude reviews ignore both probe settings.	docs/commands.md
 dispatch-worker	line	text	first (the peer-review gate's commit-then-review step) and re-run, or use	docs/commands.md
@@ -1619,6 +1621,7 @@ dispatch-worker	line	text	listing, `/Volumes` listing, and regular files in per-
 dispatch-worker	line	text	macOS managed preferences delivered by MDM are not files	docs/commands.md
 dispatch-worker	line	text	model, agent, permissions, scrubbed environment and working directory (including non-hermetic	docs/commands.md
 dispatch-worker	line	text	must be a regular file no larger than 4 KiB. The supervisor signals the group before	docs/commands.md
+dispatch-worker	line	text	non-path bytes when the stripped literal is missing.	docs/commands.md
 dispatch-worker	line	text	nonzero runtime exit becomes 15 (runtime-exit). Direct callers now receive 15	docs/commands.md
 dispatch-worker	line	text	nonzero runtime exit gives 14 (codex auth/config and usage-limit classifiers retain	docs/commands.md
 dispatch-worker	line	text	not detected as critical:	docs/commands.md
@@ -1638,6 +1641,7 @@ dispatch-worker	line	text	reason `brief-names-live`, including clone-relative `b
 dispatch-worker	line	text	reason and probe exit code, with a tail of at most five stderr lines redacting the	docs/commands.md
 dispatch-worker	line	text	recorded reason. The cache must be a current-user-owned regular file, never a symlink	docs/commands.md
 dispatch-worker	line	text	refs and branches are private, and the reviewer gets a mode-0600 flattened copy of global Git	docs/commands.md
+dispatch-worker	line	text	refusal: prefix checks cut at those bytes.	docs/commands.md
 dispatch-worker	line	text	refuses launch. `/etc/codex/config.toml` refuses permissions, sandbox text or backslashes.	docs/commands.md
 dispatch-worker	line	text	refuses the brief with a note; re-assemble it with the installed plugin.	docs/commands.md
 dispatch-worker	line	text	refuses with `brace expansion too large to check: <excerpt>` using the same	docs/commands.md
@@ -1672,11 +1676,13 @@ dispatch-worker	line	text	that numbered step with a `probe` file; absent or mism
 dispatch-worker	line	text	the brief is dispatched. After its smoke probe, a review makes exactly one runtime attempt.	docs/commands.md
 dispatch-worker	line	text	the exact SHA-256 digest. Agy must write the hash output to `nonce.out` beside `nonce.in`;	docs/commands.md
 dispatch-worker	line	text	the run's clone is removed on exit. State stays under `$TMPDIR`.	docs/commands.md
+dispatch-worker	line	text	the wildcard (for example, `<parent>/repo*+old/x`) is also a known fail-closed	docs/commands.md
 dispatch-worker	line	text	these gaps for codex. agy and Claude reviewers, and codex on Linux (where codex	docs/commands.md
 dispatch-worker	line	text	those clauses, the `repo root:` line, and the closing template from the line	docs/commands.md
 dispatch-worker	line	text	to `info/exclude`, `info/attributes`, and `objects/info/alternates`.	docs/commands.md
 dispatch-worker	line	text	trailing question mark matches a sibling.	docs/commands.md
 dispatch-worker	line	text	uncommitted or untracked path refuses with exit 2 `dirty-path`: commit the build	docs/commands.md
+dispatch-worker	line	text	unquoting and stripping trailing punctuation, then checks existing prefixes at	docs/commands.md
 dispatch-worker	line	text	unreadable after-snapshot exit 10, overriding every post-launch result. A compare that	docs/commands.md
 dispatch-worker	line	text	until the kill grace expires, then are abandoned (killed if still running).	docs/commands.md
 dispatch-worker	line	text	wall-clock bound, overridden with `DISPATCH_SNAPSHOT_TIMEOUT_SECS` (1-86400 decimal	docs/commands.md
