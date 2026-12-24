@@ -457,9 +457,16 @@ jobs:
         shell: bash
         run: |
           stock_home="$(mktemp -d)"
+          # The review policy denies HOME, the passwd home and /private/tmp, and refuses a denied
+          # ancestor of a test clone, so keep TMPDIR in the per-user temp dir (/var/folders).
+          stock_tmp="$(mktemp -d "$(getconf DARWIN_USER_TEMP_DIR)stock-gate.XXXXXX")"
+          case "$stock_tmp" in
+            /var/folders/*|/private/var/folders/*) ;;
+            *) echo "unexpected TMPDIR $stock_tmp" >&2; exit 1 ;;
+          esac
           # Four parallel shards each run and audit their selected suites. Scale scenario
           # budgets for hosted runner load (see test/conformance/README.md).
-          env -i HOME="$stock_home" TMPDIR="$RUNNER_TEMP" RUN_TESTS_TIMEOUT=900 \
+          env -i HOME="$stock_home" TMPDIR="$stock_tmp" RUN_TESTS_TIMEOUT=900 \
             DISPATCH_CONFORMANCE_BUDGET_SCALE=3 \
             PATH=/usr/bin:/bin /bin/bash agent-dispatch/bin/run-stock-gate.sh --shard ${{ matrix.shard }}/4
 

@@ -417,7 +417,8 @@ POLICYTEST
     grep -F 'review cache' "$scratch/err" >/dev/null || { echo 'FAIL per-user temp cache refusal'; exit 1; }
     printf 'denied read probe\n' > "$DISPATCH_CODEX_USER_TEMP_DIR/probe"
     mkdir -p "$cache_root/dispatch-codex-review"
-    for temp in unset /tmp; do
+    mkdir "$scratch/other-tmp"
+    for temp in unset "$scratch/other-tmp"; do
       if [ "$temp" = unset ]; then
         env -u TMPDIR HOME="$scratch/separate-home" perl "$SELF_DIR/lib/review-codex-read-policy" "$repo" "$repo/.git" "$cache_root/dispatch-codex-review/dispatch-review-wt.fixture" "$scratch/temp/state" > "$scratch/user-temp-policy"
       else
@@ -428,6 +429,7 @@ POLICYTEST
       codex sandbox -c "permissions.agent_dispatch_review.filesystem=$table" /bin/cat "$DISPATCH_CODEX_USER_TEMP_DIR/probe" > "$scratch/user-temp.out" 2> "$scratch/user-temp.err" || rc=$?
       [ "$rc" = 1 ] && grep -F 'Operation not permitted' "$scratch/user-temp.err" >/dev/null || { echo 'FAIL per-user temp policy stub'; exit 1; }
     done
+    rmdir "$scratch/other-tmp"
     rm "$DISPATCH_CODEX_USER_TEMP_DIR/probe"
     HOME=$saved_home
     rmdir "$scratch/separate-home"

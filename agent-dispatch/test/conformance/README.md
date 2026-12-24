@@ -1,5 +1,7 @@
 # Differential conformance harness
 
+Codex-review suites need `TMPDIR` outside `HOME`, the passwd home, and `/private/tmp` because the review policy denies those roots and refuses denied ancestors of test clones.
+
 Run `bash run.sh --impl /path/to/entrypoints --out /path/to/results`.
 The implementation directory contains the command entry points, so it can be a
 baseline's `bin/` directory or a binary's shim directory. `--only <id-or-prefix>`
