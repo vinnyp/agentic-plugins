@@ -1278,12 +1278,13 @@ review_codex_read_permissions() {
     -c 'shell_environment_policy.set.GIT_CONFIG_GLOBAL="/dev/null"')
   local probe_rc kind path
   local REPO_STATE_BOUND_VARS="${REPO_STATE_BOUND_VARS:-} WORKER_ENV_PREFIX"
-  mkdir "$REVIEW_STATE_DIR/codex-probe-home" || {
+  # Test-only injection: exercise setup refusals without filesystem permissions.
+  { [ "${DISPATCH_TEST_FAIL_PROBE_SETUP:-}" != probe-home ] && mkdir "$REVIEW_STATE_DIR/codex-probe-home"; } || {
     DISPATCH_REASON=review-read-probe-failed
     echo 'dispatch-worker: cannot create read self-test home' >&2
     return 2
   }
-  REVIEW_TEMP_PROBE_DIR=$(mktemp -d "${REVIEW_STATE_DIR%/*}/dispatch-review-read.XXXXXX") || {
+  { [ "${DISPATCH_TEST_FAIL_PROBE_SETUP:-}" != temp-probe ] && REVIEW_TEMP_PROBE_DIR=$(mktemp -d "${REVIEW_STATE_DIR%/*}/dispatch-review-read.XXXXXX"); } || {
     DISPATCH_REASON=review-read-probe-failed
     echo 'dispatch-worker: cannot create temp-sibling read self-test' >&2
     return 2
@@ -1303,7 +1304,7 @@ review_codex_read_permissions() {
         return 2
       }
       if [ "$user_temp" != "$(cd -P "${REVIEW_STATE_DIR%/*}" && pwd -P)" ]; then
-        REVIEW_USER_TEMP_PROBE_DIR=$(mktemp -d "$user_temp/dispatch-review-read.XXXXXX") || {
+        { [ "${DISPATCH_TEST_FAIL_PROBE_SETUP:-}" != usertemp-probe ] && REVIEW_USER_TEMP_PROBE_DIR=$(mktemp -d "$user_temp/dispatch-review-read.XXXXXX"); } || {
           DISPATCH_REASON=review-read-probe-failed
           echo 'dispatch-worker: cannot create per-user temp read self-test' >&2
           return 2
@@ -1592,8 +1593,8 @@ dispatch_codex() {
     codex_args+=(--sandbox "$sandbox" -)
   fi
   if [ "$REVIEW" = 1 ]; then review_smoke_probe codex "${codex_args[@]}" || return $?; fi
-  errlog="$(mktemp -t dispatch-codex-out.XXXXXX)" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
-  stdoutlog="$(mktemp -t dispatch-codex-stdout.XXXXXX)" || { rm -f "$errlog"; echo "dispatch-worker: mktemp failed" >&2; return 1; }
+  errlog="$(mktemp "${TMPDIR:-/tmp}/dispatch-codex-out.XXXXXX")" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
+  stdoutlog="$(mktemp "${TMPDIR:-/tmp}/dispatch-codex-stdout.XXXXXX")" || { rm -f "$errlog"; echo "dispatch-worker: mktemp failed" >&2; return 1; }
   # Keep writers on owned descriptors if the runtime replaces either pathname.
   exec 41<>"$errlog" 42<>"$stdoutlog"
   # Reviews supervise background readers separately from the runtime. Coding

@@ -639,3 +639,6 @@ cross-model review and PR outcome verification. Public human and agent PRs requi
 full-diff different-model attempt (code-free bot release bumps are exempt). Keep public
 review logs local and ignored; paste `review-gate pr-body` output into the PR and run
 `review-gate pr-check` before reporting completion. See [the skill](skills/running-the-peer-review-gate/SKILL.md).
+
+Test-only read-policy seams: `DISPATCH_TEST_FAIL_PROBE_SETUP=probe-home|temp-probe|usertemp-probe` forces the named setup refusal with `review-read-probe-failed`. The conformance comparator accepts `DISPATCH_TEST_PASSWD_HOME` to exercise passwd-home normalization independently of the host account. Leave both unset outside tests. The clone suite's `hygiene` rows pin probe/exec configuration, setup diagnostics, sibling worktree denies, and private temporary-directory cleanup.
+Codex runtime capture files use explicit `TMPDIR` templates so BSD `mktemp` also keeps them in the caller-selected temporary directory; completed and failed reviews remove both captures.
