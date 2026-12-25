@@ -18,16 +18,32 @@ fi
 echo 'PASS session leader supervisor setpgid fails closed'
 # Inject failures before the runtime imports setpgid. The original supervisor PID
 # distinguishes its (0,0) call from the anchor child's identical arguments.
-for failure in runtime parent-esrch parent-eperm parent-eperm-established; do
+for failure in anchor anchor-exit runtime parent-esrch parent-eperm parent-eperm-established; do
+  rm -f "$scratch/runtime-ran"
   rc=0
   REVIEW_SETPGID_FAILURE="$failure" "$timer" -k 1 8 "$DISPATCH_PERL" -MPOSIX -MErrno=EPERM,ESRCH -e '
     BEGIN {
       no warnings "redefine";
       my $real = \&POSIX::setpgid;
       my $supervisor = $$;
+      my $mode = $ENV{REVIEW_SETPGID_FAILURE};
+      if ($mode eq "anchor-exit") {
+        *CORE::GLOBAL::sysread = sub {
+          select undef, undef, undef, .01 until -e "$ENV{TMPDIR}/runtime-ran";
+          die "fixture anchor exit\n";
+        };
+      }
       *POSIX::setpgid = sub {
         my ($pid, $group) = @_;
         my $mode = $ENV{REVIEW_SETPGID_FAILURE};
+        if ($pid == 0 && $group == 0) {
+          if ($$ == $supervisor && $mode eq "anchor") {
+            my $result = $real->(@_);
+            print STDERR "supervisor-group=$supervisor\n";
+            return $result;
+          }
+          if ($$ != $supervisor && $mode eq "anchor") { $! = EPERM; return undef; }
+        }
         my $parent = $pid > 0 && $pid == $group;
         if ($mode eq "parent-eperm" && $pid == 0 && $group == 0 && $$ != $supervisor) {
           return "0 but true";
@@ -47,8 +63,18 @@ for failure in runtime parent-esrch parent-eperm parent-eperm-established; do
       };
     }
     $0 = shift; do $0; die $@ if $@;
-  ' "$SELF_DIR/lib/review-runtime" 1 .2 - - sh -c 'echo continued; ps -o pgid= -p $$' > "$scratch/$failure.out" 2> "$scratch/$failure.err" || rc=$?
+  ' "$SELF_DIR/lib/review-runtime" 1 .2 - - sh -c 'echo continued; ps -o pgid= -p $$; touch "$TMPDIR/runtime-ran"' > "$scratch/$failure.out" 2> "$scratch/$failure.err" || rc=$?
   case "$failure" in
+    anchor)
+      supervisor=$(sed -n 's/^supervisor-group=//p' "$scratch/$failure.err")
+      actual=$(tail -1 "$scratch/$failure.out" | tr -d ' ')
+      if [ "$rc" != 0 ] || [ -z "$actual" ] || [ -z "$supervisor" ] || [ "$actual" = "$supervisor" ] || ! grep -q continued "$scratch/$failure.out" || grep -q 'anchor setpgid:' "$scratch/$failure.err"; then
+        echo "FAIL anchor child setpgid independence ($rc)"; exit 1
+      fi ;;
+    anchor-exit)
+      if [ "$rc" != 125 ] || ! grep -q continued "$scratch/$failure.out" || [ "$(cat "$scratch/$failure.err")" != 'review-runtime: anchor exited 125' ]; then
+        echo "FAIL anchor nonzero exit diagnostic ($rc)"; exit 1
+      fi ;;
     parent-esrch)
       expected=$(sed -n 's/^expected-group=//p' "$scratch/$failure.err")
       actual=$(tail -1 "$scratch/$failure.out" | tr -d ' ')
@@ -71,19 +97,6 @@ for failure in runtime parent-esrch parent-eperm parent-eperm-established; do
       fi ;;
   esac
   echo "PASS forced setpgid failure $failure"
-done
-# The parent establishes the group before either simulated child failure.
-for mode in established unestablished; do
-  rc=0
-  DISPATCH_TEST_ANCHOR_SETPGID="$mode" "$timer" -k 1 8 "$DISPATCH_PERL" "$SELF_DIR/lib/review-runtime" 5 1 - - /usr/bin/true > "$scratch/anchor.out" 2> "$scratch/anchor.err" || rc=$?
-  if [ "$mode" = established ]; then
-    if [ "$rc" != 0 ] || [ -s "$scratch/anchor.out" ] || [ -s "$scratch/anchor.err" ]; then
-      echo "FAIL anchor established race ($rc)"; exit 1
-    fi
-  elif [ "$rc" != 125 ] || [ "$(cat "$scratch/anchor.err")" != 'review-runtime: anchor exited 125' ]; then
-    echo "FAIL anchor unestablished diagnostic ($rc)"; exit 1
-  fi
-  echo "PASS anchor $mode simulated setpgid failure"
 done
 for kind in fifo directory file symlink; do
   case "$kind" in

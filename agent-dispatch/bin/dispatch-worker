@@ -823,7 +823,7 @@ review_smoke_probe() {
   else
     echo "dispatch-worker: smoke-probe-passed (probe exit code $rc)" >&2
   fi
-  if [ -n "$PROBE_CACHE" ] && [ "$cached" != smoke-probe-timeout ]; then
+  if [ -n "$PROBE_CACHE" ] && [ "$cached" != smoke-probe-timeout ] && [ "$rc" != 125 ] && [ "$rc" != 126 ] && [ "$rc" != 127 ]; then
     "$DISPATCH_PERL" "$SCRIPT_DIR/lib/review-probe-cache" "$PROBE_CACHE" put "$key" "$cached $rc" || echo "dispatch-worker: warning: could not write probe cache" >&2
   fi
   [ "$valid" = 1 ] || return 14

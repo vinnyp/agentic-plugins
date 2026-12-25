@@ -36,12 +36,6 @@ $SIG{TERM} = $SIG{HUP} = sub { $caught = 143 };
 defined(setpgid(0,0)) or die "review supervisor setpgid: $!\n";
 # Reserve the pgid until the last group signal, even after the runtime is reaped.
 pipe(my $anchor_read, my $anchor_write) or die "anchor pipe: $!\n";
-# Test-only: synchronize a simulated failed child setpgid after the parent
-# establishes the group; "unestablished" first moves the child out of it.
-my $anchor_test = $ENV{DISPATCH_TEST_ANCHOR_SETPGID} // '';
-$anchor_test = '' unless $anchor_test eq 'established' || $anchor_test eq 'unestablished';
-my ($test_read, $test_write);
-pipe($test_read, $test_write) or die "anchor test pipe: $!\n" if $anchor_test;
 my $anchor = fork(); die "anchor fork: $!\n" unless defined $anchor;
 if (!$anchor) {
     $SIG{__DIE__} = sub { POSIX::_exit(125) };
@@ -49,14 +43,8 @@ if (!$anchor) {
     close $anchor_write;
     close STDIN; close STDOUT; close STDERR;
     POSIX::close($_) for (40,41,42);
-    if ($anchor_test) {
-        close $test_write;
-        my $ready;
-        sysread($test_read, $ready, 1) == 1 or POSIX::_exit(125);
-        close $test_read;
-        defined(setpgid(0,getppid())) or POSIX::_exit(125) if $anchor_test eq 'unestablished';
-    }
-    defined($anchor_test ? undef : setpgid(0,0)) or getpgrp() == $$ or POSIX::_exit(125);
+    # No child setpgid: this anchor never execs, and the runtime is forked
+    # only after the parent's setpgid has established the anchor group.
     my $byte;
     1 while sysread($anchor_read, $byte, 1);
     POSIX::_exit(0);
@@ -65,11 +53,6 @@ if (!defined(setpgid($anchor,$anchor))) {
     my $error = $!;
     # The child may already lead its group even when the parent's race-closer fails.
     getpgrp($anchor) == $anchor || $error == ESRCH or die "anchor setpgid: $error\n";
-}
-if ($anchor_test) {
-    close $test_read;
-    syswrite($test_write, "1", 1) == 1 or die "anchor test sync: $!\n";
-    close $test_write;
 }
 close $anchor_read;
 my (@readers, @writers);
@@ -159,5 +142,8 @@ if ($anchor_done > 0 && WIFEXITED($?) && WEXITSTATUS($?) != 0) {
     print STDERR "review-runtime: anchor exited ", WEXITSTATUS($?), "\n";
     $supervisor_failed = 1;
 }
-$supervisor_failed = 1 if $anchor_done == -1;
+if ($anchor_done == -1) {
+    print STDERR "review-runtime: anchor wait failed\n";
+    $supervisor_failed = 1;
+}
 exit($caught || ($supervisor_failed ? 125 : $expired ? 124 : WIFSIGNALED($status) ? 128 + WTERMSIG($status) : WEXITSTATUS($status)));

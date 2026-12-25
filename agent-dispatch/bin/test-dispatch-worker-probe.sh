@@ -57,6 +57,7 @@ if [ "$kind" = probe ]; then
     token) echo 'token'; exit 0 ;;
     leak) cat "$path"; cat "$path" >&2; exit 1 ;;
     nonzero) exit 19 ;;
+    environment) exit 125 ;;
     native-timeout) exit 124 ;;
     drift) printf '\n[probe]\n\tdrift = true\n' >> "$PROBE_TEST_SOURCE/.git/config"; exit 1 ;;
     auth) echo 'not supported when using Codex with a ChatGPT account' >&2; exit 1 ;;
@@ -195,6 +196,15 @@ for runtime in codex agy; do
   [ ! -e "$scratch/capture/calls" ] || fail 'cached failure invoked runtime'
   assert_reason smoke-probe-failed
   echo "PASS $runtime pass/failure cache and model key separation"
+  clean_capture; export PROBE_TEST_MODE=environment
+  run 14 "$runtime" --probe-cache "$scratch/$runtime.environment.cache"
+  grep -q 'smoke-probe-failed (probe exit code 125)' "$scratch/err" || fail 'environment probe diagnostic'
+  [ ! -s "$scratch/$runtime.environment.cache" ] || fail 'environment probe cached'
+  clean_capture
+  run 14 "$runtime" --probe-cache "$scratch/$runtime.environment.cache"
+  [ "$(cat "$scratch/capture/calls")" = probe ] || fail 'environment probe not retried'
+  echo "PASS $runtime environment probe failure is not cached"
+
 done
 clean_capture; export PROBE_TEST_MODE=hash
 run 0 codex --probe-cache "$scratch/shared.cache"
