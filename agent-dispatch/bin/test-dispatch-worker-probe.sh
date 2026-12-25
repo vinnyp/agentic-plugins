@@ -218,11 +218,20 @@ for runtime in codex agy; do
   clean_capture; export PROBE_TEST_MODE=hash
   run 0 "$runtime" --probe-cache "$legacy_cache"
   key=$(awk 'NR==1 {print $1}' "$legacy_cache")
-  perl "$SELF_DIR/lib/review-probe-cache" "$legacy_cache" put "$key" 'smoke-probe-failed 125'
+  for failure_rc in 125 126 127 137; do
+    perl "$SELF_DIR/lib/review-probe-cache" "$legacy_cache" put "$key" "smoke-probe-failed $failure_rc"
+    clean_capture
+    run 0 "$runtime" --probe-cache "$legacy_cache"
+    [ "$(cat "$scratch/capture/calls")" = "$(printf 'probe\nreview')" ] || fail "legacy environment cache did not re-probe $failure_rc"
+    echo "PASS $runtime legacy environment failure $failure_rc cache is ignored"
+  done
+  perl "$SELF_DIR/lib/review-probe-cache" "$legacy_cache" put "$key" 'smoke-probe-failed 19'
   clean_capture
-  run 0 "$runtime" --probe-cache "$legacy_cache"
-  [ "$(cat "$scratch/capture/calls")" = "$(printf 'probe\nreview')" ] || fail 'legacy environment cache did not re-probe'
-  echo "PASS $runtime legacy environment failure cache is ignored"
+  run 14 "$runtime" --probe-cache "$legacy_cache"
+  [ ! -e "$scratch/capture/calls" ] || fail 'legacy ordinary failure invoked runtime'
+  assert_reason smoke-probe-failed; assert_no_review
+  grep -q 'probe exit code 19; cached' "$scratch/err" || fail 'legacy ordinary failure not cached'
+  echo "PASS $runtime legacy ordinary failure remains cached"
 
 done
 clean_capture; export PROBE_TEST_MODE=hash

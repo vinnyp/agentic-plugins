@@ -651,7 +651,7 @@ also applies to non-hermetic agy; claude reviews are not probed. Set
 reports `unavailable/smoke-probe-failed` or `unavailable/smoke-probe-timeout` and leaves the
 review not launched. `--probe-cache <file>` caches passes and ordinary failures by full probe argv and clone/non-clone cwd kind;
 the generated clone path is normalized in the key. Timeouts, environment failures (125/126/127),
-signal deaths and auth/limit failures are never cached.
+signal deaths and codex auth/limit failures are never cached.
 Only owned regular files are accepted, with mode-600 creation and atomic updates. See
 [the probe contract](docs/commands.md#dispatch-worker) for prompts and stub steps.
 
