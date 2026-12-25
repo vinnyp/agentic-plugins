@@ -860,7 +860,7 @@ brackets, pipes, underscores, Unicode punctuation, NBSP, `#readme`, `:42` and
 commas without a space. Original patterns are retained alongside stripped ones.
 `glob too large to check: <original brief excerpt>` refuses partial oversized
 expansions. Before the first glob character, the fallback judges existing literals after
-unquoting and stripping trailing punctuation, then checks existing prefixes at
+unquoting and judging every cut in trailing punctuation and `_` runs, then checks existing prefixes at
 non-path bytes when the stripped literal is missing.
 Known fail-closed refusals include `"<P>/repo? copy/a.md"` when its
 sibling name globs to the live root, and `Did you mean "<P>/repo"?` when the
@@ -885,6 +885,7 @@ Quoted absolute roots, `--root=`, parentheses and colon prefixes
 remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
 punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+A path that vanishes while it is checked is treated as absent.
 The sibling exemption requires an unmatched opening quote of the same kind on that line.
 The three diagnostics `brace glob with wildcards is not checked`,
 `brace expansion too large to check`, and `glob too large to check` mean the

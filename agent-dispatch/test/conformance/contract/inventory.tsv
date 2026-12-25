@@ -1420,6 +1420,7 @@ dispatch-worker	line	text	A clone timeout names `DISPATCH_CLONE_TIMEOUT_SECS` in
 dispatch-worker	line	text	A comma brace group refuses when any alternative (split on its top-level commas)	docs/commands.md
 dispatch-worker	line	text	A live file read (tracked file, or Git HEAD for an empty tree), a physical HOME	docs/commands.md
 dispatch-worker	line	text	A mismatched dirty slot or a preamble that does not match the installed block	docs/commands.md
+dispatch-worker	line	text	A path that vanishes while it is checked is treated as absent.	docs/commands.md
 dispatch-worker	line	text	A positive `/bin/sh` cd into the first tracked clone subdirectory (or the clone	docs/commands.md
 dispatch-worker	line	text	A review pin is taken on the workdir for every `--review` regardless of runtime, and released on	docs/commands.md
 dispatch-worker	line	text	A row ID (R, AE, E, or M plus a number and optional .n) followed on the same line	docs/commands.md
@@ -1710,7 +1711,7 @@ dispatch-worker	line	text	those clauses, the `repo root:` line, and the closing 
 dispatch-worker	line	text	to `info/exclude`, `info/attributes`, and `objects/info/alternates`.	docs/commands.md
 dispatch-worker	line	text	trailing question mark matches a sibling.	docs/commands.md
 dispatch-worker	line	text	uncommitted or untracked path refuses with exit 2 `dirty-path`: commit the build	docs/commands.md
-dispatch-worker	line	text	unquoting and stripping trailing punctuation, then checks existing prefixes at	docs/commands.md
+dispatch-worker	line	text	unquoting and judging every cut in trailing punctuation and `_` runs, then checks existing prefixes at	docs/commands.md
 dispatch-worker	line	text	unreadable after-snapshot exit 10, overriding every post-launch result. A compare that	docs/commands.md
 dispatch-worker	line	text	until the kill grace expires, then are abandoned (killed if still running).	docs/commands.md
 dispatch-worker	line	text	walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing	docs/commands.md

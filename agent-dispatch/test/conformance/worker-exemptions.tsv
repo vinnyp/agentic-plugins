@@ -417,7 +417,7 @@ dispatch-worker	line	text	expansions. Before the first glob character, the fallb
 dispatch-worker	line	text	non-path bytes when the stripped literal is missing.	docs/commands.md	Brief text checks are asserted by bin/test-worker-identity.sh and tools/review-gate/crossmodel_safety_test.go.
 dispatch-worker	line	text	refusal: prefix checks cut at those bytes.	docs/commands.md	Brief text checks are asserted by bin/test-worker-identity.sh and tools/review-gate/crossmodel_safety_test.go.
 dispatch-worker	line	text	the wildcard (for example, `<parent>/repo*+old/x`) is also a known fail-closed	docs/commands.md	Brief text checks are asserted by bin/test-worker-identity.sh and tools/review-gate/crossmodel_safety_test.go.
-dispatch-worker	line	text	unquoting and stripping trailing punctuation, then checks existing prefixes at	docs/commands.md	Brief text checks are asserted by bin/test-worker-identity.sh and tools/review-gate/crossmodel_safety_test.go.
+dispatch-worker	line	text	unquoting and judging every cut in trailing punctuation and `_` runs, then checks existing prefixes at	docs/commands.md	Brief text checks are asserted by bin/test-worker-identity.sh and tools/review-gate/crossmodel_safety_test.go.
 dispatch-worker	exit	256	excerpt and child exit 3. Eight two-way groups (256 patterns) are still checked.	docs/commands.md	Brief text checks are asserted by bin/test-worker-identity.sh and tools/review-gate/crossmodel_safety_test.go.
 dispatch-worker	exit	3	excerpt and child exit 3. Eight two-way groups (256 patterns) are still checked.	docs/commands.md	Brief text checks are asserted by bin/test-worker-identity.sh and tools/review-gate/crossmodel_safety_test.go.
 dispatch-worker	line	text	excerpt and child exit 3. Eight two-way groups (256 patterns) are still checked.	docs/commands.md	Brief text checks are asserted by bin/test-worker-identity.sh and tools/review-gate/crossmodel_safety_test.go.
@@ -453,3 +453,4 @@ dispatch-worker	line	text	are still expanded. Strict candidates are always check
 dispatch-worker	line	text	by an extension (`.[A-Za-z0-9]+`) and prose after a space or tab.	docs/commands.md	Identity-check contract prose; exercised by bin/test-worker-identity.sh.
 dispatch-worker	line	text	then refuses with `glob too large to check`.	docs/commands.md	Identity-check contract prose; exercised by bin/test-worker-identity.sh.
 dispatch-worker	line	text	when every component under `/` is a pure `*`/`?` run, optionally followed	docs/commands.md	Identity-check contract prose; exercised by bin/test-worker-identity.sh.
+dispatch-worker	line	text	A path that vanishes while it is checked is treated as absent.	docs/commands.md	Identity spelling and race checks are covered by bin/test-worker-identity.sh.

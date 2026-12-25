@@ -5,10 +5,11 @@ python3 - "$SELF_DIR/dispatch-worker" <<'PY'
 import os, pathlib, pwd, re, shutil, signal, subprocess, sys, tempfile, time
 source = pathlib.Path(sys.argv[1]).read_text()
 check = source.split("<<'IDENTITY'", 1)[1].split('\nIDENTITY', 1)[0].split('\n', 1)[1]
-def patched(old, new, count=-1):
-    changed = check.replace(old, new, count)
-    if changed == check: print('FAIL replace-applied assert failed: '+old, flush=True)
-    assert changed != check, 'replace-applied assert failed: '+old
+def patched(old, new, count=-1, program=None):
+    original = check if program is None else program
+    changed = original.replace(old, new, count)
+    if changed == original: print('FAIL replace-applied assert failed: '+old, flush=True)
+    assert changed != original, 'replace-applied assert failed: '+old
     return changed
 
 with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('TMPDIR') or '/tmp') as tmp:
@@ -48,6 +49,79 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             if name.startswith('large'): print(f'{name}: {elapsed:.3f}s', flush=True)
         except subprocess.TimeoutExpired:
             failures.append(f'{name}: exceeded {limit}s')
+    # R4 fixtures keep punctuation that is itself part of a live name.
+    repos = base/'repos'; repos.mkdir()
+    b2 = base/'b2'; b2.mkdir()
+    for name in ('repo_', 'q"k_', 'copy (2)', 'ln.'):
+        (repos/name).symlink_to(live)
+    proj = b2/'proj_'; proj.mkdir()
+    copy2 = b2/'copy (2)'; copy2.mkdir()
+    for name, text, target in (
+        ('link underscore dot quote', 'Edit '+str(repos/'repo_')+'." now', live),
+        ('live underscore dot quote', 'Edit '+str(proj)+'." now', proj),
+        ('embedded quote underscore', 'see '+str(repos/'q"k_')+".'", live),
+        ('leading underscore spaced live', 'Open "_'+str(copy2)+'_".', copy2),
+        ('quoted spaced link', 'see "'+str(repos/'copy (2)')+"_'", live),
+        ('midword spaced link', 'x'+str(repos/'copy (2)')+"_'", live),
+        ('link dot quote', '('+str(repos/'ln.')+"_'", live),
+        ('glob live underscore', str(base)+'/b*/proj__.', proj),
+        ('before quote glob', 'Edit "'+str(repos/'repo_')+'.?".', live),
+        ('before quote glob child', 'Edit "'+str(repos/'repo_')+'.?/missing".', live),
+    ):
+        row('R4 '+name, text, 2, paths=(target, clone, state))
+    underscore = base/'My Names'/'name_'; underscore.mkdir(parents=True)
+    row('R4 glob name underscore', str(base)+'/My*/name__.', 2, paths=(underscore, clone, state))
+    for name, text in (
+        ('double split', 'see "'+str(base)+'/My" Repos/repo2'),
+        ('double split dot', 'see "'+str(base)+'/My" Repos/repo2.'),
+        ('contraction split', "It's '"+str(base)+"/My' Repos/repo2"),
+        ('backtick split', "Use `'` and '"+str(base)+"/My' Repos/repo2"),
+        ('sibling then split', "It's '"+str(live)+"-copy', not '"+str(base)+"/My' Repos/repo2"),
+    ):
+        row('R4 '+name, text, 2)
+    sibling = live.parent/'repo2-copy'; sibling.mkdir()
+    row('R4 quoted sibling punctuation', 'Read "'+str(sibling)+'", then stop.', 0)
+    row('R4 quoted sibling single punctuation', "Read '"+str(sibling)+"', then stop.", 0)
+    contraction_copy = live.parent/'repo2 copy-r4'; contraction_copy.mkdir()
+    row('R4 spaced sibling punctuation', 'Read "'+str(contraction_copy)+'", then stop.', 0)
+    row('R4 spaced sibling single punctuation', "Read '"+str(contraction_copy)+"', then stop.", 0)
+    for name, text in (
+        ('escape reset alias', 'see '+str(base)+r'/a\lia* now'),
+        ('escape reset spaces', 'see '+str(base)+r'/My Repos/re?o\2 now'),
+        ('contraction left', "'abc' "+str(contraction_copy)+"', then stop."),
+        ('contraction spaced', "x 'a b' "+str(contraction_copy)+"', then stop."),
+        ('contraction right', '"a"b '+str(contraction_copy)+'", then stop.'),
+        ('contraction backtick', 'Use `x`\nsay `"` '+str(contraction_copy)+'", then stop.'),
+        ('caller unquote mapping', 'see '+str(base)+'/My" "Repos/repo2,x/missing'),
+        ('pre stop mapped', 'see '+str(base)+'/"My "Rep*/"repo2"/missing'),
+    ):
+        row('R4 '+name, text, 2)
+    for lead, tail in (('i.e.', ''), ('**', ' now')):
+        targeted = '/'+ '/'.join('*'+c[1:] if len(c)>1 else '*' for c in live.parts[1:])
+        row('R4 glob led '+lead, lead+targeted+tail, 2)
+    # Darwin's physical temp root has a logical alias after its first component.
+    # Exercise the exact glob-led relative spelling as well as the absolute one.
+    if pathlib.Path('/', *live.parts[2:]).resolve() == live:
+        targeted = '/'.join('*'+c[1:] if len(c)>1 else '*' for c in live.parts[1:])
+        row('R4 glob led relative i.e.', 'i.e.'+targeted, 2)
+        row('R4 glob led relative **', '**'+targeted+' now', 2)
+    race = base/'vanish-sentinel'; race.mkdir()
+    race_link = base/'vanish-link-sentinel'; race_link.symlink_to(base/'missing')
+    for name, target, resolved, current, want in (
+        ('absent after abs path', race, True, False, 0),
+        ('present after abs path', race, True, True, 3),
+        ('absent after readlink', race_link, False, False, 0),
+    ):
+        program = patched('my $resolved = abs_path($ancestor);',
+            'my $resolved = index($ancestor, "vanish-") >= 0 ? undef : abs_path($ancestor);')
+        program = patched('my @current = lstat($ancestor);',
+            'my @current = index($ancestor, "vanish-") >= 0 ? '+
+            ('(1)' if current else 'do { $! = ENOENT; () }')+' : lstat($ancestor);', program=program)
+        if not resolved:
+            program = patched('my $target = readlink($ancestor);',
+                'my $target = index($ancestor, "vanish-") >= 0 ? do { $! = ENOENT; undef } : readlink($ancestor);', program=program)
+        row('R4 vanished '+name, 'Review '+str(target)+'/x', want, program=program)
+    row('large R4 trailing cuts', str(base/'absent-live-prefix')+'.'*5000, 0, limit=5)
     root_expansion_check = patched('my ($prefix) = @_;',
         r'my ($prefix) = @_; failed() if $prefix =~ m{^/[*?\[\]{}]};', 1)
     # Exercise prose before adding the clone-relative live-link fixture.
@@ -96,23 +170,22 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     unreadable = base/'unreadable-link-sentinel'; unreadable.symlink_to(live)
     unreadable_brief = 'Review '+str(unreadable/'x')+' now'
     # Avoid early resolution and chain-follow hits so readlink policy is isolated.
-    for errno, follow, want in (('EACCES', True, 3), ('EACCES', False, 0),
+    for errno, follow, want in (('EACCES', True, 3), ('EACCES', False, 0), ('ENOENT', False, 3),
                                 ('EPERM', False, 0), ('EIO', False, 3)):
         denied_check = patched('my $resolved = abs_path($ancestor);',
             'my $resolved = index($ancestor, "unreadable-link-sentinel") >= 0 ? undef : abs_path($ancestor);', 1)
         stat_before = 'my ($path, $follow, $required) = @_;'
-        denied_check = denied_check.replace(stat_before, stat_before+
-            '\n    return [] if $follow && index($path, "unreadable-link-sentinel") >= 0;', 1)
+        denied_check = patched(stat_before, stat_before+
+            '\n    return [] if $follow && index($path, "unreadable-link-sentinel") >= 0;', 1, program=denied_check)
         before = 'my $target = readlink($ancestor);'
         after = ('my $target = index($ancestor, "unreadable-link-sentinel") >= 0 '
-                 '? do { $! = Errno::'+errno+'(); undef } : readlink($ancestor);')
-        denied_check = denied_check.replace(before, after, 1)
+                 '? do { $! = Errno::'+('EACCES' if errno == 'ENOENT' else errno)+'(); undef } : readlink($ancestor);')
+        denied_check = patched(before, after, 1, program=denied_check)
         before = 'my @followed = stat($ancestor);'
         after = ('my @followed = index($ancestor, "unreadable-link-sentinel") >= 0 ? '
                  + ('(1)' if follow else 'do { $! = Errno::'+errno+'(); () }')
                  + ' : stat($ancestor);')
-        assert before in denied_check
-        denied_check = denied_check.replace(before, after, 1)
+        denied_check = patched(before, after, 1, program=denied_check)
         row('R3 unreadable symlink '+errno+' follow='+str(follow), unreadable_brief, want, program=denied_check)
     row('W2a readable symlink twin', unreadable_brief, 2)
     if sys.platform == 'darwin':
@@ -122,6 +195,12 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
             row('R3 chmod unreadable symlink', 'Review '+str(mode_link)+'/x', 3)
         finally:
             subprocess.run(['chmod', '-h', '700', str(mode_link)], check=True)
+        dangling_mode = base/'mode-dangling'; dangling_mode.symlink_to(live/'missing')
+        try:
+            subprocess.run(['chmod', '-h', '000', str(dangling_mode)], check=True)
+            row('R4 chmod denied dangling', 'Review '+str(dangling_mode)+'/x', 3)
+        finally:
+            subprocess.run(['chmod', '-h', '700', str(dangling_mode)], check=True)
         row('R3 chmod readable twin', 'Review '+str(mode_link)+'/x', 2)
     else:
         print('SKIP chmod -h symlink modes: Darwin only', flush=True)
@@ -185,6 +264,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('R8 glob truncated non-live', late_pattern, 3, glob_error=True)
     row('R3 prewalk partial outside', 'Review '+late_pattern+'/x', 3, glob_error=True)
     row('R3 tolerant prewalk partial outside', 'Review e.g.'+late_pattern+'/x', 3, glob_error=True)
+    row('R4 tolerant real judge overflow', 'e.g.'+late_pattern, 3, glob_error=True)
     # Every partial match carries the sentinel, independent of readdir order.
     # Keep the directory itself ordinary so judging literal prefixes still works.
     sentinel = 'partial-judge-sentinel'

@@ -152,6 +152,7 @@ Quoted absolute roots, `--root=`, parentheses and colon prefixes
 remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
 punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+A path that vanishes while it is checked is treated as absent.
 A symlink is not followed only when this user can neither read nor follow it;
 otherwise a denied read fails closed.
 The sibling exemption requires an unmatched opening quote of the same kind on that line.
@@ -165,7 +166,7 @@ such as hundreds of `/usr/*/*/qN` tokens on one line, can take tens of seconds
 and fail closed at the 120 s bound.
 
 Before the first glob character, the fallback judges existing literals after
-unquoting and stripping trailing punctuation, then checks existing prefixes at
+unquoting and judging every cut in trailing punctuation and `_` runs, then checks existing prefixes at
 non-path bytes when the stripped literal is missing.
 Known fail-closed refusals include a quoted sibling whose name globs to the live
 root (`"<P>/repo? copy/a.md"`) and a trailing question mark matching a sibling

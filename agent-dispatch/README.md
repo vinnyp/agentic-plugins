@@ -47,7 +47,7 @@ while trying suffix-stripped alternatives. Diagnostics turn tab/CR/LF into space
 and other C0, DEL and UTF-8-encoded C1 into `?`. Partial oversized expansions
 refuse with `glob too large to check: <original brief excerpt>`.
 Before the first glob character, the fallback judges existing literals after
-unquoting and stripping trailing punctuation, then checks existing prefixes at
+unquoting and judging every cut in trailing punctuation and `_` runs, then checks existing prefixes at
 non-path bytes when the stripped literal is missing.
 Known fail-closed refusals include a quoted sibling whose name globs to the live
 root (`"<P>/repo? copy/a.md"`) and a trailing question mark matching a sibling
@@ -182,6 +182,7 @@ Quoted absolute roots, `--root=`, parentheses and colon prefixes
 remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
 punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+A path that vanishes while it is checked is treated as absent.
 The sibling exemption requires an unmatched opening quote of the same kind on that line.
 The three diagnostics `brace glob with wildcards is not checked`,
 `brace expansion too large to check`, and `glob too large to check` mean the
