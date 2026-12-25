@@ -282,6 +282,8 @@ cases = {
     'env long equals unset': baseline+"\n"+'env --unset=DISPATCH_CODEX_USER_TEMP_DIR dispatch-worker --re'+'view --runtime codex',
     'env long spaced unset': baseline+"\n"+'env --unset DISPATCH_CODEX_USER_TEMP_DIR dispatch-worker --re'+'view --runtime codex',
     'export unexport reset': baseline+"\n"+'export -n DISPATCH_CODEX_USER_TEMP_DIR\ndispatch-worker --re'+'view --runtime codex',
+    'wrapper body reset': baseline+"\n"+'review_wrapper() {\nreset_dispatch_env\ndispatch-worker --re'+'view --runtime codex\n}\nreview_wrapper',
+    'wrapper body unset': baseline+"\n"+'review_wrapper() {\nunset DISPATCH_CODEX_USER_TEMP_DIR\ndispatch-worker --re'+'view --runtime codex\n}\nreview_wrapper',
     'local function reset': baseline+"\n"+'review_wrapper() {\nlocal DISPATCH_CODEX_USER_TEMP_DIR\ndispatch-worker --re'+'view --runtime codex\n}\nreview_wrapper',
     'subshell unset reset': baseline+"\n"+'( unset DISPATCH_CODEX_USER_TEMP_DIR )\ndispatch-worker --re'+'view --runtime codex',
     'wrapper taint': baseline+"\n"+'review_wrapper() {\nenv -i dispatch-worker --re'+'view --runtime codex\n}\nexport DISPATCH_CODEX_REVIEW_CACHE_DIR=cache DISPATCH_CODEX_USER_TEMP_DIR=temp\nreview_wrapper',

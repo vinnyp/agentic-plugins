@@ -21,6 +21,8 @@ the enclosing stream (conservatively subshell-blind). Restore with standalone
 assignment/export lines (including multiple NAME=value tokens) or the setup
 helper called in order; sourcing its function alone never restores seams. Prefix assignments carry seams for that call only. Fixtures also need
 getconf/uname stubs. This is lexical matching, not shell execution or parsing.
+Main's reset-after-last-setup rule is kept as a floor, so the lint never
+accepts a file main rejects.
 Out of scope: Python callers (subprocess with env=), runtimes held in variables,
 and forms built at run time. These are not parsed.
 """
@@ -98,6 +100,20 @@ for p, text in texts.items():
     valid = bool(re.search(helper, expanded, re.MULTILINE)) or all(
         re.search(pattern, expanded, re.MULTILINE) for pattern in patterns
     )
+    # Keep main's reset-after-last-setup rule over the original caller text.
+    lines = '\n'.join(line for line in p.read_text().splitlines()
+                      if not line.lstrip().startswith('#')).splitlines()
+    setups = [i for i, line in enumerate(lines) if re.search(helper, line) or any(
+        re.search(pattern, line) for pattern in patterns[:2]
+    ) or re.search(r'^\s*(?:\.|source)\s.*fixture\.sh', line)]
+    if setups:
+        for line in lines[max(setups)+1:]:
+            if re.search(r'^\s*reset_dispatch_env(?:\s|$)', line) or (
+                re.search(r'^\s*unset\s', line) and re.search(
+                    r'\bDISPATCH_CODEX_(?:REVIEW_CACHE|USER_TEMP)_DIR\b', line
+                )
+            ):
+                valid = False
     # Inspect the caller's execution order, not appended helper definitions.
     lines = text.splitlines()
     seams = ('DISPATCH_CODEX_REVIEW_CACHE_DIR', 'DISPATCH_CODEX_USER_TEMP_DIR')
