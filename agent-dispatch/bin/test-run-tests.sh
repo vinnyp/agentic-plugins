@@ -53,33 +53,68 @@ done
 echo 'PASS harness-TERM-output'
 # Exercise the production rerecord command and traps with a blocked child.
 if [ -n "$PERL" ]; then
- mkdir "$TMP/harness-blocked" "$TMP/rerecord-stub"
- cat > "$TMP/rerecord-stub/rerecord.sh" <<'SH'
-echo harness-before-TERM > "$work/suite-output"
+ for blocked_signal in TERM INT; do
+ mkdir "$TMP/harness-blocked-$blocked_signal" "$TMP/rerecord-stub-$blocked_signal"
+ cat > "$TMP/rerecord-stub-$blocked_signal/rerecord.sh" <<'SH'
+echo harness-before-signal > "$work/suite-output"
 trap 'touch "$real/term-seen"; exit 143' TERM
-perl -e '$SIG{TERM}="IGNORE"; open my $ready, ">", "$ENV{work}/ready" or die $!; close $ready; sleep 4; open my $done, ">", "$ENV{real}/child-done" or die $!; close $done'
+bash <<'CHILD'
+ trap 'touch "$real/int-seen"; exit 0' INT
+ trap "" TERM
+ touch "$work/ready"
+ sleep 2
+ mkdir -p "$work/late"
+ touch "$real/child-done"
+CHILD
 SH
  {
   echo 'work=$1; real=$2; export work real; exec 3>&1'
   sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p' "$harness"
   sed -n '/^rerecord() /p; /^rerecord --only edit-ok > /p' "$harness"
  } > "$TMP/harness-blocked.sh"
- start_bg bash "$TMP/harness-blocked.sh" "$TMP/harness-blocked" "$TMP/rerecord-stub"
- await_file "$TMP/harness-blocked/ready"
- kill -TERM "$bgpid"
- wait_bounded "$bgpid" 3
- check test "$rc" = 143
- check grep -qx harness-before-TERM "$TMP/out"
- # Wait for the TERM-ignoring child before EXIT removes its fixture.
- await_file "$TMP/rerecord-stub/child-done"
- rerecord_term_received() { [ -f "$TMP/rerecord-stub/term-seen" ]; }
- for term_poll in 1 2 3 4 5 6 7 8 9 10; do
-  rerecord_term_received && break
-  sleep 0.1
+ start_bg bash "$TMP/harness-blocked.sh" "$TMP/harness-blocked-$blocked_signal" "$TMP/rerecord-stub-$blocked_signal"
+ await_file "$TMP/harness-blocked-$blocked_signal/ready"
+ if [ "$blocked_signal" = INT ]; then
+  kill -INT -- "-$bgpgid"
+  expected_status=130
+ else
+  kill -TERM "$bgpid"
+  expected_status=143
+ fi
+ wait_bounded "$bgpid" 5
+ check test "$rc" = "$expected_status"
+ check grep -qx harness-before-signal "$TMP/out"
+ if [ "$blocked_signal" = TERM ]; then
+  await_file "$TMP/rerecord-stub-TERM/child-done"
+  await_file "$TMP/rerecord-stub-TERM/term-seen"
+  harness_cleanup_waited() { [ ! -e "$TMP/harness-blocked-TERM" ]; }
+  check harness_cleanup_waited
+ else
+  harness_grandchild_saw_int() { [ -f "$TMP/rerecord-stub-INT/int-seen" ]; }
+  check harness_grandchild_saw_int
+ fi
+ echo "PASS harness-$blocked_signal-blocked-output"
  done
- check rerecord_term_received
- echo 'PASS harness-TERM-blocked-output'
+ # A completed helper must clear its pid even when wait reports failure.
+ mkdir "$TMP/rerecord-immediate"
+ printf 'exit 7\n' > "$TMP/rerecord-immediate/rerecord.sh"
+ {
+  echo 'set -eu; real=$1'
+  sed -n '/^rerecord() /p' "$harness"
+  echo 's=0; DISPATCH_CONFORMANCE_BUDGET_SCALE=3 rerecord || s=$?; [ "$s" = 7 ]; [ -z "$rerecord_pid" ] || { echo "FAIL: harness stale rerecord pid"; exit 1; }'
+ } > "$TMP/harness-stale.sh"
+ check bash "$TMP/harness-stale.sh" "$TMP/rerecord-immediate"
+ printf 'test "$DISPATCH_CONFORMANCE_BUDGET_SCALE" = 3\n' > "$TMP/rerecord-immediate/rerecord.sh"
+ {
+  echo 'set -eu; real=$1'
+  sed -n '/^rerecord() /p' "$harness"
+  echo 'DISPATCH_CONFORMANCE_BUDGET_SCALE=3 rerecord; [ "${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}" != x ]'
+ } > "$TMP/harness-scale.sh"
+ check bash "$TMP/harness-scale.sh" "$TMP/rerecord-immediate"
+
 fi
+harness_single_rerecord_site() { [ "$(grep -Fc 'bash "$real/rerecord.sh"' "$harness")" = 1 ]; }
+check harness_single_rerecord_site
 # Drive the actual output tail and EXIT trap without the expensive body.
 mkdir "$TMP/harness-leak"
 {
@@ -577,24 +612,28 @@ printf '#!/usr/bin/env bash\nprintf "%%s" %q\n' "$TMP/fake-passwd-home" > "$TMP/
 chmod +x "$TMP/passwd-shim/perl"
 ln -s "$TMP/fake-home/temp" "$TMP/home-link"
 # System roots stay untested; no test-only seam for their locations.
-for warning_case in home passwd symlink outside sibling; do
+ln -s "$TMP/fake-home" "$TMP/home-root-link"
+for warning_case in home passwd symlink symlink-home outside sibling; do
+ warning_home="$TMP/fake-home"
  case "$warning_case" in
+ symlink-home) warning_home="$TMP/home-root-link"; warning_tmp="$TMP/fake-home/temp"; warning_root="$TMP/fake-home" ;;
  home) warning_tmp="$TMP/fake-home/temp"; warning_root="$TMP/fake-home" ;;
  passwd) warning_tmp="$TMP/fake-passwd-home/temp"; warning_root="$TMP/fake-passwd-home" ;;
  symlink) warning_tmp="$TMP/home-link"; warning_root="$TMP/fake-home" ;;
  outside) warning_tmp="$TMP/outside-home"; warning_root= ;;
  sibling) warning_tmp="$TMP/fake-home-sibling"; warning_root= ;;
  esac
- PATH="$TMP/passwd-shim:$PATH" HOME="$TMP/fake-home" TMPDIR="$warning_tmp" run
+ PATH="$TMP/passwd-shim:$PATH" HOME="$warning_home" TMPDIR="$warning_tmp" run
  check test "$rc" = 0
  check grep -q '^GATE PASS' "$TMP/out"
  if [ -n "$warning_root" ]; then
   warning_physical=$(cd -P "$warning_tmp" && pwd -P)
   tmpdir_warning_reported() { grep -Fq "run-tests.sh: WARNING: TMPDIR $warning_physical is under $warning_root;" "$TMP/out"; }
   check tmpdir_warning_reported
+  check grep -Fq 'Use a TMPDIR outside HOME, the passwd home, /private/tmp, /private/var/tmp and /Volumes, such as getconf DARWIN_USER_TEMP_DIR on macOS.' "$TMP/out"
  else
   tmpdir_warning_absent() {
-   ! grep -F " is under $TMP/fake-home;" "$TMP/out" && ! grep -F " is under $TMP/fake-passwd-home;" "$TMP/out"
+   ! grep -Fq " is under $TMP/fake-home;" "$TMP/out" && ! grep -Fq " is under $TMP/fake-passwd-home;" "$TMP/out"
   }
   check tmpdir_warning_absent
  fi
