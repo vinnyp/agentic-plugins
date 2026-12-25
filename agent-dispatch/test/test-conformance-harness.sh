@@ -59,9 +59,9 @@ export DISPATCH_CONFORMANCE_ROOT="$work/root"
 outer_scale_set=${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}
 outer_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE-}
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE
-trap 'if [ "${body_done:-0}" != 1 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; rm -rf "$work"' EXIT
-trap 'exit 143' TERM
-trap 'exit 130' INT
+trap 'if [ "${body_done:-0}" != 1 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; [ -z "${rerecord_pid:-}" ] || wait "$rerecord_pid" 2>/dev/null || :; rm -rf "$work"' EXIT
+trap '[ -z "${rerecord_pid:-}" ] || kill -TERM "$rerecord_pid" 2>/dev/null || :; exit 143' TERM
+trap '[ -z "${rerecord_pid:-}" ] || kill -TERM "$rerecord_pid" 2>/dev/null || :; exit 130' INT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$here/conformance/run.sh" ] || fail 'run.sh missing'
 # Eight representative captures keep this suite inside its 420s cap while covering
@@ -70,25 +70,28 @@ mkdir -p "$work/real/test"
 cp -R "$here/conformance" "$work/real/test/conformance"
 ln -s "$(CDPATH='' cd -P -- "$here/../bin" && pwd)" "$work/real/bin"
 real="$work/real/test/conformance"
+# Asynchronous wait is interruptible while rerecord waits for its foreground child.
+rerecord() { local s=0; perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' bash "$real/rerecord.sh" "$@" & rerecord_pid=$!; wait "$rerecord_pid" || s=$?; rerecord_pid=; return "$s"; }
 assert_goldens_identical() {
   # One recursive diff compares file sets and bytes without a process per file.
   diff -r "$here/conformance/goldens" "$real/goldens" > /dev/null || fail 'golden files changed'
 }
 for args in '' '--only' '--only unknown' '--only edit-ok,unknown' '--only ,edit-ok' '--only edit-ok,'; do
-  if bash "$real/rerecord.sh" $args > "$work/rerecord-out" 2> "$work/rerecord-error"; then
+  if rerecord $args > "$work/rerecord-out" 2> "$work/rerecord-error"; then
     fail "rerecord invalid request: $args"
   fi
   case "$args" in *unknown*) grep -Fq "invalid scenario id: 'unknown'" "$work/rerecord-error" || fail 'unknown id named' ;; esac
   grep -q usage "$work/rerecord-error" || fail 'rerecord usage diagnostic'
   assert_goldens_identical
 done
-(
-  umask 077
-  if [ "$outer_scale_set" = x ]; then
-    export DISPATCH_CONFORMANCE_BUDGET_SCALE=$outer_scale
-  fi
-  bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail
-) || fail 'real edit scenario re-record failed'
+saved_umask=$(umask)
+umask 077
+if [ "$outer_scale_set" = x ]; then
+  DISPATCH_CONFORMANCE_BUDGET_SCALE=$outer_scale rerecord --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail || fail 'real edit scenario re-record failed'
+else
+  rerecord --only edit-ok,edit-ok-worktree,edit-noop,edit-empty-worktree,edit-build-fail,edit-phase-ok,edit-phase-worktree,edit-phase-task2-fail || fail 'real edit scenario re-record failed'
+fi
+umask "$saved_umask"
 assert_goldens_identical
 python3 - "$real/goldens" <<'MODES'
 from pathlib import Path
@@ -112,14 +115,17 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 RETRY_CAPTURE
-(umask 077; bash "$real/rerecord.sh" --only edit-ok)
+saved_umask=$(umask)
+umask 077
+rerecord --only edit-ok || fail 'rerecord edit-ok retry capture'
+umask "$saved_umask"
 [ ! -e "$real/goldens/edit-ok/retry.log" ] || fail 'staged retry log copied'
 mv "$real/run-original.sh" "$real/run.sh"
 assert_goldens_identical
 # A stale file must disappear, while the prefix sibling must remain untouched.
 printf 'stale\n' > "$real/goldens/edit-ok/stale"
 printf 'sibling sentinel\n' > "$real/goldens/edit-ok-worktree/prefix-sentinel"
-bash "$real/rerecord.sh" --only edit-ok > "$work/rerecord-out"
+rerecord --only edit-ok > "$work/rerecord-out" || fail 'rerecord edit-ok'
 [ "$(cat "$work/rerecord-out")" = 'rerecorded edit-ok' ] || fail 'exact rerecord progress'
 [ ! -e "$real/goldens/edit-ok/stale" ] || fail 'stale golden removed'
 [ "$(cat "$real/goldens/edit-ok-worktree/prefix-sentinel")" = 'sibling sentinel' ] || fail 'prefix sibling preserved'
@@ -133,7 +139,7 @@ case "$*" in *'--only edit-ok-worktree') exit 1 ;; esac
 exec bash "$(dirname "$0")/run-original.sh" "$@"
 RERECORD_FAILURE
 printf 'staged sentinel\n' > "$real/goldens/edit-ok/stale"
-if bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree; then fail 'later capture failure refused'; fi
+if rerecord --only edit-ok,edit-ok-worktree; then fail 'later capture failure refused'; fi
 [ "$(cat "$real/goldens/edit-ok/stale")" = 'staged sentinel' ] || fail 'failed capture wrote earlier id'
 rm "$real/goldens/edit-ok/stale"
 assert_goldens_identical

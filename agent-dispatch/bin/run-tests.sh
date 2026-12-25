@@ -507,6 +507,18 @@ if [ "$list_only" -eq 1 ]; then
   rm -rf "$rundir"
   exit 0
 fi
+# Match the physical ancestor roots denied by the codex review policy.
+temp_physical=$(cd -P "${TMPDIR:-/tmp}" 2>/dev/null && pwd) || temp_physical=
+passwd_home=$(perl -e 'print((getpwuid $<)[7] // "")' 2>/dev/null || :)
+for denied_root in "${HOME:-}" "$passwd_home" /private/tmp /private/var/tmp /Volumes; do
+  [ -n "$denied_root" ] && [ -n "$temp_physical" ] || continue
+  denied_root=$(cd -P "$denied_root" 2>/dev/null && pwd -P) || continue
+  case "$temp_physical/" in
+    "${denied_root%/}/"*)
+      printf 'run-tests.sh: WARNING: TMPDIR %s is under %s; codex review suites will fail (deny ancestor of review clone). Use a TMPDIR outside HOME, the passwd home, /private/tmp, /private/var/tmp and /Volumes, such as getconf DARWIN_USER_TEMP_DIR on macOS.\n' "$temp_physical" "$denied_root"
+      break ;;
+  esac
+done
 trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
 trap 'on_signal HUP' HUP
@@ -519,7 +531,6 @@ if ! [[ "$caller_scale" =~ ^[1-9][0-9]?$ ]]; then caller_scale=1; fi
 retry_scale=$((caller_scale * 2))
 [ "$retry_scale" -le 99 ] || retry_scale=99
 while IFS= read -r -d '' suite; do
-  [ "$retry_count" -lt 4 ] || break
   key=${suite//\//__}
   [ -f "$rundir/$key.rc" ] || continue
   rc=$(cat "$rundir/$key.rc")
@@ -533,6 +544,10 @@ while IFS= read -r -d '' suite; do
         why=budget ;;
     *) continue ;;
   esac
+  if [ "$retry_count" -ge 4 ]; then
+    printf 'RETRY SKIPPED %s (retry limit: 4 suites)\n' "${suite##*/}"
+    continue
+  fi
   first=${why:-exit $rc}
   retry_limit=$(suite_timeout "$suite" "$timeout")
   first_secs=$(cat "$rundir/$key.secs")

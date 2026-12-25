@@ -38,7 +38,7 @@ for term_status in 143 0; do
  # Also verify the incomplete-body contract independently of the exit status.
  # The production TERM handler is unchanged for the 143 case.
  if [ "$term_status" = 0 ]; then
-  sed "s/trap 'exit 143' TERM/trap 'exit 0' TERM/" "$TMP/harness-term.sh" > "$TMP/harness-term-zero.sh"
+  sed "s/exit 143/exit 0/" "$TMP/harness-term.sh" > "$TMP/harness-term-zero.sh"
   term_script="$TMP/harness-term-zero.sh"
  else
   term_script="$TMP/harness-term.sh"
@@ -51,6 +51,91 @@ for term_status in 143 0; do
  check harness_term_output
 done
 echo 'PASS harness-TERM-output'
+# Exercise the production rerecord command and traps with a blocked child.
+if [ -n "$PERL" ]; then
+ for blocked_signal in TERM INT; do
+ mkdir "$TMP/harness-blocked-$blocked_signal" "$TMP/rerecord-stub-$blocked_signal"
+ cat > "$TMP/rerecord-stub-$blocked_signal/rerecord.sh" <<'SH'
+echo harness-before-signal > "$work/suite-output"
+trap 'touch "$real/term-seen"; exit 143' TERM
+bash <<'CHILD'
+ trap 'touch "$real/int-seen"; exit 0' INT
+ trap "" TERM
+ touch "$work/ready"
+ sleep 2
+ mkdir -p "$work/late"
+ touch "$real/child-done"
+CHILD
+SH
+ {
+  echo 'work=$1; real=$2; export work real; exec 3>&1'
+  sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p' "$harness"
+  sed -n '/^rerecord() /p; /^rerecord --only edit-ok > /p' "$harness"
+ } > "$TMP/harness-blocked.sh"
+ start_bg bash "$TMP/harness-blocked.sh" "$TMP/harness-blocked-$blocked_signal" "$TMP/rerecord-stub-$blocked_signal"
+ await_file "$TMP/harness-blocked-$blocked_signal/ready"
+ if [ "$blocked_signal" = INT ]; then
+  kill -INT -- "-$bgpgid"
+  expected_status=130
+ else
+  kill -TERM "$bgpid"
+  expected_status=143
+ fi
+ wait_bounded "$bgpid" 5
+ check test "$rc" = "$expected_status"
+ check grep -qx harness-before-signal "$TMP/out"
+ if [ "$blocked_signal" = TERM ]; then
+  await_file "$TMP/rerecord-stub-TERM/child-done"
+  await_file "$TMP/rerecord-stub-TERM/term-seen"
+  harness_cleanup_waited() { [ ! -e "$TMP/harness-blocked-TERM" ]; }
+  check harness_cleanup_waited
+ else
+  harness_grandchild_saw_int() { [ -f "$TMP/rerecord-stub-INT/int-seen" ]; }
+  check harness_grandchild_saw_int
+ fi
+ echo "PASS harness-$blocked_signal-blocked-output"
+ done
+ # A completed helper must clear its pid even when wait reports failure.
+ mkdir "$TMP/rerecord-immediate"
+ printf 'exit 7\n' > "$TMP/rerecord-immediate/rerecord.sh"
+ {
+  echo 'set -eu; real=$1'
+  sed -n '/^rerecord() /p' "$harness"
+  echo 's=0; DISPATCH_CONFORMANCE_BUDGET_SCALE=3 rerecord || s=$?; [ "$s" = 7 ]; [ -z "$rerecord_pid" ] || { echo "FAIL: harness stale rerecord pid"; exit 1; }'
+ } > "$TMP/harness-stale.sh"
+ check bash "$TMP/harness-stale.sh" "$TMP/rerecord-immediate"
+ printf 'test "$DISPATCH_CONFORMANCE_BUDGET_SCALE" = 3\n' > "$TMP/rerecord-immediate/rerecord.sh"
+ {
+  echo 'set -eu; real=$1'
+  sed -n '/^rerecord() /p' "$harness"
+  echo 'DISPATCH_CONFORMANCE_BUDGET_SCALE=3 rerecord; [ "${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}" != x ]'
+ } > "$TMP/harness-scale.sh"
+ # The Stock macOS job exports a scale; the persistence check needs it unset on entry.
+check env -u DISPATCH_CONFORMANCE_BUDGET_SCALE bash "$TMP/harness-scale.sh" "$TMP/rerecord-immediate"
+
+fi
+harness_single_rerecord_site() { [ "$(grep -Fc 'bash "$real/rerecord.sh"' "$harness")" = 1 ]; }
+check harness_single_rerecord_site
+# Drive the actual output tail and EXIT trap without the expensive body.
+mkdir "$TMP/harness-leak"
+{
+ echo 'work=$1; exec 3>&1 4>&2'
+ sed -n '/^trap .* EXIT$/p' "$harness"
+ echo 'echo "FAIL: scenario budget exceeded: fixture" > "$work/suite-output"'
+ sed -n '/^if grep -q '\''\^FAIL: scenario budget exceeded/,$p' "$harness"
+} > "$TMP/harness-leak.sh"
+leak_rc=0
+bash "$TMP/harness-leak.sh" "$TMP/harness-leak" > "$TMP/harness-leak.out" 2>&1 || leak_rc=$?
+check test "$leak_rc" = 1
+harness_prefixed_budget_marker() { grep -qFx '  | FAIL: scenario budget exceeded: fixture' "$TMP/harness-leak.out"; }
+check harness_prefixed_budget_marker
+check grep -qx 'FAIL: budget marker leaked into suite output' "$TMP/harness-leak.out"
+harness_no_raw_budget_marker() {
+ ! grep -q '^FAIL: scenario budget exceeded' "$TMP/harness-leak.out"
+}
+check harness_no_raw_budget_marker
+echo 'PASS harness-budget-marker-contained'
+
 for scale in unset 3 60 abc 0 150; do
  fixture "retry-scale-$scale"
  suite test/test-conformance-scale.sh 'if [ ! -e "$TMPDIR/attempt-$DISPATCH_RETRY_CASE" ]; then
@@ -97,15 +182,24 @@ check retry_harness_notice_negative
 check test "$(grep -c '^RUN  test-conformance-notice.sh' "$TMP/out")" = 1
 echo "PASS retry-harness-notice-negative"
 fixture retry-bound
+suite bin/test-z-pass.sh 'exit 0'
+suite bin/test-z-fail.sh 'exit 7'
 for name in a b c d e; do
  suite "bin/test-$name.sh" 'sleep 10'
 done
 run --timeout 1
 check test "$rc" = 1
-check test "$(grep -c '^RUN  test-' "$TMP/out")" = 9
+check test "$(grep -c '^RUN  test-' "$TMP/out")" = 11
 rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
 check test "$(find "$rd" -name '*.first.log' | wc -l | tr -d ' ')" = 4
 check test ! -e "$rd/bin__test-e.sh.first.log"
+retry_limit_reported() { grep -qx 'RETRY SKIPPED test-e.sh (retry limit: 4 suites)' "$TMP/out"; }
+check retry_limit_reported
+check test "$(grep -c '^RETRY SKIPPED .* (retry limit: 4 suites)$' "$TMP/out")" = 1
+check test "$(grep -c '^RETRY test-' "$TMP/out")" = 4
+check test "$(cat "$rd/bin__test-e.sh.rc")" = 124
+check test "$(cat "$rd/bin__test-e.sh.why")" = timeout
+
 fixture retry-classifier
 suite bin/test-a.sh 'echo "FAIL: scenario budget exceeded: fixture output"; exit 1'
 run
@@ -511,6 +605,41 @@ for args in '--shard' '--shard=' '--shard 1/3 --only x' '--shard 1/3 --changed';
 done
 fi
 if group basics; then
+fixture tmpdir-warning
+suite bin/test-a.sh 'exit 0'
+mkdir -p "$TMP/fake-home/temp" "$TMP/outside-home" "$TMP/fake-passwd-home/temp" "$TMP/passwd-shim" "$TMP/fake-home-sibling"
+# Keep the passwd root deterministic, independent of the host account layout.
+printf '#!/usr/bin/env bash\nprintf "%%s" %q\n' "$TMP/fake-passwd-home" > "$TMP/passwd-shim/perl"
+chmod +x "$TMP/passwd-shim/perl"
+ln -s "$TMP/fake-home/temp" "$TMP/home-link"
+# System roots stay untested; no test-only seam for their locations.
+ln -s "$TMP/fake-home" "$TMP/home-root-link"
+for warning_case in home passwd symlink symlink-home outside sibling; do
+ warning_home="$TMP/fake-home"
+ case "$warning_case" in
+ symlink-home) warning_home="$TMP/home-root-link"; warning_tmp="$TMP/fake-home/temp"; warning_root="$TMP/fake-home" ;;
+ home) warning_tmp="$TMP/fake-home/temp"; warning_root="$TMP/fake-home" ;;
+ passwd) warning_tmp="$TMP/fake-passwd-home/temp"; warning_root="$TMP/fake-passwd-home" ;;
+ symlink) warning_tmp="$TMP/home-link"; warning_root="$TMP/fake-home" ;;
+ outside) warning_tmp="$TMP/outside-home"; warning_root= ;;
+ sibling) warning_tmp="$TMP/fake-home-sibling"; warning_root= ;;
+ esac
+ PATH="$TMP/passwd-shim:$PATH" HOME="$warning_home" TMPDIR="$warning_tmp" run
+ check test "$rc" = 0
+ check grep -q '^GATE PASS' "$TMP/out"
+ if [ -n "$warning_root" ]; then
+  warning_physical=$(cd -P "$warning_tmp" && pwd -P)
+  tmpdir_warning_reported() { grep -Fq "run-tests.sh: WARNING: TMPDIR $warning_physical is under $warning_root;" "$TMP/out"; }
+  check tmpdir_warning_reported
+  check grep -Fq 'Use a TMPDIR outside HOME, the passwd home, /private/tmp, /private/var/tmp and /Volumes, such as getconf DARWIN_USER_TEMP_DIR on macOS.' "$TMP/out"
+ else
+  tmpdir_warning_absent() {
+   ! grep -Fq " is under $TMP/fake-home;" "$TMP/out" && ! grep -Fq " is under $TMP/fake-passwd-home;" "$TMP/out"
+  }
+  check tmpdir_warning_absent
+ fi
+done
+
 full default
 failures default
 # Observe the effective concurrency passed to xargs without timing assertions.
