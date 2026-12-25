@@ -38,7 +38,7 @@ for term_status in 143 0; do
  # Also verify the incomplete-body contract independently of the exit status.
  # The production TERM handler is unchanged for the 143 case.
  if [ "$term_status" = 0 ]; then
-  sed "s/trap 'exit 143' TERM/trap 'exit 0' TERM/" "$TMP/harness-term.sh" > "$TMP/harness-term-zero.sh"
+  sed "s/exit 143/exit 0/" "$TMP/harness-term.sh" > "$TMP/harness-term-zero.sh"
   term_script="$TMP/harness-term-zero.sh"
  else
   term_script="$TMP/harness-term.sh"
@@ -53,27 +53,31 @@ done
 echo 'PASS harness-TERM-output'
 # Exercise the production rerecord command and traps with a blocked child.
 if [ -n "$PERL" ]; then
- harness_rerecord_subshell() { grep -qx '(bash "$real/rerecord.sh" --only edit-ok > "$work/rerecord-out")' "$harness"; }
- check harness_rerecord_subshell
  mkdir "$TMP/harness-blocked" "$TMP/rerecord-stub"
  cat > "$TMP/rerecord-stub/rerecord.sh" <<'SH'
 echo harness-before-TERM > "$work/suite-output"
-touch "$work/ready"
-sleep 4
+trap 'touch "$real/term-seen"; exit 143' TERM
+perl -e '$SIG{TERM}="IGNORE"; open my $ready, ">", "$ENV{work}/ready" or die $!; close $ready; sleep 4; open my $done, ">", "$ENV{real}/child-done" or die $!; close $done'
 SH
  {
-  echo 'work=$1; real=$2; export work; exec 3>&1'
+  echo 'work=$1; real=$2; export work real; exec 3>&1'
   sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p' "$harness"
-  sed -n '/^.*bash "\$real\/rerecord.sh" --only edit-ok > /p' "$harness"
+  sed -n '/^rerecord() /p; /^rerecord --only edit-ok > /p' "$harness"
  } > "$TMP/harness-blocked.sh"
  start_bg bash "$TMP/harness-blocked.sh" "$TMP/harness-blocked" "$TMP/rerecord-stub"
  await_file "$TMP/harness-blocked/ready"
- kill -TERM -- "-$bgpgid"
+ kill -TERM "$bgpid"
  wait_bounded "$bgpid" 3
  check test "$rc" = 143
  check grep -qx harness-before-TERM "$TMP/out"
- # The bounded stub child finishes naturally before fixture cleanup.
- sleep 4
+ # Wait for the TERM-ignoring child before EXIT removes its fixture.
+ await_file "$TMP/rerecord-stub/child-done"
+ rerecord_term_received() { [ -f "$TMP/rerecord-stub/term-seen" ]; }
+ for term_poll in 1 2 3 4 5 6 7 8 9 10; do
+  rerecord_term_received && break
+  sleep 0.1
+ done
+ check rerecord_term_received
  echo 'PASS harness-TERM-blocked-output'
 fi
 # Drive the actual output tail and EXIT trap without the expensive body.
@@ -87,6 +91,8 @@ mkdir "$TMP/harness-leak"
 leak_rc=0
 bash "$TMP/harness-leak.sh" "$TMP/harness-leak" > "$TMP/harness-leak.out" 2>&1 || leak_rc=$?
 check test "$leak_rc" = 1
+harness_prefixed_budget_marker() { grep -qFx '  | FAIL: scenario budget exceeded: fixture' "$TMP/harness-leak.out"; }
+check harness_prefixed_budget_marker
 check grep -qx 'FAIL: budget marker leaked into suite output' "$TMP/harness-leak.out"
 harness_no_raw_budget_marker() {
  ! grep -q '^FAIL: scenario budget exceeded' "$TMP/harness-leak.out"
@@ -140,17 +146,20 @@ check retry_harness_notice_negative
 check test "$(grep -c '^RUN  test-conformance-notice.sh' "$TMP/out")" = 1
 echo "PASS retry-harness-notice-negative"
 fixture retry-bound
+suite bin/test-z-pass.sh 'exit 0'
+suite bin/test-z-fail.sh 'exit 7'
 for name in a b c d e; do
  suite "bin/test-$name.sh" 'sleep 10'
 done
 run --timeout 1
 check test "$rc" = 1
-check test "$(grep -c '^RUN  test-' "$TMP/out")" = 9
+check test "$(grep -c '^RUN  test-' "$TMP/out")" = 11
 rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
 check test "$(find "$rd" -name '*.first.log' | wc -l | tr -d ' ')" = 4
 check test ! -e "$rd/bin__test-e.sh.first.log"
 retry_limit_reported() { grep -qx 'RETRY SKIPPED test-e.sh (retry limit: 4 suites)' "$TMP/out"; }
 check retry_limit_reported
+check test "$(grep -c '^RETRY SKIPPED .* (retry limit: 4 suites)$' "$TMP/out")" = 1
 check test "$(grep -c '^RETRY test-' "$TMP/out")" = 4
 check test "$(cat "$rd/bin__test-e.sh.rc")" = 124
 check test "$(cat "$rd/bin__test-e.sh.why")" = timeout
@@ -561,21 +570,35 @@ done
 fi
 if group basics; then
 fixture tmpdir-warning
-suite bin/test-a.sh 'exit 7'
-mkdir -p "$TMP/fake-home/temp" "$TMP/outside-home" "$TMP/fake-passwd-home" "$TMP/passwd-shim"
+suite bin/test-a.sh 'exit 0'
+mkdir -p "$TMP/fake-home/temp" "$TMP/outside-home" "$TMP/fake-passwd-home/temp" "$TMP/passwd-shim" "$TMP/fake-home-sibling"
 # Keep the passwd root deterministic, independent of the host account layout.
 printf '#!/usr/bin/env bash\nprintf "%%s" %q\n' "$TMP/fake-passwd-home" > "$TMP/passwd-shim/perl"
 chmod +x "$TMP/passwd-shim/perl"
-PATH="$TMP/passwd-shim:$PATH" HOME="$TMP/fake-home" TMPDIR="$TMP/fake-home/temp" run
-check test "$rc" = 1
-tmpdir_warning_reported() { grep -Fq "run-tests.sh: WARNING: TMPDIR $TMP/fake-home/temp is under $TMP/fake-home;" "$TMP/out"; }
-check tmpdir_warning_reported
-PATH="$TMP/passwd-shim:$PATH" HOME="$TMP/fake-home" TMPDIR="$TMP/outside-home" run
-check test "$rc" = 1
-tmpdir_warning_absent() {
- ! grep -q 'run-tests.sh: WARNING: TMPDIR' "$TMP/out"
-}
-check tmpdir_warning_absent
+ln -s "$TMP/fake-home/temp" "$TMP/home-link"
+# System roots stay untested; no test-only seam for their locations.
+for warning_case in home passwd symlink outside sibling; do
+ case "$warning_case" in
+ home) warning_tmp="$TMP/fake-home/temp"; warning_root="$TMP/fake-home" ;;
+ passwd) warning_tmp="$TMP/fake-passwd-home/temp"; warning_root="$TMP/fake-passwd-home" ;;
+ symlink) warning_tmp="$TMP/home-link"; warning_root="$TMP/fake-home" ;;
+ outside) warning_tmp="$TMP/outside-home"; warning_root= ;;
+ sibling) warning_tmp="$TMP/fake-home-sibling"; warning_root= ;;
+ esac
+ PATH="$TMP/passwd-shim:$PATH" HOME="$TMP/fake-home" TMPDIR="$warning_tmp" run
+ check test "$rc" = 0
+ check grep -q '^GATE PASS' "$TMP/out"
+ if [ -n "$warning_root" ]; then
+  warning_physical=$(cd -P "$warning_tmp" && pwd -P)
+  tmpdir_warning_reported() { grep -Fq "run-tests.sh: WARNING: TMPDIR $warning_physical is under $warning_root;" "$TMP/out"; }
+  check tmpdir_warning_reported
+ else
+  tmpdir_warning_absent() {
+   ! grep -F " is under $TMP/fake-home;" "$TMP/out" && ! grep -F " is under $TMP/fake-passwd-home;" "$TMP/out"
+  }
+  check tmpdir_warning_absent
+ fi
+done
 
 full default
 failures default
