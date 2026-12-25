@@ -57,20 +57,23 @@ for sig in INT TERM; do
   [ "$bounded_signal" = 1 ] && [ "$bounded_timed_out" = 0 ] || { echo "FAIL: signal $sig not handled correctly" >&2; exit 1; }
   trap - "$sig"
 done
-# Cancellation shortens timeout grace from the first TERM.
+# Cancellation shortens timeout grace from the first TERM. Scale both the
+# grace and its distinguishing bound, so an unshortened grace still fails.
+scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}
+case "$scale" in [1-9]|[1-9][0-9]) ;; *) scale=1 ;; esac
 for delay in 0 2; do
   bounded_signal=0
-  bounded_signal_grace=1
+  bounded_signal_grace=$scale
   trap 'bounded_signal=1' USR1
   cancel_timeout() {
     trap '' TERM
-    ( sleep $((3+delay)); kill -USR1 "$$" ) &
+    ( sleep $(((3+delay)*scale)); kill -USR1 "$$" ) &
     wait
     sleep 15
   }
   start=$SECONDS
-  bounded_run 1 8 cancel_timeout
-  [ "$bounded_timed_out" = 1 ] && [ $((SECONDS-start)) -lt 7 ] || { echo "FAIL: cancellation did not shorten timeout grace" >&2; exit 1; }
+  bounded_run "$scale" "$((8*scale))" cancel_timeout
+  [ "$bounded_timed_out" = 1 ] && [ $((SECONDS-start)) -lt "$((7*scale))" ] || { echo "FAIL: cancellation did not shorten timeout grace" >&2; exit 1; }
   trap - USR1
 done
 # A trap installed after startup can be reset for the command.
@@ -89,6 +92,8 @@ bounded_run 0 0 true 2> "$2/unkillable.err"
 grep -q 'still running' "$2/unkillable.err" || { echo 'FAIL: unkillable diagnostic'; exit 1; }
 unset -f kill sleep wait
 CASES
+budget_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}
+case "$budget_scale" in [1-9]|[1-9][0-9]) ;; *) budget_scale=1 ;; esac
 pids=()
 index=0
 for shell in /bin/bash "$(command -v bash)"; do
@@ -99,7 +104,7 @@ for shell in /bin/bash "$(command -v bash)"; do
   TMP="$TMP/$index"
   (
   # Background Bash inherits ignored INT; restore it before startup.
-  if ! "$(dispatch_timeout_bin)" -k 2 60 perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' "$shell" "$TMP/cases" "$BIN" "$TMP" <<< 'must not reach the command' > "$TMP/output" 2>&1; then
+  if ! "$(dispatch_timeout_bin)" -k 2 "$((60*budget_scale))" perl -e '$SIG{INT}="DEFAULT"; $SIG{TERM}="DEFAULT"; $SIG{HUP}="DEFAULT"; exec @ARGV' "$shell" "$TMP/cases" "$BIN" "$TMP" <<< 'must not reach the command' > "$TMP/output" 2>&1; then
     echo "FAIL: main case execution ($shell)"; cat "$TMP/output"; exit 1
   fi
   [ ! -s "$TMP/output" ] || { echo "FAIL: main case execution ($shell)"; cat "$TMP/output"; exit 1; }

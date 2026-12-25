@@ -59,9 +59,14 @@ export DISPATCH_CONFORMANCE_ROOT="$work/root"
 outer_scale_set=${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}
 outer_scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE-}
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE
-trap 'if [ "${body_done:-0}" != 1 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; [ -z "${rerecord_pid:-}" ] || wait "$rerecord_pid" 2>/dev/null || :; rm -rf "$work"' EXIT
+cleanup_status=0
+# Bash 3.2 may leave EXIT after a signal interrupts wait; the re-armed handler
+# must perform the same reap and removal before returning.
+trap 'cleanup_status=$?; if [ "${body_done:-0}" != 1 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; trap '\''if [ -n "${rerecord_pid:-}" ]; then kill -TERM "$rerecord_pid" 2>/dev/null || :; while kill -0 "$rerecord_pid" 2>/dev/null; do wait "$rerecord_pid" 2>/dev/null || :; done; wait "$rerecord_pid" 2>/dev/null || :; fi; rm -rf "$work"; exit "$cleanup_status"'\'' TERM INT HUP USR1; if [ -n "${rerecord_pid:-}" ]; then kill -TERM "$rerecord_pid" 2>/dev/null || :; while kill -0 "$rerecord_pid" 2>/dev/null; do wait "$rerecord_pid" 2>/dev/null || :; done; wait "$rerecord_pid" 2>/dev/null || :; fi; rm -rf "$work"' EXIT
 trap '[ -z "${rerecord_pid:-}" ] || kill -TERM "$rerecord_pid" 2>/dev/null || :; exit 143' TERM
 trap '[ -z "${rerecord_pid:-}" ] || kill -TERM "$rerecord_pid" 2>/dev/null || :; exit 130' INT
+trap '[ -z "${rerecord_pid:-}" ] || kill -TERM "$rerecord_pid" 2>/dev/null || :; exit 129' HUP
+trap 'exit 138' USR1
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$here/conformance/run.sh" ] || fail 'run.sh missing'
 # Eight representative captures keep this suite inside its 420s cap while covering
@@ -71,7 +76,7 @@ cp -R "$here/conformance" "$work/real/test/conformance"
 ln -s "$(CDPATH='' cd -P -- "$here/../bin" && pwd)" "$work/real/bin"
 real="$work/real/test/conformance"
 # Asynchronous wait is interruptible while rerecord waits for its foreground child.
-rerecord() { local s=0; perl -e '$SIG{INT}="DEFAULT"; exec @ARGV' bash "$real/rerecord.sh" "$@" & rerecord_pid=$!; wait "$rerecord_pid" || s=$?; rerecord_pid=; return "$s"; }
+rerecord() { local s=0; perl -e '$SIG{INT}="DEFAULT"; exec @ARGV or die "exec: $!"' bash "$real/rerecord.sh" "$@" & rerecord_pid=$!; wait "$rerecord_pid" || s=$?; rerecord_pid=; return "$s"; }
 assert_goldens_identical() {
   # One recursive diff compares file sets and bytes without a process per file.
   diff -r "$here/conformance/goldens" "$real/goldens" > /dev/null || fail 'golden files changed'

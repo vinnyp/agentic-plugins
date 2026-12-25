@@ -34,7 +34,8 @@ if (!$pid) {
     exec $ENV{BASH_BIN}, '-c', q{
       perl -e '$SIG{INT}=$SIG{QUIT}="DEFAULT"; exec @ARGV' "$@" <&0 &
       timer=$!
-      echo "$timer" > "$TASK_TMP/timer-pid"
+      echo "$timer" > "$TASK_TMP/timer-pid.tmp"
+      mv "$TASK_TMP/timer-pid.tmp" "$TASK_TMP/timer-pid"
       wait "$timer"
     }, '--', @ARGV;
     POSIX::_exit(125);
@@ -45,7 +46,7 @@ while (1) {
     if (waitpid($pid, WNOHANG) == $pid) {
         exit(WIFSIGNALED($?) ? 128 + WTERMSIG($?) : WEXITSTATUS($?));
     }
-    if ($ENV{SEND_SIGNAL} && !$sent && -f "$ENV{TASK_TMP}/ready") {
+    if ($ENV{SEND_SIGNAL} && !$sent && -f "$ENV{TASK_TMP}/ready" && -s "$ENV{TASK_TMP}/timer-pid") {
         open my $fh, '<', "$ENV{TASK_TMP}/timer-pid" or die $!;
         my $timer = <$fh>; chomp $timer;
         kill $ENV{SEND_SIGNAL}, $timer;
@@ -189,7 +190,9 @@ conformance() {
   check descendant-kill 137 "$timer" -k .2 .3 "${fixture[@]}" tree
   assert_gone
   for signal in TERM INT HUP; do
-    SEND_SIGNAL=$signal check "descendant-$signal" 0 "$timer" 3 "${fixture[@]}" reach
+    # Readiness synchronizes handlers; this deadline is only a lost-signal guard.
+    # Startup under load must not expire the timer before the guard can signal it.
+    SEND_SIGNAL=$signal check "descendant-$signal" 0 "$timer" 30 "${fixture[@]}" reach
   done
   if [ "$timer" = "$HELPER" ]; then
     # bash ignores INT if a foreground child exits normally as it arrives.

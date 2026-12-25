@@ -59,17 +59,18 @@ echo "test SIGINT during test-cmd -> signal-derived exit, file restored, no spur
 
 
 # Copy cleanup has its own signal trap and must remove every phase copy.
+# Directory creation precedes trap installation; signal only after test startup.
 mkdir -p "$TMP/int-root" "$TMP/int-tmp"
 printf 'hello\n' > "$TMP/int-root/subject"
 set -m
 (cd "$TMP/int-root" && TMPDIR="$TMP/int-tmp" exec "$PERL" -e '$SIG{INT}=$SIG{TERM}=$SIG{HUP}="DEFAULT"; exec @ARGV' bash "$MV" --copy-root . --file subject \
-  --test-cmd 'sleep 9' --mutate-sed 's/hello/bye/' \
+  --test-cmd 'touch "$TMPDIR/copy-test-ready"; sleep 9' --mutate-sed 's/hello/bye/' \
   --expect-fail-output hazard --control-sed 's/hello/control/' \
   --control-expect-fail-output control) > "$TMP/copy-int-out" 2>&1 &
 copy_sig_pid=$!
 ready_deadline=$((SECONDS+15))
-while [ -z "$(find "$TMP/int-tmp" -name 'mutation-verify-copy.*' -type d -print)" ]; do
-  [ "$SECONDS" -lt "$ready_deadline" ] || fail 'copy INT test did not create its directory'
+while [ ! -f "$TMP/int-tmp/copy-test-ready" ]; do
+  [ "$SECONDS" -lt "$ready_deadline" ] || fail 'copy INT test did not start its test command'
   sleep 0.1
 done
 kill -s INT "$copy_sig_pid"

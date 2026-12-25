@@ -71,6 +71,10 @@ func TestAttemptBounds(t *testing.T) {
 	}
 }
 func TestGateDeadline(t *testing.T) {
+	scale := 1
+	if value, err := strconv.Atoi(os.Getenv("DISPATCH_CONFORMANCE_BUDGET_SCALE")); err == nil && value >= 1 && value <= 99 {
+		scale = value
+	}
 	for _, parentExits := range []bool{false} {
 		t.Run(fmt.Sprint(parentExits), func(t *testing.T) {
 			t.Setenv("REVIEW_GATE_RUNTIME_ORDER", "agy")
@@ -85,7 +89,7 @@ func TestGateDeadline(t *testing.T) {
 				}
 			})
 			marker := filepath.Join(root, ".git", "review-pinned")
-			script := "#!/bin/bash\necho $$ > '" + pidFile + "'\ntouch '" + marker + "'\ntrap \"rm -f '" + marker + "'; exit\" TERM\necho partial\n"
+			script := "#!/bin/bash\necho $$ > '" + pidFile + "'\ntrap \"rm -f '" + marker + "'; exit\" TERM\ntouch '" + marker + "'\necho partial\n"
 			// The descendant ignores TERM and holds stdout open. Its PID is recorded so
 			// cleanup can reap it before asserting the entire process group has vanished.
 			script += "echo DISPATCH_REVIEW_COMMIT=" + strings.Repeat("f", 40) + " >&2\n"
@@ -100,17 +104,17 @@ func TestGateDeadline(t *testing.T) {
 			waitDelayMargin = 30 * time.Millisecond
 			defer func() { waitDelayMargin = oldMargin }()
 			old := attemptDeadline
-			attemptDeadline = func(time.Duration) time.Duration { return time.Second }
+			attemptDeadline = func(time.Duration) time.Duration { return time.Duration(scale) * time.Second }
 			defer func() { attemptDeadline = old }()
 			// TERM-resistant descendants exercise the final group SIGKILL. WaitDelay is
-			// deliberately small here through the real grace knob (still includes 10s).
-			t.Setenv("KILL_AFTER", ".001")
+			// long enough for the shell TERM handler to run rm under scheduler load.
+			t.Setenv("KILL_AFTER", strconv.Itoa(scale))
 			start := time.Now()
 			rc, out := runCapt(t, "cross-model", "--brief", writeBrief(t, "b"), "--workdir", root, "--expect-head", head)
 			if rc != 16 || !strings.Contains(out, "attempts=hung:gate-deadline:") || !strings.Contains(out, "===== review:") || !strings.HasSuffix(out, "CROSS_MODEL_RESULT aggregate=not-run\n") {
 				t.Fatalf("deadline rc=%d %s", rc, out)
 			}
-			if time.Since(start) > 12*time.Second {
+			if time.Since(start) > 12*time.Duration(scale)*time.Second {
 				t.Fatal("attempt exceeded deadline plus pipe grace")
 			}
 			pgid, e := strconv.Atoi(strings.TrimSpace(readFile(t, pidFile)))

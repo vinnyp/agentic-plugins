@@ -54,7 +54,13 @@ if [ "$PG_CASE" = bound-term ]; then
 else wait; fi
 '''
 (root/'escape.pl').write_text('use POSIX qw(setpgid);\nsetpgid(0,0) == 0 or die $!;\nopen my $f, \'>\', "$ENV{PG_ROOT}/child" or die $!;\nprint $f "$$\\n"; close $f;\nsleep 600;\n')
-(root/'descendant').write_text('if [ "$PG_CASE" = normal-term ]; then\n  trap \'echo term > "$PG_ROOT/term"; exit 0\' TERM\nelse trap \'\' TERM; fi\necho $$ > "$PG_ROOT/child"\nwhile :; do sleep .05; done\n')
+(root/'descendant').write_text('''if [ "$PG_CASE" = normal-term ]; then
+  stamp_term() { perl -MTime::HiRes=time -e 'print time' > "$PG_ROOT/term"; exit 0; }
+  trap stamp_term TERM
+else trap '' TERM; fi
+echo $$ > "$PG_ROOT/child"
+while :; do sleep .05; done
+''')
 for runtime in ('agy', 'codex', 'claude'):
     p = root/'bin'/runtime
     p.write_text(stub)
@@ -67,7 +73,7 @@ for runtime in ('codex', 'agy', 'claude'):
         for name in ('start', 'runtime', 'group', 'child', 'term'):
             (root/name).unlink(missing_ok=True)
         bound = 60 if case.startswith('signal') else 2
-        grace = 8 if case == 'normal-term' else 1
+        grace = 8 * max(1, scale) if case == 'normal-term' else 1
         args = [worker, '--review', '--runtime', runtime, '--model', 'fixture', '--brief', brief,
                 '--workdir', str(repo), '--timeout', str(bound)]
         with (root/'out').open('w') as out, (root/'err').open('w') as err:
@@ -116,7 +122,10 @@ for runtime in ('codex', 'agy', 'claude'):
         assert 'R1 ALIGN: review body preserved' in (root/'out').read_text()
         assert 'runtime stderr preserved' in text
         if case in ('normal-term', 'bound-term'): assert (root/'term').exists(), (case, 'TERM never delivered')
-        if case == 'normal-term': assert elapsed < grace/2, elapsed
+        if case == 'normal-term':
+            # Start at observed TERM, not before runtime startup and git snapshots.
+            cleanup_elapsed = time.time() - float((root/'term').read_text())
+            assert cleanup_elapsed < grace/2, cleanup_elapsed
         deadline = time.monotonic()+2
         while time.monotonic() < deadline:
             try: os.killpg(group, 0)

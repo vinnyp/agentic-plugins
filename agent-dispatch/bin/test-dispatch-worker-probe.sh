@@ -51,7 +51,7 @@ if [ "$kind" = probe ]; then
   cp "$path" "$PROBE_TEST_CAPTURE/nonce"
   perl -e 'exit(((stat($ARGV[0]))[2]&0777) != 0700)' "${path%/*}" || exit 23
   ps -o pgid= -p $$ | tr -d ' ' > "$PROBE_TEST_CAPTURE/group"
-  : > "$PROBE_TEST_CAPTURE/ready"
+  perl -MTime::HiRes=time -e 'print time' > "$PROBE_TEST_CAPTURE/ready"
   case "$PROBE_TEST_MODE" in
     bad) printf '%s\n' "$path"; exit 0 ;;
     token) echo 'token'; exit 0 ;;
@@ -269,9 +269,11 @@ for runtime in codex agy; do
   cmp "$PROBE_TEST_BODY" "$scratch/out" || fail "$runtime exit-0 body changed"
   for mode in marker-fifo marker-directory marker-file; do
     clean_capture; export PROBE_TEST_MODE=$mode
-    started=$SECONDS
     DISPATCH_PROBE_TIMEOUT_SECS=2 run 14 "$runtime"
-    [ "$((SECONDS-started))" -lt 12 ] || fail "$mode exceeded bound"
+    # Measure from probe readiness, after Codex read self-tests and setup.
+    scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}
+    case "$scale" in [1-9]|[1-9][0-9]) ;; *) scale=1 ;; esac
+    perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] >= 12 * $ARGV[1])' "$(cat "$scratch/capture/ready")" "$scale" || fail "$mode exceeded bound"
     assert_reason smoke-probe-timeout; assert_group_gone; assert_no_review
   done
   mkdir -p "$scratch/repo/tmp"
