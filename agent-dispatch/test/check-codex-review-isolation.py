@@ -59,17 +59,36 @@ for p, text in texts.items():
     )
     # Inspect the caller's execution order, not appended helper definitions.
     lines = text.splitlines()
-    setups = [i for i, line in enumerate(lines) if re.search(helper, line) or any(
-        re.search(pattern, line) for pattern in patterns[:2]
-    ) or re.search(r'^\s*(?:\.|source)\s.*fixture\.sh', line)]
-    if setups:
-        for line in lines[max(setups)+1:]:
-            if re.search(r'^\s*reset_dispatch_env(?:\s|$)', line) or (
-                re.search(r'^\s*unset\s', line) and re.search(
-                    r'\bDISPATCH_CODEX_(?:REVIEW_CACHE|USER_TEMP)_DIR\b', line
-                )
+    seams = ('DISPATCH_CODEX_REVIEW_CACHE_DIR', 'DISPATCH_CODEX_USER_TEMP_DIR')
+    last_reset = -1
+    restored = set(seams)
+    for i, line in enumerate(lines):
+        if re.search(r'^\s*reset_dispatch_env(?:\s|$)', line) or (
+            re.search(r'^\s*unset\s', line) and any(name in line for name in seams)
+        ):
+            last_reset = i
+            restored.clear()
+        if re.search(helper, line):
+            restored.update(seams)
+        for name, pattern in zip(seams, patterns[:2]):
+            if re.search(pattern, line):
+                restored.add(name)
+        if "--review" in line and "codex" in line and len(restored) != 2:
+            valid = False
+        if 'env ' in line and '--review' in line and ('codex' in line or 'worker_run' in line):
+            if any(re.search(r'-u\s+' + name + r'\b', line) for name in seams):
+                valid = False
+            clean_env = re.search(r'\benv\s+-i\s+([^;|&]+)', line)
+            if clean_env and not all(
+                re.search(r'\b' + name + r'=\S+', clean_env[1]) for name in seams
             ):
                 valid = False
+    if last_reset >= 0:
+        after_reset = '\n'.join(lines[last_reset+1:])
+        if not (re.search(helper, after_reset, re.MULTILINE) or all(
+            re.search(pattern, after_reset, re.MULTILINE) for pattern in patterns[:2]
+        )):
+            valid = False
     if not valid:
         bad.append(p.relative_to(root))
 for p in sorted(bad):

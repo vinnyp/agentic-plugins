@@ -3,7 +3,7 @@
 set -eu
 SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 python3 - "$SELF_DIR" <<'PY'
-import pathlib, re, sys
+import pathlib, re, sys, tempfile, shutil, subprocess
 root = pathlib.Path(sys.argv[1])
 files = ['dispatch-worker', 'review-pin.sh', 'lib/repo-state.sh', 'lib/review-clone.sh']
 # These are child entrypoints or their transitive helpers. Adding a repository
@@ -18,7 +18,7 @@ bounded_library = {
     },
     'lib/review-clone.sh': {'_review_clone_git', '_review_clone_refs', 'review_clone_build'},
 }
-pattern = re.compile(r'wc\s+-c\s*<|grep[^\n]*\"\$(?:file|review_outfile|agy_brief|errlog|stdoutlog)|\b(?:git|_repo_state_git|_review_clone_git|find|cat)\b|<\s*"\$(?:file|before|after|marker|saltfile|common|review_outfile|agy_brief|errlog|stdoutlog)')
+pattern = re.compile(r'wc\s+-c\s*<|grep[^\n]*\"\$(?:file|review_outfile|DISPATCH_WORKER_AGY_BRIEF|DISPATCH_WORKER_ERRLOG|DISPATCH_WORKER_STDOUTLOG)|\b(?:git|_repo_state_git|_review_clone_git|find|cat)\b|<\s*"\$(?:file|before|after|marker|saltfile|common|review_outfile|DISPATCH_WORKER_AGY_BRIEF|DISPATCH_WORKER_ERRLOG|DISPATCH_WORKER_STDOUTLOG)')
 failed = False
 for name in files:
     function = ''
@@ -34,7 +34,7 @@ for name in files:
         # below, but require that they contain no executable repository command.
         assignment = r"[a-zA-Z_][a-zA-Z_0-9]*=(?:\$\([^)]*\)|\"[^\"]*\"|'[^']*'|[^\s]+)\s+"
         command = re.search(r'(?:\$\(|[;|(&]|^|(?:then|if|elif|else|do)\s|!\s)\s*(?:' + assignment + r')*(git|_repo_state_git|_review_clone_git|find|cat)\s', line)
-        metadata_read = re.search(r'wc\s+-c\s*<|grep[^\n]*\"\$(?:file|review_outfile|agy_brief|errlog|stdoutlog)|<\s*"\$(?:file|before|after|marker|saltfile|common|review_outfile|agy_brief|errlog|stdoutlog)', line)
+        metadata_read = re.search(r'wc\s+-c\s*<|grep[^\n]*\"\$(?:file|review_outfile|DISPATCH_WORKER_AGY_BRIEF|DISPATCH_WORKER_ERRLOG|DISPATCH_WORKER_STDOUTLOG)|<\s*"\$(?:file|before|after|marker|saltfile|common|review_outfile|DISPATCH_WORKER_AGY_BRIEF|DISPATCH_WORKER_ERRLOG|DISPATCH_WORKER_STDOUTLOG)', line)
         if '<<<' in line:
             metadata_read = None
         if '--local-env-vars' in line:
@@ -64,4 +64,26 @@ for name in files:
         print(f'{name}:{number}: {classification}: {line.strip()}')
 if failed:
     sys.exit(1)
+if len(sys.argv) == 2:
+    source = (root / 'test-review-repo-access.sh').read_text().split("<<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
+    with tempfile.TemporaryDirectory(prefix='review-access-selftest.') as directory:
+        copy = pathlib.Path(directory)
+        for name in files:
+            (copy/name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root/name, copy/name)
+        def check():
+            return subprocess.run([sys.executable, '-c', source, str(copy), 'control'], capture_output=True, text=True)
+        assert check().returncode == 0, 'FAIL repo-access self-test baseline control'
+        worker = copy/'dispatch-worker'
+        original = worker.read_text()
+        for name in ('DISPATCH_WORKER_ERRLOG', 'DISPATCH_WORKER_STDOUTLOG', 'DISPATCH_WORKER_AGY_BRIEF'):
+            for planted in (f'grep sentinel "${name}"', f': < "${name}"'):
+                worker.write_text(original+'\n'+planted+'\n')
+                result = check()
+                expected = f'FAIL: unmarked repository access dispatch-worker:{len(original.splitlines())+2}: {planted}'
+                assert result.returncode and expected in result.stdout, 'FAIL repo-access self-test missed '+planted
+                print('PASS repo-access self-test rejects '+planted)
+                worker.write_text(original)
+        assert check().returncode == 0, 'FAIL repo-access self-test restored control'
+
 PY

@@ -265,11 +265,15 @@ baseline = '\n'.join([
     'printf stub > "$fixture/bin/uname"',
     'dispatch-worker --re'+'view --runtime codex',
 ])
-# Pin the current lexical guard: env -u and partial reassignment are accepted.
+# Reject environment stripping and incomplete setup after resets.
 cases = {
     'baseline control': (baseline, True),
-    'env -u seam': (baseline+'\nenv -u DISPATCH_CODEX_USER_TEMP_DIR dispatch-worker --re'+'view --runtime codex', True),
-    'partial reassignment after reset': (baseline+'\nreset_dispatch_env\nexport DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"', True),
+    'env -u seam': (baseline+'\nenv -u DISPATCH_CODEX_USER_TEMP_DIR dispatch-worker --re'+'view --runtime codex', False),
+    'env -u cache seam': baseline+'\nenv -u DISPATCH_CODEX_REVIEW_CACHE_DIR dispatch-worker --re'+'view --runtime codex',
+    'both reassigned after reset': (baseline+'\nreset_dispatch_env\n'+baseline, True),
+    'partial reassignment after reset': (baseline+'\nreset_dispatch_env\nexport DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"', False),
+    'env -i missing seams': baseline+'\nenv -i dispatch-worker --re'+'view --runtime codex',
+    'env -i both seams': (baseline+'\nenv -i DISPATCH_CODEX_REVIEW_CACHE_DIR=cache DISPATCH_CODEX_USER_TEMP_DIR=temp dispatch-worker --re'+'view --runtime codex', True),
     'comment seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR=', '# export DISPATCH_CODEX_REVIEW_CACHE_DIR='),
     'read seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"', '[ -z "$DISPATCH_CODEX_REVIEW_CACHE_DIR" ] || :'),
     'unset seam': baseline+'\nunset DISPATCH_CODEX_USER_TEMP_DIR',

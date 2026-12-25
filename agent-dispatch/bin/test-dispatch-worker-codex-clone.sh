@@ -10,25 +10,40 @@ cache_root=$(mktemp -d "${TMPDIR:-/tmp}/codex-cache-test.XXXXXX")
 [ -n "$cache_root" ] || exit 1
 cache_root=$(cd "$cache_root" && pwd -P)
 real_user_temp=$(/usr/bin/getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || real_user_temp=''
+real_user_cache=$(/usr/bin/getconf DARWIN_USER_CACHE_DIR 2>/dev/null) || real_user_cache=''
 observe_real_temp() {
-  python3 - "$real_user_temp" "$scratch/host-temp-before" "${1:-before}" <<'HOST_TEMP'
+  python3 - "$real_user_temp" "$real_user_cache" "$scratch" "$cache_root" "${1:-before}" <<'HOST_TEMP'
 import json, os, pathlib, sys
-path, snapshot, phase = sys.argv[1:]
-if not path.startswith('/') or not os.path.isdir(path):
-    sys.exit(0)
 try:
-    current = set(os.listdir(path))
+    temp, cache, scratch, cache_root, phase = sys.argv[1:]
+    own = {pathlib.Path(scratch).name, pathlib.Path(cache_root).name}
+    current = {}
+    for label, path in [('temp', temp), ('cache', cache.rstrip('/')+'/dispatch-codex-review' if cache else '')]:
+        if not path.startswith('/'):
+            continue
+        exists = os.path.isdir(path)
+        names = set(os.listdir(path)) if exists else set()
+        names = {n for n in names if n not in own and n.startswith(('dispatch-', 'codex-clone-test.', 'codex-cache-test.'))}
+        current[label] = {'exists': exists, 'names': sorted(names)}
+    snapshot = pathlib.Path(scratch)/'host-temp-before'
     if phase == 'before':
-        pathlib.Path(snapshot).write_text(json.dumps(sorted(current)))
-    elif pathlib.Path(snapshot).exists() and current - set(json.loads(pathlib.Path(snapshot).read_text())):
-        print('WARN real per-user temp gained entries during suite: '+path, file=sys.stderr)
-except OSError:
+        snapshot.write_text(json.dumps(current))
+    elif snapshot.exists():
+        before = json.loads(snapshot.read_text())
+        for label, state in current.items():
+            old = before.get(label, {'exists': False, 'names': []})
+            added = sorted(set(state['names']) - set(old['names']))
+            removed = sorted(set(old['names']) - set(state['names']))
+            if added or removed or state['exists'] != old['exists']:
+                print(f"WARN real per-user {label} changed: exists {old['exists']} -> {state['exists']}; added={added}; removed={removed}", file=sys.stderr)
+except BaseException:
     pass
 HOST_TEMP
+  return 0
 }
 observe_real_temp before
 # PATH stubs cover inherited environments; env -i descendants can bypass them.
-trap 'observe_real_temp after; rm -rf "$scratch" "$cache_root"' EXIT
+trap '(observe_real_temp after) || :; rm -rf "$scratch" "$cache_root"' EXIT
 repo=$scratch/repo
 mkdir "$repo" "$scratch/bin" "$scratch/capture" "$scratch/temp"
 mkdir "$scratch/user-temp"
@@ -171,7 +186,7 @@ run() {
   : > "$CAPTURE/calls"
   rc=0
   bash -c 'export TEST_WORKER_PID=$$; exec "$@"' _ "$SELF_DIR/dispatch-worker" ${review_args[@]+"${review_args[@]}"} --runtime "$runtime" --workdir "$scratch/logical" --brief "$scratch/brief" --timeout 20s "$@" > "$scratch/out" 2> "$scratch/err.raw" || rc=$?
-  [ "$rc" != 125 ] || cat "$scratch/err.raw" >&2
+  [ "$rc" != 125 ] || [ "$rc" != "$expected" ] || cat "$scratch/err.raw" >&2
   sed -E '/^.*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted$/d' "$scratch/err.raw" > "$scratch/err"
   if [ "$rc" = 2 ] && grep -Eq 'reason=(usage|review-read-config|dirty-path|brief-names-live|brief-check-failed)($| )' "$scratch/err"; then
     [ ! -s "$CAPTURE/calls" ] || { echo "FAIL $READ_GAP_ROW refusal launched runtime"; exit 1; }
@@ -410,6 +425,8 @@ REALCONFIG
       printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/user-temp" ;; *) exit 1 ;; esac\n' "$scratch" > "$scratch/bin/getconf"
       chmod +x "$scratch/bin/getconf"
     )
+    export DISPATCH_CODEX_REVIEW_CACHE_DIR="$cache_root"
+    export DISPATCH_CODEX_USER_TEMP_DIR="$scratch/user-temp"
     READ_GAP_ROW="cache clone location mode and cleanup"
     run 0 codex
     clone=$(cat "$CAPTURE/clone")
@@ -634,6 +651,15 @@ PYTEST
     export CODEX_HOME="$scratch/caller-codex-home"
     mkdir -p "$CODEX_HOME"
     if [ "${1:-all}" = all ] || [ "$1" = hygiene ]; then
+    READ_GAP_ROW='worker internal exports cleared'
+    cp "$scratch/bin/uname" "$scratch/uname-original"
+    printf '#!/usr/bin/env bash\nenv >> "$CAPTURE/worker-child-env"\necho Darwin\n' > "$scratch/bin/uname"
+    : > "$CAPTURE/worker-child-env"
+    DISPATCH_WORKER_ERRLOG=sentinel DISPATCH_WORKER_STDOUTLOG=sentinel DISPATCH_WORKER_AGY_BRIEF=sentinel run 0 codex
+    [ -s "$CAPTURE/worker-child-env" ] || { echo "FAIL $READ_GAP_ROW child did not run"; exit 1; }
+    ! grep '^DISPATCH_WORKER_' "$CAPTURE/worker-child-env" >/dev/null || { echo "FAIL $READ_GAP_ROW inherited sentinel"; exit 1; }
+    echo "PASS $READ_GAP_ROW"
+    cp "$scratch/uname-original" "$scratch/bin/uname"
     READ_GAP_ROW="successful review temp cleanup"
     : > "$CAPTURE/calls"
     run 0 codex
@@ -743,19 +769,24 @@ PY_CALLS
     [ ! -s "$CAPTURE/calls" ] && [ ! -e "$CAPTURE/agy-launched" ] || { echo "FAIL $READ_GAP_ROW reviewer called"; exit 1; }
     [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo "FAIL $READ_GAP_ROW temp residue"; exit 1; }
     echo "PASS $READ_GAP_ROW"
+    READ_GAP_ROW='review renamed allocation TERM cleanup'
+    printf '#!/usr/bin/env bash\ncase "$1" in */dispatch-review.*) "%s" "$@"; kill -TERM "$TEST_WORKER_PID"; sleep 0.2; exit 0 ;; esac\nexec "%s" "$@"\n' "$real_mv" "$real_mv" > "$scratch/bin/mv"
+    run 143 agy
+    [ ! -s "$CAPTURE/calls" ] && [ ! -e "$CAPTURE/agy-launched" ] || { echo "FAIL $READ_GAP_ROW reviewer called"; exit 1; }
+    [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo "FAIL $READ_GAP_ROW temp residue"; exit 1; }
+    echo "PASS $READ_GAP_ROW"
     rm "$scratch/bin/mv"
     fi
     if [ "${1:-all}" = all ] || [ "$1" = hygiene ] || [ "$1" = fallback ]; then
     READ_GAP_ROW='agy explicit TMPDIR fallback'
     real_mktemp=$(command -v mktemp)
     mkdir "$scratch/fallback-bsd-temp"
+    # Model -t ignoring TMPDIR: this checks the call form, not unset TMPDIR.
     printf '#!/usr/bin/env bash\nif [ "${1:-}" = -d ] && [ "${2:-}" = -t ]; then exec "%s" -d "%s/fallback-bsd-temp/$3"; fi\nexec "%s" "$@"\n' "$real_mktemp" "$scratch" "$real_mktemp" > "$scratch/bin/mktemp"
     chmod +x "$scratch/bin/mktemp"
     DISPATCH_REVIEW_WT_DIR="$TMPDIR/preferred" XDG_CACHE_HOME="$TMPDIR/cache" run 0 agy
     grep -F "falling back to $TMPDIR/dispatch-review-wt." "$scratch/err" >/dev/null || { echo "FAIL $READ_GAP_ROW path"; exit 1; }
     [ -z "$(find "$scratch/fallback-bsd-temp" -mindepth 1 -print)" ] || { echo "FAIL $READ_GAP_ROW outside TMPDIR"; exit 1; }
-    # Empty cache ancestors belong to this row, not to worker cleanup.
-    rmdir "$TMPDIR/cache/dispatch-review-worktrees" "$TMPDIR/cache"
     [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo "FAIL $READ_GAP_ROW temp residue"; exit 1; }
     echo "PASS $READ_GAP_ROW"
     rm "$scratch/bin/mktemp"

@@ -239,6 +239,7 @@ cleanup_dispatch_worker() {
   # itself; then it owns the path and we never delete it. Only the mktemp'd one is removed.
   if [ -n "${REVIEW_OUTFILE_TMP:-}" ]; then
     rm -f "$REVIEW_OUTFILE_TMP"
+    case "$REVIEW_OUTFILE_TMP" in *.md) ;; *) rm -f "${REVIEW_OUTFILE_TMP}.md" ;; esac
   fi
   if [ -n "${REVIEW_PIN_DIR:-}" ]; then
     # Never re-run git here: the reviewer may have planted a FIFO (e.g. objects/info/alternates)
@@ -2187,6 +2188,12 @@ dispatch_agy() {
         _review_cache_parent="${XDG_CACHE_HOME:-$HOME/.cache}/dispatch-review-worktrees"
         _review_cache_existed=0
         [ -d "$_review_cache_parent" ] && _review_cache_existed=1
+        _review_cache_missing=()
+        _review_cache_ancestor=$_review_cache_parent
+        while [ ! -e "$_review_cache_ancestor" ]; do
+          _review_cache_missing[${#_review_cache_missing[@]}]=$_review_cache_ancestor
+          _review_cache_ancestor=$(dirname "$_review_cache_ancestor")
+        done
         if mkdir -p "$_review_cache_parent" 2>/dev/null && [ -w "$_review_cache_parent" ]; then
           [ "$_review_cache_existed" = "0" ] && chmod 700 "$_review_cache_parent" 2>/dev/null || true
           _review_cache_real="$(cd -P "$_review_cache_parent" 2>/dev/null && pwd)" || _review_cache_real=""
@@ -2197,6 +2204,11 @@ dispatch_agy() {
             review_reap_prune
             REVIEW_WT="$(mktemp -d "$REVIEW_WT_PARENT/dispatch-review-wt.XXXXXX")" || REVIEW_WT=""
           esac
+        fi
+        if [ -z "$REVIEW_WT_PARENT" ]; then
+          for _review_cache_ancestor in ${_review_cache_missing[@]+"${_review_cache_missing[@]}"}; do
+            rmdir "$_review_cache_ancestor" 2>/dev/null || :
+          done
         fi
       fi
       if [ -z "$REVIEW_WT" ]; then
