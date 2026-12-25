@@ -140,14 +140,20 @@ while trying suffix-stripped alternatives. Diagnostics turn tab/CR/LF into space
 and other C0, DEL and UTF-8-encoded C1 into `?`. Partial oversized expansions
 refuse with `glob too large to check: <original brief excerpt>`.
 Absolute path candidates beginning inside a word (a preceding byte in
-`[A-Za-z0-9_.*?\]}-]`) are expanded with a tolerant limit: a candidate whose expansion
-is too large to check is not refused, since the relative reading is checked too
-(for example, `projects/*/*/*` and `src/*/*.go`). Leading Markdown root globs
-use the same tolerant rule. A mid-word or Markdown-prefixed candidate made only of glob components under `/` is not expanded (it names nothing specific, and its expansion depends on the host); one with a literal component after its glob is. Partial expansions are judged for live hits first.
+`[A-Za-z0-9_.*?\]}-]`) and leading Markdown root globs skip expansion only
+when every component under `/` is a pure `*`/`?` run, optionally followed
+by an extension (`.[A-Za-z0-9]+`) and prose after a space or tab.
+These spellings name a host-dependent set: `/*/*/*`, `/*/*.go`,
+`/*/*/* in the vault`, and `/*`. Specific components such as `/pr?vate/v?r`
+are still expanded. Strict candidates are always checked, including `see /* now`.
+In every mode partial expansions are judged for live hits first; overflow
+then refuses with `glob too large to check`.
 Quoted absolute roots, `--root=`, parentheses and colon prefixes
 remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
 punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+A symlink is not followed only when this user can neither read nor follow it;
+otherwise a denied read fails closed.
 The sibling exemption requires an unmatched opening quote of the same kind on that line.
 The three diagnostics `brace glob with wildcards is not checked`,
 `brace expansion too large to check`, and `glob too large to check` mean the

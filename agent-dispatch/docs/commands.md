@@ -873,10 +873,14 @@ Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
 JSON with arrays beside a group, and an unterminated quote with a wildcard
 elsewhere on the line. `Don't change {a,b} here` clears without a wildcard.
 Absolute path candidates beginning inside a word (a preceding byte in
-`[A-Za-z0-9_.*?\]}-]`) are expanded with a tolerant limit: a candidate whose expansion
-is too large to check is not refused, since the relative reading is checked too
-(for example, `projects/*/*/*` and `src/*/*.go`). Leading Markdown root globs
-use the same tolerant rule. A mid-word or Markdown-prefixed candidate made only of glob components under `/` is not expanded (it names nothing specific, and its expansion depends on the host); one with a literal component after its glob is. Partial expansions are judged for live hits first.
+`[A-Za-z0-9_.*?\]}-]`) and leading Markdown root globs skip expansion only
+when every component under `/` is a pure `*`/`?` run, optionally followed
+by an extension (`.[A-Za-z0-9]+`) and prose after a space or tab.
+These spellings name a host-dependent set: `/*/*/*`, `/*/*.go`,
+`/*/*/* in the vault`, and `/*`. Specific components such as `/pr?vate/v?r`
+are still expanded. Strict candidates are always checked, including `see /* now`.
+In every mode partial expansions are judged for live hits first; overflow
+then refuses with `glob too large to check`.
 Quoted absolute roots, `--root=`, parentheses and colon prefixes
 remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
@@ -944,7 +948,8 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   compact JSON, attributes or PATH values. Both lexical ancestry and resolved targets
   are checked; dangling links include their parent and target's longest existing ancestor.
   Private clone/state ancestry is exempt, including nested state directories.
-  A symlink the worker's user cannot read is not followed.
+  A symlink is not followed only when this user can neither read nor follow it.
+  If reading is denied but following succeeds or fails for another reason, the check fails closed.
   Candidate stat errors ENOENT, ENOTDIR, ENAMETOOLONG, EACCES, EPERM and ELOOP
   walk to the parent; denied paths inside the live root still refuse at that root.
   The live root, clone workdir and state directory must stat successfully; other

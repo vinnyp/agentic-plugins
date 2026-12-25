@@ -58,9 +58,30 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         row('R2d all-glob prose '+text, text, 0)
     (clone/'live').symlink_to(live)
     root_component = pathlib.Path('/')/base.parts[1]
+    root_state = base/'root-state'; root_state.mkdir()
+    root_clone = root_state/'clone'; root_clone.mkdir()
+    assert re.fullmatch(r'[A-Za-z0-9._/-]+', str(root_clone))
+    root_paths = (root_component, root_clone, root_state)
     for suffix in ('?', '?./child'):
-        row('R2 root glob punctuation '+suffix, str(root_component)+suffix, 2,
-            paths=(root_component, clone, state))
+        row('R2 root glob punctuation '+suffix, str(root_component)+suffix, 2, paths=root_paths)
+    head = str(root_component)
+    stem = head[:-3] if len(head) > 5 else head[:-1]
+    quoted_glob = (head[:3]+'*'+head[-4:-3]+'"'+head[-3:]+'"/child'
+                   if len(head) > 5 else head[:-1]+'*"'+head[-1:]+'"/child')
+    for pattern in ('/*/*/*', '/*/*.go', '/*/*/* in the vault', '/*'):
+        for lead in ('i.e.', '**'):
+            row('R3 non-specific '+lead+pattern, 'Review '+lead+pattern, 0,
+                paths=root_paths, program=root_expansion_check)
+    root_briefs = ('see '+stem+'*.', 'see '+stem+'*_',
+                   'see '+head[:-1]+'?.', '"'+head+'*x"',
+                   'see '+quoted_glob,
+                   'see '+head[:-1]+'?/child', 'see /* now')
+    for text in root_briefs:
+        row('R3 root-level '+text, text, 2, paths=root_paths)
+    row('R3 duplicate tolerance', 'e.g./* now\nsee /* now', 2, paths=root_paths)
+    row('R3 root-level clone control', 'see ./child', 0, paths=root_paths)
+    row('R3 alias missing deeper raw punctuation', 'see '+str(alias)+'./missing/deeper"x"', 2)
+    row('R3 alias missing deeper', 'see '+str(alias)+'/missing/deeper', 2)
     for index, root in enumerate((alias, live, pathlib.Path(str(live).replace("/private/var/", "/var/")))):
         for suffix in ('.', '_', ',', '—dirty', "'s .env", ':42', '(live)', ','+str(base), '|x', '#readme', '@HEAD', '=x', '+x', '\\x', '"x', '…'):
             row(f'W2 root {index} '+suffix, 'see:'+str(root)+suffix, 2)
@@ -74,23 +95,36 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('W3 subdir link', str(base/'sublink'/'y'), 2)
     unreadable = base/'unreadable-link-sentinel'; unreadable.symlink_to(live)
     unreadable_brief = 'Review '+str(unreadable/'x')+' now'
-    # A denied link cannot be followed by stat or abs_path either; prevent
-    # the readable fixture from resolving before the injected readlink failure.
-    for errno, want in (('EACCES', 0), ('EPERM', 0), ('EIO', 3)):
+    # Avoid early resolution and chain-follow hits so readlink policy is isolated.
+    for errno, follow, want in (('EACCES', True, 3), ('EACCES', False, 0),
+                                ('EPERM', False, 0), ('EIO', False, 3)):
         denied_check = patched('my $resolved = abs_path($ancestor);',
             'my $resolved = index($ancestor, "unreadable-link-sentinel") >= 0 ? undef : abs_path($ancestor);', 1)
         stat_before = 'my ($path, $follow, $required) = @_;'
-        stat_after = stat_before+'\n    return [] if $follow && index($path, "unreadable-link-sentinel") >= 0;'
-        denied_stat = denied_check.replace(stat_before, stat_after, 1)
-        assert denied_stat != denied_check, 'replace-applied stat assert failed'
-        denied_check = denied_stat
+        denied_check = denied_check.replace(stat_before, stat_before+
+            '\n    return [] if $follow && index($path, "unreadable-link-sentinel") >= 0;', 1)
         before = 'my $target = readlink($ancestor);'
         after = ('my $target = index($ancestor, "unreadable-link-sentinel") >= 0 '
                  '? do { $! = Errno::'+errno+'(); undef } : readlink($ancestor);')
-        denied_check_new = denied_check.replace(before, after, 1)
-        assert denied_check_new != denied_check, 'replace-applied readlink assert failed'
-        row('W2a unreadable symlink '+errno, unreadable_brief, want, program=denied_check_new)
+        denied_check = denied_check.replace(before, after, 1)
+        before = 'my @followed = stat($ancestor);'
+        after = ('my @followed = index($ancestor, "unreadable-link-sentinel") >= 0 ? '
+                 + ('(1)' if follow else 'do { $! = Errno::'+errno+'(); () }')
+                 + ' : stat($ancestor);')
+        assert before in denied_check
+        denied_check = denied_check.replace(before, after, 1)
+        row('R3 unreadable symlink '+errno+' follow='+str(follow), unreadable_brief, want, program=denied_check)
     row('W2a readable symlink twin', unreadable_brief, 2)
+    if sys.platform == 'darwin':
+        mode_link = base/'mode-link'; mode_link.symlink_to(live/'sub')
+        try:
+            subprocess.run(['chmod', '-h', '000', str(mode_link)], check=True)
+            row('R3 chmod unreadable symlink', 'Review '+str(mode_link)+'/x', 3)
+        finally:
+            subprocess.run(['chmod', '-h', '700', str(mode_link)], check=True)
+        row('R3 chmod readable twin', 'Review '+str(mode_link)+'/x', 2)
+    else:
+        print('SKIP chmod -h symlink modes: Darwin only', flush=True)
     outside_denied = base/'denied'
     inside_denied = live/'denied'
     outside_denied.mkdir(); inside_denied.mkdir()
@@ -135,6 +169,10 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('partial glob fixture did not produce an error and live hit')
     row('R8 glob partial error', pattern, 2)
+    row('R3 prewalk partial live', 'Review '+pattern+'/x', 2)
+    row('R3 tolerant prewalk partial live', 'Review e.g.'+pattern+'/x now', 2)
+    row('R3 duplicate walk', 'e.g.'+pattern+'\nsee '+pattern, 2)
+    row('R3 duplicate prewalk', 'Review e.g.'+pattern+'/x now\nReview '+pattern+'/y now', 2)
     late_dir = base/'glob-late'; late_dir.mkdir()
     for index in range(count):
         (late_dir/(str(index).zfill(8)+'x'*172)).touch()
@@ -145,6 +183,8 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         'my @x=bsd_glob($ARGV[0], GLOB_BRACE|GLOB_QUOTE|GLOB_NOSORT|GLOB_LIMIT); exit !(File::Glob::GLOB_ERROR() && @x)', late_pattern], capture_output=True, timeout=5)
     if probe.returncode: failures.append('truncated glob fixture did not set the error with matches')
     row('R8 glob truncated non-live', late_pattern, 3, glob_error=True)
+    row('R3 prewalk partial outside', 'Review '+late_pattern+'/x', 3, glob_error=True)
+    row('R3 tolerant prewalk partial outside', 'Review e.g.'+late_pattern+'/x', 3, glob_error=True)
     # Every partial match carries the sentinel, independent of readdir order.
     # Keep the directory itself ordinary so judging literal prefixes still works.
     sentinel = 'partial-judge-sentinel'
@@ -154,7 +194,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         'sub judge {\n    my ($path) = @_;\n    failed() if index($path, "'+sentinel+'") >= 0;\n', 1)
     overflow_clone = base/'overflow-clone'; overflow_clone.mkdir()
     for name, prefix in (('midword', 'e.g.'), ('Markdown', '**')):
-        row('W2a tolerant overflow '+name, prefix+late_pattern, 0, program=partial_judge,
+        row('W2a tolerant overflow '+name, prefix+late_pattern, 3, program=partial_judge,
             paths=(live, overflow_clone, state))
     row('W2a strict overflow sentinel', 'Review '+late_pattern, 3, program=partial_judge)
     mixed_memo = patched('brace_glob($_) for split',
@@ -242,6 +282,20 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         row('R2 quoted live twin '+text, text.replace(str(copy), str(live)), 2)
     for text in ('Read "'+str(live)+'", then stop.', '("'+str(live)+'")', "'"+str(alias)+"'."):
         row('W2a quoted live '+text, text, 2)
+    for index, text in enumerate(('"a" '+str(live)+'_" b',
+            "It's Bob's "+str(live)+"_' ok", '"a" '+str(live)+'_." b',
+            "It's Bob's "+str(alias)+"_.' ok")):
+        row('R3 even-parity underscore '+str(index), text, 2)
+    for index, text in enumerate(('He said "hi\nRead '+str(copy)+'", then stop.',
+            'He said "hi\r\nRead '+str(copy)+'", then stop.',
+            "It's at "+str(copy)+"', then stop.",
+            'Use `"x` then '+str(copy)+'", then stop.')):
+        row('R3 quote parity '+str(index), text, 2)
+    row('R3 raw stop', 'Review '+str(double)+'/alias./x', 2)
+    for wildcard in ('?', '**'):
+        targeted = '/'.join(component[:1]+wildcard+component[2:] if len(component)>1 else component+wildcard
+                            for component in live.parts[1:])
+        row('R3 targeted all-glob '+wildcard, 'i.e./'+targeted, 2)
     row('W2a ambiguous copy', str(copy)+'. It is fine', 2)
     for suffix in ('/My*/repo2.*', '/My*/repo2.**', '/My*/repo2_*', '/My*/repo2?'):
         row('W2a trailing run '+suffix, str(base)+suffix, 2)
@@ -300,6 +354,9 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
     row('W1 UTF8 continuation', text, 2, shown=text)
     # Refusal catches the old-lookbehind mutant here, rather than timing:
     # ???? matches the fixture's four-letter clone/live link.
+    row('large R3 root comma tail', '/A*'+', '*450+'/x', 0, limit=4)
+    row('large R3 distinct root comma tails',
+        '\n'.join('/A'+str(i)+'*'+', '*450+'/x' for i in range(10)), 0, limit=4)
     row('large W1 glob run', '?'*4000+'/file', 0, limit=4)
     row('large W1 prose', ('Does a/b work? Or the c/d case? See e/f and g/h. '*92), 0, limit=4)
     row('large W1 question', '?/? '*256, 0, limit=4)
@@ -514,6 +571,8 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
                 child.communicate()
                 continue
             p = subprocess.CompletedProcess(child.args, child.returncode, stdout, stderr)
+        p = subprocess.CompletedProcess(p.args, p.returncode, p.stdout,
+            re.sub(rb'^.*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted\n', b'', p.stderr, flags=re.M))
         if name in ('timeout', 'setup') and p.stderr.count(('dispatch-worker: final brief identity check failed ('+name+')\n').encode()) != 1:
             failures.append(f'R8 {name} diagnostic missing: {p.stderr!r}')
         if name in refusals and p.stderr != ('dispatch-worker: '+name+': excerpt\n').encode():

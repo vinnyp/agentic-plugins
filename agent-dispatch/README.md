@@ -64,7 +64,7 @@ symlinks, dangling targets, clone-relative paths and common shell home/environme
 spellings, glob/brace prefixes (including glob-first relative paths and final globs
 followed by quoted or unquoted spaces, tabs, or sentence punctuation) and
 quote/backslash segments. Live-checkout diagnostics turn tab/CR/LF into spaces and mask other C0, DEL
-and UTF-8-encoded C1 controls as `?` before printing; strict oversized glob expansions refuse with a specific
+and UTF-8-encoded C1 controls as `?` before printing; oversized glob expansions refuse with a specific
 diagnostic. Internal errors, timeouts, or the could-not-check diagnostics
 `brace glob with wildcards is not checked`, `brace expansion too large to check`,
 and `glob too large to check` refuse before launch as exit 2 `brief-check-failed`;
@@ -123,9 +123,10 @@ identity checks remain a second layer; these text checks are not a security boun
 The review-gate brief scan exempts the closing tail only when it matches the
 resolved closing template, or the template followed by the requirements-mode
 addendum, byte for byte, allowing one trailing newline.
-In strict mode, the worker identity check judges partial glob matches and refuses
+In every mode, the worker identity check judges partial glob matches and refuses
 nonempty expansions that report an error.
-A symlink the worker's user cannot read is not followed.
+A symlink is not followed only when this user can neither read nor follow it.
+If reading is denied but following succeeds or fails for another reason, the check fails closed.
 
 The Go gate exempts opening preamble lines only when they match installed clauses.
 Each decoded dirty entry must match current Git porcelain status, preserving
@@ -169,11 +170,14 @@ Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
 JSON with arrays beside a group, and an unterminated quote with a wildcard
 elsewhere on the line. `Don't change {a,b} here` clears without a wildcard.
 Absolute path candidates beginning inside a word (a preceding byte in
-`[A-Za-z0-9_.*?\]}-]`) are expanded with a tolerant limit: a candidate whose expansion
-is too large to check is not refused, since the relative reading is checked too
-(for example, `projects/*/*/*` and `src/*/*.go`). Leading Markdown root globs
-use the same tolerant rule. A mid-word or Markdown-prefixed candidate made only of glob components under `/` is not expanded (it names nothing specific, and its expansion depends on the host); one with a literal component after its glob is. Tolerant overflow returns before judging the truncated
-list; strict mode judges partial expansions for live hits before refusing overflow.
+`[A-Za-z0-9_.*?\]}-]`) and leading Markdown root globs skip expansion only
+when every component under `/` is a pure `*`/`?` run, optionally followed
+by an extension (`.[A-Za-z0-9]+`) and prose after a space or tab.
+These spellings name a host-dependent set: `/*/*/*`, `/*/*.go`,
+`/*/*/* in the vault`, and `/*`. Specific components such as `/pr?vate/v?r`
+are still expanded. Strict candidates are always checked, including `see /* now`.
+In every mode partial expansions are judged for live hits first; overflow
+then refuses with `glob too large to check`.
 Quoted absolute roots, `--root=`, parentheses and colon prefixes
 remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
 walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
