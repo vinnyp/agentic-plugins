@@ -1058,6 +1058,20 @@ sub existing {
     $ancestors{$_} = $path for @missing;
     return $path;
 }
+sub vanished {
+    my ($ancestor) = @_;
+    my @current = lstat($ancestor);
+    return !@current && ($! == ENOENT || $! == ENOTDIR);
+}
+sub trailing_cuts {
+    my ($path) = @_;
+    my @cuts = ($path);
+    if ($path =~ /[_.,;:!)>"'\]}|*?`]+\z/) {
+        my $start = $-[0];
+        push @cuts, substr($path, 0, $_) for reverse $start .. length($path) - 1;
+    }
+    return @cuts;
+}
 sub judge {
     my ($path) = @_;
     return $judged{$path} if exists $judged{$path};
@@ -1070,16 +1084,23 @@ sub judge {
     return $judged{$path} = 1 if defined($resolved) && chain($resolved, 1);
     if (S_ISLNK(info($ancestor, 0)->[2])) {
         my $target = readlink($ancestor);
+        if (!defined($target) && ($! == EACCES || $! == EPERM)) {
+            my @followed = stat($ancestor);
+            return $judged{$path} = 0 if !@followed && ($! == EACCES || $! == EPERM);
+            failed();
+        }
+        return 0 if !defined($target) && $! == ENOENT && vanished($ancestor);
         failed() unless defined $target;
         $target = dirname($ancestor) . '/' . $target unless $target =~ m{^/};
         return $judged{$path} = judge($target);
     }
+    return 0 if !defined($resolved) && vanished($ancestor);
     failed() unless defined $resolved;
     return 0;
 }
 # Interpret shell punctuation without invoking a shell or running substitutions.
 # Expand existing prefixes, since the named child itself may not exist.
-my (%shell_judged, %globbed, %empty_prefix);
+my (%shell_judged, %globbed, %empty_prefix, %brace_checked);
 sub shell_unquote {
     my ($pattern, $offsets) = @_;
     unless ($pattern =~ /["'\\]/) {
@@ -1112,21 +1133,40 @@ sub expand_prefix {
     return bsd_glob($prefix, GLOB_BRACE | GLOB_QUOTE | GLOB_NOSORT | GLOB_LIMIT);
 }
 sub shell_path {
-    my ($path, $shown) = @_;
-    return $shell_judged{$path} if exists $shell_judged{$path};
-    $shell_judged{$path} = 0;
-    return 0 unless $path =~ /[*?\[\]{}"'\\]/;
+    my ($path, $shown, $raw, $tolerant) = @_;
+    # Literal readings are judged by the caller and the inner absolute candidate.
+    return 0 unless $path =~ /[*?\[\]{}]/;
+    # Pure wildcard root components name a host-dependent set.
+    if ($tolerant && $path =~ m{^/}) {
+        my @components = split m{/}, substr($path, 1), -1;
+        return 0 if @components && !grep { !/^[*?]+(?:\.[A-Za-z0-9]+)?(?:[ \t].*)?\z/ } @components;
+    }
+    return 1 if !$raw && $path =~ /["']/ && shell_path($path, $shown, 1, $tolerant);
+    my $key = ($tolerant ? "tolerant:" : "strict:") . ($raw ? "raw:" : "shell:") . $path;
+    return $shell_judged{$key} if exists $shell_judged{$key};
+    $shell_judged{$key} = 0;
     my @offsets;
-    my $full = shell_unquote($path, \@offsets);
+    my $full;
+    my $identity_offsets = $raw || $path !~ /["'\\]/;
+    if ($identity_offsets) { $full = $path; }
+    else { $full = shell_unquote($path, \@offsets); }
+    my $pre_stop = length($full);
+    if ($path =~ /[*?\[\]{}]/) {
+        my $tail_start = $+[0];
+        my $tail = substr($path, $tail_start);
+        if ($tail =~ /["'\\]/) { $pre_stop = ($identity_offsets ? $tail_start + $-[0] : $offsets[$tail_start + $-[0]]); }
+    }
     my $literal_head = $full;
     $literal_head =~ s/[*?\[\]{}].*\z//s;
-    return $shell_judged{$path} = 1 if length($literal_head) && judge($literal_head);
+    return $shell_judged{$key} = 1 if length($literal_head) && judge($literal_head);
     # Stop before constructing suffix patterns when an initial slash prefix is
     # already empty. Never prune braces: alternatives can contain slashes.
     my ($pre_wild, $pre_brace) = (0, 0);
     if ($full =~ /[*?\[{]/) {
-        for (my $i = 0; $i < length($full); $i++) {
-            my $c = substr($full, $i, 1);
+        while ($full =~ /[^A-Za-z0-9._-]/g) {
+            my $i = $-[0];
+            last if $i >= $pre_stop;
+            my $c = $&;
             last if $pre_wild && $c =~ /[^A-Za-z0-9._\/*?\[\]{}-]/;
             $pre_wild ||= $c =~ /[*?\[\]{}]/;
             $pre_brace ||= $c eq '{';
@@ -1135,14 +1175,16 @@ sub shell_path {
             my $prefix = substr($full, 0, $i);
             if ($empty_prefix{$prefix}) { return 0; }
             next if $globbed{$prefix};
-            return $shell_judged{$path} = 1
+            return $shell_judged{$key} = 1
                 if $pre_wild && @{info($prefix, 0)} && judge($prefix);
             my @expanded = $pre_wild ? expand_prefix($prefix)
                 : (@{info($prefix, 0)} ? ($prefix) : ());
             my $error = $pre_wild && File::Glob::GLOB_ERROR();
-            brace_refuse('glob too large to check', $shown) if $error && @expanded;
             for my $expanded (@expanded) {
-                return $shell_judged{$path} = 1 if $pre_wild && judge($expanded);
+                return $shell_judged{$key} = 1 if $pre_wild && judge($expanded);
+            }
+            if ($error && @expanded) {
+                brace_refuse('glob too large to check', $shown);
             }
             $globbed{$prefix} = 1;
             # An existing literal glob-character prefix can lead to a live link
@@ -1153,19 +1195,38 @@ sub shell_path {
             }
         }
     }
+    # A terminal star already covers every literal quote suffix. An empty
+    # expansion therefore proves all raw quote cuts empty without expanding
+    # each spelling separately. Keep errors and literal glob filenames checked.
+    if ($raw && $full !~ /[\\{}]/ && $full =~ /^(.*\*)["']+\z/s) {
+        my $prefix = $1;
+        unless (@{info($prefix, 0)}) {
+            my @expanded = expand_prefix($prefix);
+            my $error = File::Glob::GLOB_ERROR();
+            return 0 if !@expanded && !$error;
+        }
+    }
     my @patterns;
-    my ($quote, $escaped, $wild, $last_boundary) = ('', 0, 0, -1);
+    my ($quote, $escaped, $last_boundary) = ('', 0, -1);
+    $path =~ /[*?\[\]{}]/;
+    # The early glob guard guarantees this match succeeds.
+    my $first_wild = $-[0];
     # Incremental boundary state; a glob in any earlier component counts.
-    for (my $i = 0; $i < length($path); $i++) {
-        my $c = substr($path, $i, 1);
-        if (!$escaped && $wild && $c =~ /[^A-Za-z0-9._\/*?\[\]{}-]/) {
+    # Ordinary byte runs cannot change quote state or mark a glob boundary.
+    my $last_event = -1;
+    while ($path =~ m{[^A-Za-z0-9._/*?\[\]{}-]}g) {
+        my $i = $-[0];
+        my $c = $&;
+        $escaped = 0 if $i > $last_event + 1;
+        $last_event = $i;
+        if (!$escaped && $i > $first_wild && $c =~ /[^A-Za-z0-9._\/*?\[\]{}-]/
+                && !($raw && $c =~ /["']/)) {
             # Different quote spellings can produce the same unquoted prefix.
-            if ($offsets[$i] != $last_boundary) {
+            if (($identity_offsets ? $i : $offsets[$i]) != $last_boundary) {
                 push @patterns, substr($path, 0, $i);
-                $last_boundary = $offsets[$i];
+                $last_boundary = ($identity_offsets ? $i : $offsets[$i]);
             }
         }
-        $wild ||= $c =~ /[*?\[\]{}]/;
         if ($escaped) { $escaped = 0; }
         elsif ($quote eq "'") { $quote = '' if $c eq "'"; }
         elsif ($c eq "\\") { $escaped = 1; }
@@ -1173,55 +1234,100 @@ sub shell_path {
         elsif ($c eq "'" || $c eq '"') { $quote = $c; }
     }
     push @patterns, $path;
-    push @patterns, map { my $p = $_; $p =~ s/[.,;:!)>"'\]}|]+\z//; $p } @patterns;
-    push @patterns, map { my $p = $_; $p =~ s/_+\z//; $p } @patterns;
+    # Build the same suffix alternatives in reverse, so every trim is anchored.
+    # Every alternative is a prefix of this path, so length identifies it.
+    # Deduplicate between stages instead of sorting many unchanged copies.
+    my @reversed = map { scalar reverse $_ } @patterns;
+    my %built_patterns;
+    @reversed = grep { !$built_patterns{length($_)}++ } @reversed;
+    my %built_offsets;
+    $built_offsets{$offsets[length($_)]} = 1 for $identity_offsets ? () : @reversed;
+    my (@extra, @cut_ranges);
+    for my $p (@reversed) {
+        if ($p =~ /^[_.,;:!)>"'\]}|`]+/) {
+            push @cut_ranges, [length($p) - $+[0], length($p) - 1];
+        }
+    }
+    # Merge overlapping cut ranges before constructing prefixes. Quote-heavy
+    # boundary patterns otherwise enumerate the same trailing run repeatedly.
+    my $covered_through = -1;
+    for my $range (sort { $a->[0] <=> $b->[0] } @cut_ranges) {
+        my ($start, $stop) = @$range;
+        $start = $covered_through + 1 if $start <= $covered_through;
+        for my $length ($start .. $stop) {
+            next if $built_patterns{$length}++;
+            next if !$identity_offsets && $built_offsets{$offsets[$length]}++;
+            push @extra, scalar reverse substr($path, 0, $length);
+        }
+        $covered_through = $stop if $stop > $covered_through;
+    }
+    push @reversed, @extra;
+    push @reversed, grep { !$built_patterns{length($_)}++ }
+        map { my $p = $_; $p =~ s/^[.,;:!)>"'\]}|_*?]+//; $p }
+        grep { /^[.,;:!)>"'\]}|_*?]/ } @reversed;
+    push @reversed, grep { !$built_patterns{length($_)}++ }
+        map { my $p = $_; $p =~ s/^[.,;:!)>"'\]}|_*?]*[.,;:!)>"'\]}|_]//; $p }
+        grep { /^[*?]*[.,;:!)>"'\]}|_]/ } @reversed;
+    @patterns = map { scalar reverse $_ } @reversed;
     my (%patterns, $previous, $unquoted, $walk, $has_glob, $has_brace);
     ($previous, $unquoted, $walk, $has_glob, $has_brace) = ('', '', 0, 0, 0);
     # Unquote each byte once, then reuse slash-prefix work for longer patterns.
     my $blocked;
+    $full =~ /[*?\[\]{}]/;
+    # The early glob guard guarantees this match succeeds.
+    my $first_unquoted_wild = $-[0];
+    my $first_unquoted_brace = index($full, '{');
     for my $pattern (sort { length($a) <=> length($b) } @patterns) {
-        next if $patterns{$pattern}++;
-        my $next = substr($full, 0, $offsets[length($pattern)]);
+        next if $patterns{length($pattern)}++;
+        my $next = substr($full, 0, ($identity_offsets ? length($pattern) : $offsets[length($pattern)]));
         if (index($next, $previous) != 0) {
             ($walk, $has_glob, $has_brace, $blocked) = (0, 0, 0, undef);
         }
         $previous = $next;
         next if defined($blocked) && index($next, $blocked . '/') == 0;
         $unquoted = $next;
-        for (my $i = $walk; $i <= length($unquoted); $i++) {
-            my $c = substr($unquoted, $i, 1);
-            $has_glob ||= $c =~ /[*?\[\]{}]/;
-            $has_brace ||= $c eq '{';
+        # Visit the same slash prefixes and glob markers, skipping inert runs.
+        pos($unquoted) = $walk;
+        while ($unquoted =~ m{/|\z}g) {
+            my $i = $-[0];
+            my $c = $&;
+            $has_glob = $first_unquoted_wild < $i;
+            $has_brace = $first_unquoted_brace >= 0 && $first_unquoted_brace < $i;
             next unless $c eq '/' || $i == length($unquoted);
             my $prefix = substr($unquoted, 0, $i);
             if (!$has_brace && $empty_prefix{$prefix}) { $blocked = $prefix; last; }
             next unless $has_glob;
-            next if $globbed{$prefix}++;
-            return $shell_judged{$path} = 1 if @{info($prefix, 0)} && judge($prefix);
             brace_limit($prefix, $shown) if $has_brace;
+            next if $globbed{$prefix};
+            return $shell_judged{$key} = 1 if @{info($prefix, 0)} && judge($prefix);
             my @expanded = expand_prefix($prefix);
             my $error = File::Glob::GLOB_ERROR();
-            brace_refuse('glob too large to check', $shown) if $error && @expanded;
             if (!@expanded && !$error && !$has_brace && !@{info($prefix, 0)}) {
                 $empty_prefix{$prefix} = 1; $blocked = $prefix; last;
             }
             for my $expanded (@expanded) {
-                return $shell_judged{$path} = 1 if judge($expanded);
+                return $shell_judged{$key} = 1 if judge($expanded);
             }
+            if ($error && @expanded) {
+                brace_refuse('glob too large to check', $shown);
+            }
+            $globbed{$prefix} = 1;
         }
         $walk = length($unquoted);
         next if defined($blocked) && index($unquoted, $blocked . '/') == 0;
-        return $shell_judged{$path} = 1 if !$has_glob && judge($unquoted);
+        return $shell_judged{$key} = 1 if !$has_glob && judge($unquoted);
     }
     return 0;
 }
 # Bound brace multiplication before File::Glob can enumerate alternatives.
 sub brace_limit {
     my ($pattern, $shown) = @_;
+    return if $brace_checked{$pattern}++;
     return unless index($pattern, '{') >= 0;
     my (@stack, $product);
     $product = 1;
-    for my $char (split //, $pattern) {
+    while ($pattern =~ /[{},]/g) {
+        my $char = $&;
         if ($char eq '{') { push @stack, 1; }
         elsif ($char eq ',' && @stack) { $stack[-1]++; }
         elsif ($char eq '}' && @stack) {
@@ -1236,7 +1342,7 @@ sub brace_refuse {
     $shown =~ s/[\t\r\n]/ /g;
     $shown =~ s/\xc2[\x80-\x9f]|[\x00-\x08\x0a-\x1f\x7f]/?/g;
     print STDERR "dispatch-worker: $reason: $shown\n";
-    exit 2;
+    exit 3;
 }
 # One forward quote scan and prefix indexes make every interval query constant
 # time, including nested groups and lines containing many ordinary words.
@@ -1327,26 +1433,52 @@ sub normalize {
     $path = $workdir . '/' . $path unless $path =~ m{^/|^~|^\$};
     return $path;
 }
+# Candidate identity includes same-line opening-quote parity. Identical path
+# text with different quote parity or tolerance must not reuse a prior verdict.
+my ($quote_scan, $line_quotes, $backtick) = (0, 0, 0);
 while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(])|(?<=\[)[A-Za-z0-9_.*?-]+/|(?<![A-Za-z0-9_./\x24\x7b\x7d*?\[\]-])[A-Za-z0-9_.*?\[\]-]+/))}g) {
     my $start = pos($text);
+    my $between = substr($text, $quote_scan, $start - $quote_scan);
+    while ($between =~ /["'`\r\n]/g) {
+        my $byte = $&;
+        my $at = $quote_scan + $-[0];
+        if ($byte eq "\n" || $byte eq "\r") { $line_quotes = 0; $backtick = 0; }
+        elsif ($byte eq '`') { $backtick ^= 1; }
+        elsif (!$backtick) {
+            next if $byte eq "'" && $at > 0
+                && substr($text, $at - 1, 1) =~ /[A-Za-z0-9]/
+                && substr($text, $at + 1, 1) =~ /[A-Za-z0-9]/;
+            $line_quotes ^= ($byte eq "'" ? 1 : 2);
+        }
+    }
+    $quote_scan = $start;
     my $candidate = substr($text, $start, 1024);
     $candidate =~ s/[`\r\n].*\z//s;
     # Trim UTF-8 closing quote/bracket bytes before mapping back to the brief.
     # Keep byte offsets intact, including invalid UTF-8 elsewhere in the input.
     $candidate =~ s/(?:\xE2\x80\x9D|\xE3\x80\x91)+\z//;
-    next if $candidates{$candidate}++;
+    my $midword = substr($text, $start, 1) eq '/' && $start > 0
+        && substr($text, $start - 1, 1) =~ /[A-Za-z0-9_.*?\]}-]/;
+    next if $candidates{$line_quotes . ":" . $midword . ":" . $candidate}++;
     my $bad = $candidate =~ m{\$\([^\n]*?\)/};
     my $original_candidate = substr($original, $starts[$start], $ends[$start + length($candidate) - 1] - $starts[$start]);
     my $path = normalize($candidate);
+    # Markdown wrapping is an additional relative-candidate interpretation.
+    # Keep the ordinary spelling too, including real directories named `_`.
+    if ($candidate =~ m{^[_*]+(/.*)}s) {
+        $bad ||= shell_path($1, $original_candidate, 0, 1);
+    }
     $bad = 1 unless defined $path;
     if (defined($path) && $path =~ m{^/}) {
         # Preserve literal filenames containing shell punctuation too.
         $bad ||= judge($path) if $path =~ /["'\\]/ || @{info($path, 0)};
-        $bad ||= shell_path($path, $original_candidate);
+        $bad ||= shell_path($path, $original_candidate, 0, $midword);
         $bad ||= judge($path) if $path !~ /[*?\[{]/ || @{info($path, 0)};
-        my $trimmed = $path;
-        $trimmed =~ s/[.,;:?!\)\]\}>"'`*_]+\z//;
-        $bad ||= judge($trimmed) if length($trimmed) && $trimmed ne $path && $path !~ /[*?\[{]/;
+        if ($path !~ /[*?\[\]{}]/) {
+            for my $cut (trailing_cuts($path)) {
+                $bad ||= judge($cut) if @{info($cut, 0)};
+            }
+        }
         # At a missing component, punctuation may be prose glued to a root.
         # Keep spaces: a real directory name can contain them.
         # A quoted sibling glob that could reach the root remains fail-closed.
@@ -1354,22 +1486,41 @@ while ($text =~ m{(?=(\{(?=[^`\r\n]*,)|/|\.\.?/|~[^/\s]*/|["']?\$(?:\{|[A-Za-z_(
         my $fallback = $path;
         $fallback =~ s/[*?\[{].*\z//s;
         my $literal_source = $fallback;
-        $literal_source = $1 if $path =~ /^([^"'\\]*)["'](?:[ \t].*)?\z/;
-        my $literal = shell_unquote($literal_source);
-        $literal =~ s/[.,;:!)>"'\]}|]+\z//;
-        $bad ||= judge($literal) if length($literal) && @{info($literal, 0)};
-        my $terminal_literal = $literal;
-        $terminal_literal =~ s/[_.,;:!)>"'\]}|]+\z//;
-        $bad ||= judge($terminal_literal)
-            if length($terminal_literal) && $terminal_literal ne $literal && @{info($terminal_literal, 0)};
+        if ($path =~ /^([^"'\\]*)(["'])[.,;:!?)\]}]*(?:[ \t].*)?\z/) {
+            my ($before_quote, $closing_quote) = ($1, $2);
+            $before_quote =~ s/[*?\[{].*\z//s;
+            my $quote_bit = $closing_quote eq "'" ? 1 : 2;
+            $literal_source = $before_quote if $line_quotes & $quote_bit;
+        }
+        my $has_raw = $path =~ /["'\\]/;
+        my @unquote_at;
+        my $literal = shell_unquote($literal_source, $has_raw ? \@unquote_at : undef);
+        my $unquoted_literal = $literal;
+        $bad ||= judge($literal) if $path !~ /[*?\[\]{}]/;
+        for my $cut (trailing_cuts($literal)) {
+            $bad ||= judge($cut) if @{info($cut, 0)};
+        }
+        if ($path !~ /[*?\[\]{}]/ && $literal_source ne $fallback) {
+            for my $cut (trailing_cuts(shell_unquote($path))) {
+                $bad ||= judge($cut) if @{info($cut, 0)};
+            }
+        }
         unless (@{info($literal, 0)}) {
             my $ancestor = existing($literal);
-            my @unquote_at;
-            my $unquoted_path = shell_unquote($path, \@unquote_at);
+            my $unquoted_path = $literal_source eq $path ? $unquoted_literal
+                : shell_unquote($path, $has_raw ? \@unquote_at : undef);
+            # No longer raw prefix can exist beyond a missing slash component.
+            my $raw_stop = $has_raw ? index($path, '/', length(existing($path)) + 1) : -1;
             while ($fallback =~ /[^A-Za-z0-9._-]/g) {
                 my $end = $-[0];
                 next unless $end > length($ancestor);
-                my $prefix = substr($unquoted_path, 0, $unquote_at[$end]);
+                if ($has_raw && ($raw_stop < 0 || $end <= $raw_stop)) {
+                    my $raw_prefix = substr($path, 0, $end);
+                    for my $cut (trailing_cuts($raw_prefix)) {
+                        $bad ||= judge($cut) if @{info($cut, 0)};
+                    }
+                }
+                my $prefix = substr($unquoted_path, 0, $has_raw ? $unquote_at[$end] : $end);
                 next unless length($prefix) > length($ancestor);
                 $bad ||= judge($prefix) if @{info($prefix, 0)};
             }

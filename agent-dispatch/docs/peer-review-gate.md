@@ -139,8 +139,34 @@ Markdown brackets, pipes, underscores, Unicode punctuation, NBSP, `#readme`,
 while trying suffix-stripped alternatives. Diagnostics turn tab/CR/LF into spaces
 and other C0, DEL and UTF-8-encoded C1 into `?`. Partial oversized expansions
 refuse with `glob too large to check: <original brief excerpt>`.
+Absolute path candidates beginning inside a word (a preceding byte in
+`[A-Za-z0-9_.*?\]}-]`) and leading Markdown root globs skip expansion only
+when every component under `/` is a pure `*`/`?` run, optionally followed
+by an extension (`.[A-Za-z0-9]+`) and prose after a space or tab.
+These spellings name a host-dependent set: `/*/*/*`, `/*/*.go`,
+`/*/*/* in the vault`, and `/*`. Specific components such as `/pr?vate/v?r`
+are still expanded. Strict candidates are always checked, including `see /* now`.
+In every mode partial expansions are judged for live hits first; overflow
+then refuses with `glob too large to check`.
+Quoted absolute roots, `--root=`, parentheses and colon prefixes
+remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
+walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
+punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+A path that vanishes while it is checked is treated as absent.
+A symlink is not followed only when this user can neither read nor follow it;
+otherwise a denied read fails closed.
+The sibling exemption requires an unmatched opening quote of the same kind on that line.
+The three diagnostics `brace glob with wildcards is not checked`,
+`brace expansion too large to check`, and `glob too large to check` mean the
+brief could not be checked: the child exits 3 with exactly one diagnostic and
+the worker returns 2 with `brief-check-failed` (no reviewer launched).
+Open-brace prefix cost is linear and memoized. Known fail-closed refusals include
+an unquoted sibling `<copy>. It is fine`. Dense globs over a large real directory,
+such as hundreds of `/usr/*/*/qN` tokens on one line, can take tens of seconds
+and fail closed at the 120 s bound.
+
 Before the first glob character, the fallback judges existing literals after
-unquoting and stripping trailing punctuation, then checks existing prefixes at
+unquoting and judging every cut in trailing punctuation and `_` runs, then checks existing prefixes at
 non-path bytes when the stripped literal is missing.
 Known fail-closed refusals include a quoted sibling whose name globs to the live
 root (`"<P>/repo? copy/a.md"`) and a trailing question mark matching a sibling
@@ -154,7 +180,9 @@ These brief checks guard against accidentally naming the live checkout or home s
 they are not a security boundary. The OS permission profile supplies the read restriction described below.
 The bounded worker check covers glued roots (including spaces), lexical and resolved
 symlinks, dangling targets, clone-relative paths and common shell home/environment
-spellings. Internal errors or timeouts refuse before launch as exit 2 `brief-check-failed`;
+spellings. Internal errors, timeouts, or the could-not-check diagnostics
+`brace glob with wildcards is not checked`, `brace expansion too large to check`,
+and `glob too large to check` refuse before launch as exit 2 `brief-check-failed`;
 that and `brief-names-live` record `not-run`. The scan checks the whole Git toplevel
 under subdirectory workdirs, embedded outside/home paths, paths after URL delimiters,
 local `file:` URLs and terminal parent paths wrapped in emphasis or sentence punctuation.

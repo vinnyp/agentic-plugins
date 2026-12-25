@@ -905,7 +905,7 @@ printf 'Review src/*.go and {a,b} in prose\nReview ./src/x\n$TMPDIR/x\nC:/Users/
 run 0 codex
 printf 'Review bin/[ab].{sh,go}\n' > "$scratch/brief"
 run 2 codex
-grep -F 'reason=brief-names-live' "$scratch/err" >/dev/null
+grep -F 'reason=brief-check-failed' "$scratch/err" >/dev/null
 grep -F 'brace glob with wildcards is not checked: ' "$scratch/err" >/dev/null
 [ ! -e "$CAPTURE/argv" ]
 if command -v go >/dev/null 2>&1; then

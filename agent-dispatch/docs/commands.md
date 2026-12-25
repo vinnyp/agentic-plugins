@@ -852,7 +852,7 @@ single quotes end only at another single quote. Unterminated quotes run to EOL.
 CR, vertical tab and form feed are ordinary touching bytes. Separate prose such
 as `Review src/*.go and {a,b} in prose` clears this rule.
 The diagnostic is `brace glob with wildcards is not checked: <excerpt>` with
-reason `brief-names-live`, including clone-relative `bin/*.{sh,go}` patterns.
+reason `brief-check-failed`, including clone-relative `bin/*.{sh,go}` patterns.
 The excerpt spans the checked bytes (raw or decoded) from the left touching start through the
 right touching end, capped at 200 bytes; tab/CR/LF become spaces; other C0, DEL and UTF-8-encoded C1 become `?`.
 Glob prefixes are checked before prose and glued suffixes, including Markdown
@@ -860,7 +860,7 @@ brackets, pipes, underscores, Unicode punctuation, NBSP, `#readme`, `:42` and
 commas without a space. Original patterns are retained alongside stripped ones.
 `glob too large to check: <original brief excerpt>` refuses partial oversized
 expansions. Before the first glob character, the fallback judges existing literals after
-unquoting and stripping trailing punctuation, then checks existing prefixes at
+unquoting and judging every cut in trailing punctuation and `_` runs, then checks existing prefixes at
 non-path bytes when the stripped literal is missing.
 Known fail-closed refusals include `"<P>/repo? copy/a.md"` when its
 sibling name globs to the live root, and `Did you mean "<P>/repo"?` when the
@@ -872,9 +872,33 @@ refusal: prefix checks cut at those bytes.
 Known fail-closed refusals include `Is it {a,b}?`, regex `[0-9]{1,3}`, minified
 JSON with arrays beside a group, and an unterminated quote with a wildcard
 elsewhere on the line. `Don't change {a,b} here` clears without a wildcard.
+Absolute path candidates beginning inside a word (a preceding byte in
+`[A-Za-z0-9_.*?\]}-]`) and leading Markdown root globs skip expansion only
+when every component under `/` is a pure `*`/`?` run, optionally followed
+by an extension (`.[A-Za-z0-9]+`) and prose after a space or tab.
+These spellings name a host-dependent set: `/*/*/*`, `/*/*.go`,
+`/*/*/* in the vault`, and `/*`. Specific components such as `/pr?vate/v?r`
+are still expanded. Strict candidates are always checked, including `see /* now`.
+In every mode partial expansions are judged for live hits first; overflow
+then refuses with `glob too large to check`.
+Quoted absolute roots, `--root=`, parentheses and colon prefixes
+remain checked. Raw quote or backslash bytes in directory names also use the slash-prefix
+walk, alongside shell unquoting. Quote or backslash cuts after a glob, trailing
+punctuation/glob runs, and quoted sibling paths followed by punctuation are covered.
+A path that vanishes while it is checked is treated as absent.
+The sibling exemption requires an unmatched opening quote of the same kind on that line.
+The three diagnostics `brace glob with wildcards is not checked`,
+`brace expansion too large to check`, and `glob too large to check` mean the
+brief could not be checked: the child exits 3 with exactly one diagnostic and
+the worker returns 2 with `brief-check-failed` (no reviewer launched).
+Open-brace prefix cost is linear and memoized. Known fail-closed refusals include
+an unquoted sibling `<copy>. It is fine`. Dense globs over a large real directory,
+such as hundreds of `/usr/*/*/qN` tokens on one line, can take tens of seconds
+and fail closed at the 120 s bound.
+
 Before brace expansion, alternative counts are multiplied; a product above 256
 refuses with `brace expansion too large to check: <excerpt>` using the same
-excerpt and exit 2. Eight two-way groups (256 patterns) are still checked.
+excerpt and child exit 3. Eight two-way groups (256 patterns) are still checked.
 This prevents partial brace expansion from hiding a glob error.
 
 **`--review`** is read-only peer review: the brief is a reviewer persona and the review is the
@@ -925,10 +949,14 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   compact JSON, attributes or PATH values. Both lexical ancestry and resolved targets
   are checked; dangling links include their parent and target's longest existing ancestor.
   Private clone/state ancestry is exempt, including nested state directories.
+  A symlink is not followed only when this user can neither read nor follow it.
+  If reading is denied but following succeeds or fails for another reason, the check fails closed.
   Candidate stat errors ENOENT, ENOTDIR, ENAMETOOLONG, EACCES, EPERM and ELOOP
   walk to the parent; denied paths inside the live root still refuse at that root.
   The live root, clone workdir and state directory must stat successfully; other
-  stat errors end with `brief-check-failed`.
+  stat errors end with `brief-check-failed`. That reason also covers the diagnostics
+  `brace glob with wildcards is not checked`, `brace expansion too large to check`,
+  and `glob too large to check`.
   Shell spellings include quoted `$HOME`, `${HOME%/}`, `${HOME:-...}`, real `~user/`
   homes and environment expansions of USER, LOGNAME, TMPDIR, PWD and OLDPWD (also
   braced). Unknown variables stay literal; home forms without HOME and `$(...)`
@@ -943,7 +971,9 @@ differ by runtime. The byte floor and evidence gate apply to agy, codex and clau
   Refusal prints `dispatch-worker: codex brief names the live checkout: <candidate>`
   on stderr, trimming terminal `”` / `】` then slicing the original bytes up to 200 bytes without UTF-8 re-encoding,
   and exits 2 with reason `brief-names-live` and `skipped(not-launched)`.
-  A timeout or internal check error instead exits 2 with `brief-check-failed` and
+  A timeout, internal check error, or could-not-check diagnostic
+  (`brace glob with wildcards is not checked`, `brace expansion too large to check`,
+  or `glob too large to check`) instead exits 2 with `brief-check-failed` and
   `skipped(not-launched)`; it never launches codex. Bound statuses 124 and 125 print
   `dispatch-worker: final brief identity check failed (timeout)` and
   `dispatch-worker: final brief identity check failed (setup)`, respectively.
