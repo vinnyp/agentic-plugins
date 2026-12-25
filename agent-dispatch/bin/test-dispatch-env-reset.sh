@@ -81,6 +81,7 @@ fi
 # to be named explicitly, with a reason, by whoever adds it.
 # ---------------------------------------------------------------------------
 KNOWN_FALSE_HITS=(
+  DISPATCH_TEST_ANCHOR_SETPGID # Test-only direct review-runtime fault injection; never passed to workers.
   DISPATCH_CONFORMANCE_BUDGET_SCALE # Test-harness budget knob, not a dispatch setting passed to workers.
   DISPATCH_WORKER_ERRLOG # Internal unexported worker scratch path.
   DISPATCH_WORKER_STDOUTLOG # Internal unexported worker scratch path.

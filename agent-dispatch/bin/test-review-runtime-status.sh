@@ -18,7 +18,7 @@ fi
 echo 'PASS session leader supervisor setpgid fails closed'
 # Inject failures before the runtime imports setpgid. The original supervisor PID
 # distinguishes its (0,0) call from the anchor child's identical arguments.
-for failure in runtime parent-esrch parent-eperm parent-eperm-established anchor; do
+for failure in runtime parent-esrch parent-eperm parent-eperm-established; do
   rc=0
   REVIEW_SETPGID_FAILURE="$failure" "$timer" -k 1 8 "$DISPATCH_PERL" -MPOSIX -MErrno=EPERM,ESRCH -e '
     BEGIN {
@@ -33,7 +33,6 @@ for failure in runtime parent-esrch parent-eperm parent-eperm-established anchor
           return "0 but true";
         }
         if (($mode eq "runtime" && $pid == 0 && $group > 0) ||
-            ($mode eq "anchor" && $pid == 0 && $group == 0 && $$ != $supervisor) ||
             ($mode =~ /^parent-/ && $parent)) {
           # Establish the group before a tolerated race so this test
           # precisely requires successful execution in that group.
@@ -70,12 +69,21 @@ for failure in runtime parent-esrch parent-eperm parent-eperm-established anchor
       if [ "$rc" != 125 ] || grep -q continued "$scratch/$failure.out"; then
         echo "FAIL runtime EPERM did not fail closed ($rc)"; exit 1
       fi ;;
-    anchor)
-      if [ "$rc" != 125 ]; then
-        echo "FAIL anchor EPERM did not fail closed ($rc)"; exit 1
-      fi ;;
   esac
   echo "PASS forced setpgid failure $failure"
+done
+# The parent establishes the group before either simulated child failure.
+for mode in established unestablished; do
+  rc=0
+  DISPATCH_TEST_ANCHOR_SETPGID="$mode" "$timer" -k 1 8 "$DISPATCH_PERL" "$SELF_DIR/lib/review-runtime" 5 1 - - /usr/bin/true > "$scratch/anchor.out" 2> "$scratch/anchor.err" || rc=$?
+  if [ "$mode" = established ]; then
+    if [ "$rc" != 0 ] || [ -s "$scratch/anchor.out" ] || [ -s "$scratch/anchor.err" ]; then
+      echo "FAIL anchor established race ($rc)"; exit 1
+    fi
+  elif [ "$rc" != 125 ] || [ "$(cat "$scratch/anchor.err")" != 'review-runtime: anchor exited 125' ]; then
+    echo "FAIL anchor unestablished diagnostic ($rc)"; exit 1
+  fi
+  echo "PASS anchor $mode simulated setpgid failure"
 done
 for kind in fifo directory file symlink; do
   case "$kind" in
