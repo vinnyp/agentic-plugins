@@ -110,7 +110,8 @@ SH
   sed -n '/^rerecord() /p' "$harness"
   echo 'DISPATCH_CONFORMANCE_BUDGET_SCALE=3 rerecord; [ "${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}" != x ]'
  } > "$TMP/harness-scale.sh"
- check bash "$TMP/harness-scale.sh" "$TMP/rerecord-immediate"
+ # The Stock macOS job exports a scale; the persistence check needs it unset on entry.
+check env -u DISPATCH_CONFORMANCE_BUDGET_SCALE bash "$TMP/harness-scale.sh" "$TMP/rerecord-immediate"
 
 fi
 harness_single_rerecord_site() { [ "$(grep -Fc 'bash "$real/rerecord.sh"' "$harness")" = 1 ]; }
