@@ -23,7 +23,10 @@ my $body = read_cache();
 if ($op eq 'validate' && !-e $path) {
     sysopen(my $fh, $path, O_WRONLY | O_CREAT | O_EXCL, 0600) or die "probe cache create: $!\n";
 } elsif ($op eq 'get') {
-    while ($body =~ /^\Q$key\E (pass|smoke-probe-failed) ([0-9]+)$/mg) { print "$1 $2\n"; last; }
+    while ($body =~ /^\Q$key\E (pass|smoke-probe-failed) ([0-9]+)$/mg) {
+        next if $1 eq 'smoke-probe-failed' && ($2 == 125 || $2 == 126 || $2 == 127 || $2 >= 128);
+        print "$1 $2\n"; last;
+    }
 } elsif ($op eq 'put') {
     $body =~ s/^\Q$key\E .*\n//mg;
     my ($fh, $tmp) = tempfile('.dispatch-probe-cache.XXXXXX', DIR => dirname($path), UNLINK => 1);

@@ -1446,6 +1446,7 @@ dispatch-worker	line	text	Changing a branch remote to `.` together with its merg
 dispatch-worker	line	text	Codex review timeouts above 330 minutes and `KILL_AFTER` above 300 seconds refuse with the existing `usage` reason.	docs/commands.md
 dispatch-worker	line	text	Codex reviews are macOS-only; Linux refuses before any read probe with exit 2	docs/commands.md
 dispatch-worker	line	text	Codex reviews ignore user config and rules (`--ignore-user-config --ignore-rules`):	docs/commands.md
+dispatch-worker	line	text	Coding runs and claude reviews ignore both probe settings.	docs/commands.md
 dispatch-worker	line	text	Coding runs keep their existing config and sandbox flags. Existing brief and	docs/commands.md
 dispatch-worker	line	text	Components cannot start with `-`, equal `.` or `..`, or equal `.git` in any case;	docs/commands.md
 dispatch-worker	line	text	Dedicated exit codes (so the orchestrator can tell an environment/account block	help/dispatch-worker.txt
@@ -1511,7 +1512,7 @@ dispatch-worker	line	text	The drift gate is detective. Under a same-user reviewe
 dispatch-worker	line	text	The excerpt spans the checked bytes (raw or decoded) from the left touching start through the	docs/commands.md
 dispatch-worker	line	text	The first single-token `repo root:` value is exempt only when it resolves to the	docs/commands.md
 dispatch-worker	line	text	The general brief-to-runtime entrypoint: peer reviews, non-coding one-shots, and anything that	docs/commands.md
-dispatch-worker	line	text	The local OS read self-test runs even on cache hits. Timeouts and auth/limit	docs/commands.md
+dispatch-worker	line	text	The local OS read self-test runs even on cache hits. Timeouts, environment	docs/commands.md
 dispatch-worker	line	text	The remedy for all of these is OS-level containment: a sandbox profile, a	docs/commands.md
 dispatch-worker	line	text	The review is on **stdout** — that is the deliverable; capture it. (`REVIEW_OUTFILE=…` on stderr	docs/commands.md
 dispatch-worker	line	text	The separate bounded metadata sweep preserves special-file names even on timeout.	docs/commands.md
@@ -1615,7 +1616,7 @@ dispatch-worker	line	text	exit (see [`review-pin.sh`](#review-pinsh)).	docs/comm
 dispatch-worker	line	text	exits 5 and 6 instead) with `unavailable/smoke-probe-failed`. Stderr reports the	docs/commands.md
 dispatch-worker	line	text	expansions. Before the first glob character, the fallback judges existing literals after	docs/commands.md
 dispatch-worker	line	text	expiry within the configured limit plus five seconds of kill grace is guaranteed.	docs/commands.md
-dispatch-worker	line	text	failures are never cached. Coding runs and claude reviews ignore both probe settings.	docs/commands.md
+dispatch-worker	line	text	failures (125/126/127), signal deaths and auth/limit failures are never cached.	docs/commands.md
 dispatch-worker	line	text	first (the peer-review gate's commit-then-review step) and re-run, or use	docs/commands.md
 dispatch-worker	line	text	followed by the shared requirements addendum. Appended text, persona text and all other	docs/commands.md
 dispatch-worker	line	text	for a runtime's native 10, rather than a pass-through status. Worker setup and	docs/commands.md
