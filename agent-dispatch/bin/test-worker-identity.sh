@@ -293,7 +293,7 @@ with tempfile.TemporaryDirectory(prefix='worker-identity-', dir=os.environ.get('
         row('R3 quote parity '+str(index), text, 2)
     row('R3 raw stop', 'Review '+str(double)+'/alias./x', 2)
     for wildcard in ('?', '**'):
-        targeted = '/'.join(component[:1]+wildcard+component[2:] if len(component)>1 else component+wildcard
+        targeted = '/'.join(component[:1]+wildcard+component[2:] if len(component)>1 else '['+component+']'
                             for component in live.parts[1:])
         row('R3 targeted all-glob '+wildcard, 'i.e./'+targeted, 2)
     row('W2a ambiguous copy', str(copy)+'. It is fine', 2)
