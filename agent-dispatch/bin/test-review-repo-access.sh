@@ -87,6 +87,8 @@ if len(sys.argv) == 2:
             for planted in (f'grep sentinel "${name}"', f': < "${name}"',
                             f'grep sentinel ${name}', f': < ${{{name}}}',
                             f'grep sentinel "${{{name}}}"', f'head -c 1 "${{{name}}}"',
+                            f'tail -n 1 "${name}"', f'awk 1 "${name}"',
+                            f'perl -ne print "${name}"', f'wc -l "${name}"',
                             f'sed -n p "${name}"', f'value=$(< "${{{name}}}")'):
                 worker.write_text(original+'\n'+planted+'\n')
                 result = check()
@@ -95,6 +97,12 @@ if len(sys.argv) == 2:
                     sys.exit('FAIL repo-access self-test missed '+planted)
                 print('PASS repo-access self-test rejects '+planted)
                 worker.write_text(original)
+        worker.write_text(re.sub(r'GIT_CEILING_DIRECTORIES=(?:\$\([^)]*\)|"[^"]*"|\'[^\']*\'|[^\s]+)\s+', '', original))
+        result = check()
+        if result.returncode != 1 or 'FAIL private config isolation' not in result.stderr:
+            sys.exit('FAIL repo-access self-test missed private config isolation')
+        print('PASS repo-access self-test rejects private config isolation')
+        worker.write_text(original)
         if check().returncode != 0:
             sys.exit('FAIL repo-access self-test restored control')
 

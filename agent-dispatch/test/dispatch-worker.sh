@@ -295,6 +295,23 @@ cases = {
     'comment getconf stub': baseline.replace('printf stub > "$fixture/bin/getconf"', '# printf stub > "$fixture/bin/getconf"'),
     'reset after setup': baseline+'\nreset_dispatch_env',
 }
+seam_setup = '\n'.join(baseline.splitlines()[:2])
+stubs = '\n'.join(baseline.splitlines()[2:4])
+probe = 'run() {\n"$DW" "$@"\n}\n'
+array = 'run() {\nlocal review_args=(--re'+'view)\n"$DW" "${review_args[@]}" --runtime "$1"\n}\n'
+review = 'run 0 --re'+'view --runtime codex'
+cases.update({
+    'probe missing seam': (probe+'\n'.join(baseline.splitlines()[:4]).replace('export DISPATCH_CODEX_USER_TEMP_DIR=', '# export DISPATCH_CODEX_USER_TEMP_DIR=')+'\n'+review, False),
+    'probe call before restoration': (probe+baseline+'\nreset_dispatch_env\n'+review+'\n'+seam_setup, False),
+    'array call before restoration': (array+baseline+'\nreset_dispatch_env\nrun 0 codex\n'+seam_setup, False),
+    'array helper at top': (array+stubs+'\n'+seam_setup+'\nrun 0 codex', True),
+    'quoted brace followed by stripping': (baseline+'\nf() { echo "{"; }\nenv -i dispatch-worker --re'+'view --runtime codex', False),
+    'unclosed function': (baseline+'\nf() {\necho open', False),
+    'helper called too late': ('. "$fixture/test-codex-isolation.sh"\n"$DW" --re'+'view --runtime codex\nsetup_codex_review_isolation "$fixture"', False),
+    'then unset seam': (baseline+'\nif true; then unset DISPATCH_CODEX_USER_TEMP_DIR\n"$DW" --re'+'view --runtime codex\nfi', False),
+    'braced DW after reset': (baseline+'\nreset_dispatch_env\n"${DW}" --re'+'view --runtime codex\n'+seam_setup, False),
+    'mixed runtime segments': (baseline+'\nreset_dispatch_env\ndispatch-worker --re'+'view --runtime agy; dispatch-worker --re'+'view --runtime codex\n'+seam_setup, False),
+})
 try:
     for name, case in cases.items():
         text, accepted = case if isinstance(case, tuple) else (case, False)
