@@ -75,7 +75,7 @@ assert_goldens_identical() {
   diff -r "$here/conformance/goldens" "$real/goldens" > /dev/null || fail 'golden files changed'
 }
 for args in '' '--only' '--only unknown' '--only edit-ok,unknown' '--only ,edit-ok' '--only edit-ok,'; do
-  if bash "$real/rerecord.sh" $args > "$work/rerecord-out" 2> "$work/rerecord-error"; then
+  if (bash "$real/rerecord.sh" $args > "$work/rerecord-out" 2> "$work/rerecord-error"); then
     fail "rerecord invalid request: $args"
   fi
   case "$args" in *unknown*) grep -Fq "invalid scenario id: 'unknown'" "$work/rerecord-error" || fail 'unknown id named' ;; esac
@@ -119,7 +119,7 @@ assert_goldens_identical
 # A stale file must disappear, while the prefix sibling must remain untouched.
 printf 'stale\n' > "$real/goldens/edit-ok/stale"
 printf 'sibling sentinel\n' > "$real/goldens/edit-ok-worktree/prefix-sentinel"
-bash "$real/rerecord.sh" --only edit-ok > "$work/rerecord-out"
+(bash "$real/rerecord.sh" --only edit-ok > "$work/rerecord-out")
 [ "$(cat "$work/rerecord-out")" = 'rerecorded edit-ok' ] || fail 'exact rerecord progress'
 [ ! -e "$real/goldens/edit-ok/stale" ] || fail 'stale golden removed'
 [ "$(cat "$real/goldens/edit-ok-worktree/prefix-sentinel")" = 'sibling sentinel' ] || fail 'prefix sibling preserved'
@@ -133,7 +133,7 @@ case "$*" in *'--only edit-ok-worktree') exit 1 ;; esac
 exec bash "$(dirname "$0")/run-original.sh" "$@"
 RERECORD_FAILURE
 printf 'staged sentinel\n' > "$real/goldens/edit-ok/stale"
-if bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree; then fail 'later capture failure refused'; fi
+if (bash "$real/rerecord.sh" --only edit-ok,edit-ok-worktree); then fail 'later capture failure refused'; fi
 [ "$(cat "$real/goldens/edit-ok/stale")" = 'staged sentinel' ] || fail 'failed capture wrote earlier id'
 rm "$real/goldens/edit-ok/stale"
 assert_goldens_identical

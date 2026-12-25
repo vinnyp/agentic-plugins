@@ -51,6 +51,49 @@ for term_status in 143 0; do
  check harness_term_output
 done
 echo 'PASS harness-TERM-output'
+# Exercise the production rerecord command and traps with a blocked child.
+if [ -n "$PERL" ]; then
+ harness_rerecord_subshell() { grep -qx '(bash "$real/rerecord.sh" --only edit-ok > "$work/rerecord-out")' "$harness"; }
+ check harness_rerecord_subshell
+ mkdir "$TMP/harness-blocked" "$TMP/rerecord-stub"
+ cat > "$TMP/rerecord-stub/rerecord.sh" <<'SH'
+echo harness-before-TERM > "$work/suite-output"
+touch "$work/ready"
+sleep 4
+SH
+ {
+  echo 'work=$1; real=$2; export work; exec 3>&1'
+  sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p' "$harness"
+  sed -n '/^.*bash "\$real\/rerecord.sh" --only edit-ok > /p' "$harness"
+ } > "$TMP/harness-blocked.sh"
+ start_bg bash "$TMP/harness-blocked.sh" "$TMP/harness-blocked" "$TMP/rerecord-stub"
+ await_file "$TMP/harness-blocked/ready"
+ kill -TERM -- "-$bgpgid"
+ wait_bounded "$bgpid" 3
+ check test "$rc" = 143
+ check grep -qx harness-before-TERM "$TMP/out"
+ # The bounded stub child finishes naturally before fixture cleanup.
+ sleep 4
+ echo 'PASS harness-TERM-blocked-output'
+fi
+# Drive the actual output tail and EXIT trap without the expensive body.
+mkdir "$TMP/harness-leak"
+{
+ echo 'work=$1; exec 3>&1 4>&2'
+ sed -n '/^trap .* EXIT$/p' "$harness"
+ echo 'echo "FAIL: scenario budget exceeded: fixture" > "$work/suite-output"'
+ sed -n '/^if grep -q '\''\^FAIL: scenario budget exceeded/,$p' "$harness"
+} > "$TMP/harness-leak.sh"
+leak_rc=0
+bash "$TMP/harness-leak.sh" "$TMP/harness-leak" > "$TMP/harness-leak.out" 2>&1 || leak_rc=$?
+check test "$leak_rc" = 1
+check grep -qx 'FAIL: budget marker leaked into suite output' "$TMP/harness-leak.out"
+harness_no_raw_budget_marker() {
+ ! grep -q '^FAIL: scenario budget exceeded' "$TMP/harness-leak.out"
+}
+check harness_no_raw_budget_marker
+echo 'PASS harness-budget-marker-contained'
+
 for scale in unset 3 60 abc 0 150; do
  fixture "retry-scale-$scale"
  suite test/test-conformance-scale.sh 'if [ ! -e "$TMPDIR/attempt-$DISPATCH_RETRY_CASE" ]; then
@@ -106,6 +149,12 @@ check test "$(grep -c '^RUN  test-' "$TMP/out")" = 9
 rd=$(sed -n 's/^Run dir: //p' "$TMP/out")
 check test "$(find "$rd" -name '*.first.log' | wc -l | tr -d ' ')" = 4
 check test ! -e "$rd/bin__test-e.sh.first.log"
+retry_limit_reported() { grep -qx 'RETRY SKIPPED test-e.sh (retry limit: 4 suites)' "$TMP/out"; }
+check retry_limit_reported
+check test "$(grep -c '^RETRY test-' "$TMP/out")" = 4
+check test "$(cat "$rd/bin__test-e.sh.rc")" = 124
+check test "$(cat "$rd/bin__test-e.sh.why")" = timeout
+
 fixture retry-classifier
 suite bin/test-a.sh 'echo "FAIL: scenario budget exceeded: fixture output"; exit 1'
 run
@@ -511,6 +560,23 @@ for args in '--shard' '--shard=' '--shard 1/3 --only x' '--shard 1/3 --changed';
 done
 fi
 if group basics; then
+fixture tmpdir-warning
+suite bin/test-a.sh 'exit 7'
+mkdir -p "$TMP/fake-home/temp" "$TMP/outside-home" "$TMP/fake-passwd-home" "$TMP/passwd-shim"
+# Keep the passwd root deterministic, independent of the host account layout.
+printf '#!/usr/bin/env bash\nprintf "%%s" %q\n' "$TMP/fake-passwd-home" > "$TMP/passwd-shim/perl"
+chmod +x "$TMP/passwd-shim/perl"
+PATH="$TMP/passwd-shim:$PATH" HOME="$TMP/fake-home" TMPDIR="$TMP/fake-home/temp" run
+check test "$rc" = 1
+tmpdir_warning_reported() { grep -Fq "run-tests.sh: WARNING: TMPDIR $TMP/fake-home/temp is under $TMP/fake-home;" "$TMP/out"; }
+check tmpdir_warning_reported
+PATH="$TMP/passwd-shim:$PATH" HOME="$TMP/fake-home" TMPDIR="$TMP/outside-home" run
+check test "$rc" = 1
+tmpdir_warning_absent() {
+ ! grep -q 'run-tests.sh: WARNING: TMPDIR' "$TMP/out"
+}
+check tmpdir_warning_absent
+
 full default
 failures default
 # Observe the effective concurrency passed to xargs without timing assertions.

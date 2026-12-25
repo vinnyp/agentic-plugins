@@ -405,6 +405,11 @@ Add every new suite to the table. Missing measurements use its median or 1 secon
 when unavailable, with a `SHARD NOTE:` diagnostic. `--list` previews selected
 paths without executing suites or shellcheck. If discovery finds no suites, every
 mode exits 1 and reports the error on stderr.
+Timing failures beyond four retried suites report
+`RETRY SKIPPED <suite> (retry limit: 4 suites)` and retain their first result.
+The runner warns when the physical TMPDIR is under a root denied by codex review
+(HOME, the passwd home, `/private/tmp`, `/private/var/tmp`, or `/Volumes`).
+The warning does not change the exit code.
 The four-suite retry bound and `RUN_TESTS_RETRY_BUDGET` apply per invocation;
 each CI shard has its own limits to bound its wall time.
 Run all N shards together to make the gate; only shard 1 runs shellcheck.
