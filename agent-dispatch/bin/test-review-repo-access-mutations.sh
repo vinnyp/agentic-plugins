@@ -28,7 +28,7 @@ for label, name, mutate in mutations:
     (dest/name).write_text(changed)
     result = subprocess.run(['bash', str(dest/'test-review-repo-access.sh')], capture_output=True, text=True)
     assert result.returncode == 1, label+': audit accepted mutation\n'+result.stdout+result.stderr
-    assert ('AssertionError' in result.stderr if label == 'private ceiling' else 'FAIL: unmarked repository access '+name+':' in result.stdout), label
+    assert ('FAIL private config isolation' in result.stderr if label == 'private ceiling' else 'FAIL: unmarked repository access '+name+':' in result.stdout), label
     print(label+': rejected')
 # Assignment values containing spaces must still reach the private-config assertion.
 for value in ['$(dirname "$REVIEW_STATE_DIR")', '"value with spaces"', "'value with spaces'"]:

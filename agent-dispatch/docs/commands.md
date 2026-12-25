@@ -797,7 +797,7 @@ An unavailable, empty, relative or physically temp-root-nested cache refuses as
 Review shells run git with `GIT_CONFIG_GLOBAL=/dev/null`, so the user's global git config is not applied.
 HOME must be set to an absolute existing directory, or exit 2 `review-read-config`
 refuses launch. `/etc/codex/config.toml` refuses permissions, sandbox text or backslashes.
-`/etc/codex/requirements.toml` is always scanned with the same refusal rules.
+`/etc/codex/requirements.toml` is always scanned with the same refusal rules. Refusing even an administrative `allowed_sandbox_modes` setting is intentional: sandbox or permissions requirements can change the sandbox on which read denial relies; use agy for that review.
 `/etc/codex/managed_config.toml` refuses permissions, default_permissions or sandbox
 text anywhere (case-insensitive), backslashes, or an unreadable existing file.
 `DISPATCH_CODEX_SYSTEM_CONFIG` and `DISPATCH_CODEX_MANAGED_CONFIG` add files to scan
@@ -1122,6 +1122,7 @@ not detected as critical:
 - untracked files hidden by an `info/exclude` change (an opaque warning);
 - a pre-existing `branch.X.remote=.` combined with a `merge` change (warning);
 - writes to ignored paths;
+- a 0300 `dispatch-codex-review/` directory adds no protection against codex running as the same uid, and a sibling clone of another repository is not refused because entries created after policy construction remain readable;
 - a detached process acting after the final snapshot;
 - same-user `/proc/<pid>/fd` or ptrace inspection of dispatcher memory or descriptors;
 - tampering in the instant between creating and unlinking the result file;

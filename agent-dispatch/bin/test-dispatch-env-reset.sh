@@ -82,6 +82,9 @@ fi
 # ---------------------------------------------------------------------------
 KNOWN_FALSE_HITS=(
   DISPATCH_CONFORMANCE_BUDGET_SCALE # Test-harness budget knob, not a dispatch setting passed to workers.
+  DISPATCH_WORKER_ERRLOG # Internal unexported worker scratch path.
+  DISPATCH_WORKER_STDOUTLOG # Internal unexported worker scratch path.
+  DISPATCH_WORKER_AGY_BRIEF # Internal unexported worker scratch path.
   DISPATCH_ENV # dispatch-worker: emitted environment evidence, not an operator env var
   DISPATCH_RESULT # 2026-12-13: emitted result record, not an environment knob
   DISPATCH_EVIDENCE # 2026-12-13: emitted evidence record, not an environment knob
@@ -116,7 +119,7 @@ scan_targets=()
 # bin/ AND bin/lib/ — the top-level-only walk was a structural blind spot: a helper
 # under bin/lib/ that read a dispatch knob would have been invisible to this scan,
 # which is the same class of gap #157 was filed for one level up.
-for candidate in "$BIN_DIR"/* "$BIN_DIR"/lib/*; do
+for candidate in "$BIN_DIR"/* "$BIN_DIR"/lib/* "$BIN_DIR/../test/conformance/compare.sh"; do
   [ -f "$candidate" ] || continue
   case "$(basename "$candidate")" in
     test-*.sh) continue ;;

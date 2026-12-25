@@ -8,7 +8,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DW_SRC="$ROOT/bin/dispatch-worker"
 . "$ROOT/bin/lib/test-env-reset.sh"
 reset_dispatch_env
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/worker-test.XXXXXX")"
+[ -n "$TMP" ] || exit 1
 export TMPDIR="$TMP"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -264,17 +265,65 @@ baseline = '\n'.join([
     'printf stub > "$fixture/bin/uname"',
     'dispatch-worker --re'+'view --runtime codex',
 ])
+# Reject environment stripping and incomplete setup after resets.
 cases = {
+    'baseline control': (baseline, True),
+    'env -u seam': (baseline+'\nenv -u DISPATCH_CODEX_USER_TEMP_DIR dispatch-worker --re'+'view --runtime codex', False),
+    'env -u cache seam': baseline+'\nenv -u DISPATCH_CODEX_REVIEW_CACHE_DIR dispatch-worker --re'+'view --runtime codex',
+    'both reassigned after reset': (baseline+'\nreset_dispatch_env\n'+baseline, True),
+    'partial reassignment after reset': (baseline+'\nreset_dispatch_env\nexport DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"', False),
+    'env -i missing seams': baseline+'\nenv -i dispatch-worker --re'+'view --runtime codex',
+    'env -i both seams': (baseline+'\nenv -i DISPATCH_CODEX_REVIEW_CACHE_DIR=cache DISPATCH_CODEX_USER_TEMP_DIR=temp dispatch-worker --re'+'view --runtime codex', True),
+    'continuation env -i': baseline+"\n"+'env -i \\\ndispatch-worker --re'+'view --runtime codex',
+    'env option cluster': baseline+"\n"+'env -iv dispatch-worker --re'+'view --runtime codex',
+    'env dash': baseline+"\n"+'env - dispatch-worker --re'+'view --runtime codex',
+    'env long ignore': baseline+"\n"+'env --ignore-environment dispatch-worker --re'+'view --runtime codex',
+    'env short attached unset': baseline+"\n"+'env -uDISPATCH_CODEX_USER_TEMP_DIR dispatch-worker --re'+'view --runtime codex',
+    'env long equals unset': baseline+"\n"+'env --unset=DISPATCH_CODEX_USER_TEMP_DIR dispatch-worker --re'+'view --runtime codex',
+    'env long spaced unset': baseline+"\n"+'env --unset DISPATCH_CODEX_USER_TEMP_DIR dispatch-worker --re'+'view --runtime codex',
+    'export unexport reset': baseline+"\n"+'export -n DISPATCH_CODEX_USER_TEMP_DIR\ndispatch-worker --re'+'view --runtime codex',
+    'wrapper body reset': baseline+"\n"+'review_wrapper() {\nreset_dispatch_env\ndispatch-worker --re'+'view --runtime codex\n}\nreview_wrapper',
+    'wrapper body unset': baseline+"\n"+'review_wrapper() {\nunset DISPATCH_CODEX_USER_TEMP_DIR\ndispatch-worker --re'+'view --runtime codex\n}\nreview_wrapper',
+    'local function reset': baseline+"\n"+'review_wrapper() {\nlocal DISPATCH_CODEX_USER_TEMP_DIR\ndispatch-worker --re'+'view --runtime codex\n}\nreview_wrapper',
+    'subshell unset reset': baseline+"\n"+'( unset DISPATCH_CODEX_USER_TEMP_DIR )\ndispatch-worker --re'+'view --runtime codex',
+    'wrapper taint': baseline+"\n"+'review_wrapper() {\nenv -i dispatch-worker --re'+'view --runtime codex\n}\nexport DISPATCH_CODEX_REVIEW_CACHE_DIR=cache DISPATCH_CODEX_USER_TEMP_DIR=temp\nreview_wrapper',
+    'call before restoration': baseline+"\n"+'reset_dispatch_env\ndispatch-worker --re'+'view --runtime codex\nexport DISPATCH_CODEX_REVIEW_CACHE_DIR=cache DISPATCH_CODEX_USER_TEMP_DIR=temp',
+    'prefix both seams': (baseline+'\nreset_dispatch_env\n'+'DISPATCH_CODEX_REVIEW_CACHE_DIR=cache DISPATCH_CODEX_USER_TEMP_DIR=temp dispatch-worker --re'+'view --runtime codex', True),
+    'prefix does not persist': baseline+'\nreset_dispatch_env\nDISPATCH_CODEX_REVIEW_CACHE_DIR=cache DISPATCH_CODEX_USER_TEMP_DIR=temp dispatch-worker --re'+'view --runtime codex\ndispatch-worker --re'+'view --runtime codex\nexport DISPATCH_CODEX_REVIEW_CACHE_DIR=cache DISPATCH_CODEX_USER_TEMP_DIR=temp',
+    'combined export restoration': (baseline+'\nreset_dispatch_env\nexport DISPATCH_CODEX_REVIEW_CACHE_DIR=cache DISPATCH_CODEX_USER_TEMP_DIR=temp\n'+'dispatch-worker --re'+'view --runtime codex', True),
     'comment seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR=', '# export DISPATCH_CODEX_REVIEW_CACHE_DIR='),
     'read seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"', '[ -z "$DISPATCH_CODEX_REVIEW_CACHE_DIR" ] || :'),
     'unset seam': baseline+'\nunset DISPATCH_CODEX_USER_TEMP_DIR',
     'comment getconf stub': baseline.replace('printf stub > "$fixture/bin/getconf"', '# printf stub > "$fixture/bin/getconf"'),
     'reset after setup': baseline+'\nreset_dispatch_env',
 }
+seam_setup = '\n'.join(baseline.splitlines()[:2])
+stubs = '\n'.join(baseline.splitlines()[2:4])
+probe = 'run() {\n"$DW" "$@"\n}\n'
+array = 'run() {\nlocal review_args=(--re'+'view)\n"$DW" "${review_args[@]}" --runtime "$1"\n}\n'
+review = 'run 0 --re'+'view --runtime codex'
+cases.update({
+    'probe missing seam': (probe+'\n'.join(baseline.splitlines()[:4]).replace('export DISPATCH_CODEX_USER_TEMP_DIR=', '# export DISPATCH_CODEX_USER_TEMP_DIR=')+'\n'+review, False),
+    'probe call before restoration': (probe+baseline+'\nreset_dispatch_env\n'+review+'\n'+seam_setup, False),
+    'array call before restoration': (array+baseline+'\nreset_dispatch_env\nrun 0 codex\n'+seam_setup, False),
+    'array helper at top': (array+stubs+'\n'+seam_setup+'\nrun 0 codex', True),
+    'quoted brace followed by stripping': (baseline+'\nf() { echo "{"; }\nenv -i dispatch-worker --re'+'view --runtime codex', False),
+    'unclosed function': (baseline+'\nf() {\necho open', False),
+    'helper called too late': ('. "$fixture/test-codex-isolation.sh"\n"$DW" --re'+'view --runtime codex\nsetup_codex_review_isolation "$fixture"', False),
+    'then unset seam': (baseline+'\nif true; then unset DISPATCH_CODEX_USER_TEMP_DIR\n"$DW" --re'+'view --runtime codex\nfi', False),
+    'braced DW after reset': (baseline+'\nreset_dispatch_env\n"${DW}" --re'+'view --runtime codex\n'+seam_setup, False),
+    'mixed runtime segments': (baseline+'\nreset_dispatch_env\ndispatch-worker --re'+'view --runtime agy; dispatch-worker --re'+'view --runtime codex\n'+seam_setup, False),
+})
 try:
-    for name, text in cases.items():
+    for name, case in cases.items():
+        text, accepted = case if isinstance(case, tuple) else (case, False)
         caller.write_text(text)
         result = subprocess.run(['python3', str(root/'test/check-codex-review-isolation.py'), str(tmp/'isolation-copy')], capture_output=True, text=True)
+        if accepted:
+            if result.returncode:
+                raise SystemExit('FAIL codex isolation guard rejected '+name)
+            print('PASS codex isolation guard accepts '+name)
+            continue
         if result.returncode == 0 or 'FAIL codex review isolation: bin/test-dispatch-env.sh' not in result.stderr:
             raise SystemExit('FAIL codex isolation guard accepted '+name)
         print('PASS codex isolation guard rejects '+name)

@@ -3,7 +3,7 @@
 set -eu
 SELF_DIR=$(cd "$(dirname "$0")" && pwd)
 python3 - "$SELF_DIR" <<'PY'
-import pathlib, re, sys
+import pathlib, re, sys, tempfile, shutil, subprocess
 root = pathlib.Path(sys.argv[1])
 files = ['dispatch-worker', 'review-pin.sh', 'lib/repo-state.sh', 'lib/review-clone.sh']
 # These are child entrypoints or their transitive helpers. Adding a repository
@@ -18,7 +18,12 @@ bounded_library = {
     },
     'lib/review-clone.sh': {'_review_clone_git', '_review_clone_refs', 'review_clone_build'},
 }
-pattern = re.compile(r'wc\s+-c\s*<|grep[^\n]*\"\$(?:file|review_outfile|agy_brief|errlog|stdoutlog)|\b(?:git|_repo_state_git|_review_clone_git|find|cat)\b|<\s*"\$(?:file|before|after|marker|saltfile|common|review_outfile|agy_brief|errlog|stdoutlog)')
+runtime_var = r'\$\{?(?:file|review_outfile|DISPATCH_WORKER_AGY_BRIEF|DISPATCH_WORKER_ERRLOG|DISPATCH_WORKER_STDOUTLOG)\}?\b'
+metadata_var = r'\$\{?(?:file|before|after|marker|saltfile|common|review_outfile|DISPATCH_WORKER_AGY_BRIEF|DISPATCH_WORKER_ERRLOG|DISPATCH_WORKER_STDOUTLOG)\}?'
+def runtime_read(line):
+    return bool((re.search(r'\b(?:grep|head|tail|sed|awk|perl|wc)\b', line) and re.search(runtime_var, line)) or
+                re.search(r'<\s*["\']?'+metadata_var, line))
+pattern = re.compile(r'\b(?:git|_repo_state_git|_review_clone_git|find|cat)\b')
 failed = False
 for name in files:
     function = ''
@@ -28,13 +33,13 @@ for name in files:
             function = definition[1]
         elif re.match(r'^[})]', line):
             function = ''
-        if not pattern.search(line) or line.lstrip().startswith('#'):
+        if (not pattern.search(line) and not runtime_read(line)) or line.lstrip().startswith('#'):
             continue
         # Ignore prose and heredoc/prompt plumbing. Still enumerate those hits
         # below, but require that they contain no executable repository command.
         assignment = r"[a-zA-Z_][a-zA-Z_0-9]*=(?:\$\([^)]*\)|\"[^\"]*\"|'[^']*'|[^\s]+)\s+"
         command = re.search(r'(?:\$\(|[;|(&]|^|(?:then|if|elif|else|do)\s|!\s)\s*(?:' + assignment + r')*(git|_repo_state_git|_review_clone_git|find|cat)\s', line)
-        metadata_read = re.search(r'wc\s+-c\s*<|grep[^\n]*\"\$(?:file|review_outfile|agy_brief|errlog|stdoutlog)|<\s*"\$(?:file|before|after|marker|saltfile|common|review_outfile|agy_brief|errlog|stdoutlog)', line)
+        metadata_read = runtime_read(line)
         if '<<<' in line:
             metadata_read = None
         if '--local-env-vars' in line:
@@ -49,7 +54,8 @@ for name in files:
         elif name == 'dispatch-worker' and function in bounded_worker:
             classification = 'bounded: worker child'
         elif name == 'dispatch-worker' and function == 'review_private_config':
-            assert '-C "$REVIEW_STATE_DIR"' in line and 'GIT_CEILING_DIRECTORIES=' in line
+            if '-C "$REVIEW_STATE_DIR"' not in line or 'GIT_CEILING_DIRECTORIES=' not in line:
+                sys.exit('FAIL private config isolation')
             classification = 'private: isolated config directory (also bounded)'
         elif name == 'dispatch-worker' and function == 'review_smoke_probe' and line.strip() in {
                 'probe_stdout=$(cat "$REVIEW_BODY_FILE") || return 3',
@@ -64,4 +70,40 @@ for name in files:
         print(f'{name}:{number}: {classification}: {line.strip()}')
 if failed:
     sys.exit(1)
+if len(sys.argv) == 2:
+    source = (root / 'test-review-repo-access.sh').read_text().split("<<'PY'\n", 1)[1].rsplit('\nPY', 1)[0]
+    with tempfile.TemporaryDirectory(prefix='review-access-selftest.') as directory:
+        copy = pathlib.Path(directory)
+        for name in files:
+            (copy/name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root/name, copy/name)
+        def check():
+            return subprocess.run([sys.executable, '-c', source, str(copy), 'control'], capture_output=True, text=True)
+        if check().returncode != 0:
+            sys.exit('FAIL repo-access self-test baseline control')
+        worker = copy/'dispatch-worker'
+        original = worker.read_text()
+        for name in ('file', 'review_outfile', 'DISPATCH_WORKER_ERRLOG', 'DISPATCH_WORKER_STDOUTLOG', 'DISPATCH_WORKER_AGY_BRIEF'):
+            for planted in (f'grep sentinel "${name}"', f': < "${name}"',
+                            f'grep sentinel ${name}', f': < ${{{name}}}',
+                            f'grep sentinel "${{{name}}}"', f'head -c 1 "${{{name}}}"',
+                            f'tail -n 1 "${name}"', f'awk 1 "${name}"',
+                            f'perl -ne print "${name}"', f'wc -l "${name}"',
+                            f'sed -n p "${name}"', f'value=$(< "${{{name}}}")'):
+                worker.write_text(original+'\n'+planted+'\n')
+                result = check()
+                expected = f'FAIL: unmarked repository access dispatch-worker:{len(original.splitlines())+2}: {planted}'
+                if not result.returncode or expected not in result.stdout:
+                    sys.exit('FAIL repo-access self-test missed '+planted)
+                print('PASS repo-access self-test rejects '+planted)
+                worker.write_text(original)
+        worker.write_text(re.sub(r'GIT_CEILING_DIRECTORIES=(?:\$\([^)]*\)|"[^"]*"|\'[^\']*\'|[^\s]+)\s+', '', original))
+        result = check()
+        if result.returncode != 1 or 'FAIL private config isolation' not in result.stderr:
+            sys.exit('FAIL repo-access self-test missed private config isolation')
+        print('PASS repo-access self-test rejects private config isolation')
+        worker.write_text(original)
+        if check().returncode != 0:
+            sys.exit('FAIL repo-access self-test restored control')
+
 PY
