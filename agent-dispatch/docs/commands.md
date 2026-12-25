@@ -1174,7 +1174,7 @@ probe argv (including runtime, model, agent, permissions and sandbox flags) plus
 clone/non-clone cwd kind. Generated clone paths and temporary clone/state read
 exceptions are normalized; permission-profile deny entries remain in the key.
 The local OS read self-test runs even on cache hits. Timeouts, environment
-failures (125/126/127) and auth/limit failures are never cached.
+failures (125/126/127), signal deaths and auth/limit failures are never cached.
 Coding runs and claude reviews ignore both probe settings.
 Stderr reports hit or miss. A hit skips the probe; a cached failure returns 14 with its
 recorded reason. The cache must be a current-user-owned regular file, never a symlink

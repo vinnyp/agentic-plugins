@@ -49,11 +49,7 @@ if (!$anchor) {
     1 while sysread($anchor_read, $byte, 1);
     POSIX::_exit(0);
 }
-if (!defined(setpgid($anchor,$anchor))) {
-    my $error = $!;
-    # The child may already lead its group even when the parent's race-closer fails.
-    getpgrp($anchor) == $anchor || $error == ESRCH or die "anchor setpgid: $error\n";
-}
+defined(setpgid($anchor,$anchor)) or die "anchor setpgid: $!\n";
 close $anchor_read;
 my (@readers, @writers);
 for my $spec ([$out, 1], [$err, 2]) {
@@ -78,7 +74,10 @@ my $runtime = fork(); die "review fork: $!\n" unless defined $runtime;
 if (!$runtime) {
     $SIG{__DIE__} = sub { print STDERR @_; POSIX::_exit(125) };
     close $anchor_write;
-    defined(setpgid(0,$anchor)) or POSIX::_exit(125);
+    if (!defined(setpgid(0,$anchor))) {
+        print STDERR "review-runtime: runtime setpgid: $!\n";
+        POSIX::_exit(125);
+    }
     $SIG{INT} = $SIG{TERM} = $SIG{HUP} = 'DEFAULT';
     open STDOUT, '>&', $writers[0] or die $!;
     open STDERR, '>&', $writers[1] or die $!;

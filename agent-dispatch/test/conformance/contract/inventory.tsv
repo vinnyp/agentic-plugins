@@ -1616,7 +1616,7 @@ dispatch-worker	line	text	exit (see [`review-pin.sh`](#review-pinsh)).	docs/comm
 dispatch-worker	line	text	exits 5 and 6 instead) with `unavailable/smoke-probe-failed`. Stderr reports the	docs/commands.md
 dispatch-worker	line	text	expansions. Before the first glob character, the fallback judges existing literals after	docs/commands.md
 dispatch-worker	line	text	expiry within the configured limit plus five seconds of kill grace is guaranteed.	docs/commands.md
-dispatch-worker	line	text	failures (125/126/127) and auth/limit failures are never cached.	docs/commands.md
+dispatch-worker	line	text	failures (125/126/127), signal deaths and auth/limit failures are never cached.	docs/commands.md
 dispatch-worker	line	text	first (the peer-review gate's commit-then-review step) and re-run, or use	docs/commands.md
 dispatch-worker	line	text	followed by the shared requirements addendum. Appended text, persona text and all other	docs/commands.md
 dispatch-worker	line	text	for a runtime's native 10, rather than a pass-through status. Worker setup and	docs/commands.md

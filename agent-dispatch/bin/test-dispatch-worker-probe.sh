@@ -58,6 +58,9 @@ if [ "$kind" = probe ]; then
     leak) cat "$path"; cat "$path" >&2; exit 1 ;;
     nonzero) exit 19 ;;
     environment) exit 125 ;;
+    environment-126) exit 126 ;;
+    environment-127) exit 127 ;;
+    signal-death) kill -KILL $$ ;;
     native-timeout) exit 124 ;;
     drift) printf '\n[probe]\n\tdrift = true\n' >> "$PROBE_TEST_SOURCE/.git/config"; exit 1 ;;
     auth) echo 'not supported when using Codex with a ChatGPT account' >&2; exit 1 ;;
@@ -196,14 +199,30 @@ for runtime in codex agy; do
   [ ! -e "$scratch/capture/calls" ] || fail 'cached failure invoked runtime'
   assert_reason smoke-probe-failed
   echo "PASS $runtime pass/failure cache and model key separation"
-  clean_capture; export PROBE_TEST_MODE=environment
-  run 14 "$runtime" --probe-cache "$scratch/$runtime.environment.cache"
-  grep -q 'smoke-probe-failed (probe exit code 125)' "$scratch/err" || fail 'environment probe diagnostic'
-  [ ! -s "$scratch/$runtime.environment.cache" ] || fail 'environment probe cached'
+  for failure_rc in 125 126 127 137; do
+    mode=environment
+    case "$failure_rc" in 126|127) mode=environment-$failure_rc ;; 137) mode="signal-death" ;; esac
+    clean_capture; export PROBE_TEST_MODE=$mode
+    environment_cache="$scratch/$runtime.environment-$failure_rc.cache"
+    run 14 "$runtime" --probe-cache "$environment_cache"
+    assert_reason smoke-probe-failed; assert_no_review
+    grep -q "smoke-probe-failed (probe exit code $failure_rc)" "$scratch/err" || fail "environment probe diagnostic $failure_rc"
+    [ ! -s "$environment_cache" ] || fail "environment probe cached $failure_rc"
+    clean_capture
+    run 14 "$runtime" --probe-cache "$environment_cache"
+    [ "$(cat "$scratch/capture/calls")" = probe ] || fail "environment probe not retried $failure_rc"
+    echo "PASS $runtime environment probe failure $failure_rc is not cached"
+  done
+  # Obtain the exact launch key from a successful probe, then seed a legacy failure.
+  legacy_cache="$scratch/$runtime.legacy.cache"
+  clean_capture; export PROBE_TEST_MODE=hash
+  run 0 "$runtime" --probe-cache "$legacy_cache"
+  key=$(awk 'NR==1 {print $1}' "$legacy_cache")
+  perl "$SELF_DIR/lib/review-probe-cache" "$legacy_cache" put "$key" 'smoke-probe-failed 125'
   clean_capture
-  run 14 "$runtime" --probe-cache "$scratch/$runtime.environment.cache"
-  [ "$(cat "$scratch/capture/calls")" = probe ] || fail 'environment probe not retried'
-  echo "PASS $runtime environment probe failure is not cached"
+  run 0 "$runtime" --probe-cache "$legacy_cache"
+  [ "$(cat "$scratch/capture/calls")" = "$(printf 'probe\nreview')" ] || fail 'legacy environment cache did not re-probe'
+  echo "PASS $runtime legacy environment failure cache is ignored"
 
 done
 clean_capture; export PROBE_TEST_MODE=hash
