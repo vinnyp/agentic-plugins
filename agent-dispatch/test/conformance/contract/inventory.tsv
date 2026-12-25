@@ -1405,6 +1405,7 @@ dispatch-worker	line	text	* **agy** — the full treatment. The review runs in a
 dispatch-worker	line	text	* **claude** — `--permission-mode plan` is forced (`--ceremony` ignored). The same byte floor	docs/commands.md
 dispatch-worker	line	text	* **codex** — a permission profile extending `:read-only` is forced (an explicit `--ceremony` is overridden, and it says	docs/commands.md
 dispatch-worker	line	text	**`--review`** is read-only peer review: the brief is a reviewer persona and the review is the	docs/commands.md
+dispatch-worker	line	text	- a 0300 `dispatch-codex-review/` directory adds no protection against codex running as the same uid, and a sibling clone of another repository is not refused because entries created after policy construction remain readable;	docs/commands.md
 dispatch-worker	line	text	- a commit exempted by a forged `refs/remotes/*` ref (warning, because concurrent pulls must not exit 10);	docs/commands.md
 dispatch-worker	line	text	- a detached process acting after the final snapshot;	docs/commands.md
 dispatch-worker	line	text	- a pre-existing `branch.X.remote=.` combined with a `merge` change (warning);	docs/commands.md
@@ -1534,7 +1535,7 @@ dispatch-worker	line	text	`--probe-cache <file>` optionally caches passes and or
 dispatch-worker	line	text	`--timeout ''` means the default. Both `TIMEOUT` and `KILL_AFTER` use	docs/commands.md
 dispatch-worker	line	text	`/*/*/* in the vault`, and `/*`. Specific components such as `/pr?vate/v?r`	docs/commands.md
 dispatch-worker	line	text	`/etc/codex/managed_config.toml` refuses permissions, default_permissions or sandbox	docs/commands.md
-dispatch-worker	line	text	`/etc/codex/requirements.toml` is always scanned with the same refusal rules.	docs/commands.md
+dispatch-worker	line	text	`/etc/codex/requirements.toml` is always scanned with the same refusal rules. Refusing even an administrative `allowed_sandbox_modes` setting is intentional: sandbox or permissions requirements can change the sandbox on which read denial relies; use agy for that review.	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_CLONE_TIMEOUT_SECS` bounds the entire clone operation (default 600 seconds;	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_CODEX_REVIEW_CACHE_DIR` overrides the cache for test/advanced use.	docs/commands.md
 dispatch-worker	line	text	`DISPATCH_CODEX_SYSTEM_CONFIG` and `DISPATCH_CODEX_MANAGED_CONFIG` add files to scan	docs/commands.md

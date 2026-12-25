@@ -8,7 +8,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DW_SRC="$ROOT/bin/dispatch-worker"
 . "$ROOT/bin/lib/test-env-reset.sh"
 reset_dispatch_env
-TMP="$(mktemp -d)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/worker-test.XXXXXX")"
+[ -n "$TMP" ] || exit 1
 export TMPDIR="$TMP"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -264,7 +265,11 @@ baseline = '\n'.join([
     'printf stub > "$fixture/bin/uname"',
     'dispatch-worker --re'+'view --runtime codex',
 ])
+# Pin the current lexical guard: env -u and partial reassignment are accepted.
 cases = {
+    'baseline control': (baseline, True),
+    'env -u seam': (baseline+'\nenv -u DISPATCH_CODEX_USER_TEMP_DIR dispatch-worker --re'+'view --runtime codex', True),
+    'partial reassignment after reset': (baseline+'\nreset_dispatch_env\nexport DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"', True),
     'comment seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR=', '# export DISPATCH_CODEX_REVIEW_CACHE_DIR='),
     'read seam': baseline.replace('export DISPATCH_CODEX_REVIEW_CACHE_DIR="$fixture/cache"', '[ -z "$DISPATCH_CODEX_REVIEW_CACHE_DIR" ] || :'),
     'unset seam': baseline+'\nunset DISPATCH_CODEX_USER_TEMP_DIR',
@@ -272,9 +277,15 @@ cases = {
     'reset after setup': baseline+'\nreset_dispatch_env',
 }
 try:
-    for name, text in cases.items():
+    for name, case in cases.items():
+        text, accepted = case if isinstance(case, tuple) else (case, False)
         caller.write_text(text)
         result = subprocess.run(['python3', str(root/'test/check-codex-review-isolation.py'), str(tmp/'isolation-copy')], capture_output=True, text=True)
+        if accepted:
+            if result.returncode:
+                raise SystemExit('FAIL codex isolation guard rejected '+name)
+            print('PASS codex isolation guard accepts '+name)
+            continue
         if result.returncode == 0 or 'FAIL codex review isolation: bin/test-dispatch-env.sh' not in result.stderr:
             raise SystemExit('FAIL codex isolation guard accepted '+name)
         print('PASS codex isolation guard rejects '+name)

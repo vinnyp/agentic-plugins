@@ -164,9 +164,10 @@ REVIEW_PIN_DIR=""
 REVIEW_PIN_MARKER=""
 REVIEW_TEMP_PROBE=""
 REVIEW_TEMP_PROBE_DIR=""
-errlog=""
-stdoutlog=""
-agy_brief=""
+DISPATCH_WORKER_ERRLOG=""
+DISPATCH_WORKER_STDOUTLOG=""
+DISPATCH_WORKER_AGY_BRIEF=""
+export -n DISPATCH_WORKER_ERRLOG DISPATCH_WORKER_STDOUTLOG DISPATCH_WORKER_AGY_BRIEF
 REVIEW_USER_TEMP_PROBE_DIR=""
 REVIEW_STATE_DIR=""
 REVIEW_BEFORE='' REVIEW_CURRENT='' REVIEW_CHANGES=''
@@ -229,9 +230,9 @@ cleanup_dispatch_worker() {
   fi
   [ -z "$PROBE_DIR" ] || rm -rf "$PROBE_DIR"
   rm -f "$ENRICHED_BRIEF_FILE"
-  [ -z "$errlog" ] || rm -f "$errlog"
-  [ -z "$stdoutlog" ] || rm -f "$stdoutlog"
-  [ -z "$agy_brief" ] || rm -f "$agy_brief"; agy_brief=""
+  [ -z "$DISPATCH_WORKER_ERRLOG" ] || rm -f "$DISPATCH_WORKER_ERRLOG"
+  [ -z "$DISPATCH_WORKER_STDOUTLOG" ] || rm -f "$DISPATCH_WORKER_STDOUTLOG"
+  [ -z "$DISPATCH_WORKER_AGY_BRIEF" ] || rm -f "$DISPATCH_WORKER_AGY_BRIEF"; DISPATCH_WORKER_AGY_BRIEF=""
   # The review itself is on STDOUT — that is the deliverable, and the documented consumer
   # contract is to capture stdout, never this path. The REVIEW_OUTFILE= line on stderr is a
   # convenience for a human. A caller that wants the file kept supplies REVIEW_OUTFILE
@@ -1607,6 +1608,7 @@ review_codex_read_permissions() {
         printf 'denied read probe\n' > "$user_probe"
       fi
     fi ;;
+    # Unreachable: the policy helper already validated both real and seam temp paths as absolute.
     *) DISPATCH_REASON=review-read-config
        echo 'dispatch-worker: cannot resolve per-user temp directory from getconf' >&2
        return 2 ;;
@@ -1887,10 +1889,10 @@ dispatch_codex() {
     codex_args+=(--sandbox "$sandbox" -)
   fi
   if [ "$REVIEW" = 1 ]; then review_smoke_probe codex "${codex_args[@]}" || return $?; fi
-  errlog="$(mktemp "${TMPDIR:-/tmp}/dispatch-codex-out.XXXXXX")" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
-  stdoutlog="$(mktemp "${TMPDIR:-/tmp}/dispatch-codex-stdout.XXXXXX")" || { rm -f "$errlog"; errlog=""; echo "dispatch-worker: mktemp failed" >&2; return 1; }
+  DISPATCH_WORKER_ERRLOG="$(mktemp "${TMPDIR:-/tmp}/dispatch-codex-out.XXXXXX")" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
+  DISPATCH_WORKER_STDOUTLOG="$(mktemp "${TMPDIR:-/tmp}/dispatch-codex-stdout.XXXXXX")" || { rm -f "$DISPATCH_WORKER_ERRLOG"; DISPATCH_WORKER_ERRLOG=""; echo "dispatch-worker: mktemp failed" >&2; return 1; }
   # Keep writers on owned descriptors if the runtime replaces either pathname.
-  exec 41<>"$errlog" 42<>"$stdoutlog"
+  exec 41<>"$DISPATCH_WORKER_ERRLOG" 42<>"$DISPATCH_WORKER_STDOUTLOG"
   # Reviews supervise background readers separately from the runtime. Coding
   # retains its existing waited pipelines and status propagation.
   REVIEW_RUNTIME_LAUNCHED=1
@@ -1905,20 +1907,20 @@ dispatch_codex() {
   local native_rc=$rc
   exec 41>&- 42>&-
   review_state_after_runtime
-  review_read_output "$errlog"; errtext=$REPO_STATE_BOUND_OUT
-  review_read_output "$stdoutlog"; stdouttext=$REPO_STATE_BOUND_OUT
+  review_read_output "$DISPATCH_WORKER_ERRLOG"; errtext=$REPO_STATE_BOUND_OUT
+  review_read_output "$DISPATCH_WORKER_STDOUTLOG"; stdouttext=$REPO_STATE_BOUND_OUT
   if [ "$REVIEW" = 1 ]; then
     case "$rc" in
       124|125|126|127)
-        rm -f "$errlog" "$stdoutlog"; errlog=""; stdoutlog=""
+        rm -f "$DISPATCH_WORKER_ERRLOG" "$DISPATCH_WORKER_STDOUTLOG"; DISPATCH_WORKER_ERRLOG=""; DISPATCH_WORKER_STDOUTLOG=""
         normalize_runtime_exit "$rc" || rc=$?
         return "$rc" ;;
     esac
   fi
   local classified=0
   codex_classify_output "$rc" "$errtext" "$stdouttext" || classified=$?
-  if [ "$classified" != 0 ]; then rm -f "$errlog" "$stdoutlog"; errlog=""; stdoutlog=""; return "$classified"; fi
-  rm -f "$errlog" "$stdoutlog"; errlog=""; stdoutlog=""
+  if [ "$classified" != 0 ]; then rm -f "$DISPATCH_WORKER_ERRLOG" "$DISPATCH_WORKER_STDOUTLOG"; DISPATCH_WORKER_ERRLOG=""; DISPATCH_WORKER_STDOUTLOG=""; return "$classified"; fi
+  rm -f "$DISPATCH_WORKER_ERRLOG" "$DISPATCH_WORKER_STDOUTLOG"; DISPATCH_WORKER_ERRLOG=""; DISPATCH_WORKER_STDOUTLOG=""
   normalize_runtime_exit "$rc" || rc=$?
   return "$rc"
 }
@@ -2145,10 +2147,11 @@ dispatch_agy() {
     review_outfile="$REVIEW_OUTFILE"
   else
     review_outfile="$(mktemp "${TMPDIR:-/tmp}/dispatch-review.XXXXXX")" || { echo "dispatch-worker: mktemp failed for review_outfile" >&2; return 1; }
+    REVIEW_OUTFILE_TMP="$review_outfile"
     mv "$review_outfile" "${review_outfile}.md" 2>/dev/null && review_outfile="${review_outfile}.md" || true
     REVIEW_OUTFILE_TMP="$review_outfile"
   fi
-  agy_brief="$(mktemp "${TMPDIR:-/tmp}/dispatch-agy-brief.XXXXXX")" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
+  DISPATCH_WORKER_AGY_BRIEF="$(mktemp "${TMPDIR:-/tmp}/dispatch-agy-brief.XXXXXX")" || { echo "dispatch-worker: mktemp failed" >&2; return 1; }
   if [ "$REVIEW" = "1" ]; then
     if [ "$REVIEW_PROBE_INSIDE" = true ]; then
       REVIEW_SRC_TOP=$REVIEW_PROBE_TOP
@@ -2199,7 +2202,7 @@ dispatch_agy() {
       if [ -z "$REVIEW_WT" ]; then
         REVIEW_WT_PARENT=""
         REVIEW_WT_PARENT_CREATED=0
-        REVIEW_WT="$(mktemp -d -t dispatch-review-wt.XXXXXX 2>/dev/null)" || REVIEW_WT=""
+        REVIEW_WT="$(mktemp -d "${TMPDIR:-/tmp}/dispatch-review-wt.XXXXXX" 2>/dev/null)" || REVIEW_WT=""
         echo "dispatch-worker: warning: could not create a writable review workspace directory outside \$TMPDIR; falling back to ${REVIEW_WT:-an unavailable path}, where agy may deny command-class tools and emit an empty review." >&2
       fi
       if [ -z "$REVIEW_WT" ]; then
@@ -2268,7 +2271,7 @@ dispatch_agy() {
       printf '%s\n' "FINDING FORMAT: label EVERY finding with an explicit severity — Blocker, Major, Minor, or Nit — and cite the file:line it applies to wherever the target has line numbers. A review with no labelled findings is rejected by an automated gate, even if its prose is correct. If you genuinely find nothing, still state an explicit verdict and label the items you checked."
       printf '%s\n' "---- REVIEW BRIEF BELOW ----"
       cat "$BRIEF"
-    } > "$agy_brief"
+    } > "$DISPATCH_WORKER_AGY_BRIEF"
   else
     {
       printf '%s\n' "AUTONOMOUS-EXECUTION MODE (headless --print): there is NO human to approve."
@@ -2280,10 +2283,10 @@ dispatch_agy() {
       printf '%s\n' "do not claim success in prose — the marker is the proof. Work in the repo at: ${agy_workdir%/}"
       printf '%s\n' "---- TASK BRIEF BELOW ----"
       cat "$BRIEF"
-    } > "$agy_brief"
+    } > "$DISPATCH_WORKER_AGY_BRIEF"
   fi
   local brief_rc=0
-  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_read_output_child "$agy_brief" || brief_rc=$?
+  repo_state_run_bounded "$(repo_state_snapshot_limit dispatch-worker 120)" review_read_output_child "$DISPATCH_WORKER_AGY_BRIEF" || brief_rc=$?
   if [ "$brief_rc" != 0 ]; then
     echo 'dispatch-worker: could not read the runtime brief' >&2
     if [ "$REVIEW" = 1 ]; then review_launch_failure "$brief_rc"; fi
@@ -2341,7 +2344,7 @@ dispatch_agy() {
         REVIEW_STATE_CLASS=0
         review_state_after_runtime
       fi
-      rm -f "$agy_brief"; agy_brief=""
+      rm -f "$DISPATCH_WORKER_AGY_BRIEF"; DISPATCH_WORKER_AGY_BRIEF=""
       return "$agy_rc"
     fi
     # Emit path and rc so callers can locate the file AND detect truncation (non-zero rc = partial).
@@ -2380,7 +2383,7 @@ dispatch_agy() {
     local agy_rc=$?
   fi
   exec 40>&-
-  rm -f "$agy_brief"; agy_brief=""
+  rm -f "$DISPATCH_WORKER_AGY_BRIEF"; DISPATCH_WORKER_AGY_BRIEF=""
   if [ "$REVIEW" = 1 ]; then REVIEW_ORIGINAL_RC=$agy_rc; fi
   return "$agy_rc"
 }
