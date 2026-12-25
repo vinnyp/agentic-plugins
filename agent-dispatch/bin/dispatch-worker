@@ -2147,8 +2147,8 @@ dispatch_agy() {
   if [ -n "${REVIEW_OUTFILE:-}" ]; then
     review_outfile="$REVIEW_OUTFILE"
   else
-    review_outfile="$(mktemp "${TMPDIR:-/tmp}/dispatch-review.XXXXXX")" || { echo "dispatch-worker: mktemp failed for review_outfile" >&2; return 1; }
-    REVIEW_OUTFILE_TMP="$review_outfile"
+    REVIEW_OUTFILE_TMP="$(mktemp "${TMPDIR:-/tmp}/dispatch-review.XXXXXX")" || { echo "dispatch-worker: mktemp failed for review_outfile" >&2; return 1; }
+    review_outfile=$REVIEW_OUTFILE_TMP
     mv "$review_outfile" "${review_outfile}.md" 2>/dev/null && review_outfile="${review_outfile}.md" || true
     REVIEW_OUTFILE_TMP="$review_outfile"
   fi
@@ -2205,7 +2205,7 @@ dispatch_agy() {
             REVIEW_WT="$(mktemp -d "$REVIEW_WT_PARENT/dispatch-review-wt.XXXXXX")" || REVIEW_WT=""
           esac
         fi
-        if [ -z "$REVIEW_WT_PARENT" ]; then
+        if [ -z "$REVIEW_WT" ]; then
           for _review_cache_ancestor in ${_review_cache_missing[@]+"${_review_cache_missing[@]}"}; do
             rmdir "$_review_cache_ancestor" 2>/dev/null || :
           done

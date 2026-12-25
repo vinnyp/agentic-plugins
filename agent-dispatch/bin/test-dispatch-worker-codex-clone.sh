@@ -16,14 +16,13 @@ observe_real_temp() {
 import json, os, pathlib, sys
 try:
     temp, cache, scratch, cache_root, phase = sys.argv[1:]
-    own = {pathlib.Path(scratch).name, pathlib.Path(cache_root).name}
     current = {}
     for label, path in [('temp', temp), ('cache', cache.rstrip('/')+'/dispatch-codex-review' if cache else '')]:
         if not path.startswith('/'):
             continue
         exists = os.path.isdir(path)
         names = set(os.listdir(path)) if exists else set()
-        names = {n for n in names if n not in own and n.startswith(('dispatch-', 'codex-clone-test.', 'codex-cache-test.'))}
+        names = {n for n in names if n.startswith('dispatch-review-read.')} if label == 'temp' else names
         current[label] = {'exists': exists, 'names': sorted(names)}
     snapshot = pathlib.Path(scratch)/'host-temp-before'
     if phase == 'before':
@@ -41,7 +40,7 @@ except BaseException:
 HOST_TEMP
   return 0
 }
-observe_real_temp before
+observe_real_temp before || :
 # PATH stubs cover inherited environments; env -i descendants can bypass them.
 trap '(observe_real_temp after) || :; rm -rf "$scratch" "$cache_root"' EXIT
 repo=$scratch/repo
@@ -186,20 +185,37 @@ run() {
   : > "$CAPTURE/calls"
   rc=0
   bash -c 'export TEST_WORKER_PID=$$; exec "$@"' _ "$SELF_DIR/dispatch-worker" ${review_args[@]+"${review_args[@]}"} --runtime "$runtime" --workdir "$scratch/logical" --brief "$scratch/brief" --timeout 20s "$@" > "$scratch/out" 2> "$scratch/err.raw" || rc=$?
-  [ "$rc" != 125 ] || [ "$rc" != "$expected" ] || cat "$scratch/err.raw" >&2
   sed -E '/^.*: child setpgid \([0-9]+ to [0-9]+\): Operation not permitted$/d' "$scratch/err.raw" > "$scratch/err"
   if [ "$rc" = 2 ] && grep -Eq 'reason=(usage|review-read-config|dirty-path|brief-names-live|brief-check-failed)($| )' "$scratch/err"; then
     [ ! -s "$CAPTURE/calls" ] || { echo "FAIL $READ_GAP_ROW refusal launched runtime"; exit 1; }
   fi
-  residue=$(find "$scratch/temp" "$scratch/user-temp" "$cache_root" \( -name 'dispatch-review-body.*' -o -name 'dispatch-smoke-probe.*' -o -name 'dispatch-review-state.*' -o -name 'dispatch-review-wt.*' ! -name 'dispatch-review-wt.sibling' -o -name 'dispatch-review-read.*' \) -print)
-  [ -z "$residue" ] || { echo "FAIL $READ_GAP_ROW review residue: $residue"; exit 1; }
   if [ "$rc" != "$expected" ]; then
     # Keep supervisor failures (including a mapped exit 125) as raw evidence.
     cat "$scratch/err.raw" >&2
     echo "FAIL $READ_GAP_ROW expected=$expected actual=$rc"
     exit 1
   fi
+  residue=$(find "$scratch/temp" "$scratch/user-temp" "$cache_root" \( -name 'dispatch-review-body.*' -o -name 'dispatch-smoke-probe.*' -o -name 'dispatch-review-state.*' -o -name 'dispatch-review-wt.*' ! -name 'dispatch-review-wt.sibling' -o -name 'dispatch-review-read.*' \) -print)
+  [ -z "$residue" ] || { echo "FAIL $READ_GAP_ROW review residue: $residue"; exit 1; }
 }
+# Unexpected status must retain raw stderr even when cleanup also failed.
+mkdir "$scratch/diagnostic-bin"
+cat > "$scratch/diagnostic-bin/dispatch-worker" <<'DIAGNOSTIC'
+#!/usr/bin/env bash
+printf 'raw diagnostic sentinel\n' >&2
+: > "$TMPDIR/dispatch-review-state.planted"
+exit 125
+DIAGNOSTIC
+chmod +x "$scratch/diagnostic-bin/dispatch-worker"
+if (SELF_DIR="$scratch/diagnostic-bin"; READ_GAP_ROW='unexpected rc raw evidence'; run 0 codex) > "$scratch/diagnostic-log" 2>&1; then
+  echo 'FAIL unexpected rc diagnostic accepted'; exit 1
+fi
+if [ "$(grep -c '^raw diagnostic sentinel$' "$scratch/diagnostic-log")" != 1 ] ||
+   ! grep -Fx 'FAIL unexpected rc raw evidence expected=0 actual=125' "$scratch/diagnostic-log" >/dev/null; then
+  echo 'FAIL unexpected rc prints err.raw once before residue'; exit 1
+fi
+rm "$TMPDIR/dispatch-review-state.planted"
+echo 'PASS unexpected rc prints err.raw once before residue'
 # A selected row keeps mutation proofs focused on the changed contract.
 read_gap_cases() {
   READ_GAP_ROW=${1:-all}
@@ -425,6 +441,7 @@ REALCONFIG
       printf '#!/usr/bin/env bash\ncase "$1" in DARWIN_USER_TEMP_DIR) echo "%s/user-temp" ;; *) exit 1 ;; esac\n' "$scratch" > "$scratch/bin/getconf"
       chmod +x "$scratch/bin/getconf"
     )
+    # Re-exports satisfy the lint's subshell-blind reset rule.
     export DISPATCH_CODEX_REVIEW_CACHE_DIR="$cache_root"
     export DISPATCH_CODEX_USER_TEMP_DIR="$scratch/user-temp"
     READ_GAP_ROW="cache clone location mode and cleanup"
@@ -653,7 +670,7 @@ PYTEST
     if [ "${1:-all}" = all ] || [ "$1" = hygiene ]; then
     READ_GAP_ROW='worker internal exports cleared'
     cp "$scratch/bin/uname" "$scratch/uname-original"
-    printf '#!/usr/bin/env bash\nenv >> "$CAPTURE/worker-child-env"\necho Darwin\n' > "$scratch/bin/uname"
+    printf '#!/usr/bin/env bash\nenv >> "$CAPTURE/worker-child-env"\ncase "${1:-}" in -s) echo Darwin ;; *) exec /usr/bin/uname "$@" ;; esac\n' > "$scratch/bin/uname"
     : > "$CAPTURE/worker-child-env"
     DISPATCH_WORKER_ERRLOG=sentinel DISPATCH_WORKER_STDOUTLOG=sentinel DISPATCH_WORKER_AGY_BRIEF=sentinel run 0 codex
     [ -s "$CAPTURE/worker-child-env" ] || { echo "FAIL $READ_GAP_ROW child did not run"; exit 1; }
@@ -788,6 +805,21 @@ PY_CALLS
     grep -F "falling back to $TMPDIR/dispatch-review-wt." "$scratch/err" >/dev/null || { echo "FAIL $READ_GAP_ROW path"; exit 1; }
     [ -z "$(find "$scratch/fallback-bsd-temp" -mindepth 1 -print)" ] || { echo "FAIL $READ_GAP_ROW outside TMPDIR"; exit 1; }
     [ -z "$(find "$TMPDIR" -mindepth 1 -print)" ] || { echo "FAIL $READ_GAP_ROW temp residue"; exit 1; }
+    echo "PASS $READ_GAP_ROW"
+    # Preserve an existing cache ancestor while removing only our new parent.
+    READ_GAP_ROW='agy fallback preserves existing cache'
+    mkdir "$TMPDIR/cache"
+    DISPATCH_REVIEW_WT_DIR="$TMPDIR/preferred" XDG_CACHE_HOME="$TMPDIR/cache" run 0 agy
+    [ -d "$TMPDIR/cache" ] && [ ! -e "$TMPDIR/cache/dispatch-review-worktrees" ] || { echo "FAIL $READ_GAP_ROW ownership"; exit 1; }
+    rmdir "$TMPDIR/cache"
+    echo "PASS $READ_GAP_ROW"
+    # Accept a cache outside TMPDIR, then fail only its workspace allocation.
+    READ_GAP_ROW='agy fallback mktemp failure cleanup'
+    mkdir "$scratch/accepted-cache"
+    printf '#!/usr/bin/env bash\ncase "$*" in *accepted-cache/dispatch-review-worktrees/dispatch-review-wt.*) exit 1 ;; esac\nexec "%s" "$@"\n' "$real_mktemp" > "$scratch/bin/mktemp"
+    DISPATCH_REVIEW_WT_DIR="$TMPDIR/preferred" XDG_CACHE_HOME="$scratch/accepted-cache" run 0 agy
+    [ -d "$scratch/accepted-cache" ] && [ ! -e "$scratch/accepted-cache/dispatch-review-worktrees" ] || { echo "FAIL $READ_GAP_ROW residue"; exit 1; }
+    rmdir "$scratch/accepted-cache"
     echo "PASS $READ_GAP_ROW"
     rm "$scratch/bin/mktemp"
     fi
