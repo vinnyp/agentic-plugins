@@ -1,5 +1,41 @@
 # Changelog
 
+## [3.0.0](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v2.0.0...agent-dispatch-v3.0.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **agent-dispatch:** codex review runs no longer load the user's codex config (MCP servers, plugins, hooks, profiles), and are refused when the platform does not enforce the permission profile.
+* **agent-dispatch:** codex backup is on by default for `review-gate cross-model`; `REVIEW_GATE_CODEX_BACKUP` must be `enabled` or `disabled` (empty or other values exit 1); the smoke-probe bound defaults to 35 s; codex launches are refused when the final brief names the live checkout.
+* **agent-dispatch:** dispatch-worker --review refuses --timeout 0/none and the unbounded path. 124 no longer means "after one retry". A thin codex review exits 8, not 0. Codex reviews the committed HEAD in a minimal clone and refuses a dirty-path brief. Every review pays a smoke probe. The default bound moves from 14 to 15 minutes. The --review verdict is the last DISPATCH_RESULT line on stderr; stdout never carries one. review-gate cross-model exits 0/16/17 by aggregate outcome instead of the worst worker rc. --runtime reorders rather than pins. Error-class exit 3 is not-run, and 124 without a result line is hung/no-result. Flag and knob value errors exit 1. The 400-byte backstop and stop-on-10 are replaced. review-gate brief writes SHA ranges and treats an empty endpoint as HEAD. docs/commands.md lists every change.
+* **agent-dispatch:** a gate or setup command that read a variable from the caller's environment now finds it unset unless its name is passed with --pass-env-gate. CODING_DISPATCH_INHERIT_ENV=1 restores the old behaviour for now and warns when used.
+
+### Features
+
+* **agent-dispatch:** bound, fail-fast different-model review lane ([#119](https://github.com/vinnyp/agentic-plugins/issues/119)) ([d191f0b](https://github.com/vinnyp/agentic-plugins/commit/d191f0bd302e372a401a279baca6bb5ab1a71750))
+* **agent-dispatch:** confirm codex limits and show the worker's last message ([#113](https://github.com/vinnyp/agentic-plugins/issues/113)) ([8b9d121](https://github.com/vinnyp/agentic-plugins/commit/8b9d12196a8874df0d45386030ce237c118dc0b0))
+* **agent-dispatch:** deny codex review reads at the OS level ([#124](https://github.com/vinnyp/agentic-plugins/issues/124)) ([1013600](https://github.com/vinnyp/agentic-plugins/commit/101360012375fbeb45e0196278ba0efae970ab33))
+* **agent-dispatch:** limit gates and reject changed shared git settings ([#115](https://github.com/vinnyp/agentic-plugins/issues/115)) ([c53fc33](https://github.com/vinnyp/agentic-plugins/commit/c53fc33298ceb1946bdc9eec5037e284c333191c))
+* **agent-dispatch:** measured review-lane defaults and codex brief guards ([#121](https://github.com/vinnyp/agentic-plugins/issues/121)) ([1ef30cc](https://github.com/vinnyp/agentic-plugins/commit/1ef30cce3a5633397ef3d68bece36e17a51aa5f8))
+* **agent-dispatch:** retry a phase task once after a silent stop ([#116](https://github.com/vinnyp/agentic-plugins/issues/116)) ([924208e](https://github.com/vinnyp/agentic-plugins/commit/924208e6d725db3cfbda1a1b53bb234b7c8352ed))
+* **agent-dispatch:** run workers in an allowlisted environment ([#117](https://github.com/vinnyp/agentic-plugins/issues/117)) ([f6408ea](https://github.com/vinnyp/agentic-plugins/commit/f6408eab8186cabdaf1de2fc1f1dbc6bc8275c45))
+
+
+### Bug Fixes
+
+* **agent-dispatch:** clear the exact persona body; fail closed on setpgid ([#123](https://github.com/vinnyp/agentic-plugins/issues/123)) ([5cab975](https://github.com/vinnyp/agentic-plugins/commit/5cab9754cb9f9dc10378ebded4a1467fb8851238))
+* **agent-dispatch:** close brief identity-check gaps and bound its cost ([#131](https://github.com/vinnyp/agentic-plugins/issues/131)) ([0d1d1f4](https://github.com/vinnyp/agentic-plugins/commit/0d1d1f4756761270afb3f009e61c2deb13a12fff))
+* **agent-dispatch:** close codex review read-deny gaps ([#129](https://github.com/vinnyp/agentic-plugins/issues/129)) ([915a809](https://github.com/vinnyp/agentic-plugins/commit/915a809ad6d016958b581ae3f9641dc6adbff0ef))
+* **agent-dispatch:** close remaining brief identity-check residuals ([#132](https://github.com/vinnyp/agentic-plugins/issues/132)) ([598918a](https://github.com/vinnyp/agentic-plugins/commit/598918a3e862b675e063bceb39b3384962161379))
+* **agent-dispatch:** fail closed on review-brief text-check gaps ([#128](https://github.com/vinnyp/agentic-plugins/issues/128)) ([e2c1f04](https://github.com/vinnyp/agentic-plugins/commit/e2c1f048dd9f6f5a486c75195d7cb47af47e26d6))
+* **agent-dispatch:** reap the codex probe on a signal before its pid is set ([#120](https://github.com/vinnyp/agentic-plugins/issues/120)) ([f8c6fc1](https://github.com/vinnyp/agentic-plugins/commit/f8c6fc1fb073505ad6cbd239a8797eb4d14a7eeb))
+* **agent-dispatch:** remove the review supervisor setpgid race ([#135](https://github.com/vinnyp/agentic-plugins/issues/135)) ([032068e](https://github.com/vinnyp/agentic-plugins/commit/032068e4c692d31b2601ec07d750fc451f07e35f))
+* **agent-dispatch:** report runner retry skips and denied temp roots ([#134](https://github.com/vinnyp/agentic-plugins/issues/134)) ([b3c2a17](https://github.com/vinnyp/agentic-plugins/commit/b3c2a1788a824d5c76de7efc7c41b39fcfe4a3a5))
+* **agent-dispatch:** retry timing-only test failures once; per-suite timeout ([#126](https://github.com/vinnyp/agentic-plugins/issues/126)) ([da0a277](https://github.com/vinnyp/agentic-plugins/commit/da0a2770e3a314f24eda4599495cec4d7a2cb905))
+* **agent-dispatch:** scan text after the closing template; refuse partial globs ([#125](https://github.com/vinnyp/agentic-plugins/issues/125)) ([e9bbaf9](https://github.com/vinnyp/agentic-plugins/commit/e9bbaf91d3f2ba5a1f6e49ebabf8bf802e355cd3))
+* **agent-dispatch:** signal only running probe jobs on early cancel ([#122](https://github.com/vinnyp/agentic-plugins/issues/122)) ([569830f](https://github.com/vinnyp/agentic-plugins/commit/569830f692c241c6cb291d82fc4d432b757bcd2d))
+* **agent-dispatch:** stop treating sockets as critical repo-state drift ([#118](https://github.com/vinnyp/agentic-plugins/issues/118)) ([3bd7a97](https://github.com/vinnyp/agentic-plugins/commit/3bd7a97c5acbfcea33b42c2e16bb1253639f2192))
+
 ## [2.0.0](https://github.com/vinnyp/agentic-plugins/compare/agent-dispatch-v1.9.7...agent-dispatch-v2.0.0) (2026-12-16)
 
 
