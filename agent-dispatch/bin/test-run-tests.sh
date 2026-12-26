@@ -56,10 +56,11 @@ mkdir "$TMP/harness-reaped"
 {
  echo 'work=$1; exec 3>&1; body_done=1; rerecord_pid=fixture'
  echo 'kill() { return 1; }; wait() { return 0; }'
- echo 'rm() { [ -z "$rerecord_pid" ] || { echo "FAIL: harness EXIT stale rerecord pid"; exit 1; }; command rm "$@"; }'
+ echo 'rm() { [ -z "$rerecord_pid" ] || { echo "FAIL: harness EXIT stale rerecord pid"; exit 1; }; touch "$work/../harness-reaped-rm"; command rm "$@"; }'
  sed -n '/^trap .* EXIT$/p' "$harness"
 } > "$TMP/harness-reaped.sh"
 check bash "$TMP/harness-reaped.sh" "$TMP/harness-reaped"
+check test -f "$TMP/harness-reaped-rm"
 echo 'PASS harness-EXIT-clears-reaped-pid'
 
 # Exercise the production rerecord command and traps with a blocked child.
@@ -216,12 +217,19 @@ text = Path(sys.argv[1]).read_text()
 lines = [line for line in text.splitlines() if '"$real/rerecord.sh"' in line]
 assert len(lines) == 1 and re.match(r'^rerecord\(\) \{.*\bbash "\$real/rerecord.sh"', lines[0]), 'rerecord must use its bash helper'
 assert not re.search(r'\(\s*rerecord(?:\s|[;)])', text), 'rerecord must run in the parent shell'
-assert not re.search(r'^\s*(?:[^\n]*[;}]\s*)?rerecord\b[^\n]*(?<!\|)\|(?!\|)', text, re.M), 'rerecord must not run in a pipeline'
+# Inspect logical lines so continuations cannot hide shell operators.
+text = re.sub(r'\\\n', '', text)
+for line in text.splitlines():
+    if re.match(r'^\s*(?:#|rerecord\(\))', line):
+        continue
+    if re.search(r'(?:^\s*|[;({|&`]\s*|\b(?:if|then|elif|else|do)\s+)'
+                 r'(?:[A-Za-z_]\w*=[^\s;]*\s+)*rerecord(?=\s|[;)}|&`]|$)', line):
+        assert not re.search(r'(?<!\|)\|(?!\|)|(?<!&)&(?!&)|`|\$\(|<\(|>\(', line), 'rerecord must run directly in the parent shell'
 PYTHON
 }
 check harness_single_rerecord_site
 saved_harness=$harness
-for bypass in subshell non-bash pipeline pipe-stderr; do
+for bypass in subshell non-bash pipeline pipe-stderr if-pipeline input-pipeline brace-pipeline and-pipeline backtick background continued-pipeline; do
  harness="$TMP/harness-$bypass.sh"
  cat "$saved_harness" > "$harness"
  case "$bypass" in
@@ -229,6 +237,13 @@ for bypass in subshell non-bash pipeline pipe-stderr; do
  non-bash) echo 'sh "$real/rerecord.sh" --only edit-ok' >> "$harness" ;;
  pipeline) echo 'rerecord --only edit-ok | cat' >> "$harness" ;;
  pipe-stderr) echo 'rerecord --only edit-ok |& cat' >> "$harness" ;;
+ if-pipeline) echo 'if rerecord --only edit-ok | cat; then :; fi' >> "$harness" ;;
+ input-pipeline) echo 'cat /dev/null | rerecord --only edit-ok' >> "$harness" ;;
+ brace-pipeline) echo '{ rerecord --only edit-ok; } | cat' >> "$harness" ;;
+ and-pipeline) echo 'true && rerecord --only edit-ok | cat' >> "$harness" ;;
+ backtick) echo 'x=`rerecord --only edit-ok`' >> "$harness" ;;
+ background) echo 'rerecord --only edit-ok &' >> "$harness" ;;
+ continued-pipeline) printf '%s\n' 'rerecord --only edit-ok \' '| cat' >> "$harness" ;;
  esac
  if harness_single_rerecord_site > "$TMP/site-out" 2>&1; then
   echo "FAIL: harness single-call-site accepted $bypass"; exit 1

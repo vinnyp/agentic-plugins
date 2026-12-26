@@ -67,7 +67,8 @@ for runtime in ('agy', 'codex', 'claude'):
     p = root/'bin'/runtime
     p.write_text(stub)
     p.chmod(0o755)
-scale = float(os.environ.get('DISPATCH_CONFORMANCE_BUDGET_SCALE', '1'))
+scale_text = os.environ.get('DISPATCH_CONFORMANCE_BUDGET_SCALE', '1')
+scale = int(scale_text) if re.fullmatch(r'[1-9][0-9]?', scale_text) else 1
 slack = 5 * max(1, scale)
 for runtime in ('codex', 'agy', 'claude'):
     for case in ('hang', 'ignore', 'normal-term', 'normal-ignore', 'bound-term', 'escaped', 'signal-term', 'signal-int'):
@@ -127,7 +128,7 @@ for runtime in ('codex', 'agy', 'claude'):
         if case == 'normal-term':
             # Model prompt group TERM after normal runtime exit, separately from cleanup.
             term_delay = float((root/'term').read_text()) - float((root/'exit').read_text())
-            assert term_delay < grace/2, ('normal-term TERM after exit', runtime, term_delay)
+            assert term_delay < 1 + .5*scale, ('normal-term TERM after exit', runtime, term_delay)
             # Model cleanup after observed TERM, excluding runtime startup.
             cleanup_elapsed = time.time() - float((root/'term').read_text())
             assert cleanup_elapsed < grace/2, ('normal-term cleanup after TERM', runtime, cleanup_elapsed)

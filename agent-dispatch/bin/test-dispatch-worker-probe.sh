@@ -152,9 +152,8 @@ for runtime in codex agy; do
   assert_private
   echo "PASS $runtime hash passes, identical argv/cwd, nonce private and removed"
   clean_capture; export PROBE_TEST_MODE=sleep
-  started=$SECONDS
   DISPATCH_PROBE_TIMEOUT_SECS=2 run 14 "$runtime"
-  [ "$((SECONDS-started))" -lt 12 ] || fail 'probe timeout exceeded bounded slack'
+  perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] >= 2 + 1 + 9)' "$(cat "$scratch/capture/ready")" || fail 'probe timeout exceeded bounded slack'
   [ ! -s "$scratch/out" ] || fail 'probe timeout disclosed stdout'
   assert_reason smoke-probe-timeout; assert_no_review; assert_private; assert_group_gone
   grep -q 'smoke-probe-timeout (probe exit code 124)' "$scratch/err" || fail 'timeout diagnostic'

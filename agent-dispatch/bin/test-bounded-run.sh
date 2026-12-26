@@ -69,7 +69,7 @@ for delay in 0 2; do
   cancel_timeout() {
     trap '' TERM
     (
-      sleep $(((3+delay)*scale))
+      sleep $(((4+delay)*scale))
       # Deliver just after a SECONDS tick so restarting a whole-second grace
       # cannot hide in the clock's fractional remainder at scale 1.
       tick=$SECONDS
