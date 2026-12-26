@@ -48,7 +48,9 @@ echo 'runtime stderr preserved' >&2
 if [ -n "${sleeper:-}" ]; then
   echo "$sleeper" > "$PG_ROOT/child.tmp" && mv "$PG_ROOT/child.tmp" "$PG_ROOT/child"
 fi
-case "$PG_CASE" in normal-term|normal-ignore|escaped) exit 0 ;; esac
+case "$PG_CASE" in normal-term|normal-ignore|escaped)
+  perl -MTime::HiRes=time -e 'print time' > "$PG_ROOT/exit"
+  exit 0 ;; esac
 if [ "$PG_CASE" = bound-term ]; then
   while :; do sleep .05; done
 else wait; fi
@@ -70,10 +72,10 @@ slack = 5 * max(1, scale)
 for runtime in ('codex', 'agy', 'claude'):
     for case in ('hang', 'ignore', 'normal-term', 'normal-ignore', 'bound-term', 'escaped', 'signal-term', 'signal-int'):
         if os.environ.get('PG_ONLY') and case != os.environ['PG_ONLY']: continue
-        for name in ('start', 'runtime', 'group', 'child', 'term'):
+        for name in ('start', 'runtime', 'group', 'child', 'term', 'exit'):
             (root/name).unlink(missing_ok=True)
         bound = 60 if case.startswith('signal') else 2
-        grace = 8 * max(1, scale) if case == 'normal-term' else 1
+        grace = min(300, 8 * max(1, scale)) if case == 'normal-term' else 1
         args = [worker, '--review', '--runtime', runtime, '--model', 'fixture', '--brief', brief,
                 '--workdir', str(repo), '--timeout', str(bound)]
         with (root/'out').open('w') as out, (root/'err').open('w') as err:
@@ -123,9 +125,12 @@ for runtime in ('codex', 'agy', 'claude'):
         assert 'runtime stderr preserved' in text
         if case in ('normal-term', 'bound-term'): assert (root/'term').exists(), (case, 'TERM never delivered')
         if case == 'normal-term':
-            # Start at observed TERM, not before runtime startup and git snapshots.
+            # Model prompt group TERM after normal runtime exit, separately from cleanup.
+            term_delay = float((root/'term').read_text()) - float((root/'exit').read_text())
+            assert term_delay < grace/2, ('normal-term TERM after exit', runtime, term_delay)
+            # Model cleanup after observed TERM, excluding runtime startup.
             cleanup_elapsed = time.time() - float((root/'term').read_text())
-            assert cleanup_elapsed < grace/2, cleanup_elapsed
+            assert cleanup_elapsed < grace/2, ('normal-term cleanup after TERM', runtime, cleanup_elapsed)
         deadline = time.monotonic()+2
         while time.monotonic() < deadline:
             try: os.killpg(group, 0)

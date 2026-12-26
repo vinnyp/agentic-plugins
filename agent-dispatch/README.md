@@ -610,7 +610,8 @@ capped at `max(2x listed, 60s)`. Each timed-out attempt reports its ID and budge
 to stderr; see [the conformance harness](test/conformance/README.md).
 The conformance self-test forwards TERM to its active re-recording helper on exit,
 reaps it before removing scratch files, and completes cleanup through repeated
-TERM, INT, HUP, or USR1 signals. Timing regressions measure runtime cleanup after
+TERM, INT, HUP, or USR1 signals. Initial HUP and USR1 use the host shell’s
+signal-derived exit status. Timing regressions measure runtime cleanup after
 readiness where possible; distinguishing grace bounds scale with the same budget knob.
 
 Worker exit normalization applies only to `--review`; other runs preserve the runtime's

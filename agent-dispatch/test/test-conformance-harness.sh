@@ -62,11 +62,9 @@ unset DISPATCH_CONFORMANCE_BUDGET_SCALE
 cleanup_status=0
 # Bash 3.2 may leave EXIT after a signal interrupts wait; the re-armed handler
 # must perform the same reap and removal before returning.
-trap 'cleanup_status=$?; if [ "${body_done:-0}" != 1 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; trap '\''if [ -n "${rerecord_pid:-}" ]; then kill -TERM "$rerecord_pid" 2>/dev/null || :; while kill -0 "$rerecord_pid" 2>/dev/null; do wait "$rerecord_pid" 2>/dev/null || :; done; wait "$rerecord_pid" 2>/dev/null || :; fi; rm -rf "$work"; exit "$cleanup_status"'\'' TERM INT HUP USR1; if [ -n "${rerecord_pid:-}" ]; then kill -TERM "$rerecord_pid" 2>/dev/null || :; while kill -0 "$rerecord_pid" 2>/dev/null; do wait "$rerecord_pid" 2>/dev/null || :; done; wait "$rerecord_pid" 2>/dev/null || :; fi; rm -rf "$work"' EXIT
+trap 'cleanup_status=$?; trap '\''if [ -n "${rerecord_pid:-}" ]; then kill -TERM "$rerecord_pid" 2>/dev/null || :; while kill -0 "$rerecord_pid" 2>/dev/null; do wait "$rerecord_pid" 2>/dev/null || :; done; wait "$rerecord_pid" 2>/dev/null || :; rerecord_pid=; fi; rm -rf "$work"; exit "$cleanup_status"'\'' TERM INT HUP USR1; if [ "${body_done:-0}" != 1 ] && [ -f "$work/suite-output" ]; then cat "$work/suite-output" >&3; fi; if [ -n "${rerecord_pid:-}" ]; then kill -TERM "$rerecord_pid" 2>/dev/null || :; while kill -0 "$rerecord_pid" 2>/dev/null; do wait "$rerecord_pid" 2>/dev/null || :; done; wait "$rerecord_pid" 2>/dev/null || :; rerecord_pid=; fi; rm -rf "$work"' EXIT
 trap '[ -z "${rerecord_pid:-}" ] || kill -TERM "$rerecord_pid" 2>/dev/null || :; exit 143' TERM
 trap '[ -z "${rerecord_pid:-}" ] || kill -TERM "$rerecord_pid" 2>/dev/null || :; exit 130' INT
-trap '[ -z "${rerecord_pid:-}" ] || kill -TERM "$rerecord_pid" 2>/dev/null || :; exit 129' HUP
-trap 'exit 138' USR1
 fail() { echo "FAIL: $*" >&2; exit 1; }
 [ -f "$here/conformance/run.sh" ] || fail 'run.sh missing'
 # Eight representative captures keep this suite inside its 420s cap while covering

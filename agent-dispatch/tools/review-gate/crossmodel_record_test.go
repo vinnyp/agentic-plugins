@@ -93,7 +93,7 @@ func TestGateDeadline(t *testing.T) {
 			// The descendant ignores TERM and holds stdout open. Its PID is recorded so
 			// cleanup can reap it before asserting the entire process group has vanished.
 			script += "echo DISPATCH_REVIEW_COMMIT=" + strings.Repeat("f", 40) + " >&2\n"
-			script += "(trap '' TERM; exec sleep 30) &\nchild=$!\n"
+			script += fmt.Sprintf("(trap '' TERM; exec sleep %d) &\nchild=$!\n", 30*scale)
 			if parentExits {
 				script += "rm -f '" + marker + "'\nexit 0\n"
 			} else {
@@ -114,7 +114,8 @@ func TestGateDeadline(t *testing.T) {
 			if rc != 16 || !strings.Contains(out, "attempts=hung:gate-deadline:") || !strings.Contains(out, "===== review:") || !strings.HasSuffix(out, "CROSS_MODEL_RESULT aggregate=not-run\n") {
 				t.Fatalf("deadline rc=%d %s", rc, out)
 			}
-			if time.Since(start) > 12*time.Duration(scale)*time.Second {
+			// Model the attempt deadline plus pipe kill grace and fixed scheduler slack.
+			if time.Since(start) > 2*time.Duration(scale)*time.Second+waitDelayMargin+5*time.Second {
 				t.Fatal("attempt exceeded deadline plus pipe grace")
 			}
 			pgid, e := strconv.Atoi(strings.TrimSpace(readFile(t, pidFile)))

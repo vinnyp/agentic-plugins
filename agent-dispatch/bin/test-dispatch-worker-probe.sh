@@ -270,10 +270,9 @@ for runtime in codex agy; do
   for mode in marker-fifo marker-directory marker-file; do
     clean_capture; export PROBE_TEST_MODE=$mode
     DISPATCH_PROBE_TIMEOUT_SECS=2 run 14 "$runtime"
-    # Measure from probe readiness, after Codex read self-tests and setup.
-    scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}
-    case "$scale" in [1-9]|[1-9][0-9]) ;; *) scale=1 ;; esac
-    perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] >= 12 * $ARGV[1])' "$(cat "$scratch/capture/ready")" "$scale" || fail "$mode exceeded bound"
+    # Model the 2s probe deadline + 1s kill grace + fixed scheduler slack,
+    # measured after startup; the TERM-immune fixture lasts a fixed 60s at every scale.
+    perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] >= 2 + 1 + 9)' "$(cat "$scratch/capture/ready")" || fail "$mode exceeded bound"
     assert_reason smoke-probe-timeout; assert_group_gone; assert_no_review
   done
   mkdir -p "$scratch/repo/tmp"

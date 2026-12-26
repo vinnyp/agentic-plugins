@@ -57,25 +57,36 @@ for sig in INT TERM; do
   [ "$bounded_signal" = 1 ] && [ "$bounded_timed_out" = 0 ] || { echo "FAIL: signal $sig not handled correctly" >&2; exit 1; }
   trap - "$sig"
 done
-# Cancellation shortens timeout grace from the first TERM. Scale both the
-# grace and its distinguishing bound, so an unshortened grace still fails.
+# Cancellation shortens timeout grace from the first TERM. Scale the grace
+# and cancellation delay together; measure return from USR1 delivery.
 scale=${DISPATCH_CONFORMANCE_BUDGET_SCALE:-1}
 case "$scale" in [1-9]|[1-9][0-9]) ;; *) scale=1 ;; esac
+cancel_stamp=$2/cancel-stamp
 for delay in 0 2; do
   bounded_signal=0
   bounded_signal_grace=$scale
-  trap 'bounded_signal=1' USR1
+  trap 'bounded_signal=1; perl -MTime::HiRes=time -e '\''print time'\'' > "$cancel_stamp"' USR1
   cancel_timeout() {
     trap '' TERM
-    ( sleep $(((3+delay)*scale)); kill -USR1 "$$" ) &
+    (
+      sleep $(((3+delay)*scale))
+      # Deliver just after a SECONDS tick so restarting a whole-second grace
+      # cannot hide in the clock's fractional remainder at scale 1.
+      tick=$SECONDS
+      while [ "$SECONDS" = "$tick" ]; do sleep .01; done
+      kill -USR1 "$$"
+    ) &
     wait
     sleep 15
   }
-  start=$SECONDS
+  SECONDS=0
   bounded_run "$scale" "$((8*scale))" cancel_timeout
-  [ "$bounded_timed_out" = 1 ] && [ $((SECONDS-start)) -lt "$((7*scale))" ] || { echo "FAIL: cancellation did not shorten timeout grace" >&2; exit 1; }
+  # The shortened grace, measured from first TERM, has already expired at USR1.
+  # Model only delivery-to-return polling and KILL/reap slack, independent of startup.
+  [ "$bounded_timed_out" = 1 ] && perl -MTime::HiRes=time -e 'exit(time-$ARGV[0] >= .8)' "$(cat "$2/cancel-stamp")" || { echo "FAIL: cancellation did not shorten timeout grace" >&2; exit 1; }
   trap - USR1
 done
+unset bounded_signal_grace
 # A trap installed after startup can be reset for the command.
 bounded_signal=0
 trap '' INT
