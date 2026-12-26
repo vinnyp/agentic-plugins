@@ -128,7 +128,7 @@ for runtime in ('codex', 'agy', 'claude'):
         if case == 'normal-term':
             # Model prompt group TERM after normal runtime exit, separately from cleanup.
             term_delay = float((root/'term').read_text()) - float((root/'exit').read_text())
-            assert term_delay < 1 + .5*scale, ('normal-term TERM after exit', runtime, term_delay)
+            assert term_delay < 1 + .1*scale, ('normal-term TERM after exit', runtime, term_delay)
             # Model cleanup after observed TERM, excluding runtime startup.
             cleanup_elapsed = time.time() - float((root/'term').read_text())
             assert cleanup_elapsed < grace/2, ('normal-term cleanup after TERM', runtime, cleanup_elapsed)

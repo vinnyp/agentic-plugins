@@ -183,12 +183,19 @@ esac
 grep -F 'TMPDIR is inside --copy-root' "$TMP/setup-out" >/dev/null || fail 'inside TMPDIR message'
 [ -z "$(find "$setup_root/tmp" -name 'mutation-verify-copy.*' -print)" ] || fail 'inside TMPDIR copy leaked'
 # Fail only the physical copy-directory resolution, after mktemp succeeds.
-cat > "$TMP/resolve-env" <<'ENV'
+{
+  printf 'resolve_root=%q\n' "$TMP/copy-tmp"
+  case "$TMP" in
+    /private/*) printf 'resolve_alias_root=%q\n' "${TMP#/private}/copy-tmp" ;;
+    *) printf 'resolve_alias_root=%q\n' "/private$TMP/copy-tmp" ;;
+  esac
+  cat <<'ENV'
 pwd() {
-  case "$PWD" in */mutation-verify-copy.*) return 1 ;; esac
+  case "$PWD" in "$resolve_root"/mutation-verify-copy.*|"$resolve_alias_root"/mutation-verify-copy.*) return 1 ;; esac
   builtin pwd "$@"
 }
 ENV
+} > "$TMP/resolve-env"
 (cd "$setup_root" && BASH_ENV="$TMP/resolve-env" TMPDIR="$TMP/copy-tmp" bash "$MV" \
   --file subject.sh --copy-root . --test-cmd 'bash ./t.sh' --mutate-sed 's/hello/goodbye/' \
     --expect-fail-output hazard --control-sed 's/world/control/' \

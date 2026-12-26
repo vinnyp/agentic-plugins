@@ -28,6 +28,48 @@ if group retry; then
 export RUN_TESTS_KEEP_LOGS=1
 # Extract the real harness traps without running its expensive body.
 harness="$TEST_BIN/../test/test-conformance-harness.sh"
+# Exercise the real function in shells that preserve each call's own status.
+mkdir "$TMP/rerecord-parent"
+printf 'touch "${0%%/*}/started"\n' > "$TMP/rerecord-parent/rerecord.sh"
+{
+ echo 'set -o pipefail; real=$1'
+ sed -n '/^rerecord() /p' "$harness"
+ cat <<'SH'
+case "$2" in
+ pipeline) rerecord --only edit-ok | cat ;;
+ subshell) ( cd . ; rerecord --only edit-ok ) ;;
+ while-pipeline) while rerecord --only edit-ok || exit $?; do break; done | cat ;;
+ assignment-pipeline) x="a b" rerecord --only edit-ok | cat ;;
+ brace-pipeline)
+  {
+   rerecord --only edit-ok
+  } | cat ;;
+ background) rerecord --only edit-ok & child=$!; wait "$child" ;;
+ substitution) output=$(rerecord --only edit-ok) ;;
+ plain) rerecord --only edit-ok ;;
+ conditional) if rerecord --only edit-ok; then exit 0; else exit $?; fi ;;
+ assignment) VAR=value rerecord --only edit-ok ;;
+esac
+SH
+} > "$TMP/harness-parent.sh"
+parent_failures=0
+for shape in pipeline subshell while-pipeline assignment-pipeline brace-pipeline background substitution plain conditional assignment; do
+ rm -f "$TMP/rerecord-parent/started"
+ parent_rc=0
+ /bin/bash "$TMP/harness-parent.sh" "$TMP/rerecord-parent" "$shape" > "$TMP/parent-out" 2> "$TMP/parent-err" || parent_rc=$?
+ case "$shape" in
+ plain|conditional|assignment)
+  if [ "$parent_rc" != 0 ] || [ ! -f "$TMP/rerecord-parent/started" ]; then
+   echo "FAIL: harness rerecord parent positive $shape"; parent_failures=1
+  fi ;;
+ *)
+  if [ "$parent_rc" != 2 ] || ! grep -Fxq 'rerecord must run in the parent shell' "$TMP/parent-err" || [ -f "$TMP/rerecord-parent/started" ]; then
+   echo "FAIL: harness rerecord parent refuses $shape"; parent_failures=1
+  fi ;;
+ esac
+done
+check test "$parent_failures" = 0
+echo 'PASS harness-rerecord-parent-controls'
 {
  echo 'work=$1; exec 3>&1'
  sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p; /^trap .* HUP$/p; /^trap .* USR1$/p' "$harness"
@@ -181,6 +223,7 @@ SH
  } > "$TMP/harness-exec.sh"
  # Supply perl while leaving bash unexecutable in the helper PATH.
  ln -s "$PERL" "$TMP/no-exec/perl"
+ ln -s /bin/sh "$TMP/no-exec/sh"
  exec_rc=0
  PATH="$TMP/no-exec" /bin/bash "$TMP/harness-exec.sh" "$TMP/exec-fixture" > "$TMP/exec-out" 2>&1 || exec_rc=$?
  harness_exec_failed() { [ "$exec_rc" != 0 ] && grep -q 'exec:' "$TMP/exec-out"; }
@@ -224,7 +267,7 @@ for line in text.splitlines():
         continue
     if re.search(r'(?:^\s*|[;({|&`]\s*|\b(?:if|then|elif|else|do)\s+)'
                  r'(?:[A-Za-z_]\w*=[^\s;]*\s+)*rerecord(?=\s|[;)}|&`]|$)', line):
-        assert not re.search(r'(?<!\|)\|(?!\|)|(?<!&)&(?!&)|`|\$\(|<\(|>\(', line), 'rerecord must run directly in the parent shell'
+        assert not re.search(r'(?<!\|)\|(?!\|)|(?<![&>])&(?![&>])|`', line), 'rerecord must run directly in the parent shell'
 PYTHON
 }
 check harness_single_rerecord_site
@@ -249,6 +292,10 @@ for bypass in subshell non-bash pipeline pipe-stderr if-pipeline input-pipeline 
   echo "FAIL: harness single-call-site accepted $bypass"; exit 1
  fi
 done
+harness="$TMP/harness-redirections.sh"
+cat "$saved_harness" > "$harness"
+printf '%s\n' 'rerecord --only edit-ok 2>&1' 'rerecord --only edit-ok &>/dev/null' >> "$harness"
+check harness_single_rerecord_site
 harness=$saved_harness
 echo 'PASS harness-single-call-site-controls'
 # Drive the actual output tail and EXIT trap without the expensive body.

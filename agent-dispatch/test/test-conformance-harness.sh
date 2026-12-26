@@ -74,7 +74,7 @@ cp -R "$here/conformance" "$work/real/test/conformance"
 ln -s "$(CDPATH='' cd -P -- "$here/../bin" && pwd)" "$work/real/bin"
 real="$work/real/test/conformance"
 # Asynchronous wait is interruptible while rerecord waits for its foreground child.
-rerecord() { local s=0; perl -e '$SIG{INT}="DEFAULT"; exec @ARGV or die "exec: $!"' bash "$real/rerecord.sh" "$@" & rerecord_pid=$!; wait "$rerecord_pid" || s=$?; rerecord_pid=; return "$s"; }
+rerecord() { [ "$(exec sh -c 'echo $PPID')" = "$$" ] || { echo 'rerecord must run in the parent shell' >&2; return 2; }; local s=0; perl -e '$SIG{INT}="DEFAULT"; exec @ARGV or die "exec: $!"' bash "$real/rerecord.sh" "$@" & rerecord_pid=$!; wait "$rerecord_pid" || s=$?; rerecord_pid=; return "$s"; }
 assert_goldens_identical() {
   # One recursive diff compares file sets and bytes without a process per file.
   diff -r "$here/conformance/goldens" "$real/goldens" > /dev/null || fail 'golden files changed'
