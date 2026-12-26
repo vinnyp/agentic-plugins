@@ -181,6 +181,42 @@ esac
   --control-expect-fail-output control) > "$TMP/setup-out" 2>&1
 [ "$?" -eq 2 ] || fail 'inside TMPDIR exit'
 grep -F 'TMPDIR is inside --copy-root' "$TMP/setup-out" >/dev/null || fail 'inside TMPDIR message'
+[ -z "$(find "$setup_root/tmp" -name 'mutation-verify-copy.*' -print)" ] || fail 'inside TMPDIR copy leaked'
+# Fail only the physical copy-directory resolution, after mktemp succeeds.
+{
+  printf 'resolve_root=%q\n' "$TMP/copy-tmp"
+  case "$TMP" in
+    /private/*) printf 'resolve_alias_root=%q\n' "${TMP#/private}/copy-tmp" ;;
+    *) printf 'resolve_alias_root=%q\n' "/private$TMP/copy-tmp" ;;
+  esac
+  cat <<'ENV'
+pwd() {
+  case "$PWD" in "$resolve_root"/mutation-verify-copy.*|"$resolve_alias_root"/mutation-verify-copy.*) return 1 ;; esac
+  builtin pwd "$@"
+}
+ENV
+} > "$TMP/resolve-env"
+(cd "$setup_root" && BASH_ENV="$TMP/resolve-env" TMPDIR="$TMP/copy-tmp" bash "$MV" \
+  --file subject.sh --copy-root . --test-cmd 'bash ./t.sh' --mutate-sed 's/hello/goodbye/' \
+    --expect-fail-output hazard --control-sed 's/world/control/' \
+    --control-expect-fail-output control) > "$TMP/setup-out" 2>&1
+[ "$?" -eq 2 ] || fail 'resolve copy directory exit'
+grep -Fx 'mutation-verify.sh: cannot resolve copy directory' "$TMP/setup-out" >/dev/null || fail 'resolve copy directory message'
+[ -z "$(find "$TMP/copy-tmp" -name 'mutation-verify-copy.*' -print)" ] || fail 'resolve copy directory leaked'
+if [ "$(id -u)" -ne 0 ]; then
+  mkdir "$TMP/unwritable-tmp"
+  chmod 500 "$TMP/unwritable-tmp"
+  (cd "$setup_root" && TMPDIR="$TMP/unwritable-tmp" bash "$MV" \
+    --file subject.sh --copy-root . --test-cmd 'bash ./t.sh' --mutate-sed 's/hello/goodbye/' \
+    --expect-fail-output hazard --control-sed 's/world/control/' \
+    --control-expect-fail-output control) > "$TMP/setup-out" 2>&1
+  [ "$?" -eq 2 ] || fail 'mktemp failure exit'
+  grep -Fx 'mutation-verify.sh: copy failed: cannot create temporary directory' "$TMP/setup-out" >/dev/null || fail 'mktemp failure message'
+  [ -z "$(find "$TMP/unwritable-tmp" -mindepth 1 -print)" ] || fail 'mktemp failure residue'
+  chmod 700 "$TMP/unwritable-tmp"
+else
+  echo 'test unwritable TMPDIR SKIP (root)'
+fi
 if [ "$(id -u)" -ne 0 ]; then
   printf 'unreadable\n' > "$setup_root/unreadable"
   chmod 000 "$setup_root/unreadable"

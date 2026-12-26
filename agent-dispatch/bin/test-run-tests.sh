@@ -25,12 +25,66 @@ if [ -z "${RUN_TESTS__TEST_GROUP:-}" ]; then
  done
 fi
 if group retry; then
+# shellcheck source=lib/timeout-bin.sh
+. "$TEST_BIN/lib/timeout-bin.sh"
+parent_timeout=$(dispatch_timeout_bin)
 export RUN_TESTS_KEEP_LOGS=1
 # Extract the real harness traps without running its expensive body.
 harness="$TEST_BIN/../test/test-conformance-harness.sh"
+# Exercise the real function in shells that preserve each call's own status.
+mkdir "$TMP/rerecord-parent"
+printf 'touch "${0%%/*}/started"\n' > "$TMP/rerecord-parent/rerecord.sh"
+{
+ echo 'set -o pipefail; real=$1'
+ sed -n '/^rerecord_owner=/p; /^rerecord() /p' "$harness"
+ cat <<'SH'
+case "$2" in
+ pipeline) rerecord --only edit-ok | cat ;;
+ subshell) ( cd . ; rerecord --only edit-ok ) ;;
+ while-pipeline) while rerecord --only edit-ok || exit $?; do break; done | cat ;;
+ assignment-pipeline) x="a b" rerecord --only edit-ok | cat ;;
+ brace-pipeline)
+  {
+   rerecord --only edit-ok
+  } | cat ;;
+ background) rerecord --only edit-ok & child=$!; wait "$child" ;;
+ fresh-interpreter) export -f rerecord; export real; bash -c 'rerecord --only edit-ok' ;;
+ process-substitution)
+  cat > >(cd . ; rerecord --only edit-ok; echo $? > "$real/settled") </dev/null
+  child=$!
+  # Bash 3.2 wait may omit process substitutions; bound the settle externally.
+  while [ ! -f "$real/settled" ]; do sleep .05; done
+  wait "$child"
+  read -r child_status < "$real/settled"
+  exit "$child_status" ;;
+ substitution) output=$(rerecord --only edit-ok) ;;
+ plain) rerecord --only edit-ok ;;
+ conditional) if rerecord --only edit-ok; then exit 0; else exit $?; fi ;;
+ assignment) VAR=value rerecord --only edit-ok ;;
+esac
+SH
+} > "$TMP/harness-parent.sh"
+parent_failures=0
+for shape in pipeline subshell while-pipeline assignment-pipeline brace-pipeline background substitution fresh-interpreter process-substitution plain conditional assignment; do
+ rm -f "$TMP/rerecord-parent/started"
+ parent_rc=0
+ "$parent_timeout" -k 2 30 /bin/bash "$TMP/harness-parent.sh" "$TMP/rerecord-parent" "$shape" </dev/null > "$TMP/parent-out" 2> "$TMP/parent-err" || parent_rc=$?
+ case "$shape" in
+ plain|conditional|assignment)
+  if [ "$parent_rc" != 0 ] || [ ! -f "$TMP/rerecord-parent/started" ]; then
+   echo "FAIL: harness rerecord parent positive $shape"; parent_failures=1
+  fi ;;
+ *)
+  if [ "$parent_rc" != 2 ] || ! grep -Fxq 'rerecord must run in the parent shell' "$TMP/parent-err" || [ -f "$TMP/rerecord-parent/started" ]; then
+   echo "FAIL: harness rerecord parent refuses $shape"; parent_failures=1
+  fi ;;
+ esac
+done
+check test "$parent_failures" = 0
+echo 'PASS harness-rerecord-parent-controls'
 {
  echo 'work=$1; exec 3>&1'
- sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p' "$harness"
+ sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p; /^trap .* HUP$/p; /^trap .* USR1$/p' "$harness"
  echo 'echo harness-before-TERM > "$work/suite-output"'
  echo 'kill -TERM "$$"'
 } > "$TMP/harness-term.sh"
@@ -51,9 +105,21 @@ for term_status in 143 0; do
  check harness_term_output
 done
 echo 'PASS harness-TERM-output'
+# Observe the state passed from reaping to scratch removal, without signaling a PID.
+mkdir "$TMP/harness-reaped"
+{
+ echo 'work=$1; exec 3>&1; body_done=1; rerecord_pid=fixture'
+ echo 'kill() { return 1; }; wait() { return 0; }'
+ echo 'rm() { [ -z "$rerecord_pid" ] || { echo "FAIL: harness EXIT stale rerecord pid"; exit 1; }; touch "$work/../harness-reaped-rm"; command rm "$@"; }'
+ sed -n '/^trap .* EXIT$/p' "$harness"
+} > "$TMP/harness-reaped.sh"
+check bash "$TMP/harness-reaped.sh" "$TMP/harness-reaped"
+check test -f "$TMP/harness-reaped-rm"
+echo 'PASS harness-EXIT-clears-reaped-pid'
+
 # Exercise the production rerecord command and traps with a blocked child.
 if [ -n "$PERL" ]; then
- for blocked_signal in TERM INT; do
+ for blocked_signal in TERM INT INT-pid; do
  mkdir "$TMP/harness-blocked-$blocked_signal" "$TMP/rerecord-stub-$blocked_signal"
  cat > "$TMP/rerecord-stub-$blocked_signal/rerecord.sh" <<'SH'
 echo harness-before-signal > "$work/suite-output"
@@ -69,8 +135,10 @@ CHILD
 SH
  {
   echo 'work=$1; real=$2; export work real; exec 3>&1'
-  sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p' "$harness"
-  sed -n '/^rerecord() /p; /^rerecord --only edit-ok > /p' "$harness"
+  sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p; /^trap .* HUP$/p; /^trap .* USR1$/p' "$harness"
+  # The extracted call names fail, which is not defined here: a failed helper
+  # must still produce a nonzero shell exit and trigger the extracted EXIT trap.
+  sed -n '/^rerecord_owner=/p; /^rerecord() /p; /^rerecord --only edit-ok > /p' "$harness"
  } > "$TMP/harness-blocked.sh"
  start_bg bash "$TMP/harness-blocked.sh" "$TMP/harness-blocked-$blocked_signal" "$TMP/rerecord-stub-$blocked_signal"
  await_file "$TMP/harness-blocked-$blocked_signal/ready"
@@ -78,16 +146,15 @@ SH
   kill -INT -- "-$bgpgid"
   expected_status=130
  else
-  kill -TERM "$bgpid"
-  expected_status=143
+  case "$blocked_signal" in INT-pid) kill -INT "$bgpid"; expected_status=130 ;; *) kill -TERM "$bgpid"; expected_status=143 ;; esac
  fi
  wait_bounded "$bgpid" 5
  check test "$rc" = "$expected_status"
  check grep -qx harness-before-signal "$TMP/out"
- if [ "$blocked_signal" = TERM ]; then
-  await_file "$TMP/rerecord-stub-TERM/child-done"
-  await_file "$TMP/rerecord-stub-TERM/term-seen"
-  harness_cleanup_waited() { [ ! -e "$TMP/harness-blocked-TERM" ]; }
+ if [ "$blocked_signal" != INT ]; then
+  await_file "$TMP/rerecord-stub-$blocked_signal/child-done"
+  await_file "$TMP/rerecord-stub-$blocked_signal/term-seen"
+  harness_cleanup_waited() { [ ! -e "$TMP/harness-blocked-$blocked_signal" ]; }
   check harness_cleanup_waited
  else
   harness_grandchild_saw_int() { [ -f "$TMP/rerecord-stub-INT/int-seen" ]; }
@@ -95,27 +162,159 @@ SH
  fi
  echo "PASS harness-$blocked_signal-blocked-output"
  done
+ # EXIT cleanup must survive another signal while reaping the live helper.
+ for cleanup_signal in INT TERM HUP USR1; do
+  mkdir "$TMP/harness-exit-$cleanup_signal" "$TMP/rerecord-exit-$cleanup_signal"
+  cat > "$TMP/rerecord-exit-$cleanup_signal/rerecord.sh" <<'SH'
+trap 'trap "" TERM; touch "$real/term-seen"; end=$((SECONDS+10)); while [ ! -f "$real/release" ]; do [ "$SECONDS" -lt "$end" ] || exit 124; sleep .05; done; exit 143' TERM
+touch "$real/ready"
+while :; do sleep .05; done
+SH
+  {
+   echo 'work=$1; real=$2; export work real; exec 3>&1; wait_calls=0'
+   echo 'wait() { wait_calls=$((wait_calls+1)); if [ "$wait_calls" -gt 1 ]; then touch "$real/exit-wait"; fi; builtin wait "$@"; }'
+   sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p; /^trap .* HUP$/p; /^trap .* USR1$/p; /^rerecord_owner=/p; /^rerecord() /p' "$harness"
+   echo 'rerecord'
+  } > "$TMP/harness-exit.sh"
+  start_bg bash "$TMP/harness-exit.sh" "$TMP/harness-exit-$cleanup_signal" "$TMP/rerecord-exit-$cleanup_signal"
+  await_file "$TMP/rerecord-exit-$cleanup_signal/ready"
+  kill -TERM "$bgpid"
+  await_file "$TMP/rerecord-exit-$cleanup_signal/exit-wait"
+  await_file "$TMP/rerecord-exit-$cleanup_signal/term-seen"
+  kill -"$cleanup_signal" "$bgpid"
+  touch "$TMP/rerecord-exit-$cleanup_signal/release"
+  wait_bounded "$bgpid" 10
+  harness_second_signal_cleaned() { [ ! -e "$TMP/harness-exit-$cleanup_signal" ]; }
+  check harness_second_signal_cleaned
+  check test "$rc" = 143
+ done
+ echo 'PASS harness-EXIT-second-signal'
+ # A signal during output replay must see the EXIT re-arm already installed.
+ mkdir "$TMP/harness-replay" "$TMP/rerecord-replay"
+ cp "$TMP/rerecord-exit-INT/rerecord.sh" "$TMP/rerecord-replay/rerecord.sh"
+ {
+  echo 'work=$1; real=$2; export work real; exec 3>&1'
+  echo 'cat() { touch "$real/release"; kill -USR1 "$$"; command cat "$@"; }'
+  sed -n '/^trap .* EXIT$/p; /^trap .* TERM$/p; /^trap .* INT$/p; /^rerecord_owner=/p; /^rerecord() /p' "$harness"
+  echo 'echo replay > "$work/suite-output"; rerecord'
+ } > "$TMP/harness-replay.sh"
+ start_bg bash "$TMP/harness-replay.sh" "$TMP/harness-replay" "$TMP/rerecord-replay"
+ await_file "$TMP/rerecord-replay/ready"
+ kill -TERM "$bgpid"
+ wait_bounded "$bgpid" 10
+ harness_replay_cleaned() { [ ! -e "$TMP/harness-replay" ] && [ "$rc" = 143 ]; }
+ check harness_replay_cleaned
+ echo 'PASS harness-EXIT-rearm-before-output'
+
+ # HUP and USR1 must also terminate a helper when they initiate the exit.
+ for exit_signal in HUP USR1; do
+  mkdir "$TMP/harness-first-$exit_signal" "$TMP/rerecord-first-$exit_signal"
+  cat > "$TMP/rerecord-first-$exit_signal/rerecord.sh" <<'SH'
+trap 'touch "$real/term-seen"; exit 143' TERM
+touch "$real/ready"
+while :; do sleep .05; done
+SH
+  start_bg bash "$TMP/harness-exit.sh" "$TMP/harness-first-$exit_signal" "$TMP/rerecord-first-$exit_signal"
+  await_file "$TMP/rerecord-first-$exit_signal/ready"
+  kill -"$exit_signal" "$bgpid"
+  wait_bounded "$bgpid" 10
+  expected_status=$((128 + $(kill -l "$exit_signal")))
+  check test "$rc" = "$expected_status"
+  check test -e "$TMP/rerecord-first-$exit_signal/term-seen"
+  harness_exit_signal_cleaned() { [ ! -e "$TMP/harness-first-$exit_signal" ]; }
+  check harness_exit_signal_cleaned
+ done
+ echo 'PASS harness-EXIT-forwards-TERM'
+ # An exec failure must report a diagnostic and return nonzero.
+ mkdir "$TMP/no-exec" "$TMP/exec-fixture"
+ printf 'unavailable\n' > "$TMP/no-exec/bash"
+ {
+  echo 'real=$1'
+  sed -n '/^rerecord_owner=/p; /^rerecord() /p' "$harness"
+  echo 'rerecord'
+ } > "$TMP/harness-exec.sh"
+ # Supply perl while leaving bash unexecutable in the helper PATH.
+ ln -s "$PERL" "$TMP/no-exec/perl"
+ ln -s /bin/sh "$TMP/no-exec/sh"
+ exec_rc=0
+ PATH="$TMP/no-exec" /bin/bash "$TMP/harness-exec.sh" "$TMP/exec-fixture" > "$TMP/exec-out" 2>&1 || exec_rc=$?
+ harness_exec_failed() {
+  [ "$exec_rc" != 0 ] &&
+   grep -q '^exec: .* at -e line 1\.$' "$TMP/exec-out" &&
+   ! grep -q 'rerecord must run in the parent shell' "$TMP/exec-out"
+ }
+ check harness_exec_failed
+ echo 'PASS harness-exec-failure'
  # A completed helper must clear its pid even when wait reports failure.
  mkdir "$TMP/rerecord-immediate"
  printf 'exit 7\n' > "$TMP/rerecord-immediate/rerecord.sh"
  {
   echo 'set -eu; real=$1'
-  sed -n '/^rerecord() /p' "$harness"
+  sed -n '/^rerecord_owner=/p; /^rerecord() /p' "$harness"
   echo 's=0; DISPATCH_CONFORMANCE_BUDGET_SCALE=3 rerecord || s=$?; [ "$s" = 7 ]; [ -z "$rerecord_pid" ] || { echo "FAIL: harness stale rerecord pid"; exit 1; }'
  } > "$TMP/harness-stale.sh"
  check bash "$TMP/harness-stale.sh" "$TMP/rerecord-immediate"
- printf 'test "$DISPATCH_CONFORMANCE_BUDGET_SCALE" = 3\n' > "$TMP/rerecord-immediate/rerecord.sh"
+ printf 'test "$DISPATCH_CONFORMANCE_BUDGET_SCALE" = 3 || exit 1\n: > "${0%%/*}/scale-seen"\n' > "$TMP/rerecord-immediate/rerecord.sh"
  {
   echo 'set -eu; real=$1'
-  sed -n '/^rerecord() /p' "$harness"
-  echo 'DISPATCH_CONFORMANCE_BUDGET_SCALE=3 rerecord; [ "${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}" != x ]'
+  sed -n '/^rerecord_owner=/p; /^rerecord() /p' "$harness"
+  sed -n '/^outer_scale_set=/,/^unset DISPATCH_CONFORMANCE_BUDGET_SCALE/p' "$harness"
+  echo 'fail() { echo "FAIL: harness real scale call"; exit 1; }'
+  sed -n '/^if \[ "$outer_scale_set" = x \]; then$/,/^fi$/p' "$harness"
+  echo '[ "${DISPATCH_CONFORMANCE_BUDGET_SCALE+x}" != x ]'
  } > "$TMP/harness-scale.sh"
- # The Stock macOS job exports a scale; the persistence check needs it unset on entry.
-check env -u DISPATCH_CONFORMANCE_BUDGET_SCALE bash "$TMP/harness-scale.sh" "$TMP/rerecord-immediate"
+ # Exercise the actual restore block, including its child-only scale assignment.
+check env DISPATCH_CONFORMANCE_BUDGET_SCALE=3 bash "$TMP/harness-scale.sh" "$TMP/rerecord-immediate"
+check test -f "$TMP/rerecord-immediate/scale-seen"
 
 fi
-harness_single_rerecord_site() { [ "$(grep -Fc 'bash "$real/rerecord.sh"' "$harness")" = 1 ]; }
+# Advisory lint only; the runtime guard in rerecord() is authoritative.
+harness_single_rerecord_site() {
+ python3 - "$harness" <<'PYTHON'
+import re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text()
+lines = [line for line in text.splitlines() if '"$real/rerecord.sh"' in line]
+assert len(lines) == 1 and re.match(r'^rerecord\(\) \{.*\bbash "\$real/rerecord.sh"', lines[0]), 'rerecord must use its bash helper'
+assert not re.search(r'\(\s*rerecord(?:\s|[;)])', text), 'rerecord must run in the parent shell'
+# Inspect logical lines so continuations cannot hide shell operators.
+text = re.sub(r'\\\n', '', text)
+for line in text.splitlines():
+    if re.match(r'^\s*(?:#|rerecord\(\))', line):
+        continue
+    if re.search(r'(?:^\s*|[;({|&`]\s*|\b(?:if|then|elif|else|do)\s+)'
+                 r'(?:[A-Za-z_]\w*=[^\s;]*\s+)*rerecord(?=\s|[;)}|&`]|$)', line):
+        assert not re.search(r'(?<!\|)\|(?!\|)|(?<![&>])&(?![&>])|`', line), 'rerecord must run directly in the parent shell'
+PYTHON
+}
 check harness_single_rerecord_site
+saved_harness=$harness
+for bypass in subshell non-bash pipeline pipe-stderr if-pipeline input-pipeline brace-pipeline and-pipeline backtick background continued-pipeline; do
+ harness="$TMP/harness-$bypass.sh"
+ cat "$saved_harness" > "$harness"
+ case "$bypass" in
+ subshell) echo '(rerecord --only edit-ok)' >> "$harness" ;;
+ non-bash) echo 'sh "$real/rerecord.sh" --only edit-ok' >> "$harness" ;;
+ pipeline) echo 'rerecord --only edit-ok | cat' >> "$harness" ;;
+ pipe-stderr) echo 'rerecord --only edit-ok |& cat' >> "$harness" ;;
+ if-pipeline) echo 'if rerecord --only edit-ok | cat; then :; fi' >> "$harness" ;;
+ input-pipeline) echo 'cat /dev/null | rerecord --only edit-ok' >> "$harness" ;;
+ brace-pipeline) echo '{ rerecord --only edit-ok; } | cat' >> "$harness" ;;
+ and-pipeline) echo 'true && rerecord --only edit-ok | cat' >> "$harness" ;;
+ backtick) echo 'x=`rerecord --only edit-ok`' >> "$harness" ;;
+ background) echo 'rerecord --only edit-ok &' >> "$harness" ;;
+ continued-pipeline) printf '%s\n' 'rerecord --only edit-ok \' '| cat' >> "$harness" ;;
+ esac
+ if harness_single_rerecord_site > "$TMP/site-out" 2>&1; then
+  echo "FAIL: harness single-call-site accepted $bypass"; exit 1
+ fi
+done
+harness="$TMP/harness-redirections.sh"
+cat "$saved_harness" > "$harness"
+printf '%s\n' 'rerecord --only edit-ok 2>&1' 'rerecord --only edit-ok &>/dev/null' >> "$harness"
+check harness_single_rerecord_site
+harness=$saved_harness
+echo 'PASS harness-single-call-site-controls'
 # Drive the actual output tail and EXIT trap without the expensive body.
 mkdir "$TMP/harness-leak"
 {
@@ -159,7 +358,7 @@ for scale in unset 3 60 abc 0 150; do
 done
 unset DISPATCH_CONFORMANCE_BUDGET_SCALE DISPATCH_RETRY_CASE
 fixture retry-twice
-suite bin/test-a.sh 'trap "echo TERM-ran; exit 0" TERM; sleep 10'
+suite bin/test-a.sh 'trap "echo TERM-ran; exit 0" TERM; while :; do sleep .05 & wait $!; done'
 start=$SECONDS
 run --timeout 1
 check test "$rc" = 1

@@ -18,8 +18,10 @@ owns_group() {
  ps -A -o pgid=,command= | awk -v g="$1" -v t="$TMP" '$1==g && index($0,t) { found=1 } END { exit !found }'
 }
 cleanup() {
+ if [ -n "${bgpgid:-}" ] && owns_group "$bgpgid"; then kill -KILL -- "-$bgpgid" 2>/dev/null || :; fi
  if [ -n "${bgpid:-}" ] && kill -0 "$bgpid" 2>/dev/null; then
-  kill -INT "$bgpid" 2>/dev/null || :
+  if [ -n "${bgpgid:-}" ] && owns_group "$bgpgid"; then kill -KILL -- "-$bgpgid" 2>/dev/null || :
+  else kill -KILL "$bgpid" 2>/dev/null || :; fi
   wait "$bgpid" 2>/dev/null || :
  fi
  if [ -n "${runner_probe_pid:-}" ]; then kill -TERM "$runner_probe_pid" 2>/dev/null || :; wait "$runner_probe_pid" 2>/dev/null || :; fi

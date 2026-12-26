@@ -51,7 +51,7 @@ if [ "$kind" = probe ]; then
   cp "$path" "$PROBE_TEST_CAPTURE/nonce"
   perl -e 'exit(((stat($ARGV[0]))[2]&0777) != 0700)' "${path%/*}" || exit 23
   ps -o pgid= -p $$ | tr -d ' ' > "$PROBE_TEST_CAPTURE/group"
-  : > "$PROBE_TEST_CAPTURE/ready"
+  perl -MTime::HiRes=time -e 'print time' > "$PROBE_TEST_CAPTURE/ready"
   case "$PROBE_TEST_MODE" in
     bad) printf '%s\n' "$path"; exit 0 ;;
     token) echo 'token'; exit 0 ;;
@@ -152,9 +152,8 @@ for runtime in codex agy; do
   assert_private
   echo "PASS $runtime hash passes, identical argv/cwd, nonce private and removed"
   clean_capture; export PROBE_TEST_MODE=sleep
-  started=$SECONDS
   DISPATCH_PROBE_TIMEOUT_SECS=2 run 14 "$runtime"
-  [ "$((SECONDS-started))" -lt 12 ] || fail 'probe timeout exceeded bounded slack'
+  perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] >= 2 + 1 + 9)' "$(cat "$scratch/capture/ready")" || fail 'probe timeout exceeded bounded slack'
   [ ! -s "$scratch/out" ] || fail 'probe timeout disclosed stdout'
   assert_reason smoke-probe-timeout; assert_no_review; assert_private; assert_group_gone
   grep -q 'smoke-probe-timeout (probe exit code 124)' "$scratch/err" || fail 'timeout diagnostic'
@@ -269,9 +268,10 @@ for runtime in codex agy; do
   cmp "$PROBE_TEST_BODY" "$scratch/out" || fail "$runtime exit-0 body changed"
   for mode in marker-fifo marker-directory marker-file; do
     clean_capture; export PROBE_TEST_MODE=$mode
-    started=$SECONDS
     DISPATCH_PROBE_TIMEOUT_SECS=2 run 14 "$runtime"
-    [ "$((SECONDS-started))" -lt 12 ] || fail "$mode exceeded bound"
+    # Model the 2s probe deadline + 1s kill grace + fixed scheduler slack,
+    # measured after startup; the TERM-immune fixture lasts a fixed 60s at every scale.
+    perl -MTime::HiRes=time -e 'exit(time - $ARGV[0] >= 2 + 1 + 9)' "$(cat "$scratch/capture/ready")" || fail "$mode exceeded bound"
     assert_reason smoke-probe-timeout; assert_group_gone; assert_no_review
   done
   mkdir -p "$scratch/repo/tmp"

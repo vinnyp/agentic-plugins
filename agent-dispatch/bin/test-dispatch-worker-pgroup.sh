@@ -48,26 +48,35 @@ echo 'runtime stderr preserved' >&2
 if [ -n "${sleeper:-}" ]; then
   echo "$sleeper" > "$PG_ROOT/child.tmp" && mv "$PG_ROOT/child.tmp" "$PG_ROOT/child"
 fi
-case "$PG_CASE" in normal-term|normal-ignore|escaped) exit 0 ;; esac
+case "$PG_CASE" in normal-term|normal-ignore|escaped)
+  perl -MTime::HiRes=time -e 'print time' > "$PG_ROOT/exit"
+  exit 0 ;; esac
 if [ "$PG_CASE" = bound-term ]; then
   while :; do sleep .05; done
 else wait; fi
 '''
 (root/'escape.pl').write_text('use POSIX qw(setpgid);\nsetpgid(0,0) == 0 or die $!;\nopen my $f, \'>\', "$ENV{PG_ROOT}/child" or die $!;\nprint $f "$$\\n"; close $f;\nsleep 600;\n')
-(root/'descendant').write_text('if [ "$PG_CASE" = normal-term ]; then\n  trap \'echo term > "$PG_ROOT/term"; exit 0\' TERM\nelse trap \'\' TERM; fi\necho $$ > "$PG_ROOT/child"\nwhile :; do sleep .05; done\n')
+(root/'descendant').write_text('''if [ "$PG_CASE" = normal-term ]; then
+  stamp_term() { perl -MTime::HiRes=time -e 'print time' > "$PG_ROOT/term"; exit 0; }
+  trap stamp_term TERM
+else trap '' TERM; fi
+echo $$ > "$PG_ROOT/child"
+while :; do sleep .05; done
+''')
 for runtime in ('agy', 'codex', 'claude'):
     p = root/'bin'/runtime
     p.write_text(stub)
     p.chmod(0o755)
-scale = float(os.environ.get('DISPATCH_CONFORMANCE_BUDGET_SCALE', '1'))
+scale_text = os.environ.get('DISPATCH_CONFORMANCE_BUDGET_SCALE', '1')
+scale = int(scale_text) if re.fullmatch(r'[1-9][0-9]?', scale_text) else 1
 slack = 5 * max(1, scale)
 for runtime in ('codex', 'agy', 'claude'):
     for case in ('hang', 'ignore', 'normal-term', 'normal-ignore', 'bound-term', 'escaped', 'signal-term', 'signal-int'):
         if os.environ.get('PG_ONLY') and case != os.environ['PG_ONLY']: continue
-        for name in ('start', 'runtime', 'group', 'child', 'term'):
+        for name in ('start', 'runtime', 'group', 'child', 'term', 'exit'):
             (root/name).unlink(missing_ok=True)
         bound = 60 if case.startswith('signal') else 2
-        grace = 8 if case == 'normal-term' else 1
+        grace = min(300, 8 * max(1, scale)) if case == 'normal-term' else 1
         args = [worker, '--review', '--runtime', runtime, '--model', 'fixture', '--brief', brief,
                 '--workdir', str(repo), '--timeout', str(bound)]
         with (root/'out').open('w') as out, (root/'err').open('w') as err:
@@ -116,7 +125,13 @@ for runtime in ('codex', 'agy', 'claude'):
         assert 'R1 ALIGN: review body preserved' in (root/'out').read_text()
         assert 'runtime stderr preserved' in text
         if case in ('normal-term', 'bound-term'): assert (root/'term').exists(), (case, 'TERM never delivered')
-        if case == 'normal-term': assert elapsed < grace/2, elapsed
+        if case == 'normal-term':
+            # Model prompt group TERM after normal runtime exit, separately from cleanup.
+            term_delay = float((root/'term').read_text()) - float((root/'exit').read_text())
+            assert term_delay < 1 + .1*scale, ('normal-term TERM after exit', runtime, term_delay)
+            # Model cleanup after observed TERM, excluding runtime startup.
+            cleanup_elapsed = time.time() - float((root/'term').read_text())
+            assert cleanup_elapsed < grace/2, ('normal-term cleanup after TERM', runtime, cleanup_elapsed)
         deadline = time.monotonic()+2
         while time.monotonic() < deadline:
             try: os.killpg(group, 0)

@@ -608,6 +608,11 @@ for provisioning options, result formats, and empty-worktree cleanup.
 Conformance scenario budgets support `DISPATCH_CONFORMANCE_BUDGET_SCALE` (1–99, default 1),
 capped at `max(2x listed, 60s)`. Each timed-out attempt reports its ID and budgets
 to stderr; see [the conformance harness](test/conformance/README.md).
+The conformance self-test forwards TERM to its active re-recording helper on exit,
+reaps it before removing scratch files, and completes cleanup through repeated
+TERM, INT, HUP, or USR1 signals. Initial HUP and USR1 use the host shell’s
+signal-derived exit status. Timing regressions measure runtime cleanup after
+readiness where possible; distinguishing grace bounds scale with the same budget knob.
 
 Worker exit normalization applies only to `--review`; other runs preserve the runtime's
 exit status. Review state reports the would-be exit before a source-drift override in

@@ -556,10 +556,7 @@ if [ "$copy_mode" -eq 1 ]; then
     chmod -R u+w "$stale" 2>/dev/null || :
     rm -rf "$stale" 2>/dev/null || :
   done
-  copy_parent="$(mktemp -d "${TMPDIR:-/tmp}/mutation-verify-copy.$$.XXXXXX")" || {
-    echo 'mutation-verify.sh: copy failed: cannot create temporary directory' >&2; exit 2;
-  }
-  copy_parent="$(cd -P "$copy_parent" && pwd -P)" || { echo "mutation-verify.sh: cannot resolve copy directory" >&2; exit 2; }
+  copy_parent=""
   cleanup_done=0
   snap_dir=""
   cleanup() {
@@ -580,6 +577,11 @@ if [ "$copy_mode" -eq 1 ]; then
   trap 'handle_signal INT' INT
   trap 'handle_signal TERM' TERM
   trap 'handle_signal HUP' HUP
+  copy_parent="$(mktemp -d "${TMPDIR:-/tmp}/mutation-verify-copy.$$.XXXXXX")" || {
+    echo 'mutation-verify.sh: copy failed: cannot create temporary directory' >&2; exit 2;
+  }
+  resolved=$(cd -P "$copy_parent" && pwd -P) || { echo "mutation-verify.sh: cannot resolve copy directory" >&2; exit 2; }
+  copy_parent=$resolved
   case "$copy_parent" in
     "$real_root"|"$real_root"/*) echo 'mutation-verify.sh: TMPDIR is inside --copy-root' >&2; exit 2 ;;
   esac

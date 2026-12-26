@@ -93,7 +93,7 @@ rc,err=run('agy',path)
 check(rc==0 and 'skipped(snapshot-failed)' in err, 'before snapshot failure must preserve snapshot-failed reason')
 for runtime in ['agy','codex']:
     original=(bin/runtime).read_text()
-    stub(runtime, 'case "${1:-}" in models) printf "%s\\tModel\\n" "$AGY_MODEL_REVIEW_DEFAULT"; exit 0;; esac\ncat >/dev/null\nfor fd in 40 41 42; do if [ -e /dev/fd/$fd ]; then echo "inherited descriptor $fd" >&2; exit 97; fi; done\nprintf "Minor: src/main.sh:1 evidence\\n"')
+    stub(runtime, 'case "${1:-}" in models) printf "%s\\tModel\\n" "$AGY_MODEL_REVIEW_DEFAULT"; exit 0;; esac\ncat >/dev/null\nfor fd in 40 41 42; do if ( : >&"$fd" ) 2>/dev/null; then echo "inherited descriptor $fd" >&2; exit 97; fi; done\nprintf "Minor: src/main.sh:1 evidence\\n"')
     rc,err=run(runtime)
     check(rc==0 and 'inherited descriptor' not in err, runtime+' must not inherit capture descriptors')
     (bin/runtime).write_text(original)

@@ -59,17 +59,18 @@ echo "test SIGINT during test-cmd -> signal-derived exit, file restored, no spur
 
 
 # Copy cleanup has its own signal trap and must remove every phase copy.
+# Retain test-command readiness coverage in addition to the creation-window row.
 mkdir -p "$TMP/int-root" "$TMP/int-tmp"
 printf 'hello\n' > "$TMP/int-root/subject"
 set -m
 (cd "$TMP/int-root" && TMPDIR="$TMP/int-tmp" exec "$PERL" -e '$SIG{INT}=$SIG{TERM}=$SIG{HUP}="DEFAULT"; exec @ARGV' bash "$MV" --copy-root . --file subject \
-  --test-cmd 'sleep 9' --mutate-sed 's/hello/bye/' \
+  --test-cmd 'touch "$TMPDIR/copy-test-ready"; sleep 9' --mutate-sed 's/hello/bye/' \
   --expect-fail-output hazard --control-sed 's/hello/control/' \
   --control-expect-fail-output control) > "$TMP/copy-int-out" 2>&1 &
 copy_sig_pid=$!
 ready_deadline=$((SECONDS+15))
-while [ -z "$(find "$TMP/int-tmp" -name 'mutation-verify-copy.*' -type d -print)" ]; do
-  [ "$SECONDS" -lt "$ready_deadline" ] || fail 'copy INT test did not create its directory'
+while [ ! -f "$TMP/int-tmp/copy-test-ready" ]; do
+  [ "$SECONDS" -lt "$ready_deadline" ] || fail 'copy INT test did not start its test command'
   sleep 0.1
 done
 kill -s INT "$copy_sig_pid"
@@ -79,6 +80,30 @@ set +m
 [ "$rc" -eq 130 ] || { cat "$TMP/copy-int-out"; fail 'copy INT must exit 130'; }
 [ -z "$(find "$TMP/int-tmp" -name 'mutation-verify-copy.*' -print)" ] || fail 'copy INT leaked directory'
 echo 'test copy-root: cleanup on INT PASS'
+# Signal synchronously from mktemp as soon as its copy directory exists. The
+# wrapper finishes before Bash dispatches the pending INT and assigns its path.
+mkdir "$TMP/creation-bin"
+real_mktemp=$(command -v mktemp)
+cat > "$TMP/creation-bin/mktemp" <<'SH'
+#!/usr/bin/env bash
+set -eu
+created=$("$REAL_MKTEMP" "$@")
+printf '%s\n' "$created"
+case "$created" in
+ */mutation-verify-copy.*)
+  owner=${created##*/mutation-verify-copy.}; owner=${owner%%.*}
+  kill -INT "$owner" ;;
+esac
+SH
+chmod +x "$TMP/creation-bin/mktemp"
+creation_rc=0
+(cd "$TMP/int-root" && PATH="$TMP/creation-bin:$PATH" REAL_MKTEMP="$real_mktemp" TMPDIR="$TMP/int-tmp" exec "$PERL" -e '$SIG{INT}="DEFAULT"; exec @ARGV' bash "$MV" --copy-root . --file subject \
+  --test-cmd true --mutate-sed 's/hello/bye/' --expect-fail-output hazard \
+  --control-sed 's/hello/control/' --control-expect-fail-output control) > "$TMP/creation-out" 2>&1 || creation_rc=$?
+[ "$creation_rc" = 130 ] || { cat "$TMP/creation-out"; fail 'copy creation INT must exit 130'; }
+[ -z "$(find "$TMP/int-tmp" -name 'mutation-verify-copy.*' -print)" ] || fail 'copy creation INT leaked directory'
+echo 'test copy-root: cleanup on creation INT PASS'
+
 else
   echo 'SKIP in-place INT: perl unavailable to reset SIGINT'
   echo 'SKIP copy INT: perl unavailable to reset SIGINT'
